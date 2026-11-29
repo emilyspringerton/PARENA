@@ -1,0 +1,34 @@
+# gfd_zone_id	biome	zone (GoblinFoxDragon zone names; 255 = the seed picks; ranges are inclusive)
+0	1	Meadow
+1	3	Hills
+2	13	Caves
+3	2	Swampville
+4	11	New Handington (Town)
+10	1	Fledgling Field
+11	7	Wren's Perch
+12	13	Roost Deeps
+13	2	Pellet Marsh
+14	7	Observation Tor
+15	7	Eastwind Ridge
+16	13	Cataloguer's Stacks
+17	6	Footnote Moor
+18	7	Protocol Wall
+19	5	Handington Docks
+20	5	Open Balance Quay
+21	4	Salt Flats
+22	8	Pilgrim's Terraces
+23	5	Tidepool Fields
+24	2	Cormorant Marsh
+25	8	Shrine Stair of a Thousand Gates
+26	5	Sunken Chapel Coast
+27	13	Geode Mines
+28	9	Tanuki Council Road
+29	12	Web Cliffs
+30	5	Foreclosure Anchorage
+31	9	The Wellspring of Tides
+32	14	Aboard the Open Balance
+200-207	0	TYLER city districts (residential .. bacons-table): SHANKPIT's CITY
+208-299	13	dungeon rooms (dungeonZoneBase 208 ..)
+401-403	13	Geode Mines: The Shaft / Crystal Cavern / Heart Geode
+410-412	13	Sunken Chapel: Nave / Baptistry / Crypt
+421-425	13	The Tide Vault rooms

@@ -1,0 +1,25 @@
+# id	name	density_kg_m3	hardness	blast_resist	yield	r	g	b	note
+# hardness: hits of power 1 to remove one cell (0 = unbreakable). blast_resist: explosion damage needed. yield: item id a removed cell drops (0 none).
+# Densities follow NOCK's level materials (kg/m^3). Colours are SURVIVAL's software-renderer face colours.
+0	air	0	0	0	0	0	0	0	empty cell
+1	turf	1300	2	1	2	96	142	64	grass over topsoil; digs to dirt
+2	dirt	1500	3	1	2	122	92	60	topsoil and subsoil
+3	sand	1600	2	1	3	214	196	140	beaches, flats; collapses
+4	clay	1750	4	2	4	160	110	84	terraces, swamp beds; crafts brick
+5	gravel	1800	4	2	5	128	124	118	hill slopes; flint
+6	stone	2600	10	6	6	118	118	122	the common rock; drops cobble
+7	bedrock	3000	0	1000	0	44	44	50	the floor of every zone; never breaks
+8	peat	900	2	1	8	70	54	40	moor and swamp fuel
+9	mud	1700	2	1	9	88	74	52	swamp ground; slows walking
+10	snow	300	1	1	10	238	242	246	taiga cover
+11	ice	900	5	2	11	176	208	232	frozen pools
+12	salt	2100	4	3	12	236	230	214	salt crust
+13	coal	1400	8	5	13	40	40	44	seam in stone
+14	copper_ore	3000	12	7	14	150	108	76	vein in stone
+15	iron_ore	3500	14	8	15	140	96	84	vein in deep stone
+16	geode	2650	18	10	16	168	120	220	crystal pocket: telecrystal shards
+17	paving	2400	9	6	6	132	128	122	town roads (cobbles)
+18	concrete	2400	12	8	18	150	150	148	city slabs; drops rubble
+19	brick	1900	8	5	19	156	76	60	walls; Paper Engine props
+20	redrock	2300	9	5	20	176	92	64	badlands cliffs
+21	planks	600	3	2	21	150	112	72	ship decks, docks

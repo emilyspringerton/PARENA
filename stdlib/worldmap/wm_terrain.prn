@@ -1,0 +1,108 @@
+;; stdlib/worldmap/wm_terrain.prn -- terrain you can dig, blow up and mine: materials, biome strata, and the rules (founder 2026-11-29).
+;;
+;; "we want to make it biome based ... ensure we have biomes sketched out for all of these ... integrate with the OG shankpit maps
+;; system and that system needs to be upgraded with terrains the terrain needs to be destructable via digging explosions mining etc"
+;; and "use the primatives nock tools gives you feel free to create new materials".
+;;
+;; The model (TERRAIN.md beside this file has the whole plan):
+;;   - a zone's ground is a grid of COLUMNS (one cell = 1 GFD unit = 10 SURVIVAL units, stdlib/worldmap/wm_mobsync.prn's scale);
+;;     each column has a surface height in cells and, below it, STRATA from its biome: the top material, then the sub material, then
+;;     the deep material (with ore veins), and bedrock 8 cells under the original surface. Not voxels in the renderer (SHANKPIT draws
+;;     boxes, PAPERCRAFT's "not voxels" rule), but every cell has a material, so digging down shows what is under you.
+;;   - MATERIALS are NOCK level materials (name + density, the shape SHANKPIT's level_boxes.h already loads, look = a NOCK PARENA
+;;     texture `shankpit-material-<name>`) with three new numbers: hardness (hits to dig a cell), blast resistance, and what a removed
+;;     cell yields. 22 materials, data/materials.tsv.
+;;   - BIOMES (data/biomes.tsv, ids = sv_biome.prn's, plus 14 deck) say which materials a column is made of; data/zones.tsv gives every
+;;     GoblinFoxDragon zone its biome, so the server and every client agree on what the ground of a zone is.
+;;   - The SERVER owns every change (GoblinFoxDragon compiles this module to Go with BURROW, as it does wm_rules / wm_mobsync): a dig,
+;;     a blast or a mine is decided by the rules below and broadcast. Clients only draw. No RNG here: the host rolls and passes the roll.
+;; Scalars only (the BURROW Go / C subset): nested `if`, I32 / Bool.
+
+(module wm_terrain)
+
+;; ---- the column -------------------------------------------------------------------------------------------------------------------
+(defn wt-bedrock-depth [] : I32 8)        ; bedrock this many cells below a column's original surface
+(defn wt-air [] : I32 0)
+(defn wt-bedrock [] : I32 7)
+
+;; the material at `depth` cells below the ORIGINAL surface of a biome-b column, before ore (0 = the surface cell)
+(defn wt-strata [(b : I32) (depth : I32)] : I32
+  (if (< depth 0) (wt-air)
+    (if (>= depth (wt-bedrock-depth)) (wt-bedrock)
+      (if (< depth (wt-top-depth b)) (wt-top b)
+        (if (< depth (+ (wt-top-depth b) (wt-sub-depth b))) (wt-sub b)
+          (wt-deep b))))))
+
+;; with ore: a deep cell becomes ore1 when roll1 (0..99, the host's) is under the biome's chance, else ore2 on roll2
+(defn wt-is-deep [(b : I32) (depth : I32)] : Bool
+  (and (>= depth (+ (wt-top-depth b) (wt-sub-depth b))) (< depth (wt-bedrock-depth))))
+(defn wt-cell-material [(b : I32) (depth : I32) (roll1 : I32) (roll2 : I32)] : I32
+  (if (and (wt-is-deep b depth) (and (> (wt-ore1 b) 0) (< roll1 (wt-ore1-pct b)))) (wt-ore1 b)
+    (if (and (wt-is-deep b depth) (and (> (wt-ore2 b) 0) (< roll2 (wt-ore2-pct b)))) (wt-ore2 b)
+      (wt-strata b depth))))
+
+;; ---- digging and mining ---------------------------------------------------------------------------------------------------------
+;; tools: 0 hands, 1 shovel, 2 pickaxe, 3 drill. Soft = hardness 4 or less (dirt, sand, clay, gravel, peat, mud, snow, salt, planks).
+(defn wt-tool-hands [] : I32 0)
+(defn wt-tool-shovel [] : I32 1)
+(defn wt-tool-pickaxe [] : I32 2)
+(defn wt-tool-drill [] : I32 3)
+(defn wt-soft [(m : I32)] : Bool (<= (wt-hardness m) 4))
+
+;; dig power of a tool on a material (0 = this tool cannot break it: hands do not dig stone)
+(defn wt-tool-power [(tool : I32) (m : I32)] : I32
+  (if (= (wt-hardness m) 0) 0
+    (if (= tool 0) (if (wt-soft m) 1 0)
+      (if (= tool 1) (if (wt-soft m) 4 1)
+        (if (= tool 2) (if (wt-soft m) 2 4)
+          (if (= tool 3) 6 0))))))
+
+;; hits to remove one cell (0 = impossible): ceil(hardness / power)
+(defn wt-dig-hits [(tool : I32) (m : I32)] : I32
+  (if (= (wt-tool-power tool m) 0) 0
+    (/ (+ (wt-hardness m) (- (wt-tool-power tool m) 1)) (wt-tool-power tool m))))
+(defn wt-can-dig [(tool : I32) (m : I32)] : Bool (> (wt-dig-hits tool m) 0))
+
+;; mining skill XP for removing a cell: its hardness, ore and geode doubled
+(defn wt-is-ore [(m : I32)] : Bool (and (>= m 13) (<= m 16)))
+(defn wt-mine-xp [(m : I32)] : I32 (if (wt-is-ore m) (* 2 (wt-hardness m)) (wt-hardness m)))
+
+;; ---- explosions -----------------------------------------------------------------------------------------------------------------
+;; power at the centre, 2 lost per cell of distance; a cell breaks when what reaches it is at least its blast resistance. Bedrock
+;; (resist 1000) never does. dist is in whole cells (the host floors the distance).
+(defn wt-power-grenade [] : I32 6)
+(defn wt-power-rocket [] : I32 9)
+(defn wt-power-dynamite [] : I32 14)
+(defn wt-blast-radius [(power : I32)] : I32 (/ power 2))
+(defn wt-blast-at [(power : I32) (dist : I32)] : I32 (if (> (- power (* 2 dist)) 0) (- power (* 2 dist)) 0))
+(defn wt-blast-breaks [(power : I32) (dist : I32) (m : I32)] : Bool
+  (and (> (wt-hardness m) 0) (and (> (wt-blast-at power dist) 0) (>= (wt-blast-at power dist) (wt-blast-resist m)))))
+
+;; ---- loose ground ---------------------------------------------------------------------------------------------------------------
+;; sand and gravel do not hold a wall: a column of them more than one cell higher than a neighbour slides down by one
+(defn wt-loose [(m : I32)] : Bool (or (= m 3) (= m 5)))
+(defn wt-slides [(m : I32) (height_diff : I32)] : Bool (and (wt-loose m) (> height_diff 1)))
+
+;; ---- GENERATED by tools/wm_terrain_gen.py from stdlib/worldmap/data/*.tsv -- do not edit by hand ----
+(defn wt-material-count [] : I32 22)
+;; materials: 0 air, 1 turf, 2 dirt, 3 sand, 4 clay, 5 gravel, 6 stone, 7 bedrock, 8 peat, 9 mud, 10 snow, 11 ice, 12 salt, 13 coal, 14 copper_ore, 15 iron_ore, 16 geode, 17 paving, 18 concrete, 19 brick, 20 redrock, 21 planks
+(defn wt-density [(m : I32)] : I32 (if (= m 0) 0 (if (= m 1) 1300 (if (= m 2) 1500 (if (= m 3) 1600 (if (= m 4) 1750 (if (= m 5) 1800 (if (= m 6) 2600 (if (= m 7) 3000 (if (= m 8) 900 (if (= m 9) 1700 (if (= m 10) 300 (if (= m 11) 900 (if (= m 12) 2100 (if (= m 13) 1400 (if (= m 14) 3000 (if (= m 15) 3500 (if (= m 16) 2650 (if (= m 17) 2400 (if (= m 18) 2400 (if (= m 19) 1900 (if (= m 20) 2300 (if (= m 21) 600 0)))))))))))))))))))))))
+(defn wt-hardness [(m : I32)] : I32 (if (= m 0) 0 (if (= m 1) 2 (if (= m 2) 3 (if (= m 3) 2 (if (= m 4) 4 (if (= m 5) 4 (if (= m 6) 10 (if (= m 7) 0 (if (= m 8) 2 (if (= m 9) 2 (if (= m 10) 1 (if (= m 11) 5 (if (= m 12) 4 (if (= m 13) 8 (if (= m 14) 12 (if (= m 15) 14 (if (= m 16) 18 (if (= m 17) 9 (if (= m 18) 12 (if (= m 19) 8 (if (= m 20) 9 (if (= m 21) 3 0)))))))))))))))))))))))
+(defn wt-blast-resist [(m : I32)] : I32 (if (= m 0) 0 (if (= m 1) 1 (if (= m 2) 1 (if (= m 3) 1 (if (= m 4) 2 (if (= m 5) 2 (if (= m 6) 6 (if (= m 7) 1000 (if (= m 8) 1 (if (= m 9) 1 (if (= m 10) 1 (if (= m 11) 2 (if (= m 12) 3 (if (= m 13) 5 (if (= m 14) 7 (if (= m 15) 8 (if (= m 16) 10 (if (= m 17) 6 (if (= m 18) 8 (if (= m 19) 5 (if (= m 20) 5 (if (= m 21) 2 0)))))))))))))))))))))))
+(defn wt-yield [(m : I32)] : I32 (if (= m 0) 0 (if (= m 1) 2 (if (= m 2) 2 (if (= m 3) 3 (if (= m 4) 4 (if (= m 5) 5 (if (= m 6) 6 (if (= m 7) 0 (if (= m 8) 8 (if (= m 9) 9 (if (= m 10) 10 (if (= m 11) 11 (if (= m 12) 12 (if (= m 13) 13 (if (= m 14) 14 (if (= m 15) 15 (if (= m 16) 16 (if (= m 17) 6 (if (= m 18) 18 (if (= m 19) 19 (if (= m 20) 20 (if (= m 21) 21 0)))))))))))))))))))))))
+(defn wt-color [(m : I32)] : I32 (if (= m 0) 0 (if (= m 1) 6327872 (if (= m 2) 8019004 (if (= m 3) 14075020 (if (= m 4) 10514004 (if (= m 5) 8420470 (if (= m 6) 7763578 (if (= m 7) 2894898 (if (= m 8) 4601384 (if (= m 9) 5786164 (if (= m 10) 15659766 (if (= m 11) 11587816 (if (= m 12) 15525590 (if (= m 13) 2631724 (if (= m 14) 9858124 (if (= m 15) 9199700 (if (= m 16) 11040988 (if (= m 17) 8683642 (if (= m 18) 9868948 (if (= m 19) 10243132 (if (= m 20) 11557952 (if (= m 21) 9859144 0)))))))))))))))))))))))
+(defn wt-biome-count [] : I32 15)
+;; biomes: 0 city, 1 meadow, 2 swamp, 3 hills, 4 salt_flats, 5 coast, 6 moor, 7 ridge, 8 terraces, 9 forest, 10 snow, 11 town, 12 badlands, 13 hollow, 14 deck
+(defn wt-top [(b : I32)] : I32 (if (= b 0) 18 (if (= b 1) 1 (if (= b 2) 9 (if (= b 3) 1 (if (= b 4) 12 (if (= b 5) 3 (if (= b 6) 8 (if (= b 7) 6 (if (= b 8) 1 (if (= b 9) 1 (if (= b 10) 10 (if (= b 11) 17 (if (= b 12) 20 (if (= b 13) 6 (if (= b 14) 21 0))))))))))))))))
+(defn wt-sub [(b : I32)] : I32 (if (= b 0) 2 (if (= b 1) 2 (if (= b 2) 8 (if (= b 3) 5 (if (= b 4) 3 (if (= b 5) 3 (if (= b 6) 2 (if (= b 7) 6 (if (= b 8) 4 (if (= b 9) 2 (if (= b 10) 2 (if (= b 11) 2 (if (= b 12) 4 (if (= b 13) 6 (if (= b 14) 21 0))))))))))))))))
+(defn wt-deep [(b : I32)] : I32 (if (= b 0) 6 (if (= b 1) 6 (if (= b 2) 4 (if (= b 3) 6 (if (= b 4) 6 (if (= b 5) 6 (if (= b 6) 6 (if (= b 7) 6 (if (= b 8) 6 (if (= b 9) 6 (if (= b 10) 6 (if (= b 11) 6 (if (= b 12) 6 (if (= b 13) 6 (if (= b 14) 21 0))))))))))))))))
+(defn wt-top-depth [(b : I32)] : I32 (if (= b 0) 1 (if (= b 1) 1 (if (= b 2) 2 (if (= b 3) 1 (if (= b 4) 1 (if (= b 5) 2 (if (= b 6) 1 (if (= b 7) 1 (if (= b 8) 1 (if (= b 9) 1 (if (= b 10) 1 (if (= b 11) 1 (if (= b 12) 2 (if (= b 13) 1 (if (= b 14) 1 0))))))))))))))))
+(defn wt-sub-depth [(b : I32)] : I32 (if (= b 0) 3 (if (= b 1) 3 (if (= b 2) 3 (if (= b 3) 2 (if (= b 4) 3 (if (= b 5) 3 (if (= b 6) 2 (if (= b 7) 2 (if (= b 8) 3 (if (= b 9) 3 (if (= b 10) 2 (if (= b 11) 3 (if (= b 12) 3 (if (= b 13) 2 (if (= b 14) 1 0))))))))))))))))
+(defn wt-amp-tenths [(b : I32)] : I32 (if (= b 0) 0 (if (= b 1) 20 (if (= b 2) 5 (if (= b 3) 60 (if (= b 4) 3 (if (= b 5) 10 (if (= b 6) 20 (if (= b 7) 100 (if (= b 8) 50 (if (= b 9) 30 (if (= b 10) 40 (if (= b 11) 0 (if (= b 12) 70 (if (= b 13) 0 (if (= b 14) 0 0))))))))))))))))
+(defn wt-ore1 [(b : I32)] : I32 (if (= b 0) 13 (if (= b 1) 13 (if (= b 2) 13 (if (= b 3) 13 (if (= b 4) 0 (if (= b 5) 0 (if (= b 6) 13 (if (= b 7) 15 (if (= b 8) 14 (if (= b 9) 13 (if (= b 10) 15 (if (= b 11) 0 (if (= b 12) 14 (if (= b 13) 15 (if (= b 14) 0 0))))))))))))))))
+(defn wt-ore1-pct [(b : I32)] : I32 (if (= b 0) 2 (if (= b 1) 3 (if (= b 2) 1 (if (= b 3) 5 (if (= b 4) 0 (if (= b 5) 0 (if (= b 6) 4 (if (= b 7) 3 (if (= b 8) 2 (if (= b 9) 3 (if (= b 10) 2 (if (= b 11) 0 (if (= b 12) 4 (if (= b 13) 3 (if (= b 14) 0 0))))))))))))))))
+(defn wt-ore2 [(b : I32)] : I32 (if (= b 0) 15 (if (= b 1) 14 (if (= b 2) 0 (if (= b 3) 14 (if (= b 4) 0 (if (= b 5) 0 (if (= b 6) 0 (if (= b 7) 14 (if (= b 8) 0 (if (= b 9) 0 (if (= b 10) 0 (if (= b 11) 0 (if (= b 12) 15 (if (= b 13) 16 (if (= b 14) 0 0))))))))))))))))
+(defn wt-ore2-pct [(b : I32)] : I32 (if (= b 0) 1 (if (= b 1) 1 (if (= b 2) 0 (if (= b 3) 2 (if (= b 4) 0 (if (= b 5) 0 (if (= b 6) 0 (if (= b 7) 2 (if (= b 8) 0 (if (= b 9) 0 (if (= b 10) 0 (if (= b 11) 0 (if (= b 12) 1 (if (= b 13) 2 (if (= b 14) 0 0))))))))))))))))
+;; GFD zone id -> biome (255 = the seed picks, as sv_biome.prn's sv-biome-pick does)
+(defn wt-zone-biome [(z : I32)] : I32 (if (= z 0) 1 (if (= z 1) 3 (if (= z 2) 13 (if (= z 3) 2 (if (= z 4) 11 (if (= z 10) 1 (if (= z 11) 7 (if (= z 12) 13 (if (= z 13) 2 (if (= z 14) 7 (if (= z 15) 7 (if (= z 16) 13 (if (= z 17) 6 (if (= z 18) 7 (if (= z 19) 5 (if (= z 20) 5 (if (= z 21) 4 (if (= z 22) 8 (if (= z 23) 5 (if (= z 24) 2 (if (= z 25) 8 (if (= z 26) 5 (if (= z 27) 13 (if (= z 28) 9 (if (= z 29) 12 (if (= z 30) 5 (if (= z 31) 9 (if (= z 32) 14 (if (and (>= z 200) (<= z 207)) 0 (if (and (>= z 208) (<= z 299)) 13 (if (and (>= z 401) (<= z 403)) 13 (if (and (>= z 410) (<= z 412)) 13 (if (and (>= z 421) (<= z 425)) 13 255))))))))))))))))))))))))))))))))))
+;; ---- END GENERATED ----

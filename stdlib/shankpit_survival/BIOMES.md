@@ -24,4 +24,8 @@ Founder 2026-11-28: *"a mixture of what a minecraft world would look like and di
 | 12 | badlands | seed only | red clay, dusty sky | 18 | oak, scrub canopy |
 | 13 | hollow | caves, mines, archives, dungeon rooms (stand-in) | dark stone, dark sky | 0 | none |
 
+**Ground (2026-11-29):** every biome now also has strata (top / sub / deep material, ore veins) and every GoblinFoxDragon zone has a
+biome, in `stdlib/worldmap/data/` (`biomes.tsv`, `zones.tsv`, `materials.tsv`), shared with the server through `stdlib/worldmap/wm_terrain.prn`. Biome 14
+(deck, Aboard the Open Balance) is new there and has no SURVIVAL look yet. Plan: `stdlib/worldmap/TERRAIN.md`.
+
 Not done yet: dungeon pass (13 is a placeholder), biomes that blend across neighbouring rooms (needs room coordinates from GFD), water, rivers, rocks/boulders, per-biome mobs.

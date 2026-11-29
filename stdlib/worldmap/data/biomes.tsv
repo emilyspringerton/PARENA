@@ -1,0 +1,18 @@
+# id	name	top	sub	deep	top_depth	sub_depth	amp_tenths	ore1	ore1_pct	ore2	ore2_pct
+# A column is top (top_depth cells), then sub (sub_depth cells), then deep down to bedrock at depth 8. amp_tenths: rolling height
+# amplitude in tenths of a cell. ore: material that may replace a deep cell, with a chance in percent (the host rolls).
+0	city	concrete	dirt	stone	1	3	0	coal	2	iron_ore	1
+1	meadow	turf	dirt	stone	1	3	20	coal	3	copper_ore	1
+2	swamp	mud	peat	clay	2	3	5	coal	1	none	0
+3	hills	turf	gravel	stone	1	2	60	coal	5	copper_ore	2
+4	salt_flats	salt	sand	stone	1	3	3	none	0	none	0
+5	coast	sand	sand	stone	2	3	10	none	0	none	0
+6	moor	peat	dirt	stone	1	2	20	coal	4	none	0
+7	ridge	stone	stone	stone	1	2	100	iron_ore	3	copper_ore	2
+8	terraces	turf	clay	stone	1	3	50	copper_ore	2	none	0
+9	forest	turf	dirt	stone	1	3	30	coal	3	none	0
+10	snow	snow	dirt	stone	1	2	40	iron_ore	2	none	0
+11	town	paving	dirt	stone	1	3	0	none	0	none	0
+12	badlands	redrock	clay	stone	2	3	70	copper_ore	4	iron_ore	1
+13	hollow	stone	stone	stone	1	2	0	iron_ore	3	geode	2
+14	deck	planks	planks	planks	1	1	0	none	0	none	0
