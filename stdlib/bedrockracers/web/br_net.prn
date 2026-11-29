@@ -27,7 +27,7 @@
 ;; qstate: 0 idle, 1 searching, 2 a lobby is counting down (you are in it), 3 in a live match. TICK flag bit 0: a drop list follows (those slots
 ;; become bots before this tick is stepped). ERROR codes: 1 bad frame, 2 version mismatch (reload), 3 busy, 4 rejected token, 5 too fast, 6 out of sync.
 
-(defn sim-version [] : I32 1)       ; bump with ANY change to the simulation: the server refuses a client built on other rules
+(defn sim-version [] : I32 2)       ; bump with ANY change to the simulation: the server refuses a client built on other rules
 
 ;; ---- the net layer's G words (br_mem.prn: 460..511 are this file's) ---------------------------------------------------------------------
 (defn g-nin-len [] : I32 460)       ; bytes of the frame in NETIN
