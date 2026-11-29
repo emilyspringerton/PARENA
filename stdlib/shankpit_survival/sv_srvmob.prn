@@ -1,0 +1,169 @@
+;; stdlib/shankpit_survival/sv_srvmob.prn -- the server's mobs, drawn as zombies (founder 2026-11-29).
+;;
+;; "we need to sync the mobs up to the real world ... we need the server to be the one to do it not the client it can act the
+;; same way as it does now ... just have the zombie stand in as the model for all of the mobs ... when i switch zones i should
+;; see the mobs with their nameplates". When the page host has a live GoblinFoxDragon connection and the scene is a GFD zone,
+;; this file takes the zombies away from the client: no client waves, no client claws, no client kills. Every zombie on the
+;; street is a PUPPET of one real GFD mob (apps2/mud/svmobs.go): it stands where the server says, carries the mob's name and HP
+;; on its nameplate (the engine's own draw-tags!), and is the green zombie whatever the mob is (rabbit, worm, goblin ...: no
+;; models yet). The hero's health is the server's HP. Hitting a puppet (click-to-attack, knife or gun) asks the server to
+;; `attack` that mob; the MUD resolves the fight, and a mob that dies on the server falls over here.
+;;
+;; Coordinates are SURVIVAL units in the zone frame on both sides (stdlib/worldmap/wm_mobsync.prn: one GFD unit = 12).
+;;
+;; The table (sv-base + 16384), written by the host from `SVMOBS` / `SVPOS` / the vitals line, read here every tick:
+;;   +0 seq (host bumps it LAST)  +4 n  +8 on (1 = this scene's GFD zone has a snapshot)  +12 hero hp  +16 hero hpmax
+;;   +32 attack-seq (here bumps it)  +36 attack key            -> the host sends `attack <id of key>`
+;;   +40 correction-seq (host)  +44 x(F32)  +48 z(F32)          <- SVPOS: the server moved the hero
+;;   entries at +64 + 96 i (i < n <= 9): 0 x(F32) 4 z(F32) 8 hp 12 hpmax 16 state (0 idle 1 chase 2 burrowed) 20 key (id hash,
+;;     never 0)  32 name (C string, 31 max)  64 id (the host's copy, for `attack`)
+;;   puppet map at +1024 + 16 p (p = engine slot 1..9): 0 key 4 target x(F32) 8 target z(F32)
+;; State words: G 670..675.
+
+(defn svm-tab [] : I32 (+ (sv-base) 16384))
+(defn svm-ent [(i : I32)] : I32 (+ (svm-tab) (+ 64 (* i 96))))
+(defn svm-map [(p : I32)] : I32 (+ (svm-tab) (+ 1024 (* p 16))))
+(defn svm-max [] : I32 (ms-snapshot-max))   ; stdlib/worldmap/wm_mobsync.prn, the same number the server uses
+
+(defn g-svm-seq [] : I32 670)     ; the table seq last applied
+(defn g-svm-was [] : I32 671)     ; 1 while puppets own the street (so leaving / entering clears the other mode's zombies)
+(defn g-svm-cseq [] : I32 672)    ; correction seq last applied
+(defn g-svm-atk-t [] : I32 673)   ; ticks before another attack request may go out
+(defn g-svm-atk-key [] : I32 674) ; the key last asked for
+
+(defn svm-shield [] : I32 1000000) ; puppets wear this much shield so a client hit never kills one: the server decides
+
+;; on = a live server and a GFD zone (not the city): the server owns the mobs, even before this zone's first snapshot lands
+;; (no client wave fills the gap). The table's own "on" word says the snapshot in it is THIS zone's; until then nothing is applied.
+(defn svm-on? [] : Bool (and (!= (load32 (+ (svx-mbox) 64)) 0) (sv-meadow?)))
+(defn svm-table-live? [] : Bool (!= (load32 (+ (svm-tab) 8)) 0))
+
+(defn svm-key [(p : I32)] : I32 (load32 (svm-map p)))
+(defn svm-puppet? [(p : I32)] : Bool (and (>= p 1) (and (<= p (sv-pool)) (!= (svm-key p) 0))))
+
+(defn svm-free-all! [] : Unit
+  (loop [p 1]
+    (when (<= p (sv-pool))
+      (do (set-p-active! p 0) (store32! (svm-map p) 0))
+      (recur (+ p 1)))))
+
+(defn svm-slot-of [(key : I32)] : I32
+  (let [s -1]
+    (loop [p 1] (when (and (<= p (sv-pool)) (< s 0)) (when (and (= (svm-key p) key) (!= (p-active p) 0)) (set! s p)) (recur (+ p 1))))
+    s))
+
+(defn svm-in-table? [(key : I32)] : Bool
+  (let [n (min-i (load32 (+ (svm-tab) 4)) (svm-max)) found false]
+    (dotimes [i n] (when (= (load32 (+ (svm-ent i) 20)) key) (set! found true)))
+    found))
+
+(defn svm-copy-name! [(p : I32) (src : I32)] : Unit
+  (let [a (name-addr p)]
+    (loop [i 0]
+      (let [ch (load8 (+ src i))]
+        (if (and (!= ch 0) (< i 30))
+            (do (store8! (+ a i) ch) (recur (+ i 1)))
+            (store8! (+ a i) 0))))))
+
+;; one snapshot entry -> its puppet (an existing one keeps its slot; a new mob takes a free one, standing where the server says)
+(defn svm-apply-entry! [(i : I32)] : Unit
+  (let [e (svm-ent i)
+        key (load32 (+ e 20))
+        (x : F32) (loadf32 e)
+        (z : F32) (loadf32 (+ e 4))
+        hp (load32 (+ e 8))
+        hpmax (max-i 1 (load32 (+ e 12)))
+        s (svm-slot-of key)]
+    (do
+      (when (< s 0)
+        (set! s (sv-free-slot))
+        (when (> s 0)
+          (respawn-at! s x 8.0 z)
+          (set-p-is-bot! s 1)
+          (set-p-net-slot! s 0)
+          (set-p-weapon! s (w-knife))
+          (set-p-color! s 2)                              ; the green zombie, for every kind
+          (bot-init! s 2)
+          (sv-cd! s 0) (sv-corpse! s 0) (sv-stuck! s 0)
+          (store32! (svm-map s) key)))
+      (when (> s 0)
+        (storef32! (+ (svm-map s) 4) x)
+        (storef32! (+ (svm-map s) 8) z)
+        (svm-copy-name! s (+ e 32))
+        (set-p-health! s (clamp-i (/ (* hp 100) hpmax) 1 100))
+        (set-p-shield! s (svm-shield))))))
+
+;; a puppet whose mob left the snapshot: dead on the server (or out of the nearest nine) -- it falls over here
+(defn svm-drop-missing! [] : Unit
+  (loop [p 1]
+    (when (<= p (sv-pool))
+      (when (and (svm-puppet? p) (not (svm-in-table? (svm-key p))))
+        (store32! (svm-map p) 0)
+        (when (alive? p)
+          (set-p-shield! p 0)
+          (apply-damage! 0 p 100000 10 (w-knife))))
+      (recur (+ p 1)))))
+
+;; every tick, instead of the waves
+(defn svm-tick! [] : Unit
+  (do
+    (when (= (gi (g-svm-was)) 0)
+      (svm-free-all!) (gi! (g-svm-was) 1) (gi! (g-svm-seq) -1))
+    ;; a new snapshot
+    (let [seq (load32 (svm-tab))]
+      (when (and (svm-table-live?) (!= seq (gi (g-svm-seq))))
+        (gi! (g-svm-seq) seq)
+        (svm-drop-missing!)
+        (dotimes [i (min-i (load32 (+ (svm-tab) 4)) (svm-max))] (svm-apply-entry! i))))
+    ;; the server moved the hero
+    (let [cs (load32 (+ (svm-tab) 40))]
+      (when (!= cs (gi (g-svm-cseq)))
+        (gi! (g-svm-cseq) cs)
+        (set-p-x! 0 (loadf32 (+ (svm-tab) 44)))
+        (set-p-z! 0 (loadf32 (+ (svm-tab) 48)))
+        (set-p-vx! 0 0.0) (set-p-vz! 0 0.0)))
+    ;; the hero's health is the server's HP (0 on the server = the run is over)
+    (let [hp (load32 (+ (svm-tab) 12)) hpmax (load32 (+ (svm-tab) 16))]
+      (when (and (> hpmax 0) (alive? 0))
+        (if (<= hp 0)
+            (do (set-p-shield! 0 0) (apply-damage! 1 0 100000 10 (w-knife)))
+            (do (set-p-health! 0 (clamp-i (/ (* hp 100) hpmax) 1 100)) (set-p-shield! 0 0)))))
+    (when (> (gi (g-svm-atk-t)) 0) (gi! (g-svm-atk-t) (- (gi (g-svm-atk-t)) 1)))
+    ;; puppets glide to the server's position (snapshots are 1 Hz) and notice being hit
+    (loop [p 1]
+      (when (<= p (sv-pool))
+        (when (and (svm-puppet? p) (alive? p))
+          (let [(tx : F32) (loadf32 (+ (svm-map p) 4))
+                (tz : F32) (loadf32 (+ (svm-map p) 8))
+                (dx : F32) (- tx (p-x p))
+                (dz : F32) (- tz (p-z p))]
+            (do
+              (if (> (+ (* dx dx) (* dz dz)) 40000.0)
+                  (do (set-p-x! p tx) (set-p-z! p tz))
+                  (do (set-p-x! p (+ (p-x p) (* dx 0.08))) (set-p-z! p (+ (p-z p) (* dz 0.08)))))
+              (set-p-vx! p 0.0) (set-p-vz! p 0.0)
+              (if (> (+ (* dx dx) (* dz dz)) 1.0)
+                  (set-p-yaw! p (yaw-to dx dz))
+                  (set-p-yaw! p (yaw-to (- (p-x 0) (p-x p)) (- (p-z 0) (p-z p)))))
+              (when (< (p-shield p) (svm-shield))
+                (svm-attack! (svm-key p))
+                (set-p-shield! p (svm-shield))))))
+        (recur (+ p 1))))))
+
+;; ask the host to `attack` the mob behind key (at most every 0.5 s for the same key; at once for a new one)
+(defn svm-attack! [(key : I32)] : Unit
+  (when (or (= (gi (g-svm-atk-t)) 0) (!= key (gi (g-svm-atk-key))))
+    (store32! (+ (svm-tab) 36) key)
+    (store32! (+ (svm-tab) 32) (+ (load32 (+ (svm-tab) 32)) 1))
+    (gi! (g-svm-atk-key) key)
+    (gi! (g-svm-atk-t) 30)))
+
+;; leaving puppet mode (offline, the city): the puppets go, the waves come back on their own schedule
+(defn svm-leave! [] : Unit
+  (when (!= (gi (g-svm-was)) 0)
+    (svm-free-all!) (gi! (g-svm-was) 0)))
+
+;; for the host: where the hero is (svpos)
+(defn sp-hero-x [] : F32 (p-x 0))
+(defn sp-hero-z [] : F32 (p-z 0))
+(defn sp-svm-tab [] : I32 (svm-tab))

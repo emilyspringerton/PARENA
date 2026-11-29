@@ -339,7 +339,7 @@
 (defn mod-active? [] : Bool (and (!= (gi (g-sv-on)) 0) (= (gi (g-mode)) 2)))
 (defn mod-begin! [] : Bool (do (sv-start!) true))
 (defn mod-bounds [] : F32 (+ (sv-city-edge) 10.0))
-(defn mod-bot-think! [(p : I32)] : Bool (do (when (mod-active?) (sv-zombie-think! p)) (mod-active?)))
+(defn mod-bot-think! [(p : I32)] : Bool (do (when (and (mod-active?) (not (svm-puppet? p))) (sv-zombie-think! p)) (mod-active?)))   ; a puppet's brain is the server (sv_srvmob.prn)
 (defn mod-respawn? [(p : I32)] : Bool (not (mod-active?)))
 (defn mod-weapon-ok? [(p : I32) (w : I32)] : Bool
   (or (not (mod-active?)) (!= (bit-and (gi (g-sv-owned)) (shl 1 (clamp-i w 0 7))) 0)))
@@ -366,7 +366,7 @@
     (when (not (sv-meadow?)) (svx-tick!))
     (sv-zone-tick!)
     (if (alive? 0)
-        (sv-waves!)
+        (if (svm-on?) (svm-tick!) (do (svm-leave!) (sv-waves!)))   ; a live GFD zone: the server's mobs, not waves
         (do (gi! (g-sv-dead-t) (+ (gi (g-sv-dead-t)) 1))
             (when (= (gi (g-sv-dead-t)) 110)
               (gi! (g-sv-best) (max-i (gi (g-sv-best)) (gi (g-sv-wave))))
@@ -413,8 +413,8 @@
     (when (not (sv-meadow?)) (svx-hud!))
     (sv-zone-hud!)
     (panel 238 6 164 34)
-    (draw-text "WAVE" 248 9 1 (ink-faint))
-    (draw-int (gi (g-sv-wave)) 248 19 2 (amber))
+    (draw-text (if (svm-on?) "MOBS" "WAVE") 248 9 1 (ink-faint))
+    (draw-int (if (svm-on?) (sv-alive-zombies) (gi (g-sv-wave))) 248 19 2 (amber))
     (draw-text-r "LEFT" 392 9 1 (ink-faint))
     (draw-int-r (sv-left) 392 19 2 (ink))
     (draw-text-c "KILLS" 320 9 1 (ink-faint))

@@ -112,7 +112,8 @@
   (when (and (svc-tp?) (and (alive? 0) (= (svc-click-enabled) 1)))
     (let [zk (svc-zombie-at px py)]
       (if (>= zk 0)
-          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15))
+          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
+              (when (svm-puppet? zk) (svm-attack! (svm-key zk))))   ; a server mob: the MUD fights it
           (svc-click-ground! px py)))))
 
 (defn svc-click-ground! [(px : I32) (py : I32)] : Unit

@@ -7,9 +7,10 @@
 ;; GFD server compiles it to Go (BURROW, apps2/mud/internal/burrowgen) and SURVIVAL compiles it to wasm, so the two
 ;; can never disagree about where a mob is.
 ;;
-;; Coordinates. A GFD zone is about 70 x 70 GFD units around its spawn (mob rings at 15..30); a SURVIVAL field zone is
-;; 840 x 840 engine units (sv-city-edge 420). One GFD unit = 12 SURVIVAL units, x to x and z to z, y ignored (SURVIVAL
-;; puts everything on its own ground).
+;; Coordinates. GFD mobs stand up to ~38 GFD units from their zone's spawn (Meadow's worm ring is at 35, its Elder Worm at
+;; 38); a SURVIVAL field zone is 840 x 840 engine units, and walking within sv-zone-margin (14) of its 420 edge leaves the
+;; zone. One GFD unit = 10 SURVIVAL units (the Meadow ring lands at 350, reachable), x to x and z to z, y ignored (SURVIVAL
+;; puts everything on its own ground). Found live 2026-11-29: at 12 the worm ring sat exactly on the exit edge.
 ;;
 ;; The wire (plain lines on the existing MUD connection, opt-in, so telnet players never see them):
 ;;   client -> server  svpos <x> <z>                  the hero, in SURVIVAL units; turns the mob stream on
@@ -20,15 +21,15 @@
 
 (module wm_mobsync)
 
-(defn ms-scale [] : F32 12.0)
-(defn ms-to-sv [(g : F32)] : F32 (* g 12.0))
-(defn ms-to-gfd [(s : F32)] : F32 (/ s 12.0))
+(defn ms-scale [] : F32 10.0)
+(defn ms-to-sv [(g : F32)] : F32 (* g 10.0))
+(defn ms-to-gfd [(s : F32)] : F32 (/ s 10.0))
 
-;; the playable square in GFD units (SURVIVAL's field edge 420 / 12 = 35, kept one unit inside)
-(defn ms-zone-half [] : F32 34.0)
-(defn ms-clamp [(v : F32)] : F32 (if (< v -34.0) -34.0 (if (> v 34.0) 34.0 v)))
+;; the playable square in GFD units: inside SURVIVAL's exit margin ((420 - 14) / 10 = 40.6)
+(defn ms-zone-half [] : F32 40.0)
+(defn ms-clamp [(v : F32)] : F32 (if (< v -40.0) -40.0 (if (> v 40.0) 40.0 v)))
 
-;; how far a hero may move between two reports: SURVIVAL's run (0.95 / tick, about 4.8 GFD u/s) with room for slides and
+;; how far a hero may move between two reports: SURVIVAL's run (0.95 / tick, about 5.7 GFD u/s) with room for slides and
 ;; a dropped report, plus a fixed slack. A report past that is not refused, it is clamped to the reach and answered with
 ;; SVPOS, so a cheating or hitching client is pulled back to where the server says it can be.
 (defn ms-player-speed [] : F32 8.0)

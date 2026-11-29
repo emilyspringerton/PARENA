@@ -302,6 +302,7 @@
               (do (set! surv-room key)
                   (set! surv-dir 0)
                   (js/call surv-x "sp_zone" (surv-hash key) side (surv-biome-of key))
+                  (surv-mobs-reset!)                     ; the table holds the old zone's mobs until this zone's SVMOBS lands
                   (set! surv-exit-at -1.0)
                   (surv-chat-add! "s5" (str "Zone: " (gfd-word0 "nk_gfd_room_addr")))
                   (js/set! (el "sv-room") "title" key))))))
@@ -333,6 +334,7 @@
         (do (js/call surv-x "sp_pad" 0 surv-lx surv-ly 0.0 0.0 0.0 0.0 0)
             (surv-relay!)
             (surv-zone-sync! t)
+            (surv-mobs-relay! t)
             (surv-capture-sync!)
             (js/call surv-x "sp_frame" t)
             (js/call surv-ctx "putImageData" surv-img 0 0)
@@ -543,3 +545,80 @@
         (on! "sv-here" "click" (callback on-gfd-here))
         (on! "btn-sv-sso" "click" (callback on-sv-sso))
         (on! "btn-sv-connect" "click" (callback on-sv-connect)))))
+
+;; ---- the server's mobs (sv_srvmob.prn is the other half; GoblinFoxDragon apps2/mud/svmobs.go the server) ------------------------------------
+;; Founder 2026-11-29: "the server [is] the one to do it not the client ... when i switch zones i should see the mobs with their nameplates".
+;; Live in a GFD zone, this host reports the hero (`svpos x z`, 4 a second, never echoed), writes each `SVMOBS` snapshot and `SVPOS` correction into
+;; survival.wasm's mob table, copies the server's HP into it, and turns the wasm's attack requests into `attack <id>`. Rules, positions, HP and
+;; deaths are the server's; this file only moves them.
+(def surv-mob-ids (js/obj))   ; table key -> the mob's id, from the last snapshot
+(def surv-pos-at 0.0)
+(def surv-atk-seen 0)
+(def surv-mob-seq 0)
+
+(defn surv-tab [] : I32 (js/call surv-x "sp_svm_tab"))
+
+(defn surv-mobs-reset! [] : Unit
+  (when (not (js/null? surv-mem))
+    (js/call (surv-view) "setInt32" (+ (surv-tab) 8) 0 true)))
+
+(defn surv-on-svmobs! [(text : String)] : Unit
+  (let [rest (js/call text "slice" 7)
+        sp (js/call rest "indexOf" " ")
+        body (if (< sp 0) "" (js/call rest "slice" (+ sp 1)))
+        ents (if (= body "") (js/array) (js/call body "split" ";"))
+        dv (surv-view)
+        t (surv-tab)
+        n (js/call (js/global "Math") "min" (js/get ents "length") 9)]
+    (do (set! surv-mob-ids (js/obj))
+        (dotimes [i n]
+          (let [f (js/call (js/aget ents i) "split" ",")
+                e (+ t (+ 64 (* i 96)))
+                id (js/aget f 0)
+                nm (js/call (js/call (js/call f "slice" 6) "join" " ") "slice" 0 31)
+                key (surv-hash (str "mob:" id))]
+            (do (js/aset! surv-mob-ids (str key) id)
+                (js/call dv "setFloat32" e (js/call-fn (js/global "parseFloat") (js/aget f 1)) true)
+                (js/call dv "setFloat32" (+ e 4) (js/call-fn (js/global "parseFloat") (js/aget f 2)) true)
+                (js/call dv "setInt32" (+ e 8) (js/call-fn (js/global "parseInt") (js/aget f 3) 10) true)
+                (js/call dv "setInt32" (+ e 12) (js/call-fn (js/global "parseInt") (js/aget f 4) 10) true)
+                (js/call dv "setInt32" (+ e 16) (js/call-fn (js/global "parseInt") (js/aget f 5) 10) true)
+                (js/call dv "setInt32" (+ e 20) key true)
+                (dotimes [k 32]
+                  (js/call dv "setUint8" (+ e (+ 32 k)) (if (< k (js/get nm "length")) (bit-and (js/call nm "charCodeAt" k) 127) 0))))))
+        (js/call dv "setInt32" (+ t 4) n true)
+        (js/call dv "setInt32" (+ t 8) 1 true)
+        (set! surv-mob-seq (+ surv-mob-seq 1))
+        (js/call dv "setInt32" t surv-mob-seq true))))
+
+(defn surv-on-svpos! [(text : String)] : Unit
+  (let [p (js/call text "split" " ")
+        dv (surv-view)
+        t (surv-tab)]
+    (do (js/call dv "setFloat32" (+ t 44) (js/call-fn (js/global "parseFloat") (js/aget p 1)) true)
+        (js/call dv "setFloat32" (+ t 48) (js/call-fn (js/global "parseFloat") (js/aget p 2)) true)
+        (js/call dv "setInt32" (+ t 40) (+ (js/call dv "getInt32" (+ t 40) true) 1) true))))
+
+(defn surv-on-wire! [(text : String)] : Unit
+  (when (and (not (js/null? surv-mem)) (= surv-state 2))
+    (if (= (js/call text "startsWith" "SVMOBS ") true) (surv-on-svmobs! text) (surv-on-svpos! text))))
+
+(defn surv-mobs-relay! [(t : F64)] : Unit
+  (when (surv-gfd-live?)
+    (let [dv (surv-view)
+          tab (surv-tab)
+          gx (js/get gfd "x")]
+      (do ;; the server's HP is the hero's health
+          (js/call dv "setInt32" (+ tab 12) (js/call gx "nk_gfd_vital" 1) true)
+          (js/call dv "setInt32" (+ tab 16) (js/call gx "nk_gfd_vital" 2) true)
+          ;; where the hero is, 4 times a second, in a GFD zone only (the city is not a GFD room)
+          (when (and (> (- t surv-pos-at) 250.0) (= (js/call surv-x "sv_meadow_p") 1))
+            (do (set! surv-pos-at t)
+                (gfd-send-text! (str "svpos " (js/call (js/call surv-x "sp_hero_x") "toFixed" 1) " "
+                                     (js/call (js/call surv-x "sp_hero_z") "toFixed" 1)))))
+          ;; a puppet was hit or clicked: the MUD fights that mob
+          (let [aseq (js/call dv "getInt32" (+ tab 32) true)]
+            (when (!= aseq surv-atk-seen)
+              (do (set! surv-atk-seen aseq)
+                  (let [id (js/aget surv-mob-ids (str (js/call dv "getInt32" (+ tab 36) true)))]
+                    (when (= (js/typeof id) "string") (gfd-command! (str "attack " id)))))))))))

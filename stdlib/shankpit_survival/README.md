@@ -20,6 +20,15 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   `stdlib/worldmap/wm_rules.prn`, which the GFD server compiles to Go (commit time, 1.5 interrupt slack, 250 ms guard, and the travel-from-combat gate:
   +742 ms and a d20 where <= 4 fizzles). Cost is wood, charged at commit. Offline: no GFD round trip (the module imports nothing).
 
+- **server mobs** (2026-11-29, `sv_srvmob.prn`, founder: *"the server [is] the one to do it not the client ... when i switch zones i should see
+  the mobs with their nameplates"*): with a live GoblinFoxDragon connection, in a GFD zone, the client stops spawning waves and every zombie
+  becomes a puppet of one real GFD mob (`apps2/mud/svmobs.go`): where it stands, its name and HP on the nameplate, when it dies. Every kind is
+  drawn as the green zombie (no models yet). Puppets never claw and a client hit never kills one: hitting or clicking one sends `attack <id>`
+  and the MUD fights it; the hero's health is the server's HP (0 = the run is over). The host reports the hero 4 times a second (`svpos`),
+  the server clamps impossible moves (`SVPOS`). Shared arithmetic: `stdlib/worldmap/wm_mobsync.prn` (1 GFD unit = 10 SURVIVAL units), which
+  the GFD server compiles to Go with BURROW. Offline the meadow keeps the client's own waves. `tests/shankpit_survival_srvmob_test.mjs` (19
+  checks) plays the host's side of the table.
+
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
 
 ```bash
@@ -39,4 +48,6 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   (a capped wave waits, it is never skipped); the missile launcher (weapon 6) comes out of chests as the sniper; no flashlight; katana
   slashes do not hit chests (knife and guns do); no day/night.
 - No sound in the SHANKPHONE yet. The engine fills its sound ring, but nothing plays it.
+- Server mobs: positions arrive at 1 Hz (the MUD's tick) and puppets glide between them; the hero's position is client-reported
+  (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; a MUD `attack` puts the hero at melee range.
 - Not played by a person on a device yet. The headless test and headless Chromium drive it.

@@ -18,3 +18,4 @@ echo "== bot soak";                        node tests/shankpit460_bot_soak.mjs "
 # SURVIVAL (the SHANKPHONE's survival button): the same engine with the CITY level and the survival mods (stdlib/shankpit_survival/)
 scripts/build_shankpit_survival_wasm.sh "$W/survival.wasm" | grep -E "^built|FAIL"
 echo "== survival";                        node tests/shankpit_survival_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival server mobs";           node tests/shankpit_survival_srvmob_test.mjs "$W/survival.wasm" | tail -1
