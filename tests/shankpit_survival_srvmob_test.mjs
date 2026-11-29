@@ -72,11 +72,26 @@ ok(pi(0, 'health') === 50, `the hero's health is the server's HP: 45/90 -> ${pi(
 
 // a client hit never kills a puppet; it asks the server to attack that mob
 const a0 = dv().getInt32(T + 32, true);
+ok(a0 === 0, `standing among puppets for 5 s without hitting anything posts no attack request (${a0} posted)`);
 x.sp_t_poke && 0;
+setI(w, 'last-damager', 0);                                // the hero (slot 0) landed it
 dv().setInt32(x.sp_player_addr(w) + fields.shield * 4, 5, true); // what a knife / bullet does to its shield
 frame(2);
 ok(dv().getInt32(T + 32, true) === a0 + 1 && dv().getInt32(T + 36, true) === 11, 'hitting the worm posts an attack request for its key');
 ok(pi(w, 'state') === 0 && pi(w, 'health') === 80, 'and the client hit does not hurt it: HP is the server\'s');
+
+// no chaining: only the hero's own hit on the mob it is fighting asks the server for a new fight
+const G = (k) => 135168 + k * 4;
+frame(40);                                                  // past the 0.5 s same-key guard
+let a1 = dv().getInt32(T + 32, true);
+setI(gb, 'last-damager', w); setI(gb, 'shield', 5); frame(2);
+ok(dv().getInt32(T + 32, true) === a1, 'a puppet knocking into another puppet posts no attack');
+dv().setInt32(G(662), w + 1, true);                         // the hero is fighting the worm (a tapped target)
+setI(gb, 'last-damager', 0); setI(gb, 'shield', 5); frame(2);
+ok(dv().getInt32(T + 32, true) === a1, 'a stray hero hit on another mob while fighting the worm does not switch the server\'s target');
+setI(w, 'last-damager', 0); setI(w, 'shield', 5); frame(2);
+ok(dv().getInt32(T + 32, true) === a1 + 1 && dv().getInt32(T + 36, true) === 11, 'a hero hit on the worm itself still asks for the worm');
+dv().setInt32(G(662), 0, true);
 
 // the server moved the hero (SVPOS)
 dv().setFloat32(T + 44, -50, true); dv().setFloat32(T + 48, 30, true); dv().setInt32(T + 40, 1, true);

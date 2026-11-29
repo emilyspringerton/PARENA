@@ -145,8 +145,15 @@
               (if (> (+ (* dx dx) (* dz dz)) 1.0)
                   (set-p-yaw! p (yaw-to dx dz))
                   (set-p-yaw! p (yaw-to (- (p-x 0) (p-x p)) (- (p-z 0) (p-z p)))))
+              ;; a hit asks the MUD to fight this mob only when the HERO landed it and it is the mob the hero is fighting
+              ;; (or the hero is fighting none). Founder 2026-11-29: "its just like chaining mobs without me doing anything i
+              ;; run around and it says i killeed field mouse": every shield drop used to post an attack, so a stray bullet or
+              ;; swing into the pack (or one puppet's body clipping another) switched the server's target, and the server
+              ;; walked the hero to each new one in turn.
               (when (< (p-shield p) (svm-shield))
-                (svm-attack! (svm-key p))
+                (when (and (= (p-last-damager p) 0)
+                           (or (= (gi (g-svc-atk)) 0) (= (gi (g-svc-atk)) (+ p 1))))
+                  (svm-attack! (svm-key p)))
                 (set-p-shield! p (svm-shield))))))
         (recur (+ p 1))))))
 
