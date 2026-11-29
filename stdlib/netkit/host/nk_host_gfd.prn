@@ -15,6 +15,9 @@
 (def gfd null)          ; {x, u8, kind: "tcp"|"ws", id, ws, guest-name}
 (def gfd-ready false)    ; the wired-up controls exist
 (def gfd-lines 0)
+(def gfd-hist (js/array))  ; the lines typed on the command line, oldest first (at most 50), like a terminal's history
+(def gfd-hist-i 0)         ; where Up/Down is in it; = its length when on the line being typed
+(def gfd-hist-draft "")    ; that line, kept while Up/Down walk the history
 
 (defn gfd-state [] : I32
   (cond (js/null? gfd) 0
@@ -185,10 +188,39 @@
         (do (js/call x "nk_gfd_select" (if (= (js/call x "nk_gfd_selected") i) -1 i))
             (gfd-paint!))))))
 
+;; ---- the command line's history: Up fills in the last line typed (Up, Enter repeats "sell copper ore"), Down walks back to the newest ---------
+(defn gfd-hist-add! [(t : String)] : Unit
+  (do (when (and (> (js/get t "length") 0)
+                 (or (= (js/get gfd-hist "length") 0) (not (= (js/aget gfd-hist (- (js/get gfd-hist "length") 1)) t))))
+        (do (js/call gfd-hist "push" t)
+            (when (> (js/get gfd-hist "length") 50) (js/call gfd-hist "shift"))))
+      (set! gfd-hist-i (js/get gfd-hist "length"))
+      (set! gfd-hist-draft "")))
+
+(defn gfd-hist-step! [(dir : I32)] : Unit
+  (let [n (js/get gfd-hist "length")
+        box (el "gfd-input")]
+    (when (> n 0)
+      (let [i (math/max 0 (math/min n (+ gfd-hist-i dir)))]
+        (when (not (= i gfd-hist-i))
+          (do (when (= gfd-hist-i n) (set! gfd-hist-draft (str (val "gfd-input"))))
+              (set! gfd-hist-i i)
+              (set-val! "gfd-input" (if (= i n) gfd-hist-draft (js/aget gfd-hist i)))
+              (let [m (js/get (js/get box "value") "length")]
+                (js/call box "setSelectionRange" m m))))))))
+
+;; Up / Down in the command line itself
+(defn gfd-on-input-key [(e : Any)] : Unit
+  (let [k (js/get e "key")]
+    (cond
+      (= k "ArrowUp") (do (js/call e "preventDefault") (gfd-hist-step! -1))
+      (= k "ArrowDown") (do (js/call e "preventDefault") (gfd-hist-step! 1))
+      :else unit)))
+
 (defn on-gfd-send [(e : Any)] : Unit
   (do (js/call e "preventDefault")
-      (let [t (val "gfd-input")]
-        (do (gfd-command! (str t)) (set-val! "gfd-input" "")))))
+      (let [t (str (val "gfd-input"))]
+        (do (gfd-hist-add! t) (gfd-command! t) (set-val! "gfd-input" "")))))
 
 ;; ---- connecting ---------------------------------------------------------------------------------------------------------------------------------
 (defn gfd-new-session! [(kind : String) (name : String)] : Any
@@ -275,7 +307,7 @@
 (defn on-gfd-leave [(e : Any)] : Unit (gfd-ended! "You left the world."))
 
 ;; a hardware keyboard on the GFD screen types into the command line: the first printable key focuses the input and lands in it,
-;; the caret at the end ("cast stone" -> c, a, s, t ... all in the box); Enter alone just focuses it. Ignored while any field already has focus.
+;; the caret at the end ("cast stone" -> c, a, s, t ... all in the box); Enter alone just focuses it, Up focuses it with the last line. Ignored while any field already has focus.
 (defn gfd-typing-ok? [] : Bool
   (and (not (js/get (el "view-gfd") "hidden"))
        (and (not (js/get (el "gfd-play") "hidden"))
@@ -287,6 +319,7 @@
             box (el "gfd-input")]
         (cond
           (= k "Enter") (do (js/call e "preventDefault") (js/call box "focus"))
+          (= k "ArrowUp") (do (js/call e "preventDefault") (js/call box "focus") (gfd-hist-step! -1))
           (= (js/get k "length") 1)
             (do (js/call e "preventDefault")
                 (js/call box "focus")
@@ -303,6 +336,7 @@
             (on! "gfd-compass" "click" (callback on-gfd-button))
             (on! "gfd-here" "click" (callback on-gfd-here))
             (on! "gfd-form" "submit" (callback on-gfd-send))
+            (on! "gfd-input" "keydown" (callback gfd-on-input-key))
             (on! "btn-gfd-guest" "click" (callback on-gfd-guest))
             (on! "btn-gfd-sso" "click" (callback on-gfd-sso))
             (on! "btn-gfd-resume" "click" (callback on-gfd-resume))
