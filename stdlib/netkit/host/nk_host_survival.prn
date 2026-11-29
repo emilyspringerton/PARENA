@@ -210,9 +210,11 @@
       (let [t (str (val "sv-chat-input"))]
         (when (> (js/get t "length") 0)
           (do (set-val! "sv-chat-input" "")
+              (if (svu-chat! t)
+                  unit
               (if (surv-gfd-live?)
                   (do (surv-note-dir! (surv-dir-of t)) (gfd-command! t))
-                  (surv-chat-add! "s8" "Not connected to GoblinFoxDragon. Open the GFD tab, sign in or play as a guest, and tap Play; this log then reaches the whole MUD.")))))))
+                  (surv-chat-add! "s8" "Not connected to GoblinFoxDragon. Open the GFD tab, sign in or play as a guest, and tap Play; this log then reaches the whole MUD."))))))))
 
 (defn on-sv-chat-toggle [(e : Any)] : Unit
   (let [box (el "sv-chat")
@@ -228,7 +230,8 @@
 ;; free cursor (click to move), exactly as before.
 (defn surv-want-capture? [] : Bool
   (and surv-run (and (= surv-state 2) (and surv-mouse-seen (and (not surv-cap-off)
-       (and (= (js/call surv-x "sp_phase") 1) (and (= (js/call surv-x "sp_third_person") 0) (not (arc-typing?)))))))))
+       (and (= (js/call surv-x "sp_phase") 1) (and (= (js/call surv-x "sp_third_person") 0)
+       (and (= (js/call surv-x "sp_menu_open") 0) (not (arc-typing?))))))))))   ; the game's menu frees the cursor (FFXI)
 (defn surv-capture-sync! [] : Unit
   (when (have-native?)
     (let [want (surv-want-capture?)]
@@ -502,7 +505,8 @@
           (do (set! surv-look-id -1)
               ;; a press that barely moved, in third person, is a click: left = click to move / attack, right = the RTS order (attack a
               ;; mob, move on the ground); a drag with either button orbits
-              (when (and surv-down-tp (= (js/get e "type") "pointerup"))
+              ;; (with the game's menu up, any tap is a click: its rows and the bars are in the picture)
+              (when (and (or surv-down-tp (= (js/call surv-x "sp_menu_open") 1)) (= (js/get e "type") "pointerup"))
                 (when (< (+ (surv-abs (- (js/get e "clientX") surv-down-x)) (surv-abs (- (js/get e "clientY") surv-down-y))) 8.0)
                   (if (= (js/get e "button") 2)
                       (js/call surv-x "sp_rclick" (surv-fb-x e) (surv-fb-y e))
@@ -609,7 +613,8 @@
         dv (surv-view)
         t (surv-tab)
         id (js/aget p 1)]
-    (do (js/call dv "setInt32" (+ t 964) (if (= id "-") 0 (surv-hash (str "mob:" id))) true)
+    (do (set! svu-srv-tgt (if (= id "-") 0 (surv-hash (str "mob:" id))))
+        (js/call dv "setInt32" (+ t 964) svu-srv-tgt true)
         (js/call dv "setFloat32" (+ t 968) (js/call-fn (js/global "parseFloat") (js/aget p 2)) true)
         (js/call dv "setInt32" (+ t 972) (js/call-fn (js/global "parseInt") (js/aget p 3) 10) true)
         (js/call dv "setInt32" (+ t 960) (+ (js/call dv "getInt32" (+ t 960) true) 1) true))))
@@ -625,7 +630,7 @@
         (js/call dv "setInt32" (+ t 976) (+ (js/call dv "getInt32" (+ t 976) true) 1) true))))
 
 (defn surv-on-wire! [(text : String)] : Unit
-  (when (and (not (js/null? surv-mem)) (= surv-state 2))
+  (when (and (and (not (js/null? surv-mem)) (= surv-state 2)) (not (svu-on-wire! text)))   ; the menu / bars / frames' lines first
     (if (= (js/call text "startsWith" "SVMOBS ") true)
         (surv-on-svmobs! text)
         (if (= (js/call text "startsWith" "SVTGT ") true)
@@ -645,6 +650,8 @@
             (do (set! surv-pos-at t)
                 (gfd-send-text! (str "svpos " (js/call (js/call surv-x "sp_hero_x") "toFixed" 1) " "
                                      (js/call (js/call surv-x "sp_hero_z") "toFixed" 1)))))
+          ;; the menu, the bars and the macros (nk_host_svui.prn)
+          (svu-relay! t)
           ;; a puppet was hit or clicked: the MUD fights that mob
           (let [aseq (js/call dv "getInt32" (+ tab 32) true)]
             (when (!= aseq surv-atk-seen)

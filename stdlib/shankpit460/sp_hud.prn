@@ -91,8 +91,8 @@
               (dotimes [i 5] (fill-rect (+ 480 (* i 10)) 340 8 3 (if (< i (p-storm-charges me)) (rgb 170 240 255) (rgb 60 62 76))))
               (bar 480 340 142 3 (if (> (p-ability-cooldown me) 0) (- 1.0 (/ (f32 (p-ability-cooldown me)) 480.0)) 1.0)
                    (if (> (p-ability-cooldown me) 0) (ink-faint) (rgb 110 214 230))))))
-    ;; the six slots
-    (dotimes [i 6]
+    ;; the six slots (unless the mode draws its own action bars)
+    (dotimes [i (if (mod-weapon-strip?) 6 0)]
       (let [x (+ 266 (* i 18))
             on (= i (gi (want-weapon)))]
         (fill-rect-a x 342 14 10 (if on (ink) (slate)) (if on 210 110))

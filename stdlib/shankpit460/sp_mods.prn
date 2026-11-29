@@ -25,6 +25,7 @@
 ;;   mod-click! (x y)       sp-click (a mouse click)        a click on the picture at framebuffer pixel (x, y): click-to-move
 ;;   mod-rclick! (x y)      sp-rclick (a right click)       the same for the right button: SURVIVAL's attack / move order
 ;;   mod-unarmed? -> Bool   draw-player!, draw-viewmodel!   true = player p's knife is drawn as bare fists
+;;   mod-weapon-strip? -> Bool  draw-ammo!                  false = the mode draws its own action bars instead of the six-slot strip
 ;;   mod-camera! -> Bool    game-camera!                    true = the mode placed the camera (third person)
 ;;   mod-third-person? -> Bool  draw-players!, render-play! true = the hero's own body is drawn and the view model hidden
 ;;   mod-cmd-yaw! / -pitch! -> F32  apply-local-cmd!        the yaw / pitch the hero's command carries (default: the camera's)
@@ -54,6 +55,7 @@
 (defn mod-click! [(x : I32) (y : I32)] : Unit unit)
 (defn mod-rclick! [(x : I32) (y : I32)] : Unit unit)
 (defn mod-unarmed? [(p : I32)] : Bool false)
+(defn mod-weapon-strip? [] : Bool true)
 (defn mod-camera! [(alpha : F32)] : Bool false)
 (defn mod-third-person? [] : Bool false)
 (defn mod-cmd-yaw! [] : F32 (gf (g-cam-yaw)))

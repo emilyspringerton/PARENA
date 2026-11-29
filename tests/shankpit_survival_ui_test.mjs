@@ -1,0 +1,138 @@
+// tests/shankpit_survival_ui_test.mjs -- SURVIVAL's MMO interface (stdlib/shankpit_survival/sv_ui.prn): the in-game FFXI-style menu, the
+// action bars, the unit frames and the engage arc, all drawn by the wasm. Plays the page host's side of the table by hand, the way
+// nk_host_svui.prn writes it from SVKIT / SVBAG / SVSHEET / SVSTAT.
+//   node tests/shankpit_survival_ui_test.mjs <survival.wasm>
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
+let pass = 0, fail = 0;
+const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS: ' : 'FAIL: ') + m); };
+const fields = {};
+for (const m of fs.readFileSync(path.join(here, '../stdlib/shankpit460/sp_fields.prn'), 'utf8').matchAll(/\(defn k-([a-z0-9-]+) \[\] : I32 (\d+)\)/g)) fields[m[1]] = +m[2];
+
+const { instance } = await WebAssembly.instantiate(fs.readFileSync(process.argv[2]), {});
+const x = instance.exports; x.sp_init();
+let now = 1000;
+const dv = () => new DataView(x.memory.buffer);
+const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };
+const pf = (p, k) => dv().getFloat32(x.sp_player_addr(p) + fields[k] * 4, true);
+const pi = (p, k) => dv().getInt32(x.sp_player_addr(p) + fields[k] * 4, true);
+const SV = 524288, MB = SV + 12288, T = x.sp_svm_tab(), U = x.sp_svu_tab();
+const G = (k) => dv().getInt32(135168 + k * 4, true);
+const tap = (code, mods = []) => { for (const m of mods) x.sp_key(m, 1); x.sp_key(code, 1); frame(1); x.sp_key(code, 0); for (const m of mods) x.sp_key(m, 0); frame(1); };
+const cstr = (a, s, cap) => { const d = dv(); for (let k = 0; k < cap; k++) d.setUint8(a + k, k < s.length ? s.charCodeAt(k) : 0); };
+const ui = (off, v) => dv().setInt32(U + off, v, true);
+const uget = (off) => dv().getInt32(U + off, true);
+const bump = (off) => ui(off, uget(off) + 1);
+let seen = 0;
+const reqs = () => { const out = []; const h = uget(108); for (; seen < h; seen++) { const e = U + 128 + (seen & 7) * 16; out.push([0, 4, 8, 12].map((o) => dv().getInt32(e + o, true))); } return out; };
+
+// a GFD zone with the server's mobs (sv_srvmob.prn's table), one worm
+x.sp_zone(111, 0, 1);
+dv().setInt32(MB + 64, 1, true);
+frame(3); x.sp_pointer(320, 204); x.sp_button(0, 1); x.sp_button(0, 0); x.sp_lock(1);
+frame(160);                                               // past the start countdown (130 ticks)
+const snap = () => {
+  const d = dv(), e = T + 64;
+  d.setFloat32(e, 30, true); d.setFloat32(e + 4, 0, true); d.setInt32(e + 8, 40, true); d.setInt32(e + 12, 50, true); d.setInt32(e + 20, 11, true);
+  cstr(e + 32, 'worm', 32); d.setInt32(T + 4, 1, true); d.setInt32(T + 8, 1, true); d.setInt32(T, d.getInt32(T, true) + 1, true);
+};
+snap(); frame(3);
+ok(G(700) === 0 && x.sp_menu_open() === 0, 'no frame from the server yet: no interface, no menu');
+tap(77); ok(x.sp_menu_open() === 0, 'M does nothing before the server\'s first SVSTAT');
+
+// the host's half: SVSTAT, SVKIT (2 abilities, 2 spells), SVBAG, SVSHEET, the macros
+const stat = (hp, hpmax, mp, mpmax, tp, combat) => {
+  [hp, hpmax, mp, mpmax, tp, combat, 12].forEach((v, i) => ui(28 + i * 4, v));
+  cstr(U + 56, 'WAR', 8); cstr(U + 64, '-', 8); cstr(U + 72, 'Hero', 24); bump(24);
+};
+const kit = [[0, 'Fire', 30, 1, 1, 0, 0], [1, 'Provoke', 0, 1, 1, 0, 0], [0, 'Sleep', 40, 20, 0, 0, 0], [1, 'Berserk', 0, 5, 1, 2, 2]];
+kit.forEach(([k, n, mp, lvl, ready, tgt, rc], i) => {
+  const e = U + 1024 + i * 64; [k, mp, lvl, ready, tgt, rc].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); cstr(e + 24, n, 40);
+});
+ui(4, kit.length); bump(0);
+[['Hi-Potion', 3, 1], ['Copper Ore', 2, 0]].forEach(([n, q, u], i) => { const e = U + 8192 + i * 48; ui(8192 + i * 48, q); ui(8192 + i * 48 + 4, u); cstr(e + 8, n, 40); });
+ui(12, 2); bump(8);
+['Hero  WAR Lv12', 'HP 80/100   MP 5/10   TP 0'].forEach((l, i) => cstr(U + 12800 + i * 64, l, 64)); ui(20, 2); bump(16);
+['Attack', 'Stop', 'WeaponSk'].forEach((n, i) => cstr(U + 14336 + i * 32, n, 24)); ui(100, 3); bump(96);
+stat(80, 100, 35, 50, 120, 0);
+frame(2);
+ok(x.svu_live_p() !== 0, 'SVSTAT in a GFD zone: the interface is live');
+
+// the menu: M opens it (and asks the server for fresh lists), Down/Enter go into Magic, Enter casts the row
+reqs();
+tap(77);
+ok(x.sp_menu_open() === 1, 'M opens the in-game menu');
+let r = reqs();
+ok(r.length === 1 && r[0][0] === 5, `opening it asks for svkit (${JSON.stringify(r)})`);
+const hx = pf(0, 'x'), hz = pf(0, 'z');
+x.sp_key(87, 1); frame(30); x.sp_key(87, 0); frame(2);
+ok(Math.hypot(pf(0, 'x') - hx, pf(0, 'z') - hz) < 0.5, 'W with the menu up moves the cursor, not the hero');
+ok(G(702) === 4, `and the cursor wrapped up to Macros (row ${G(702)})`);
+tap(40); tap(40); ok(G(702) === 1, 'Down twice: Magic');
+tap(13); ok(G(701) === 2, 'Enter: the MAGIC list');
+tap(40); ok(G(702) === 1, 'Down: Sleep');
+reqs(); tap(13); r = reqs();
+ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 2, `Enter on Sleep asks the host to use kit entry 2 (${JSON.stringify(r)})`);
+tap(8); ok(G(701) === 0 && G(702) === 1, 'Backspace: back to the main menu, on Magic');
+tap(40); tap(13); ok(G(701) === 3, 'Abilities');
+tap(66); ok(G(704) === 1, 'B: bind mode, waiting for a bar key');
+reqs(); tap(51, [16]); r = reqs();   // Shift+3
+ok(r.length === 1 && r[0][0] === 7 && r[0][1] === 2 * 65536 + 1 && r[0][3] === 2 * 16 + 3,
+   `Shift+3 binds Provoke (kit 1) to bar 2 slot 3 (${JSON.stringify(r)})`);
+ok(G(704) === 0 && pi(0, 'weapon') !== 2, 'and binding did not switch the weapon');
+tap(8); tap(8); ok(x.sp_menu_open() === 0, 'Backspace twice closes it');
+
+// the bars: 1-0 the arsenal, Shift = the job (abilities first), Ctrl = the macros, Alt = usable items
+x.sp_key(50, 1); frame(2); x.sp_key(50, 0); frame(4);
+ok(pi(0, 'weapon') === 1, `2 picks the magnum, as before (${pi(0, 'weapon')})`);
+reqs(); tap(49, [16]); r = reqs();
+ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 1, `Shift+1 = the first ability, Provoke (${JSON.stringify(r)})`);
+ok(pi(0, 'weapon') === 1, 'and does not switch to the knife');
+tap(51, [16]); r = reqs();
+ok(r[0][0] === 1 && r[0][1] === 0, `Shift+3 = abilities, then spells: Fire (Sleep is Lv20, not reached) (${JSON.stringify(r)})`);
+tap(50, [17]); r = reqs();
+ok(r.length === 1 && r[0][0] === 4 && r[0][1] === 1, `Ctrl+2 runs macro 2 (${JSON.stringify(r)})`);
+tap(49, [18]); r = reqs();
+ok(r.length === 1 && r[0][0] === 3 && r[0][1] === 0, `Alt+1 uses the first usable item, the Hi-Potion (${JSON.stringify(r)})`);
+// a bind beats the default: the host wrote bar 1 slot 4 = the Hi-Potion
+ui(16384 + 4 * 3, 3 * 65536 + 0); bump(104);
+tap(52); r = reqs();
+ok(r.length === 1 && r[0][0] === 3 && pi(0, 'weapon') === 1, `a bind on 4 uses the Hi-Potion instead of the AR (${JSON.stringify(r)})`);
+
+// recasts: Berserk came with 2 s; it counts down here
+bump(0); frame(2);
+ok(G(707) === uget(0), 'the kit\'s recasts were (re)loaded');
+const cd0 = dv().getInt32(U + 7168 + 3 * 4, true);
+frame(60);
+const cd1 = dv().getInt32(U + 7168 + 3 * 4, true);
+ok(cd0 > 0 && cd1 < cd0 && cd1 > 0, `Berserk's recast counts down (${cd0} -> ${cd1} ticks)`);
+frame(80);
+ok(x.svu_kit_ready_p(3) !== 0, 'and is ready after 2 s');
+ok(x.svu_kit_ready_p(2) === 0, 'Sleep (Lv20 at Lv12, 40 MP at 35) is not');
+
+// the frames and the engage arc
+stat(80, 100, 35, 50, 120, 1); frame(2);
+ok(uget(48) === 1, 'SVSTAT combat 1: the player frame shows COMBAT');
+const fb = () => new Uint8Array(x.memory.buffer, 1048576, 640 * 360 * 4);
+const whites = () => { const b = fb(); let n = 0; for (let i = 0; i < b.length; i += 4) if (b[i] >= 250 && b[i + 1] >= 250 && b[i + 2] >= 250) n++; return n; };
+for (let i = 0; i < 12; i++) { x.sp_zoom(-1); frame(2); }
+frame(60);
+const before = whites();
+// SVTGT: the worm is the server's target -> the arc
+const d = dv(); d.setInt32(T + 964, 11, true); d.setFloat32(T + 968, 30, true); d.setInt32(T + 972, 1, true); d.setInt32(T + 960, d.getInt32(T + 960, true) + 1, true);
+frame(3);
+const during = whites();
+ok(during > before + 20, `engaging draws the curved white engage line (${before} -> ${during} white pixels)`);
+d.setInt32(T + 964, 0, true); d.setInt32(T + 960, d.getInt32(T + 960, true) + 1, true); frame(3);
+ok(whites() < during - 20, 'and it goes when the fight does');
+
+// a click on a bar slot (third person) is its key
+reqs(); x.sp_click(206 + 5, 312 + 5); frame(2); r = reqs();
+ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 1, `clicking bar 2 slot 1 = Provoke (${JSON.stringify(r)})`);
+x.sp_click(180, 340); frame(2);
+ok(x.sp_menu_open() === 1, 'the in-game MENU button opens the menu');
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

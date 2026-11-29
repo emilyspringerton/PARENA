@@ -1,0 +1,496 @@
+;; stdlib/shankpit_survival/sv_ui.prn -- SURVIVAL's MMO interface in a GFD zone: the FFXI-style main menu, the action bars, the unit
+;; frames with the in-combat indicator, and the engage arc.
+;;
+;; Founder 2026-11-29: "we need ffxi style menu like it should show inventory, status, magic, job abilities and you can navigate the menu
+;; to cast your magic it should show the spells and abilities that you can cast etc ... we need in combat indicator and ... unit frames and
+;; action bars look in PARENA we have a ton of mods and stuff for stuff like this ... bring it all in and be sure to surface it in the menus
+;; its ok if some things are macro only but write some default macros for those things this should be configurable but also batteries
+;; included / we also need the arch to show a combat like in some ffxi mods it shows this line that is like a curved white line to show that
+;; the player is initiating combat onto that target".
+;;
+;; The server says what there is (GoblinFoxDragon apps2/mud/svkit.go: SVKIT spells and abilities, SVBAG the bag, SVSHEET the status page,
+;; SVSTAT the frame every tick); the page host writes it into the table below and runs what the hero asks for (`cast`, `ja`, `use`, a
+;; macro's lines). This file draws it and decides what a key, a click or a bar slot means. Every rule (MP, recasts, levels, targets) stays
+;; the server's: an entry the server says is not ready draws dim but is still sent if you insist, and the server answers why not.
+;;
+;;   M (or the MENU button by the bars, or pad Y)   open / close the menu. Up/Down or W/S move, Enter / D / Right choose, Backspace / A / Left
+;;                                             back, B (in a list) binds the chosen row to a bar key: press it (1-0, Shift/Ctrl/Alt + 1-0)
+;;   1-0                                       bar 1, the arsenal (stdlib/actionbar/action_bar_rules.prn's default: slots 1-6 = the six
+;;                                             weapons). Shift + 1-0 = bar 2 (the job: the hero's abilities, then spells), Ctrl + 1-0 = bar 3
+;;                                             (the macros), Alt + 1-0 = bar 4 (usable items). A bind (menu B, saved by the page) beats the
+;;                                             default, exactly ab-resolve's precedence.
+;;   click a bar slot / a menu row             the same as its key (third person; a tap on a phone)
+;;
+;; Macros are the host's (nk_host_survival.prn): a default set for every job plus the shared ones, editable in the chat with
+;; `/macro <n> <name> = <line>; <line>` (`/macro <n>` restores the default). Lines are MUD commands; `<t>` is the target, `/wait <s>` waits.
+;;
+;; The table (sv-base + 32768), host-written unless marked:
+;;   +0 kit seq  +4 kit n  +8 bag seq  +12 bag n  +16 sheet seq  +20 sheet n  +24 stat seq  +28 hp  +32 hpmax  +36 mp  +40 mpmax  +44 tp
+;;   +48 combat  +52 level  +56 job (C string, 8)  +64 sub (8)  +72 name (24)
+;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)
+;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
+;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot
+;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
+;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
+;;   +8192 + 48 i (i < 96): bag: 0 qty  4 usable  8 name (40)
+;;   +12800 + 64 i (i < 16): the status page's lines
+;;   +14336 + 32 i (i < 20): macro names
+;;   +16384 + 4 k (k = (bank-1)*10 + slot-1 < 40): the player's binds, packed (ab-pack; 0 = none)
+;;   +16640: scratch text
+;; State words: G 700..719.
+
+(defn svu-tab [] : I32 (+ (sv-base) 32768))
+(defn sp-svu-tab [] : I32 (svu-tab))   ; for the page host
+(defn svu-kit [(i : I32)] : I32 (+ (svu-tab) (+ 1024 (* i 64))))
+(defn svu-cd [(i : I32)] : I32 (+ (svu-tab) (+ 7168 (* i 4))))
+(defn svu-bag [(i : I32)] : I32 (+ (svu-tab) (+ 8192 (* i 48))))
+(defn svu-sheet [(i : I32)] : I32 (+ (svu-tab) (+ 12800 (* i 64))))
+(defn svu-macro [(i : I32)] : I32 (+ (svu-tab) (+ 14336 (* i 32))))
+(defn svu-bind [(bank : I32) (slot : I32)] : I32 (load32 (+ (svu-tab) (+ 16384 (* 4 (+ (* (- bank 1) 10) (- slot 1)))))))
+(defn svu-scratch [] : I32 (+ (svu-tab) 16640))
+(defn svu-w [(k : I32)] : I32 (load32 (+ (svu-tab) k)))
+
+(defn svu-kit-n [] : I32 (clamp-i (svu-w 4) 0 96))
+(defn svu-bag-n [] : I32 (clamp-i (svu-w 12) 0 96))
+(defn svu-sheet-n [] : I32 (clamp-i (svu-w 20) 0 16))
+(defn svu-macro-n [] : I32 (clamp-i (svu-w 100) 0 20))
+(defn svu-live? [] : Bool (and (svm-on?) (> (svu-w 24) 0)))   ; a GFD zone with the server's frame in
+
+(defn g-svu-open [] : I32 700)     ; 1 = the menu is up
+(defn g-svu-screen [] : I32 701)   ; 0 main  1 status  2 magic  3 abilities  4 items  5 macros
+(defn g-svu-sel [] : I32 702)
+(defn g-svu-top [] : I32 703)      ; the first row shown (scrolling)
+(defn g-svu-bind [] : I32 704)     ; 1 = waiting for a bar key to bind
+(defn g-svu-bindp [] : I32 705)    ; the packed action being bound
+(defn g-svu-want [] : I32 706)     ; want-weapon as it was last tick (a modified digit must not switch weapons)
+(defn g-svu-kseq [] : I32 707)     ; kit seq whose recasts were loaded into the countdowns
+(defn g-svu-flash [] : I32 708)    ; bank*16+slot of the slot just used
+(defn g-svu-flash-t [] : I32 709)
+(defn g-svu-eng-t [] : I32 710)    ; ticks since the hero engaged its target (the arc flares on the first)
+(defn g-svu-eng-k [] : I32 711)    ; the target key the arc was last drawn to
+(defn g-svu-note-t [] : I32 712)
+(defn g-svu-note [] : I32 713)     ; 1 bound  2 nothing on that key  3 no target
+(defn g-svu-msel [] : I32 714)     ; the main menu row to come back to
+
+(defn svu-rows [] : I32 16)        ; rows a list shows
+
+;; ---- requests to the host ---------------------------------------------------------------------------------------------------------------
+(defn svu-target-key [] : I32
+  (if (!= (gi (g-svm-tgt)) 0)
+      (gi (g-svm-tgt))
+      (let [z (- (gi (g-svc-atk)) 1)] (if (svm-puppet? z) (svm-key z) 0))))
+
+(defn svu-req! [(kind : I32) (arg : I32) (extra : I32)] : Unit
+  (let [t (svu-tab)
+        h (load32 (+ t 108))
+        e (+ t (+ 128 (* (bit-and h 7) 16)))]
+    (do (store32! e kind) (store32! (+ e 4) arg) (store32! (+ e 8) (svu-target-key)) (store32! (+ e 12) extra)
+        (store32! (+ t 108) (+ h 1)))))
+
+;; ---- kit entries ------------------------------------------------------------------------------------------------------------------------
+(defn svu-kit-ability? [(i : I32)] : Bool (= (load32 (svu-kit i)) 1))
+(defn svu-kit-ready? [(i : I32)] : Bool
+  (and (!= (load32 (+ (svu-kit i) 12)) 0)
+       (and (<= (load32 (svu-cd i)) 0) (<= (load32 (+ (svu-kit i) 4)) (svu-w 36)))))
+
+;; a new kit: load the server's recasts into the countdowns; then every tick counts them down
+(defn svu-recasts! [] : Unit
+  (do
+    (when (!= (svu-w 0) (gi (g-svu-kseq)))
+      (gi! (g-svu-kseq) (svu-w 0))
+      (dotimes [i (svu-kit-n)] (store32! (svu-cd i) (* 60 (load32 (+ (svu-kit i) 20))))))
+    (dotimes [i (svu-kit-n)]
+      (when (> (load32 (svu-cd i)) 0) (store32! (svu-cd i) (- (load32 (svu-cd i)) 1))))))
+
+;; the k-th (0-based) kit entry of a kind that the hero's level reaches (bar 2's batteries: abilities first, then spells)
+(defn svu-nth-kit [(k : I32)] : I32
+  (let [found -1 seen 0]
+    (dotimes [pass 2]
+      (dotimes [i (svu-kit-n)]
+        (when (and (< found 0) (and (!= (load32 (+ (svu-kit i) 12)) 0) (= (load32 (svu-kit i)) (- 1 pass))))
+          (if (= seen k) (set! found i) (set! seen (+ seen 1))))))
+    found))
+
+(defn svu-nth-usable [(k : I32)] : I32
+  (let [found -1 seen 0]
+    (dotimes [i (svu-bag-n)]
+      (when (and (< found 0) (!= (load32 (+ (svu-bag i) 4)) 0))
+        (if (= seen k) (set! found i) (set! seen (+ seen 1)))))
+    found))
+
+;; ---- the bars (stdlib/actionbar/action_bar_rules.prn decides; this is its plugin and its host) --------------------------------------------
+;; the batteries: bar 2 = the job, bar 3 = the macros, bar 4 = usable items. Bar 1 is the rules' own default (the arsenal).
+(defn svu-plugin [(bank : I32) (slot : I32)] : I32
+  (case bank
+    2 (let [i (svu-nth-kit (- slot 1))] (if (>= i 0) (ab-pack (ab-kind-ability) i) 0))
+    3 (if (<= slot (svu-macro-n)) (ab-pack (ab-kind-mod) (- slot 1)) 0)
+    4 (let [i (svu-nth-usable (- slot 1))] (if (>= i 0) (ab-pack (ab-kind-item) i) 0))
+    0))
+
+(defn svu-action [(bank : I32) (slot : I32)] : I32
+  (let [a (ab-resolve bank slot (svu-bind bank slot) (svu-plugin bank slot))]
+    ;; the arsenal has six weapons: the rules' defaults for 7-9 (flashlight, hammer, spraycan) are not in SURVIVAL
+    (if (and (= (ab-kind-of a) (ab-kind-weapon)) (> (ab-id-of a) 5)) 0 a)))
+
+(defn svu-note! [(k : I32)] : Unit (do (gi! (g-svu-note) k) (gi! (g-svu-note-t) 90)))
+
+;; run a packed action (a bar slot, a menu row)
+(defn svu-run! [(a : I32)] : Unit
+  (let [kind (ab-kind-of a) id (ab-id-of a)]
+    (cond
+      (= kind (ab-kind-weapon)) (when (mod-weapon-ok? 0 id) (gi! (want-weapon) id))
+      (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (svu-req! 1 id 0))
+      (= kind (ab-kind-item)) (when (< id (svu-bag-n)) (svu-req! 3 id 0))
+      (= kind (ab-kind-mod)) (when (< id (svu-macro-n)) (svu-req! 4 id 0))
+      :else (svu-note! 2))))
+
+(defn svu-press! [(bank : I32) (slot : I32)] : Unit
+  (do (gi! (g-svu-flash) (+ (* bank 16) slot)) (gi! (g-svu-flash-t) 12)
+      (svu-run! (svu-action bank slot))))
+
+(defn svu-bank [] : I32
+  (ab-bank-for-mods (b2i (key-down? (kc-shift))) (b2i (key-down? (kc-ctrl))) (b2i (key-down? 18))))
+
+;; ---- the menu ---------------------------------------------------------------------------------------------------------------------------
+(defn svu-main-label [(i : I32)] : String (case i 0 "Status" 1 "Magic" 2 "Abilities" 3 "Items" 4 "Macros" ""))
+(defn svu-title [(s : I32)] : String (case s 1 "STATUS" 2 "MAGIC" 3 "ABILITIES" 4 "ITEMS" 5 "MACROS" "MENU"))
+
+;; the screen's rows: main 5; status the sheet; magic / abilities the kit entries of that kind; items the bag; macros the macros
+(defn svu-row-n [] : I32
+  (case (gi (g-svu-screen))
+    0 5
+    1 (svu-sheet-n)
+    2 (let [n 0] (dotimes [i (svu-kit-n)] (when (not (svu-kit-ability? i)) (set! n (+ n 1)))) n)
+    3 (let [n 0] (dotimes [i (svu-kit-n)] (when (svu-kit-ability? i) (set! n (+ n 1)))) n)
+    4 (svu-bag-n)
+    5 (svu-macro-n)
+    0))
+
+;; row r of a kit screen -> kit index
+(defn svu-kit-row [(r : I32) (abil : Bool)] : I32
+  (let [found -1 seen 0]
+    (dotimes [i (svu-kit-n)]
+      (when (and (< found 0) (= (svu-kit-ability? i) abil))
+        (if (= seen r) (set! found i) (set! seen (+ seen 1)))))
+    found))
+
+;; row r of the current screen as a packed action (0 = not an action)
+(defn svu-row-action [(r : I32)] : I32
+  (case (gi (g-svu-screen))
+    2 (let [i (svu-kit-row r false)] (if (>= i 0) (ab-pack (ab-kind-ability) i) 0))
+    3 (let [i (svu-kit-row r true)] (if (>= i 0) (ab-pack (ab-kind-ability) i) 0))
+    4 (if (< r (svu-bag-n)) (ab-pack (ab-kind-item) r) 0)
+    5 (if (< r (svu-macro-n)) (ab-pack (ab-kind-mod) r) 0)
+    0))
+
+(defn svu-open! [] : Unit
+  (do (gi! (g-svu-open) 1) (gi! (g-svu-screen) 0) (gi! (g-svu-sel) (gi (g-svu-msel))) (gi! (g-svu-top) 0) (gi! (g-svu-bind) 0)
+      (svu-req! 5 0 0)                                ; fresh spells, bag and sheet from the server
+      (snd-ui! 15)))
+(defn svu-close! [] : Unit (do (gi! (g-svu-open) 0) (gi! (g-svu-bind) 0)))
+(defn sp-menu-toggle [] : Unit (if (= (gi (g-svu-open)) 0) (svu-open!) (svu-close!)))
+(defn sp-menu-open [] : I32 (gi (g-svu-open)))
+
+(defn svu-move! [(d : I32)] : Unit
+  (let [n (svu-row-n)]
+    (when (> n 0)
+      (gi! (g-svu-sel) (mod (+ (+ (gi (g-svu-sel)) d) n) n))
+      (when (< (gi (g-svu-sel)) (gi (g-svu-top))) (gi! (g-svu-top) (gi (g-svu-sel))))
+      (when (>= (gi (g-svu-sel)) (+ (gi (g-svu-top)) (svu-rows))) (gi! (g-svu-top) (+ (- (gi (g-svu-sel)) (svu-rows)) 1))))))
+
+(defn svu-choose! [] : Unit
+  (if (= (gi (g-svu-screen)) 0)
+      (do (gi! (g-svu-msel) (gi (g-svu-sel))) (gi! (g-svu-screen) (+ (gi (g-svu-sel)) 1)) (gi! (g-svu-sel) 0) (gi! (g-svu-top) 0)
+          (snd-ui! 15))
+      (let [a (svu-row-action (gi (g-svu-sel)))]
+        (when (!= a 0) (svu-run! a) (snd-ui! 15)))))
+
+(defn svu-back! [] : Unit
+  (if (= (gi (g-svu-bind)) 1)
+      (gi! (g-svu-bind) 0)
+      (if (= (gi (g-svu-screen)) 0)
+          (svu-close!)
+          (do (gi! (g-svu-screen) 0) (gi! (g-svu-sel) (gi (g-svu-msel))) (gi! (g-svu-top) 0)))))
+
+(defn svu-start-bind! [] : Unit
+  (let [a (svu-row-action (gi (g-svu-sel)))]
+    (when (!= a 0) (gi! (g-svu-bind) 1) (gi! (g-svu-bindp) a))))
+
+;; the menu's keys (the engine's own movement, jump, crouch and fire are held off while it is up)
+(defn svu-menu-keys! [] : Unit
+  (do
+    (when (or (key-hit? (kc-up)) (or (key-hit? (kc-w)) (any-pad-hit? (pb-up)))) (svu-move! -1))
+    (when (or (key-hit? (kc-down)) (or (key-hit? (kc-s)) (any-pad-hit? (pb-down)))) (svu-move! 1))
+    (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (or (key-hit? (kc-d)) (any-pad-hit? (pb-a))))) (svu-choose!))
+    (when (or (key-hit? 8) (or (key-hit? (kc-left)) (or (key-hit? (kc-a)) (any-pad-hit? (pb-b))))) (svu-back!))
+    (when (key-hit? 66) (svu-start-bind!))
+    (gf! (g-cmd-fwd) 0.0) (gf! (g-cmd-str) 0.0)
+    (gi! (g-cmd-jump) 0) (gi! (g-cmd-crouch) 0) (gi! (g-cmd-fire) 0)))
+
+;; the digit keys: bar 1 is the engine's own weapon pick unless a bind says otherwise; a modified digit (or a bind waiting) is never a
+;; weapon pick
+(defn svu-digits! [] : Unit
+  (let [bank (svu-bank)]
+    (dotimes [k 10]
+      (when (key-hit? (+ 48 k))
+        (let [slot (ab-slot-for-digit k)]
+          (if (= (gi (g-svu-bind)) 1)
+              (do (gi! (want-weapon) (gi (g-svu-want)))
+                  (svu-req! 7 (gi (g-svu-bindp)) (+ (* bank 16) slot))
+                  (gi! (g-svu-bind) 0) (svu-note! 1) (snd-ui! 15))
+              (let [a (svu-action bank slot)]
+                (when (or (!= bank 1) (!= (ab-kind-of a) (ab-kind-weapon)))
+                  (gi! (want-weapon) (gi (g-svu-want))))
+                (svu-press! bank slot))))))
+    ;; Shift and Ctrl are crouch: holding one with a digit down (reaching bar 2 or 3) must not crouch the hero
+    (let [dig false]
+      (dotimes [k 10] (when (key-down? (+ 48 k)) (set! dig true)))
+      (when (and (!= bank 1) dig) (gi! (g-cmd-crouch) 0)))))
+
+;; gather-cmd!'s mod-cmd!, first (sv_camera.prn calls it)
+(defn svu-cmd! [] : Unit
+  (when (svu-live?)
+    (do
+      (when (or (key-hit? 77) (any-pad-hit? (pb-y))) (sp-menu-toggle))
+      (when (= (gi (g-svu-open)) 1) (svu-menu-keys!))
+      (svu-digits!)
+      (gi! (g-cmd-weapon) (gi (want-weapon))))))
+
+;; every tick (svm-tick!'s caller)
+(defn svu-tick! [] : Unit
+  (do
+    (gi! (g-svu-want) (gi (want-weapon)))
+    (store32! (+ (svu-tab) 112) (gi (g-svu-open)))
+    (when (not (svu-live?)) (gi! (g-svu-open) 0))
+    (svu-recasts!)
+    (when (> (gi (g-svu-flash-t)) 0) (gi! (g-svu-flash-t) (- (gi (g-svu-flash-t)) 1)))
+    (when (> (gi (g-svu-note-t)) 0) (gi! (g-svu-note-t) (- (gi (g-svu-note-t)) 1)))
+    ;; the arc flares when the hero engages a new target
+    (if (= (gi (g-svm-tgt)) 0)
+        (gi! (g-svu-eng-k) 0)
+        (do (when (!= (gi (g-svm-tgt)) (gi (g-svu-eng-k))) (gi! (g-svu-eng-k) (gi (g-svm-tgt))) (gi! (g-svu-eng-t) 0))
+            (gi! (g-svu-eng-t) (min-i 10000 (+ (gi (g-svu-eng-t)) 1)))))))
+
+;; ---- layout -----------------------------------------------------------------------------------------------------------------------------
+(defn svu-mx [] : I32 466) (defn svu-my [] : I32 48) (defn svu-mw [] : I32 168)
+(defn svu-row-y [(r : I32)] : I32 (+ (+ (svu-my) 20) (* r 13)))
+(defn svu-slot-x [(slot : I32)] : I32 (+ 206 (* (- slot 1) 25)))   ; between the HEALTH card (to 162) and the ammo card (from 472)
+(defn svu-btn-x [] : I32 166)
+(defn svu-bar-y [(row : I32)] : I32 (if (= row 0) 336 312))        ; row 0 = bar 1 (bottom), row 1 = the bar of the held modifier
+(defn svu-upper-bank [] : I32 (let [b (svu-bank)] (if (= b 1) 2 b)))
+
+;; a click (third person, or a tap): a bar slot or a menu row? true = it was the UI's
+(defn svu-click! [(px : I32) (py : I32)] : Bool
+  (if (not (svu-live?))
+      false
+      (let [hit false]
+        ;; the bars
+        (dotimes [row 2]
+          (let [y (svu-bar-y row)]
+            (when (and (>= py y) (< py (+ y 22)))
+              (dotimes [s 10]
+                (let [x (svu-slot-x (+ s 1))]
+                  (when (and (>= px x) (< px (+ x 24)))
+                    (set! hit true)
+                    (svu-press! (if (= row 0) 1 (svu-upper-bank)) (+ s 1))))))))
+        ;; the in-game MENU button beside the bars (a phone has no M key)
+        (when (and (not hit) (and (>= px (svu-btn-x)) (and (< px (+ (svu-btn-x) 36)) (and (>= py (svu-bar-y 0)) (< py (+ (svu-bar-y 0) 22))))))
+          (set! hit true)
+          (sp-menu-toggle))
+        ;; the menu
+        (when (and (not hit) (= (gi (g-svu-open)) 1))
+          (when (and (>= px (svu-mx)) (< px (+ (svu-mx) (svu-mw))))
+            (set! hit true)
+            (let [r (/ (- py (+ (svu-my) 20)) 13)]
+              (when (and (>= py (+ (svu-my) 20)) (and (< r (svu-rows)) (< (+ r (gi (g-svu-top))) (svu-row-n))))
+                (gi! (g-svu-sel) (+ r (gi (g-svu-top))))
+                (svu-choose!)))))
+        hit)))
+
+;; ---- drawing ----------------------------------------------------------------------------------------------------------------------------
+;; the first n characters of the C string at a, into scratch (bar labels)
+(defn svu-abbr [(a : I32) (n : I32)] : I32
+  (let [d (svu-scratch)]
+    (do (loop [i 0]
+          (let [c (load8 (+ a i))]
+            (if (and (!= c 0) (< i n)) (do (store8! (+ d i) c) (recur (+ i 1))) (store8! (+ d i) 0))))
+        d)))
+
+(defn svu-weapon-abbr [(w : I32)] : String (case w 0 "KNF" 1 "MAG" 2 "AR" 3 "SHG" 4 "SNP" 5 "KAT" ""))
+
+(defn svu-draw-slot! [(bank : I32) (slot : I32) (y : I32)] : Unit
+  (let [x (svu-slot-x slot)
+        a (svu-action bank slot)
+        kind (ab-kind-of a) id (ab-id-of a)
+        lit (and (> (gi (g-svu-flash-t)) 0) (= (gi (g-svu-flash)) (+ (* bank 16) slot)))
+        held (and (= kind (ab-kind-weapon)) (= id (p-weapon 0)))]
+    (do
+      (fill-rect-a x y 24 22 (if lit (rgb 120 110 80) (slate)) 190)
+      (fill-rect-a x y 24 1 (if held (amber) (rgb 255 250 240)) (if held 255 50))
+      (draw-int (ab-digit-for-slot slot) (+ x 2) (+ y 2) 1 (ink-faint))
+      (cond
+        (= kind (ab-kind-weapon)) (draw-text (svu-weapon-abbr id) (+ x 2) (+ y 12) 1 (weapon-color id))
+        (= kind (ab-kind-ability))
+          (let [e (svu-kit id)
+                ready (svu-kit-ready? id)
+                cd (load32 (svu-cd id))]
+            (draw-text-at (svu-abbr (+ e 24) 3) (+ x 2) (+ y 12) 1 (if ready (if (svu-kit-ability? id) (amber) (sky-blue)) (ink-faint)))
+            (when (> cd 0)
+              (fill-rect-a x y 24 22 (rgb 10 10 14) 140)
+              (draw-int-c (+ (/ cd 60) 1) (+ x 12) (+ y 7) 1 (coral))))
+        (= kind (ab-kind-item))
+          (do (draw-text-at (svu-abbr (+ (svu-bag id) 8) 3) (+ x 2) (+ y 12) 1 (sage))
+              (draw-int-r (load32 (svu-bag id)) (+ x 23) (+ y 2) 1 (ink-faint)))
+        (= kind (ab-kind-mod)) (draw-text-at (svu-abbr (svu-macro id) 3) (+ x 2) (+ y 12) 1 (ink))
+        :else unit))))
+
+(defn svu-bars! [] : Unit
+  (let [up (svu-upper-bank)]
+    (do
+      (dotimes [s 10] (svu-draw-slot! 1 (+ s 1) (svu-bar-y 0)))
+      (dotimes [s 10] (svu-draw-slot! up (+ s 1) (svu-bar-y 1)))
+      ;; the upper bar's modifier, and under it the MENU button (M, pad Y, or tap it)
+      (fill-rect-a (svu-btn-x) (svu-bar-y 1) 36 22 (slate) 150)
+      (draw-text-c (case up 2 "SHIFT" 3 "CTRL" "ALT") (+ (svu-btn-x) 18) (+ (svu-bar-y 1) 8) 1 (ink-faint))
+      (fill-rect-a (svu-btn-x) (svu-bar-y 0) 36 22 (if (= (gi (g-svu-open)) 1) (rgb 60 76 150) (rgb 22 32 70)) 215)
+      (fill-rect-a (svu-btn-x) (svu-bar-y 0) 36 1 (rgb 200 210 255) 160)
+      (draw-text-c "MENU" (+ (svu-btn-x) 18) (+ (svu-bar-y 0) 4) 1 (amber))
+      (draw-text-c "M" (+ (svu-btn-x) 18) (+ (svu-bar-y 0) 13) 1 (ink-faint)))))
+
+;; the hero's frame: name, job and level, HP / MP / TP, and the in-combat flag
+(defn svu-player-frame! [] : Unit
+  (let [t (svu-tab)
+        combat (!= (svu-w 48) 0)
+        x 10 y 44]
+    (do
+      (panel x y 152 50)
+      (when combat
+        (fill-rect x y 152 2 (coral))
+        (fill-rect-a x y 2 50 (coral) 200)
+        (let [(pulse : F32) (+ 0.6 (* 0.4 (sinf (* (f32 (gi (g-ticker))) 0.01))))]
+          (draw-text-r "COMBAT" (+ x 146) (+ y 4) 1 (mix (rgb 120 50 40) (coral) (i32 (* pulse 255.0))))))
+      (draw-text-at (+ t 72) (+ x 6) (+ y 4) 1 (ink))
+      ;; "WAR Lv12" (and "/RDM" with a sub job)
+      (draw-text-at (+ t 56) (+ x 6) (+ y 14) 1 (amber))
+      (let [jx (+ (+ x 6) (text-width-at (+ t 56) 1))]
+        (when (!= (load8 (+ t 64)) 45)
+          (draw-text "/" jx (+ y 14) 1 (ink-faint))
+          (draw-text-at (+ t 64) (+ jx 7) (+ y 14) 1 (ink-faint))
+          (set! jx (+ (+ jx 7) (text-width-at (+ t 64) 1))))
+        (draw-text "Lv" (+ jx 6) (+ y 14) 1 (ink-faint))
+        (draw-int (svu-w 52) (+ jx 20) (+ y 14) 1 (amber)))
+      (bar (+ x 6) (+ y 26) 140 4 (/ (f32 (svu-w 28)) (f32 (max-i 1 (svu-w 32)))) (health-color (/ (* 100 (svu-w 28)) (max-i 1 (svu-w 32)))))
+      (bar (+ x 6) (+ y 34) 140 3 (/ (f32 (svu-w 36)) (f32 (max-i 1 (svu-w 40)))) (sky-blue))
+      (bar (+ x 6) (+ y 41) 140 3 (/ (f32 (svu-w 44)) 300.0) (amber))
+      (draw-int-r (svu-w 28) (+ x 146) (+ y 14) 1 (ink-dim)))))
+
+;; the target's frame: name, HP, and whether the hero is fighting it
+(defn svu-target-frame! [] : Unit
+  (let [k (svu-target-key)
+        s (if (= k 0) -1 (svm-slot-of k))]
+    (when (and (> s 0) (alive? s))
+      (let [x 238 y 44 engaged (= k (gi (g-svm-tgt)))]
+        (do
+          (panel x y 164 30)
+          (when engaged (fill-rect x y 164 2 (coral)))
+          (draw-text-at (name-addr s) (+ x 6) (+ y 4) 1 (if engaged (coral) (ink)))
+          (draw-int-r (p-health s) (+ x 150) (+ y 4) 1 (ink-dim))
+          (draw-text "%" (+ x 151) (+ y 4) 1 (ink-faint))
+          (bar (+ x 6) (+ y 18) 152 5 (/ (f32 (p-health s)) 100.0) (health-color (p-health s))))))))
+
+(defn svu-menu-row-text! [(r : I32) (y : I32) (sel : Bool)] : Unit
+  (let [x (+ (svu-mx) 8)
+        c (if sel (ink) (ink-dim))]
+    (case (gi (g-svu-screen))
+      0 (draw-text (svu-main-label r) (+ x 6) y 1 c)
+      1 (draw-text-at (svu-abbr (svu-sheet r) 22) x y 1 c)
+      4 (do (draw-text-at (svu-abbr (+ (svu-bag r) 8) 18) (+ x 6) y 1 (if (!= (load32 (+ (svu-bag r) 4)) 0) c (ink-faint)))
+            (draw-int-r (load32 (svu-bag r)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (ink-faint)))
+      5 (do (draw-int (+ r 1) x y 1 (ink-faint)) (draw-text-at (svu-macro r) (+ x 16) y 1 c))
+      (let [i (svu-kit-row r (= (gi (g-svu-screen)) 3))]
+        (when (>= i 0)
+          (let [e (svu-kit i)
+                ready (svu-kit-ready? i)
+                cd (load32 (svu-cd i))]
+            (draw-text-at (svu-abbr (+ e 24) 15) (+ x 6) y 1 (if ready c (ink-faint)))
+            (cond
+              (> cd 0) (draw-int-r (+ (/ cd 60) 1) (+ (svu-mx) (- (svu-mw) 8)) y 1 (coral))
+              (= (load32 (+ e 12)) 0) (do (draw-text-r "Lv" (+ (svu-mx) (- (svu-mw) 22)) y 1 (ink-faint))
+                                         (draw-int-r (load32 (+ e 8)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (ink-faint)))
+              (> (load32 (+ e 4)) 0) (draw-int-r (load32 (+ e 4)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (sky-blue))
+              :else unit)))))))
+
+(defn svu-menu! [] : Unit
+  (let [x (svu-mx) y (svu-my) w (svu-mw)
+        n (svu-row-n)
+        top (gi (g-svu-top))
+        shown (min-i (svu-rows) (- n top))
+        h (+ 34 (* (max-i 1 shown) 13))]
+    (do
+      ;; the FFXI window: deep blue, a light rim
+      (fill-rect-a x y w h (rgb 22 32 70) 215)
+      (fill-rect-a x y w 1 (rgb 200 210 255) 160)
+      (fill-rect-a x (+ y (- h 1)) w 1 (rgb 200 210 255) 90)
+      (draw-text (svu-title (gi (g-svu-screen))) (+ x 8) (+ y 5) 1 (amber))
+      (when (= (gi (g-svu-screen)) 2) (draw-text-r "MP" (+ x (- w 8)) (+ y 5) 1 (ink-faint)))
+      (when (= n 0) (draw-text "(nothing yet)" (+ x 14) (svu-row-y 0) 1 (ink-faint)))
+      (dotimes [r shown]
+        (let [row (+ r top)
+              ry (svu-row-y r)
+              sel (= row (gi (g-svu-sel)))]
+          (when sel
+            (fill-rect-a (+ x 2) (- ry 2) (- w 4) 12 (rgb 90 110 190) 120)
+            (draw-text ">" (+ x 3) ry 1 (amber)))
+          (svu-menu-row-text! row ry sel)))
+      (draw-text (cond (= (gi (g-svu-bind)) 1) "press a bar key to bind"
+                       (= (gi (g-svu-screen)) 0) "Enter choose  M close"
+                       (= (gi (g-svu-screen)) 1) "Backspace back"
+                       (= (gi (g-svu-screen)) 5) "B bind  /macro in chat"
+                       :else "Enter use  B bind")
+                 (+ x 8) (+ y (- h 12)) 1 (if (= (gi (g-svu-bind)) 1) (amber) (ink-faint))))))
+
+(defn svu-hud! [] : Unit
+  (when (svu-live?)
+    (do
+      (svu-player-frame!)
+      (svu-target-frame!)
+      (svu-bars!)
+      (when (= (gi (g-svu-open)) 1) (svu-menu!))
+      (when (> (gi (g-svu-note-t)) 0)
+        (panel 250 270 140 20)
+        (draw-text-c (case (gi (g-svu-note)) 1 "BOUND" 2 "NOTHING ON THAT KEY" "NO TARGET") 320 276 1 (amber))))))
+
+;; ---- the engage arc: a curved white line from the hero to the mob it is fighting (FFXI's engage line) ---------------------------------
+(defn svu-arc! [] : Unit
+  (when (svm-on?)
+    (let [k (gi (g-svm-tgt))
+          s (if (= k 0) -1 (svm-slot-of k))]
+      (when (and (> s 0) (alive? s))
+        (let [(fx : F32) (fwd-x (p-yaw 0)) (fz : F32) (fwd-z (p-yaw 0))
+              ;; from the hero's weapon hand (in first person: just ahead and below the eye, so the line starts in view)
+              (ax : F32) (+ (p-x 0) (* fx (if (mod-third-person?) 0.8 1.6)))
+              (ay : F32) (+ (p-y 0) (if (mod-third-person?) 2.2 1.4))
+              (az : F32) (+ (p-z 0) (* fz (if (mod-third-person?) 0.8 1.6)))
+              (bx : F32) (p-x s) (by : F32) (+ (p-y s) 2.0) (bz : F32) (p-z s)
+              (d : F32) (len2 (- bx ax) (- bz az))
+              (lift : F32) (+ 1.5 (* d 0.22))
+              t0 (gi (g-svu-eng-t))
+              ;; bright as the fight starts, then a steady thin white
+              alpha (if (< t0 45) 255 170)
+              px -100000 py -100000]
+          (dotimes [i 21]
+            (let [(u : F32) (/ (f32 i) 20.0)
+                  (v : F32) (- 1.0 u)
+                  ;; a quadratic Bezier through the lifted midpoint
+                  (cx : F32) (+ (* v (* v ax)) (+ (* 2.0 (* u (* v (* 0.5 (+ ax bx))))) (* u (* u bx))))
+                  (cy : F32) (+ (* v (* v ay)) (+ (* 2.0 (* u (* v (+ (* 0.5 (+ ay by)) lift)))) (* u (* u by))))
+                  (cz : F32) (+ (* v (* v az)) (+ (* 2.0 (* u (* v (* 0.5 (+ az bz))))) (* u (* u bz))))
+                  (z : F32) (project-point cx cy cz)]
+              (if (> z (near-plane))
+                  (let [sx (i32 (gf (g-sx))) sy (i32 (gf (g-sy)))]
+                    (when (and (> px -100000) (and (< (abs-i (- sx px)) 2000) (< (abs-i (- sy py)) 2000)))
+                      (line-a px py sx sy (rgb 255 255 255) alpha)
+                      (line-a px (+ py 1) sx (+ sy 1) (rgb 255 255 255) (/ alpha 2))
+                      (when (< t0 45) (line-a px (- py 1) sx (- sy 1) (rgb 255 244 214) (/ alpha 2))))
+                    (set! px sx) (set! py sy))
+                  (set! px -100000)))))))))

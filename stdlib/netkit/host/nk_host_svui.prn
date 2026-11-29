@@ -1,0 +1,358 @@
+;; stdlib/netkit/host/nk_host_svui.prn -- the page host's half of SURVIVAL's MMO interface (stdlib/shankpit_survival/sv_ui.prn is the game's
+;; half; GoblinFoxDragon apps2/mud/svkit.go the server's).
+;;
+;; Founder 2026-11-29: "NO DONT DO THE MENU IN HTML I NEED IT IN THE ACTUAL WASM INTERFACE ... ITS TIME TO ACTUALLY MAKE THE GAME IN THE GAME
+;; INTERFACE". So nothing here draws: the menu, the bars, the unit frames and the engage arc are all survival.wasm. This file only moves
+;; data and runs commands:
+;;   - SVKIT / SVBAG / SVSHEET (in i/n chunks) and SVSTAT from the server -> the wasm's UI table, with the ids kept here (the wasm only
+;;     sees indexes and names);
+;;   - the wasm's request ring -> MUD commands: `cast <id>` / `ja <id>` (an enemy one first `attack`s the wasm's target, so the server's
+;;     target is the one the hero picked), `use <id>`, a macro's lines, `svkit`;
+;;   - the binds the menu makes (B, then a bar key), saved per job and turned back into indexes whenever the kit or the bag changes;
+;;   - the macros: a default set for every job (batteries included) plus the player's own, made in the chat with
+;;     `/macro <n> <name> = <line>; <line>`, `/macro <n>` (back to the default), `/macros` (list), `/bar reset` (drop this job's binds).
+;;     A line is a MUD command (a leading / is optional); <t> is the target's id, `/wait <seconds>` waits.
+;; Saved with the app's store when it has one, else the browser's localStorage.
+
+(def svu-kit-ids (js/array))   ; kit index -> "k:id:target" (k s / a)
+(def svu-bag-ids (js/array))   ; bag index -> item id
+(def svu-parts (js/obj))       ; tag -> the chunks so far
+(def svu-req-seen 0)
+(def svu-queue (js/array))     ; macro lines waiting: {at, text}
+(def svu-refresh-at 0.0)
+(def svu-job "")
+(def svu-srv-tgt 0)            ; the server's target key (SVTGT), so a cast on the same mob does not re-`attack`
+(def svu-now 0.0)
+
+(defn svu-tab-addr [] : I32 (js/call surv-x "sp_svu_tab"))
+
+;; ---- the store ------------------------------------------------------------------------------------------------------------------------------
+(defn svu-get [(key : String) (dflt : Any)] : Any
+  (if (have-native?)
+      (store-json key dflt)
+      (let [ls (js/get (win) "localStorage")
+            s (if (js/null? ls) null (js/call ls "getItem" (str "nk_" key)))]
+        (if (js/null? s) dflt (js/call (js/global "JSON") "parse" s)))))
+(defn svu-put! [(key : String) (v : Any)] : Unit
+  (if (have-native?)
+      (store-json! key v)
+      (let [ls (js/get (win) "localStorage")]
+        (when (not (js/null? ls)) (js/call ls "setItem" (str "nk_" key) (js/call (js/global "JSON") "stringify" v))))))
+
+;; ---- writing into the wasm ------------------------------------------------------------------------------------------------------------------
+(defn svu-cstr! [(addr : I32) (s : String) (cap : I32)] : Unit
+  (let [dv (surv-view)
+        n (js/call (js/global "Math") "min" (js/get s "length") (- cap 1))]
+    (do (dotimes [k n] (js/call dv "setUint8" (+ addr k) (bit-and (js/call s "charCodeAt" k) 127)))
+        (js/call dv "setUint8" (+ addr n) 0))))
+(defn svu-i! [(off : I32) (v : I32)] : Unit (js/call (surv-view) "setInt32" (+ (svu-tab-addr) off) v true))
+(defn svu-iget [(off : I32)] : I32 (js/call (surv-view) "getInt32" (+ (svu-tab-addr) off) true))
+(defn svu-bump! [(off : I32)] : Unit (svu-i! off (+ (svu-iget off) 1)))
+(defn svu-int [(s : Any)] : I32 (let [v (js/call-fn (js/global "parseInt") s 10)] (if (js/call-fn (js/global "isNaN") v) 0 v)))
+
+;; ---- the macros -------------------------------------------------------------------------------------------------------------------------
+;; [name, body]: body lines joined by \n. The shared five come first, then the job's own.
+(defn svu-shared-macros [] : Any
+  (js/array (js/array "Attack" "/attack <t>")
+            (js/array "Stop" "/stop")
+            (js/array "WeaponSk" "/ws")
+            (js/array "Rest" "/stop\n/rest")
+            (js/array "Check" "/look <t>")))
+
+(defn svu-job-macros [(job : String)] : Any
+  (cond
+    (= job "WAR") (js/array (js/array "Pull" "/ja provoke <t>\n/attack <t>")
+                            (js/array "Berserk" "/ja berserk\n/wait 1\n/ja warcry")
+                            (js/array "Tank" "/ja defenders\n/wait 1\n/ja provoke <t>")
+                            (js/array "MStrikes" "/ja mighty_strikes\n/ws"))
+    (= job "WHM") (js/array (js/array "Cure" "/cast cure")
+                            (js/array "Buffs" "/cast protect\n/wait 3\n/cast shell")
+                            (js/array "Dia" "/cast dia <t>")
+                            (js/array "Benedict" "/ja benediction"))
+    (= job "BLM") (js/array (js/array "Nuke" "/cast fire <t>")
+                            (js/array "BindNuke" "/cast bind <t>\n/wait 3\n/cast blizzard <t>")
+                            (js/array "Sleep" "/cast sleep <t>")
+                            (js/array "SealFire" "/ja elemental_seal\n/wait 1\n/cast fire2 <t>"))
+    (= job "RDM") (js/array (js/array "Cure" "/cast cure")
+                            (js/array "DiaBio" "/cast dia <t>\n/wait 3\n/cast bio <t>")
+                            (js/array "Refresh" "/cast refresh")
+                            (js/array "Convert" "/ja convert"))
+    (= job "THF") (js/array (js/array "SA Open" "/ja sneak_attack\n/attack <t>")
+                            (js/array "Trick" "/ja trick_attack"))
+    (= job "MNK") (js/array (js/array "Boost" "/ja boost")
+                            (js/array "Chakra" "/ja chakra"))
+    (= job "SMN") (js/array (js/array "Zagan" "/ja summon_zagan")
+                            (js/array "Beleth" "/ja summon_beleth"))
+    (= job "ASN") (js/array (js/array "Venom" "/ja venom\n/attack <t>")
+                            (js/array "Siphon" "/ja siphon"))
+    (= job "PLD") (js/array (js/array "Flash" "/cast flash <t>")
+                            (js/array "Banish" "/cast banish <t>"))
+    (= job "DRK") (js/array (js/array "Drain" "/cast drain <t>")
+                            (js/array "Aspir" "/cast aspir <t>"))
+    (= job "BRD") (js/array (js/array "March" "/cast march")
+                            (js/array "Songs" "/cast march\n/wait 4\n/cast minne"))
+    (= job "NIN") (js/array (js/array "Katon" "/cast katon <t>")
+                            (js/array "Hyoton" "/cast hyoton <t>"))
+    :else (js/array)))
+
+(defn svu-macro-key [] : String (str "sv_macros_" svu-job))
+
+;; the macros in effect: defaults, with the player's own (by number) on top
+(defn svu-macros [] : Any
+  (let [out (js/call (svu-shared-macros) "concat" (svu-job-macros svu-job))
+        mine (svu-get (svu-macro-key) (js/obj))]
+    (do (dotimes [n 20]
+          (let [m (js/aget mine (str (+ n 1)))]
+            (when (not (js/null? m))
+              (do (loop [] (when (< (js/get out "length") (+ n 1)) (do (js/call out "push" (js/array "-" "")) (recur))))
+                  (js/aset! out n m)))))
+        (js/call out "slice" 0 20))))
+
+(defn svu-write-macros! [] : Unit
+  (let [ms (svu-macros)
+        t (svu-tab-addr)]
+    (do (dotimes [i (js/get ms "length")] (svu-cstr! (+ t (+ 14336 (* i 32))) (str (js/aget (js/aget ms i) 0)) 24))
+        (svu-i! 100 (js/get ms "length"))
+        (svu-bump! 96))))
+
+;; ---- the binds --------------------------------------------------------------------------------------------------------------------------
+(defn svu-bind-key [] : String (str "sv_binds_" svu-job))
+
+;; packed (stdlib/actionbar/action_bar_rules.prn: kind * 65536 + id) -> the saved form, and back
+(defn svu-pack-name [(a : I32)] : String
+  (let [kind (js/call (js/global "Math") "floor" (/ a 65536.0))
+        id (- a (* kind 65536))]
+    (cond (= kind 1) (str "weapon:" id)
+          (= kind 2) (let [k (js/aget svu-kit-ids id)] (if (= (js/typeof k) "string") (str "kit:" k) ""))
+          (= kind 3) (let [k (js/aget svu-bag-ids id)] (if (= (js/typeof k) "string") (str "bag:" k) ""))
+          (= kind 4) (str "macro:" id)
+          :else "")))
+
+(defn svu-name-pack [(s : String)] : I32
+  (let [c (js/call s "indexOf" ":")
+        kind (js/call s "slice" 0 c)
+        rest (js/call s "slice" (+ c 1))]
+    (cond (= kind "weapon") (+ 65536 (svu-int rest))
+          (= kind "macro") (+ (* 4 65536) (svu-int rest))
+          (= kind "kit") (let [i (js/call svu-kit-ids "indexOf" rest)] (if (< i 0) 0 (+ (* 2 65536) i)))
+          (= kind "bag") (let [i (js/call svu-bag-ids "indexOf" rest)] (if (< i 0) 0 (+ (* 3 65536) i)))
+          :else 0)))
+
+;; the saved binds -> the table (indexes move whenever the kit, the bag or the job does)
+(defn svu-write-binds! [] : Unit
+  (let [b (svu-get (svu-bind-key) (js/obj))]
+    (do (dotimes [bank 4]
+          (dotimes [s 10]
+            (let [v (js/aget b (str (+ bank 1) "-" (+ s 1)))]
+              (svu-i! (+ 16384 (* 4 (+ (* bank 10) s))) (if (= (js/typeof v) "string") (svu-name-pack v) 0)))))
+        (svu-bump! 104))))
+
+(defn svu-bind! [(packed : I32) (where : I32)] : Unit
+  (let [bank (js/call (js/global "Math") "floor" (/ where 16.0))
+        slot (- where (* bank 16))
+        name (svu-pack-name packed)
+        b (svu-get (svu-bind-key) (js/obj))]
+    (when (and (> (js/get name "length") 0) (and (>= bank 1) (and (<= bank 4) (and (>= slot 1) (<= slot 10)))))
+      (do (js/aset! b (str bank "-" slot) name)
+          (svu-put! (svu-bind-key) b)
+          (svu-write-binds!)))))
+
+;; ---- the server's lines ------------------------------------------------------------------------------------------------------------------
+(defn svu-apply-kit! [(body : String)] : Unit
+  (let [ents (if (= body "") (js/array) (js/call body "split" ";"))
+        t (svu-tab-addr)
+        dv (surv-view)
+        n (js/call (js/global "Math") "min" (js/get ents "length") 96)]
+    (do (set! svu-kit-ids (js/array))
+        (dotimes [i n]
+          (let [f (js/call (js/aget ents i) "split" ",")
+                e (+ t (+ 1024 (* i 64)))]
+            (do (js/call svu-kit-ids "push" (str (js/aget f 0) ":" (js/aget f 1) ":" (js/aget f 6)))
+                (js/call dv "setInt32" e (if (= (js/aget f 0) "a") 1 0) true)
+                (js/call dv "setInt32" (+ e 4) (svu-int (js/aget f 3)) true)
+                (js/call dv "setInt32" (+ e 8) (svu-int (js/aget f 4)) true)
+                (js/call dv "setInt32" (+ e 12) (svu-int (js/aget f 5)) true)
+                (js/call dv "setInt32" (+ e 16) (svu-int (js/aget f 6)) true)
+                (js/call dv "setInt32" (+ e 20) (svu-int (js/aget f 7)) true)
+                (svu-cstr! (+ e 24) (str (js/aget f 2)) 40))))
+        (svu-i! 4 n)
+        (svu-bump! 0)
+        (svu-write-binds!))))
+
+(defn svu-apply-bag! [(body : String)] : Unit
+  (let [ents (if (= body "") (js/array) (js/call body "split" ";"))
+        t (svu-tab-addr)
+        dv (surv-view)
+        n (js/call (js/global "Math") "min" (js/get ents "length") 96)]
+    (do (set! svu-bag-ids (js/array))
+        (dotimes [i n]
+          (let [f (js/call (js/aget ents i) "split" ",")
+                e (+ t (+ 8192 (* i 48)))]
+            (do (js/call svu-bag-ids "push" (str (js/aget f 0)))
+                (js/call dv "setInt32" e (svu-int (js/aget f 2)) true)
+                (js/call dv "setInt32" (+ e 4) (svu-int (js/aget f 3)) true)
+                (svu-cstr! (+ e 8) (str (js/aget f 1)) 40))))
+        (svu-i! 12 n)
+        (svu-bump! 8)
+        (svu-write-binds!))))
+
+(defn svu-apply-sheet! [(body : String)] : Unit
+  (let [ls (js/call body "split" "|")
+        t (svu-tab-addr)
+        n (js/call (js/global "Math") "min" (js/get ls "length") 16)]
+    (do (dotimes [i n] (svu-cstr! (+ t (+ 12800 (* i 64))) (str (js/aget ls i)) 64))
+        (svu-i! 20 n)
+        (svu-bump! 16))))
+
+;; SVSTAT hp hpmax mp mpmax tp combat level job sub name...
+(defn svu-apply-stat! [(text : String)] : Unit
+  (let [f (js/call text "split" " ")
+        t (svu-tab-addr)
+        job (str (js/aget f 8))]
+    (do (svu-i! 28 (svu-int (js/aget f 1))) (svu-i! 32 (svu-int (js/aget f 2)))
+        (svu-i! 36 (svu-int (js/aget f 3))) (svu-i! 40 (svu-int (js/aget f 4)))
+        (svu-i! 44 (svu-int (js/aget f 5))) (svu-i! 48 (svu-int (js/aget f 6)))
+        (svu-i! 52 (svu-int (js/aget f 7)))
+        (svu-cstr! (+ t 56) job 8)
+        (svu-cstr! (+ t 64) (str (js/aget f 9)) 8)
+        (svu-cstr! (+ t 72) (js/call (js/call f "slice" 10) "join" " ") 24)
+        (svu-bump! 24)
+        ;; a new job (or the first frame): its macros, its binds, and its spells from the server
+        (when (!= job svu-job)
+          (do (set! svu-job job)
+              (svu-write-macros!)
+              (svu-write-binds!)
+              (gfd-send-text! "svkit"))))))
+
+;; "TAG i/n payload": the parts gathered until the last one, then applied whole
+(defn svu-on-chunk! [(text : String)] : Unit
+  (let [sp1 (js/call text "indexOf" " ")
+        tag (js/call text "slice" 0 sp1)
+        rest (js/call text "slice" (+ sp1 1))
+        sp2 (js/call rest "indexOf" " ")
+        head (if (< sp2 0) rest (js/call rest "slice" 0 sp2))
+        payload (if (< sp2 0) "" (js/call rest "slice" (+ sp2 1)))
+        sl (js/call head "indexOf" "/")
+        i (svu-int (js/call head "slice" 0 sl))
+        n (svu-int (js/call head "slice" (+ sl 1)))]
+    (do (when (= i 0) (js/aset! svu-parts tag (js/array)))
+        (let [acc (js/aget svu-parts tag)]
+          (when (not (js/null? acc))
+            (do (js/call acc "push" payload)
+                (when (>= (+ i 1) n)
+                  (let [whole (js/call acc "join" (if (= tag "SVSHEET") "|" ";"))]
+                    (do (js/aset! svu-parts tag null)
+                        (cond (= tag "SVKIT") (svu-apply-kit! whole)
+                              (= tag "SVBAG") (svu-apply-bag! whole)
+                              :else (svu-apply-sheet! whole)))))))))))
+
+;; true = this line was the interface's
+(defn svu-on-wire! [(text : String)] : Bool
+  (cond (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
+        (or (= (js/call text "startsWith" "SVKIT ") true)
+            (or (= (js/call text "startsWith" "SVBAG ") true) (= (js/call text "startsWith" "SVSHEET ") true))) (do (svu-on-chunk! text) true)
+        :else false))
+
+(defn svu-wire? [(body : String)] : Bool
+  (or (= (js/call body "startsWith" "SVSTAT ") true)
+      (or (= (js/call body "startsWith" "SVKIT ") true)
+          (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
+
+;; ---- the game's requests ----------------------------------------------------------------------------------------------------------------
+(defn svu-target-id [(key : I32)] : String
+  (let [id (js/aget surv-mob-ids (str key))] (if (= (js/typeof id) "string") id "")))
+
+;; one macro line, ready to send (or "" to skip): / dropped, <t> filled in (dropped with no target), <me> dropped
+(defn svu-line [(raw : String) (tid : String)] : String
+  (let [l (js/call (js/call raw "trim") "replace" (js/new "RegExp" "^/") "")]
+    (js/call (js/call (js/call (js/call l "split" "<t>") "join" tid) "split" "<me>") "join" "")))
+
+(defn svu-run-macro! [(i : I32) (key : I32)] : Unit
+  (let [m (js/aget (svu-macros) i)
+        tid (svu-target-id key)
+        (at : F64) svu-now]
+    (when (not (js/null? m))
+      (let [lines (js/call (str (js/aget m 1)) "split" (js/new "RegExp" "[\\n;]"))]
+        (dotimes [k (js/get lines "length")]
+          (let [l (js/call (svu-line (js/aget lines k) tid) "trim")]
+            (if (= (js/call l "startsWith" "wait") true)
+                (set! at (+ at (* 1000.0 (js/call (js/global "Math") "min" 30 (js/call-fn (js/global "parseFloat") (js/call l "slice" 4))))))
+                (when (> (js/get l "length") 0) (js/call svu-queue "push" (js/obj "at" at "text" l))))))))))
+
+(defn svu-use-kit! [(i : I32) (key : I32)] : Unit
+  (let [k (js/aget svu-kit-ids i)]
+    (when (= (js/typeof k) "string")
+      (let [f (js/call k "split" ":")
+            verb (if (= (js/aget f 0) "a") "ja" "cast")
+            id (js/aget f 1)
+            tgt (svu-int (js/aget f 2))
+            tid (svu-target-id key)]
+        (do ;; an enemy spell / ability on the mob the hero picked: make it the server's target first (attack is the exact-id command)
+            (when (and (<= tgt 1) (and (> (js/get tid "length") 0) (!= key svu-srv-tgt)))
+              (gfd-command! (str "attack " tid)))
+            (gfd-command! (str verb " " id)))))))
+
+(defn svu-requests! [] : Unit
+  (let [head (svu-iget 108)]
+    (loop []
+      (when (< svu-req-seen head)
+        (let [e (+ 128 (* (bit-and svu-req-seen 7) 16))
+              kind (svu-iget e)
+              arg (svu-iget (+ e 4))
+              key (svu-iget (+ e 8))
+              extra (svu-iget (+ e 12))]
+          (do (set! svu-req-seen (+ svu-req-seen 1))
+              (cond (= kind 1) (do (svu-use-kit! arg key) (set! svu-refresh-at (+ svu-now 1500.0)))
+                    (= kind 3) (let [id (js/aget svu-bag-ids arg)]
+                                 (when (= (js/typeof id) "string") (do (gfd-command! (str "use " id)) (set! svu-refresh-at (+ svu-now 1500.0)))))
+                    (= kind 4) (do (svu-run-macro! arg key) (set! svu-refresh-at (+ svu-now 2500.0)))
+                    (= kind 5) (gfd-send-text! "svkit")
+                    (= kind 7) (svu-bind! arg extra)
+                    :else unit)
+              (recur)))))))
+
+;; every frame while SURVIVAL runs live (surv-mobs-relay!)
+(defn svu-relay! [(t : F64)] : Unit
+  (do (set! svu-now t)
+      (when (> (svu-iget 108) (+ svu-req-seen 8)) (set! svu-req-seen (- (svu-iget 108) 8)))   ; never replay more than the ring holds
+      (svu-requests!)
+      ;; due macro lines, in order
+      (loop []
+        (when (and (> (js/get svu-queue "length") 0) (<= (js/get (js/aget svu-queue 0) "at") t))
+          (do (gfd-command! (str (js/get (js/call svu-queue "shift") "text"))) (recur))))
+      (when (and (> svu-refresh-at 0.0) (>= t svu-refresh-at))
+        (do (set! svu-refresh-at 0.0) (gfd-send-text! "svkit")))))
+
+;; ---- the chat's own commands ------------------------------------------------------------------------------------------------------------
+;; true = handled here (never sent to the MUD)
+(defn svu-chat! [(text : String)] : Bool
+  (let [t (js/call text "trim")]
+    (cond
+      (= (js/call t "startsWith" "/macros") true)
+        (let [ms (svu-macros)]
+          (do (dotimes [i (js/get ms "length")]
+                (surv-chat-add! "s8" (str (+ i 1) ". " (js/aget (js/aget ms i) 0) ": " (js/call (js/call (str (js/aget (js/aget ms i) 1)) "split" "\n") "join" " ; "))))
+              (surv-chat-add! "s8" "Ctrl + 1-0 runs them; /macro <n> <name> = <line>; <line> makes your own")
+              true))
+      (= (js/call t "startsWith" "/macro ") true)
+        (let [rest (js/call (js/call t "slice" 7) "trim")
+              sp (js/call rest "indexOf" " ")
+              n (svu-int (if (< sp 0) rest (js/call rest "slice" 0 sp)))
+              dfn (if (< sp 0) "" (js/call (js/call rest "slice" (+ sp 1)) "trim"))
+              eq (js/call dfn "indexOf" "=")
+              mine (svu-get (svu-macro-key) (js/obj))]
+          (do (if (or (< n 1) (> n 20))
+                  (surv-chat-add! "s8" "Usage: /macro <1-20> <name> = <line>; <line>   (/macro <n> alone restores the default)")
+                  (if (< eq 0)
+                      (do (js/call (js/global "Reflect") "deleteProperty" mine (str n))
+                          (surv-chat-add! "s8" (str "Macro " n " is the default again.")))
+                      (let [nm (js/call (js/call (js/call dfn "slice" 0 eq) "trim") "slice" 0 20)
+                            body (js/call (js/call (js/call dfn "slice" (+ eq 1)) "split" ";") "join" "\n")]
+                        (do (js/aset! mine (str n) (js/array nm body))
+                            (surv-chat-add! "s8" (str "Macro " n " is " nm "."))))))
+              (svu-put! (svu-macro-key) mine)
+              (svu-write-macros!)
+              true))
+      (= (js/call t "startsWith" "/bar reset") true)
+        (do (svu-put! (svu-bind-key) (js/obj)) (svu-write-binds!) (surv-chat-add! "s8" "This job's bars are the defaults again.") true)
+      :else false)))

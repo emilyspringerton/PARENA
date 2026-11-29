@@ -38,6 +38,38 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   damage (or MISS) floating over the mob. A red ring marks the server's target. An empty main hand shows **both fists** (first person and
   third), blades show the knife and bows the sniper. The arsenal (the guns) is every class's: in a GFD zone the hero holds all of it, and its
   bullets do not hurt server mobs yet. WASD drops the chase but not the fight: walk back into reach and the swings resume.
+- **the MMO interface, in the game** (2026-11-29, `sv_ui.prn`; founder: *"we need ffxi style menu ... inventory, status, magic, job
+  abilities ... navigate the menu to cast your magic ... in combat indicator and ... unit frames and action bars ... default macros ...
+  configurable but also batteries included"* and *"ITS TIME TO ACTUALLY MAKE THE GAME IN THE GAME INTERFACE"*). Everything below is drawn by
+  survival.wasm itself, not the page. Live in a GFD zone (once the server's first `SVSTAT` lands):
+  - **Menu** (M, the MENU button by the bars, or pad Y): an FFXI-style blue window with Status, Magic, Abilities, Items and Macros. Up/Down
+    or W/S move, Enter or D choose, Backspace or A go back. Enter on a spell, ability, item or macro uses it. B binds the row to a bar key:
+    press 1-0, or Shift/Ctrl/Alt + 1-0. Not-yet-reached spells show their level, and recasts and MP costs are shown on the right. While
+    it is up the hero stands still and the mouse is free.
+  - **Action bars**: `stdlib/actionbar/action_bar_rules.prn` (4 banks × 10, Shift / Ctrl / Alt, bind > plugin > default) drives them,
+    now linked into SURVIVAL.
+    - 1-0 is the arsenal.
+    - Shift + 1-0 is the job: the abilities, then the spells, that the hero's level reaches.
+    - Ctrl + 1-0 is the macros.
+    - Alt + 1-0 is the usable items.
+
+    Two rows are drawn: the arsenal at the bottom, and above it the bar of the modifier being held (Shift by default). Recasts count down
+    on the slots. Clicking or tapping a slot is the same as its key. The engine's six-slot weapon strip makes way (new `mod-weapon-strip?`
+    hook).
+  - **Unit frames**: the hero's (name, job/sub and level, HP / MP / TP) with a red **COMBAT** flag whenever the server says the hero is
+    fighting or being chased, and the target's (name, HP %, red when the hero is engaged with it).
+  - **Engage arc**: a curved white line from the hero's hand to the mob it is fighting, bright as the fight starts.
+  - **Macros** (the page host, `nk_host_svui.prn`):
+    - Batteries included: Attack, Stop, WeaponSk, Rest and Check for everyone, plus two to four per job. For example, WAR has
+      "Pull" (`/ja provoke <t>`, then `/attack <t>`), WHM "Buffs" (Protect, wait 3 s, Shell) and BLM "BindNuke".
+    - To configure, in the chat: `/macro <n> <name> = <line>; <line>`. `/macro <n>` restores the default, `/macros` lists them, and
+      `/bar reset` drops this job's binds.
+    - Lines are MUD commands, with `<t>` for the target and `/wait <s>` to wait.
+    - Binds and macros are saved per job.
+
+  The server sends the data: GoblinFoxDragon `svkit.go` (`SVKIT`/`SVBAG`/`SVSHEET` in chunks of up to 900 bytes, and `SVSTAT` every
+  tick). Using an entry sends the MUD's own `cast` / `ja` / `use`, so every rule is the server's. `tests/shankpit_survival_ui_test.mjs`
+  (33 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
 
@@ -61,4 +93,7 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
 - Server mobs: positions arrive at 1 Hz (the MUD's tick) and puppets glide between them; the hero's position is client-reported
   (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; server swings land on the MUD's 1 Hz tick; the reach table and the 5-unit
   melee stop are first guesses; the fists are boxes, not a model.
+- The menu, bars and frames are first cuts: no icons (three-letter labels), no drag-and-drop binding (B + key), and no in-game macro text
+  editor (macros are edited in the chat). An enemy spell or ability first `attack`s the picked mob, because the server's target is also
+  its auto-attack target. Binds and macros are saved in the app's store, or in the browser's localStorage when there is no app.
 - Not played by a person on a device yet. The headless test and headless Chromium drive it.

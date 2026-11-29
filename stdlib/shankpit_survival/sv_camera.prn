@@ -114,7 +114,7 @@
     best))
 
 (defn mod-click! [(px : I32) (py : I32)] : Unit
-  (when (and (svc-tp?) (and (alive? 0) (= (svc-click-enabled) 1)))
+  (when (and (not (svu-click! px py)) (and (svc-tp?) (and (alive? 0) (= (svc-click-enabled) 1))))   ; the bars and the menu first (sv_ui.prn)
     (let [zk (svc-zombie-at px py)]
       (if (>= zk 0)
           (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
@@ -123,7 +123,7 @@
 
 ;; the right button, RTS style: on a mob the attack order (whatever the weapon), on the ground a move order
 (defn mod-rclick! [(px : I32) (py : I32)] : Unit
-  (when (and (svc-tp?) (alive? 0))
+  (when (and (not (svu-click! px py)) (and (svc-tp?) (alive? 0)))
     (let [zk (svc-zombie-at px py)]
       (if (>= zk 0)
           (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
@@ -177,6 +177,7 @@
 
 (defn mod-cmd! [] : Unit
   (do
+    (svu-cmd!)                                                    ; the menu, the bars (sv_ui.prn): before the steering reads WASD
     (svc-cmd!)
     ;; first person (the Skyrim view): a server swing swings a fist or blade where the hero looks; a gun is not fired for it
     (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
