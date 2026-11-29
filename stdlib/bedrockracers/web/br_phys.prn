@@ -165,9 +165,11 @@
           (set-c-fz! s (- (c-fz s) (* (c-uz s) fd)))
           (fix-basis! s)))
       ;; steering first, so the tyres -- not the steering -- decide where the velocity goes. The yaw rate builds up over a few
-      ;; substeps (the car has weight), tightens with speed, fades out near a standstill and flips for reverse, like a car.
+      ;; substeps (the car has weight), fades out near a standstill and flips for reverse, like a car. Full lock is 180 degrees
+      ;; per second -- the same as WoW's keyboard turn -- until the tyres run out of grip (about 70 up): past that the rate is
+      ;; held to what they can carry, so the car still tracks instead of sliding.
       (let [(vf0 : F32) (dot3 (c-vx s) (c-vy s) (c-vz s) (c-fx s) (c-fy s) (c-fz s))
-            (wmax : F32) (+ 0.55 (/ 2.6 (+ 1.0 (sq (/ (abs-f vf0) 80.0)))))
+            (wmax : F32) (fmin2 3.14159265 (/ 220.0 (fmax2 1.0 (abs-f vf0))))
             (roll : F32) (* (clamp-f (/ (abs-f vf0) 30.0) 0.2 1.0) (if (< vf0 -1.0) -1.0 1.0))
             (want : F32) (* (* (- 0.0 (c-in-steer s)) wmax) roll)]
         (set-c-wy! s (+ (c-wy s) (* (- want (c-wy s)) 0.3)))
