@@ -30,7 +30,7 @@
     (draw-text-c "Pack a ship. Wire it. Fight with the ship you built." 480 154 1 (c-dim))
     (draw-text-c "Two minutes, 2618 credits and 105 tons to fill a 6x6 hold. Every part has a price, a weight and HP." 480 176 1 (c-faint))
     (draw-text-c "Shots fly down lanes. Where a part sits decides what it protects, what feeds it, and what it boosts." 480 192 1 (c-faint))
-    (draw-text-c "Then thirty seconds of fight, both ships on show, and every five a timing duel." 480 208 1 (c-faint))
+    (draw-text-c "Then thirty seconds of fight, both ships on show, straight through." 480 208 1 (c-faint))
     (draw-parts-strip! 232)
     (button (play-bx) (play-by) (play-bw) (play-bh) "PLAY" true true)
     (if (> (gi (g-name-len)) 0)
@@ -550,17 +550,15 @@
           (gi! (g-ship) 0)))
     (section "THEIR GUNS" 624 130 322)
     (draw-roster! 1 624 154 322 4)
-    ;; the clock: thirty seconds, a round break every five
+    ;; the clock: thirty seconds, straight through
     (section "THE CLOCK" 624 232 322)
     (dotimes [k 30]
       (let [x (+ 624 (* k 11))
             done (< k t)
             cur (= k t)]
         (fill-rect-a x 262 9 10 (if done (c-gold) (c-ground2)) (if done 230 255))
-        (when cur (fill-rect-a x 262 (i32 (* 9.0 frac)) 10 (c-gold) 200))
-        (when (and (> k 0) (= (mod k 5) 0)) (fill-rect-a (- x 2) 258 1 18 (c-faint) 180))))
+        (when cur (fill-rect-a x 262 (i32 (* 9.0 frac)) 10 (c-gold) 200))))
     (draw-text "second" 624 280 1 (c-faint)) (draw-int t 676 280 1 (c-ink)) (draw-text "of 30" (+ 676 (+ 6 (num-width t 1))) 280 1 (c-faint))
-    (draw-text-r "round" 900 280 1 (c-faint)) (draw-int-r (+ (/ t 5) 1) 930 280 1 (c-ink))
     (render-inspect! 624 298 322 232)
     ;; forfeit
     (if (= (gi (g-leave-ask)) 1)
@@ -604,19 +602,6 @@
     (draw-int-c (gi (g-struct-opp)) 620 248 2 (c-good))
     (draw-text-c "YOUR SHOTS" 480 286 1 (c-faint))
     (draw-int-c (gi (g-sim-shots)) 340 280 2 (c-ink))
-    ;; the round breaks
-    (section "ROUND BREAKS" 214 322 532)
-    (let [(shown : I32) 0]
-      (dotimes [k 8]
-        (let [a (+ (rounds-base) (shl k 4))]
-          (when (= (load8 (+ a 7)) 1)
-            (let [x (+ 262 (* shown 96))]
-              (set! shown (+ shown 1))
-              (draw-text "R" x 350 1 (c-faint)) (draw-int (load8 a) (+ x 8) 350 1 (c-faint))
-              (draw-text-nc (grade-name (load8 (+ a 2))) (+ x 44) 350 1 (grade-color (load8 (+ a 2))) 7)
-              (draw-text-nc (grade-name (load8 (+ a 5))) (+ x 44) 372 1 (c-faint) 7)))))
-      (when (= shown 0) (draw-text "none: the fight ended first" 262 350 1 (c-faint))))
-    (draw-text "you" 214 350 1 (c-dim)) (draw-text "them" 214 372 1 (c-faint))
     ;; the ladder
     (if (= (gi (g-rec-got)) 1)
         (if (= (gi (g-rec-counted)) 1)
