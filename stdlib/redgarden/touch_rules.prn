@@ -1,0 +1,87 @@
+;; stdlib/redgarden/touch_rules.prn -- what a finger on the glass means, for RED GARDEN's arena client on Android.
+;;
+;; Founder: "FULL STEAM AHEAD ON THE REDGARDEN APK BUILD USING THE SAME TECHNIQUES" (as SHANKPIT_OG: native C client,
+;; no Java, PARENA mods first). The arena is a click-to-move MOBA: a mouse click moves/attacks/selects, right-drag
+;; turns the camera, the wheel zooms, Q/W/E cast. A tablet has one pointer per finger and no keys. Every DECISION
+;; about turning fingers into that input lives here; REDGARDEN/android/rg_touch.c is only plumbing.
+;;
+;;   one finger, short travel        a left click where it lifted (move / attack / select / shop / draft)
+;;   one finger, dragged past slop   left-button drag (Tyler's box-select, the settings slider)
+;;   two fingers, spread/pinch       mouse-wheel notches (zoom)
+;;   two fingers, moved together     right-button drag (camera orbit)
+;;   a finger on an on-screen button that key (Q W E ` B Esc Tab, R after the match)
+;;
+;; Buttons: centres in permille of the screen's width/height, radius in permille of its SHORT edge, so they stay
+;; round and thumb-sized on any aspect ratio. All I32, total, no state. Retune here, then
+;; REDGARDEN/scripts/gen_touch_rules.sh (+ `bash scripts/test_touch_rules.sh`).
+(module redgarden/touch-rules)
+(export rgt-btn-none rgt-btn-q rgt-btn-w rgt-btn-e rgt-btn-item rgt-btn-shop rgt-btn-menu rgt-btn-score
+        rgt-btn-reset rgt-btn-count rgt-btn-cx rgt-btn-cy rgt-btn-r rgt-btn-radius-px rgt-button-at
+        rgt-tap-slop-px rgt-is-tap rgt-pinch-step-px rgt-pinch-wheel-steps rgt-orbit-px)
+
+(defn rgt-btn-none [] : I32 0)
+(defn rgt-btn-q [] : I32 1)
+(defn rgt-btn-w [] : I32 2)
+(defn rgt-btn-e [] : I32 3)
+(defn rgt-btn-item [] : I32 4)   ;; ` : use the active item
+(defn rgt-btn-shop [] : I32 5)   ;; B
+(defn rgt-btn-menu [] : I32 6)   ;; Esc : settings pane
+(defn rgt-btn-score [] : I32 7)  ;; Tab, held : scoreboard
+(defn rgt-btn-reset [] : I32 8)  ;; R : restart a finished local match (only live once there is a winner)
+(defn rgt-btn-count [] : I32 8)
+
+(defn rgt-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
+(defn rgt-clamp [(lo : I32) (hi : I32) (x : I32)] : I32 (if (< x lo) lo (if (> x hi) hi x)))
+
+;; Layout. The desktop HUD owns the top-left (bars), top-right (damage log, minimap), bottom-left (stats) and the
+;; bottom-centre ability strip, so the thumb cluster sits bottom-right: Q W E in a row along the bottom, item/shop/
+;; scoreboard stacked above E, menu top-centre, reset centred (it only exists on the end screen).
+(defn rgt-btn-cx [(id : I32)] : I32
+  (if (= id 1) 700 (if (= id 2) 820 (if (= id 3) 940
+    (if (= id 4) 940 (if (= id 5) 940 (if (= id 6) 620 (if (= id 7) 940 (if (= id 8) 500 -1)))))))))
+
+(defn rgt-btn-cy [(id : I32)] : I32
+  (if (= id 1) 870 (if (= id 2) 870 (if (= id 3) 870
+    (if (= id 4) 690 (if (= id 5) 540 (if (= id 6) 70 (if (= id 7) 390 (if (= id 8) 600 -1)))))))))
+
+(defn rgt-btn-r [(id : I32)] : I32
+  (if (<= id 3) 80 (if (= id 8) 90 (if (= id 6) 50 60))))
+
+(defn rgt-btn-radius-px [(id : I32) (short_edge : I32)] : I32 (/ (* (rgt-btn-r id) short_edge) 1000))
+
+;; Is pixel (x,y) on button id of a w*h screen? Squared pixel distance: a 4K edge squared is still far inside I32.
+(defn rgt-on-btn [(id : I32) (x : I32) (y : I32) (w : I32) (h : I32)] : Bool
+  (<= (+ (* (- x (/ (* (rgt-btn-cx id) w) 1000)) (- x (/ (* (rgt-btn-cx id) w) 1000)))
+         (* (- y (/ (* (rgt-btn-cy id) h) 1000)) (- y (/ (* (rgt-btn-cy id) h) 1000))))
+      (* (rgt-btn-radius-px id (if (< w h) w h)) (rgt-btn-radius-px id (if (< w h) w h)))))
+
+;; Which button (0 = none: the finger belongs to the world) does a finger landing at pixel (x,y) press?
+;; reset_live: the host says whether the match is over, so the big reset disc never eats a mid-game tap.
+(defn rgt-button-at [(x : I32) (y : I32) (w : I32) (h : I32) (reset_live : Bool)] : I32
+  (rgt-button-from 1 x y w h reset_live))
+
+(defn rgt-button-from [(id : I32) (x : I32) (y : I32) (w : I32) (h : I32) (reset_live : Bool)] : I32
+  (if (> id (rgt-btn-count)) 0
+    (if (and (rgt-on-btn id x y w h) (or reset_live (not (= id 8)))) id
+      (rgt-button-from (+ id 1) x y w h reset_live))))
+
+;; A finger that travels less than this is a tap (a click), not a drag: 4% of the short edge, never under 12 px,
+;; because a thumb rolls a few pixels even when it means to hold still.
+(defn rgt-tap-slop-px [(short_edge : I32)] : I32
+  (if (< (/ (* short_edge 4) 100) 12) 12 (/ (* short_edge 4) 100)))
+
+(defn rgt-is-tap [(dx_px : I32) (dy_px : I32) (short_edge : I32)] : Bool
+  (and (<= (rgt-abs dx_px) (rgt-tap-slop-px short_edge)) (<= (rgt-abs dy_px) (rgt-tap-slop-px short_edge))))
+
+;; Pinch: one wheel notch per 7% of the short edge that the two fingers' distance changes. Spreading = +notches
+;; (SDL wheel y > 0 = zoom in, as the desktop wheel does).
+(defn rgt-pinch-step-px [(short_edge : I32)] : I32
+  (if (< (/ (* short_edge 7) 100) 16) 16 (/ (* short_edge 7) 100)))
+
+(defn rgt-pinch-wheel-steps [(spread_delta_px : I32) (short_edge : I32)] : I32
+  (/ spread_delta_px (rgt-pinch-step-px short_edge)))
+
+;; Two fingers moving together orbit the camera like a right-drag. Touch is coarser than a mouse, so sens is
+;; permille of 1:1; clamped so one hitched frame cannot spin the view around.
+(defn rgt-orbit-px [(drag_px : I32) (sens_permille : I32)] : I32
+  (rgt-clamp -300 300 (/ (* drag_px sens_permille) 1000)))
