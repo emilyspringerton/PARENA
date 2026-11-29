@@ -1,0 +1,50 @@
+;; stdlib/worldmap/wm_mobsync.prn -- server-authoritative mobs for SURVIVAL (the Kikoryu GUI's zombie game).
+;;
+;; Founder 2026-11-29: "we need to sync the mobs up to the real world ... we need the server to be the one to do it not the
+;; client ... when i switch zones i should see the mobs with their nameplates". GoblinFoxDragon owns every mob (where it
+;; stands, whether it chases, its HP, when it dies and respawns) and every player's position on the server. SURVIVAL only
+;; reports where its hero walked and draws what the server says. This file is the shared arithmetic of that link: the
+;; GFD server compiles it to Go (BURROW, apps2/mud/internal/burrowgen) and SURVIVAL compiles it to wasm, so the two
+;; can never disagree about where a mob is.
+;;
+;; Coordinates. A GFD zone is about 70 x 70 GFD units around its spawn (mob rings at 15..30); a SURVIVAL field zone is
+;; 840 x 840 engine units (sv-city-edge 420). One GFD unit = 12 SURVIVAL units, x to x and z to z, y ignored (SURVIVAL
+;; puts everything on its own ground).
+;;
+;; The wire (plain lines on the existing MUD connection, opt-in, so telnet players never see them):
+;;   client -> server  svpos <x> <z>                  the hero, in SURVIVAL units; turns the mob stream on
+;;   server -> client  SVPOS <x> <z>                  the server moved you (clamped a step, or walked you to a target)
+;;                     SVMOBS <zone> <entries>        every tick and on arrival: the nearest ms-snapshot-max live mobs,
+;;                                                    entries "id,x,z,hp,hpmax,state,name" joined by ";" (SURVIVAL units)
+;; Scalars only, no state: the BURROW Go / C subset.
+
+(module wm_mobsync)
+
+(defn ms-scale [] : F32 12.0)
+(defn ms-to-sv [(g : F32)] : F32 (* g 12.0))
+(defn ms-to-gfd [(s : F32)] : F32 (/ s 12.0))
+
+;; the playable square in GFD units (SURVIVAL's field edge 420 / 12 = 35, kept one unit inside)
+(defn ms-zone-half [] : F32 34.0)
+(defn ms-clamp [(v : F32)] : F32 (if (< v -34.0) -34.0 (if (> v 34.0) 34.0 v)))
+
+;; how far a hero may move between two reports: SURVIVAL's run (0.95 / tick, about 4.8 GFD u/s) with room for slides and
+;; a dropped report, plus a fixed slack. A report past that is not refused, it is clamped to the reach and answered with
+;; SVPOS, so a cheating or hitching client is pulled back to where the server says it can be.
+(defn ms-player-speed [] : F32 8.0)
+(defn ms-step-slack [] : F32 4.0)
+(defn ms-max-step [(dt-s : F32)] : F32
+  (+ (ms-step-slack) (* (ms-player-speed) (if (> dt-s 2.0) 2.0 (if (< dt-s 0.0) 0.0 dt-s)))))
+(defn ms-step-ok [(dx : F32) (dz : F32) (dt-s : F32)] : Bool
+  (<= (+ (* dx dx) (* dz dz)) (* (ms-max-step dt-s) (ms-max-step dt-s))))
+
+;; how many mobs one snapshot carries (nearest first): fits one MUD line and SURVIVAL's puppet pool
+(defn ms-snapshot-max [] : I32 9)
+
+;; `attack` on a far mob: the server walks the hero to this many GFD units short of it (inside the 3.0 melee range)
+(defn ms-approach-gap [] : F32 2.5)
+
+;; mob state on the wire
+(defn ms-st-idle [] : I32 0)
+(defn ms-st-chase [] : I32 1)
+(defn ms-st-burrowed [] : I32 2)
