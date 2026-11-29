@@ -103,6 +103,8 @@
         (s : F32) (sinf r)]
     (draw-ybox! (+ (+ x (* c ox)) (* s oz)) (+ y oy) (+ (+ z (* s ox)) (* (- 0.0 c) oz)) yaw hw hh hd color 2)))
 
+(defn skin-color [] : I32 (rgb 222 178 146))
+
 (defn weapon-color [(w : I32)] : I32
   (case w 0 (rgb 200 202 212) 1 (rgb 96 98 108) 2 (rgb 72 92 76) 3 (rgb 128 86 64) 4 (rgb 50 54 70) (rgb 70 190 210)))
 
@@ -136,8 +138,13 @@
     ;; the weapon in the right hand, pointing where they aim
     (let [w (p-weapon p)
           (long : F32) (case w 0 0.35 1 0.5 2 0.8 3 0.9 4 1.2 1.1)]
-      (part! x y z yaw 0.95 (+ 2.0 sink) (+ 0.4 long) 0.14 0.16 long (weapon-color w))
-      (when (> (p-is-shooting p) 3)
+      (if (mod-unarmed? p)
+          ;; bare fists, one each side; the right one punches out while the swing shows
+          (let [(jab : F32) (if (> (p-is-shooting p) 0) 0.7 0.0)]
+            (part! x y z yaw 0.95 (+ 2.0 sink) (+ 0.55 jab) 0.2 0.2 0.22 (skin-color))
+            (part! x y z yaw -0.95 (+ 2.0 sink) 0.55 0.2 0.2 0.22 (skin-color)))
+          (part! x y z yaw 0.95 (+ 2.0 sink) (+ 0.4 long) 0.14 0.16 long (weapon-color w)))
+      (when (and (> (p-is-shooting p) 3) (not (mod-unarmed? p)))
         (part! x y z yaw 0.95 (+ 2.0 sink) (+ (+ 0.8 (* long 2.0)) 0.3) 0.3 0.3 0.25 (rgb 255 232 170))))))
 
 (defn draw-players! [(alpha : F32)] : Unit
@@ -235,7 +242,14 @@
     (let [steel (weapon-color w)
           dark (rgb 44 46 56)]
       (case w
-        0 (do (vm-part! 0.0 0.0 0.0 0.05 0.05 0.2 dark) (vm-part! 0.0 0.02 0.4 0.02 0.07 0.24 steel))
+        0 (if (mod-unarmed? p)
+              ;; both hands: the right fist (and its sleeve) at the usual spot, the left mirrored across the view; the right jabs on a swing
+              (let [(jab : F32) (* (p-recoil-anim p) 0.35)]
+                (vm-part! 0.0 -0.04 (+ 0.18 jab) 0.08 0.08 0.1 (skin-color))
+                (vm-part! 0.0 -0.06 (+ -0.12 jab) 0.06 0.06 0.2 dark)
+                (vm-part! -0.84 -0.04 0.18 0.08 0.08 0.1 (skin-color))
+                (vm-part! -0.84 -0.06 -0.12 0.06 0.06 0.2 dark))
+              (do (vm-part! 0.0 0.0 0.0 0.05 0.05 0.2 dark) (vm-part! 0.0 0.02 0.4 0.02 0.07 0.24 steel)))
         1 (do (vm-part! 0.0 0.0 0.25 0.06 0.08 0.3 steel) (vm-part! 0.0 -0.13 0.08 0.05 0.12 0.06 dark))
         2 (do (vm-part! 0.0 0.0 0.35 0.06 0.08 0.5 steel) (vm-part! 0.0 -0.15 0.2 0.04 0.1 0.06 dark)
               (vm-part! 0.0 0.0 -0.2 0.05 0.07 0.2 dark))
@@ -244,6 +258,6 @@
               (vm-part! 0.0 -0.08 -0.1 0.05 0.12 0.1 dark))
         (do (vm-part! 0.0 0.0 0.0 0.05 0.05 0.16 dark) (vm-part! 0.0 0.0 0.62 0.014 0.055 0.5 steel)))
       (when (> (p-is-shooting p) 3)
-        (when (not (= w 5))
+        (when (not (or (= w 5) (mod-unarmed? p)))
           (vm-part! 0.0 0.02 (case w 3 1.05 4 1.25 2 0.95 0.7) 0.08 0.08 0.06 (rgb 255 236 180)))))
     (gi! (g-cs) 0)))

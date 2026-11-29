@@ -13,7 +13,11 @@
 ;;   right-drag       orbits (yaw / elevation) while in third person -- the host forwards it as mouse look.
 ;;   fire             in third person the hero faces the nearest living zombie within 80 units while fire is held, and shoots level at it.
 ;;
-;; Not done, named: clicking a zombie does not set an attack target (REDGARDEN's attack-move); the crosshair is still drawn in third person;
+;;   right click      (third person) on a mob: the attack order -- run in to the weapon's reach, stop, auto-attack (the server's swings, from
+;;                    sv_srvmob.prn); on the ground: a move order. A left click on a mob is the same attack order. A move order stops the
+;;                    server's auto-attack; WASD only drops the chase (walk off and the swings wait until you are back in reach).
+;;
+;; Not done, named: the crosshair is still drawn in third person;
 ;; no terrain-slope pitch, follow-style or recenter options (camera_follow_mod is not linked); touch has no zoom gesture (a mouse wheel does).
 ;;
 ;; State words: G 650..669 (F32 where noted).
@@ -47,8 +51,9 @@
 
 (defn svc-tp? [] : Bool (and (mod-active?) (= (gi (g-svc-fp)) 0)))
 
-;; click to move is on unless the wanted weapon has a right-click ability (the sniper's scope)
-(defn svc-click-enabled [] : I32 (if (= (gi (want-weapon)) (svc-sniper)) 0 1))
+;; click to move is on unless the wanted weapon has a right-click ability (the sniper's scope) -- but not when the sniper is the server's
+;; ranged auto-attack weapon (third person's right button is the attack order, not the scope)
+(defn svc-click-enabled [] : I32 (if (and (= (gi (want-weapon)) (svc-sniper)) (not (and (svm-on?) (= (gi (g-svm-kind)) 2)))) 0 1))
 
 ;; ---- the wheel ---------------------------------------------------------------------------------------------------------------------
 (defn mod-wheel! [(dir : I32)] : Bool
@@ -116,9 +121,19 @@
               (when (svm-puppet? zk) (svm-attack! (svm-key zk))))   ; a server mob: the MUD fights it
           (svc-click-ground! px py)))))
 
+;; the right button, RTS style: on a mob the attack order (whatever the weapon), on the ground a move order
+(defn mod-rclick! [(px : I32) (py : I32)] : Unit
+  (when (and (svc-tp?) (alive? 0))
+    (let [zk (svc-zombie-at px py)]
+      (if (>= zk 0)
+          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
+              (when (svm-puppet? zk) (svm-attack! (svm-key zk))))
+          (svc-click-ground! px py)))))
+
 (defn svc-click-ground! [(px : I32) (py : I32)] : Unit
   (do
     (gi! (g-svc-atk) 0)
+    (svm-stop!)                                                   ; a move order: the server stops swinging
     (let [(a : F32) (/ (- (f32 px) (half-w)) (gf (g-proj-scale)))
           (b : F32) (/ (- (half-h) (f32 py)) (gf (g-proj-scale)))
           (sy : F32) (gf (g-cam-sy)) (cy : F32) (gf (g-cam-cy))
@@ -154,7 +169,20 @@
         (recur (+ p 1))))
     best))
 
+;; where the hero stops short of a server mob: inside the server's reach (sv_srvmob.prn), and for fists and blades close enough to look like
+;; contact (the GFD reach is 30 SURVIVAL units: a body is 2 wide)
+(defn svc-srv-stop [] : F32
+  (let [(r : F32) (* (gf (g-svm-reach)) 0.85)]
+    (if (= (gi (g-svm-kind)) 2) r (fmin2 r 5.0))))
+
 (defn mod-cmd! [] : Unit
+  (do
+    (svc-cmd!)
+    ;; first person (the Skyrim view): a server swing swings a fist or blade where the hero looks; a gun is not fired for it
+    (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
+    (gi! (g-svm-swing) 0)))
+
+(defn svc-cmd! [] : Unit
   (when (svc-tp?)
     (let [wasd (b2i (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))]
       (do
@@ -177,7 +205,9 @@
                   (gf! (g-svc-hyaw) (yaw-to dx dz))
                   (gf! (g-cmd-fwd) (/ (f32 (click-move-steer-scale-permille (/ (* dist 4) (svc-scale)))) 1000.0))
                   (gf! (g-cmd-str) 0.0)))))
-        ;; an attack target (a clicked zombie): chase it to weapon reach, face it, hold fire; WASD or a ground click drops it
+        ;; an attack target (a clicked zombie): chase it to weapon reach and face it; WASD or a ground click drops the chase. A client
+        ;; zombie (offline) is fought here: hold fire. A server mob is fought by the server: stop inside the reach the server sent
+        ;; (sv_srvmob.prn) and swing once per server swing.
         (when (= wasd 1) (gi! (g-svc-atk) 0))
         (when (> (gi (g-svc-atk)) 0)
           (let [z (- (gi (g-svc-atk)) 1)]
@@ -186,15 +216,21 @@
                 (let [(dx : F32) (- (p-x z) (p-x 0))
                       (dz : F32) (- (p-z z) (p-z 0))
                       (d : F32) (len2 dx dz)
-                      (reach : F32) (if (wpn-melee? (p-weapon 0)) 3.5 60.0)]
+                      srv (svm-puppet? z)
+                      (reach : F32) (if srv (svc-srv-stop) (if (wpn-melee? (p-weapon 0)) 3.5 60.0))]
                   (gf! (g-svc-hyaw) (yaw-to dx dz))
                   (if (> d reach)
-                      (do (gf! (g-cmd-fwd) 1.0) (gf! (g-cmd-str) 0.0))
-                      (gi! (g-cmd-fire) 1))))))
-        ;; firing: turn to the nearest living zombie
+                      ;; full run, easing off over the last few units so the hero stops at the reach instead of coasting into the mob
+                      (do (gf! (g-cmd-fwd) (if srv (clamp-f (/ (- d reach) 8.0) 0.2 1.0) 1.0)) (gf! (g-cmd-str) 0.0))
+                      (if srv
+                          (do (gf! (g-cmd-fwd) 0.0) (gf! (g-cmd-str) 0.0))
+                          (gi! (g-cmd-fire) 1)))))))
+        ;; a server swing landed (or missed): the hero's weapon swings once at the target
+        (when (= (gi (g-svm-swing)) 1) (gi! (g-cmd-fire) 1))
+        ;; firing: turn to the attack target, or else the nearest living zombie
         (gi! (g-svc-fire) 0)
         (when (!= (gi (g-cmd-fire)) 0)
-          (let [z (svc-nearest-zombie)]
+          (let [z (if (and (> (gi (g-svc-atk)) 0) (alive? (- (gi (g-svc-atk)) 1))) (- (gi (g-svc-atk)) 1) (svc-nearest-zombie))]
             (when (>= z 0)
               (gi! (g-svc-fire) (+ z 1))
               (gf! (g-svc-hyaw) (yaw-to (- (p-x z) (p-x 0)) (- (p-z z) (p-z 0)))))))))))

@@ -500,10 +500,13 @@
   (when (= surv-state 2)
     (do (when (= (js/get e "pointerId") surv-look-id)
           (do (set! surv-look-id -1)
-              ;; a press that barely moved, in third person, is a click: click to move
-              (when (and surv-down-tp (and (= (js/get e "type") "pointerup") (= (js/get e "button") 0)))
+              ;; a press that barely moved, in third person, is a click: left = click to move / attack, right = the RTS order (attack a
+              ;; mob, move on the ground); a drag with either button orbits
+              (when (and surv-down-tp (= (js/get e "type") "pointerup"))
                 (when (< (+ (surv-abs (- (js/get e "clientX") surv-down-x)) (surv-abs (- (js/get e "clientY") surv-down-y))) 8.0)
-                  (js/call surv-x "sp_click" (surv-fb-x e) (surv-fb-y e))))))
+                  (if (= (js/get e "button") 2)
+                      (js/call surv-x "sp_rclick" (surv-fb-x e) (surv-fb-y e))
+                      (when (= (js/get e "button") 0) (js/call surv-x "sp_click" (surv-fb-x e) (surv-fb-y e))))))))
         (when (and surv-rmb (= (js/get e "button") 2))
           (do (set! surv-rmb false) (js/call surv-x "sp_button" 2 0)))
         (when surv-menu-down
@@ -549,7 +552,8 @@
 ;; ---- the server's mobs (sv_srvmob.prn is the other half; GoblinFoxDragon apps2/mud/svmobs.go the server) ------------------------------------
 ;; Founder 2026-11-29: "the server [is] the one to do it not the client ... when i switch zones i should see the mobs with their nameplates".
 ;; Live in a GFD zone, this host reports the hero (`svpos x z`, 4 a second, never echoed), writes each `SVMOBS` snapshot and `SVPOS` correction into
-;; survival.wasm's mob table, copies the server's HP into it, and turns the wasm's attack requests into `attack <id>`. Rules, positions, HP and
+;; survival.wasm's mob table, copies the server's HP into it, writes `SVTGT` / `SVSWING` (the server's auto-attack target and each swing) into
+;; it, and turns the wasm's attack requests into `attack <id>` (key 0: `stop`, a move order). Rules, positions, HP and
 ;; deaths are the server's; this file only moves them.
 (def surv-mob-ids (js/obj))   ; table key -> the mob's id, from the last snapshot
 (def surv-pos-at 0.0)
@@ -599,9 +603,34 @@
         (js/call dv "setFloat32" (+ t 48) (js/call-fn (js/global "parseFloat") (js/aget p 2)) true)
         (js/call dv "setInt32" (+ t 40) (+ (js/call dv "getInt32" (+ t 40) true) 1) true))))
 
+;; SVTGT <id|-> <reach> <kind>: the server's auto-attack target (svmobs.go) -> the table's auto-attack block
+(defn surv-on-svtgt! [(text : String)] : Unit
+  (let [p (js/call text "split" " ")
+        dv (surv-view)
+        t (surv-tab)
+        id (js/aget p 1)]
+    (do (js/call dv "setInt32" (+ t 964) (if (= id "-") 0 (surv-hash (str "mob:" id))) true)
+        (js/call dv "setFloat32" (+ t 968) (js/call-fn (js/global "parseFloat") (js/aget p 2)) true)
+        (js/call dv "setInt32" (+ t 972) (js/call-fn (js/global "parseInt") (js/aget p 3) 10) true)
+        (js/call dv "setInt32" (+ t 960) (+ (js/call dv "getInt32" (+ t 960) true) 1) true))))
+
+;; SVSWING <id> <damage|-1> <crit>: one server swing, shown on the street
+(defn surv-on-svswing! [(text : String)] : Unit
+  (let [p (js/call text "split" " ")
+        dv (surv-view)
+        t (surv-tab)]
+    (do (js/call dv "setInt32" (+ t 980) (surv-hash (str "mob:" (js/aget p 1))) true)
+        (js/call dv "setInt32" (+ t 984) (js/call-fn (js/global "parseInt") (js/aget p 2) 10) true)
+        (js/call dv "setInt32" (+ t 988) (js/call-fn (js/global "parseInt") (js/aget p 3) 10) true)
+        (js/call dv "setInt32" (+ t 976) (+ (js/call dv "getInt32" (+ t 976) true) 1) true))))
+
 (defn surv-on-wire! [(text : String)] : Unit
   (when (and (not (js/null? surv-mem)) (= surv-state 2))
-    (if (= (js/call text "startsWith" "SVMOBS ") true) (surv-on-svmobs! text) (surv-on-svpos! text))))
+    (if (= (js/call text "startsWith" "SVMOBS ") true)
+        (surv-on-svmobs! text)
+        (if (= (js/call text "startsWith" "SVTGT ") true)
+            (surv-on-svtgt! text)
+            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text))))))
 
 (defn surv-mobs-relay! [(t : F64)] : Unit
   (when (surv-gfd-live?)
@@ -620,5 +649,8 @@
           (let [aseq (js/call dv "getInt32" (+ tab 32) true)]
             (when (!= aseq surv-atk-seen)
               (do (set! surv-atk-seen aseq)
-                  (let [id (js/aget surv-mob-ids (str (js/call dv "getInt32" (+ tab 36) true)))]
-                    (when (= (js/typeof id) "string") (gfd-command! (str "attack " id)))))))))))
+                  (let [key (js/call dv "getInt32" (+ tab 36) true)
+                        id (js/aget surv-mob-ids (str key))]
+                    (if (= key 0)
+                        (gfd-command! "stop")                                   ; a move order
+                        (when (= (js/typeof id) "string") (gfd-command! (str "attack " id))))))))))))

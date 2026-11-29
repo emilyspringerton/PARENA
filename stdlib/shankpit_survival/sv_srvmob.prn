@@ -17,8 +17,19 @@
 ;;   +40 correction-seq (host)  +44 x(F32)  +48 z(F32)          <- SVPOS: the server moved the hero
 ;;   entries at +64 + 96 i (i < n <= 9): 0 x(F32) 4 z(F32) 8 hp 12 hpmax 16 state (0 idle 1 chase 2 burrowed) 20 key (id hash,
 ;;     never 0)  32 name (C string, 31 max)  64 id (the host's copy, for `attack`)
+;;   the auto-attack block, from SVTGT / SVSWING (svmobs.go):
+;;     +960 target seq (host)  +964 target key (0 = none)  +968 reach (F32, SURVIVAL units)  +972 kind (0 fists 1 blade 2 ranged)
+;;     +976 swing seq (host)   +980 swing key  +984 damage (-1 = a miss)  +988 crit
 ;;   puppet map at +1024 + 16 p (p = engine slot 1..9): 0 key 4 target x(F32) 8 target z(F32)
-;; State words: G 670..675.
+;;   attack key 0 = "stop" (the hero gave a move order)
+;;
+;; Auto-attack (founder 2026-11-29: "right clicking on mobs has the player run up and start auto attacking ... each weapon should have a
+;; range ... when in range it stops and starts auto firing ... just like auto attack via the GFD server so there is variation on damage done
+;; and there is the ability to miss ... this should work just like a RTS FPS MMO hybrid"): a click on a puppet asks for `attack`; the server
+;; answers with the target, its weapon's reach and kind; sv_camera.prn runs the hero in until it is inside the reach and stops there. Every
+;; swing is the SERVER's roll (SVSWING): the hero's weapon swings once and the damage, or MISS, floats over the mob. The arsenal (the guns)
+;; is every class's: all of it is in the hero's hands in a GFD zone, and its bullets do not hurt server mobs yet.
+;; State words: G 670..685.
 
 (defn svm-tab [] : I32 (+ (sv-base) 16384))
 (defn svm-ent [(i : I32)] : I32 (+ (svm-tab) (+ 64 (* i 96))))
@@ -30,6 +41,17 @@
 (defn g-svm-cseq [] : I32 672)    ; correction seq last applied
 (defn g-svm-atk-t [] : I32 673)   ; ticks before another attack request may go out
 (defn g-svm-atk-key [] : I32 674) ; the key last asked for
+
+(defn g-svm-tseq [] : I32 676)    ; target seq last applied
+(defn g-svm-tgt [] : I32 677)     ; the server's auto-attack target (its key), 0 none
+(defn g-svm-reach [] : I32 678)   ; F32: that weapon's reach, SURVIVAL units
+(defn g-svm-kind [] : I32 679)    ; 0 fists, 1 a blade (the knife), 2 ranged (the sniper)
+(defn g-svm-sseq [] : I32 680)    ; swing seq last applied
+(defn g-svm-pop-t [] : I32 681)   ; ticks the swing's number still floats
+(defn g-svm-pop-p [] : I32 682)   ; the puppet it floats over
+(defn g-svm-pop-d [] : I32 683)   ; its damage (-1 = MISS)
+(defn g-svm-pop-c [] : I32 684)   ; 1 = a critical hit
+(defn g-svm-swing [] : I32 685)   ; 1 = swing the hero's weapon on the next command
 
 (defn svm-shield [] : I32 1000000) ; puppets wear this much shield so a client hit never kills one: the server decides
 
@@ -108,7 +130,15 @@
 (defn svm-tick! [] : Unit
   (do
     (when (= (gi (g-svm-was)) 0)
-      (svm-free-all!) (gi! (g-svm-was) 1) (gi! (g-svm-seq) -1))
+      (svm-free-all!) (gi! (g-svm-was) 1) (gi! (g-svm-seq) -1)
+      (gi! (g-svm-tseq) -1) (gi! (g-svm-sseq) (load32 (+ (svm-tab) 976))) (gi! (g-svm-tgt) 0) (gi! (g-svm-pop-t) 0)
+      (svm-arsenal!))
+    ;; the server's target and its swings
+    (let [ts (load32 (+ (svm-tab) 960))]
+      (when (!= ts (gi (g-svm-tseq))) (gi! (g-svm-tseq) ts) (svm-apply-target!)))
+    (let [ss (load32 (+ (svm-tab) 976))]
+      (when (!= ss (gi (g-svm-sseq))) (gi! (g-svm-sseq) ss) (svm-apply-swing!)))
+    (when (> (gi (g-svm-pop-t)) 0) (gi! (g-svm-pop-t) (- (gi (g-svm-pop-t)) 1)))
     ;; a new snapshot
     (let [seq (load32 (svm-tab))]
       (when (and (svm-table-live?) (!= seq (gi (g-svm-seq))))
@@ -151,8 +181,10 @@
               ;; swing into the pack (or one puppet's body clipping another) switched the server's target, and the server
               ;; walked the hero to each new one in turn.
               (when (< (p-shield p) (svm-shield))
+                ;; (and not when it already is the server's target: the hero's own swing at it is the server's swing, shown)
                 (when (and (= (p-last-damager p) 0)
-                           (or (= (gi (g-svc-atk)) 0) (= (gi (g-svc-atk)) (+ p 1))))
+                           (and (!= (svm-key p) (gi (g-svm-tgt)))
+                                (or (= (gi (g-svc-atk)) 0) (= (gi (g-svc-atk)) (+ p 1)))))
                   (svm-attack! (svm-key p)))
                 (set-p-shield! p (svm-shield))))))
         (recur (+ p 1))))))
@@ -165,10 +197,81 @@
     (gi! (g-svm-atk-key) key)
     (gi! (g-svm-atk-t) 30)))
 
+;; a move order: the server stops swinging
+(defn svm-stop! [] : Unit
+  (when (!= (gi (g-svm-tgt)) 0)
+    (store32! (+ (svm-tab) 36) 0)
+    (store32! (+ (svm-tab) 32) (+ (load32 (+ (svm-tab) 32)) 1))
+    (gi! (g-svm-atk-key) 0)
+    (gi! (g-svm-tgt) 0)))
+
+;; the arsenal is every class's ability set: in a GFD zone the hero holds all of it, loaded (the bullets do not hurt server mobs yet)
+(defn svm-arsenal! [] : Unit
+  (do (gi! (g-sv-owned) 63)
+      (dotimes [w 6] (set-ammo! 0 w (wpn-ammo-max w)))))
+
+;; SVTGT: the server's target, its reach and the weapon kind. The hero takes up the auto-attack weapon (fists and blades show the knife,
+;; ranged the sniper) and sv_camera.prn chases the target to the reach.
+(defn svm-apply-target! [] : Unit
+  (let [t (svm-tab)
+        key (load32 (+ t 964))]
+    (do
+      (gi! (g-svm-kind) (clamp-i (load32 (+ t 972)) 0 2))
+      (gf! (g-svm-reach) (fmax2 1.0 (loadf32 (+ t 968))))
+      (if (= key 0)
+          (do (when (svm-puppet? (- (gi (g-svc-atk)) 1)) (gi! (g-svc-atk) 0))
+              (gi! (g-svm-tgt) 0))
+          (let [s (svm-slot-of key)]
+            (gi! (g-svm-tgt) key)
+            (gi! (g-svm-atk-key) key)
+            (when (> s 0) (gi! (g-svc-atk) (+ s 1)))
+            (gi! (want-weapon) (if (= (gi (g-svm-kind)) 2) (w-sniper) (w-knife))))))))
+
+;; SVSWING: one server swing at a mob -- the hero's weapon swings, the number (or MISS) floats over the mob
+(defn svm-apply-swing! [] : Unit
+  (let [t (svm-tab)
+        s (svm-slot-of (load32 (+ t 980)))]
+    (when (> s 0)
+      (gi! (g-svm-pop-t) 60)
+      (gi! (g-svm-pop-p) s)
+      (gi! (g-svm-pop-d) (load32 (+ t 984)))
+      (gi! (g-svm-pop-c) (load32 (+ t 988)))
+      (gi! (g-svm-swing) 1))))
+
+;; fists: the server says the hero's main hand is empty, and the hero holds the auto-attack "knife"
+(defn svm-unarmed? [(p : I32)] : Bool
+  (and (= p 0) (and (svm-on?) (and (= (gi (g-svm-kind)) 0) (= (p-weapon p) (w-knife))))))
+
+;; the RTS selection ring under the server's target
+(defn svm-draw! [] : Unit
+  (when (and (svm-on?) (!= (gi (g-svm-tgt)) 0))
+    (let [s (svm-slot-of (gi (g-svm-tgt)))]
+      (when (and (> s 0) (alive? s))
+        (let [(pulse : F32) (+ 1.8 (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.02))))]
+          (draw-aabb! (p-x s) 0.08 (p-z s) (* pulse 1.4) 0.12 (* pulse 1.4) (rgb 230 70 60) 1))))))
+
+;; the swing's number over the mob, rising and fading
+(defn svm-hud! [] : Unit
+  (when (and (svm-on?) (> (gi (g-svm-pop-t)) 0))
+    (let [p (gi (g-svm-pop-p))]
+      (when (alive? p)
+        (let [(rise : F32) (* (f32 (- 60 (gi (g-svm-pop-t)))) 0.04)
+              (z : F32) (project-point (p-x p) (+ (p-y p) (+ 5.4 rise)) (p-z p))]
+          (when (> z (near-plane))
+            (let [sx (i32 (gf (g-sx)))
+                  sy (i32 (gf (g-sy)))
+                  d (gi (g-svm-pop-d))
+                  crit (= (gi (g-svm-pop-c)) 1)]
+              (when (inside? sx sy)
+                (if (< d 0)
+                    (draw-text-c "MISS" sx sy 1 (rgb 190 190 200))
+                    (draw-int-c d sx sy (if crit 2 1) (if crit (amber) (rgb 255 236 214))))))))))))
+
 ;; leaving puppet mode (offline, the city): the puppets go, the waves come back on their own schedule
 (defn svm-leave! [] : Unit
   (when (!= (gi (g-svm-was)) 0)
-    (svm-free-all!) (gi! (g-svm-was) 0)))
+    (svm-free-all!) (gi! (g-svm-was) 0)
+    (gi! (g-svm-tgt) 0) (gi! (g-svm-kind) 1) (gi! (g-svm-pop-t) 0) (gi! (g-svm-swing) 0)))
 
 ;; for the host: where the hero is (svpos)
 (defn sp-hero-x [] : F32 (p-x 0))

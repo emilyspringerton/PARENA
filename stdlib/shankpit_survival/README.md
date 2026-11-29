@@ -26,8 +26,18 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   drawn as the green zombie (no models yet). Puppets never claw and a client hit never kills one: hitting or clicking one sends `attack <id>`
   and the MUD fights it; the hero's health is the server's HP (0 = the run is over). The host reports the hero 4 times a second (`svpos`),
   the server clamps impossible moves (`SVPOS`). Shared arithmetic: `stdlib/worldmap/wm_mobsync.prn` (1 GFD unit = 10 SURVIVAL units), which
-  the GFD server compiles to Go with BURROW. Offline the meadow keeps the client's own waves. `tests/shankpit_survival_srvmob_test.mjs` (19
+  the GFD server compiles to Go with BURROW. Offline the meadow keeps the client's own waves. `tests/shankpit_survival_srvmob_test.mjs` (37
   checks) plays the host's side of the table.
+- **auto-attack, RTS / FPS / MMO style** (2026-11-29, founder: *"right clicking on mobs has the player run up and start auto attacking ...
+  each weapon should have a range ... when in range it stops and starts auto firing ... via the GFD server so there is variation on damage
+  done and there is the ability to miss"*): in third person a right click (or a left click, or a tap) on a mob is the attack order; a right
+  click on the ground is a move order (it also sends `stop`). The server answers `SVTGT <id> <reach> <kind>` from the main-hand weapon type
+  (fists 3, daggers 3, swords 3.5, greatswords and staves 4, bows 25 GFD units; first guesses). The hero runs in, eases off and stops inside
+  the reach (melee stops about 5 SURVIVAL units off the mob, so it looks like contact). The MUD's ordinary auto-attack does the swinging: its
+  swing timer and hit / miss / crit / damage roll. Each swing comes back as `SVSWING` and shows as one swing of the hero's weapon, with the
+  damage (or MISS) floating over the mob. A red ring marks the server's target. An empty main hand shows **both fists** (first person and
+  third), blades show the knife and bows the sniper. The arsenal (the guns) is every class's: in a GFD zone the hero holds all of it, and its
+  bullets do not hurt server mobs yet. WASD drops the chase but not the fight: walk back into reach and the swings resume.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
 
@@ -49,5 +59,6 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   slashes do not hit chests (knife and guns do); no day/night.
 - No sound in the SHANKPHONE yet. The engine fills its sound ring, but nothing plays it.
 - Server mobs: positions arrive at 1 Hz (the MUD's tick) and puppets glide between them; the hero's position is client-reported
-  (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; a MUD `attack` puts the hero at melee range.
+  (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; server swings land on the MUD's 1 Hz tick; the reach table and the 5-unit
+  melee stop are first guesses; the fists are boxes, not a model.
 - Not played by a person on a device yet. The headless test and headless Chromium drive it.

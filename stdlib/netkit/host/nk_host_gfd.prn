@@ -76,7 +76,8 @@
                   (let [kind (- (js/call ln "charCodeAt" 0) 48)
                         style (js/call x "nk_gfd_kind_style" kind)
                         body (js/call ln "slice" 1)
-                        wire (or (= (js/call body "startsWith" "SVMOBS ") true) (= (js/call body "startsWith" "SVPOS ") true))]
+                        wire (or (or (= (js/call body "startsWith" "SVMOBS ") true) (= (js/call body "startsWith" "SVPOS ") true))
+                                  (or (= (js/call body "startsWith" "SVTGT ") true) (= (js/call body "startsWith" "SVSWING ") true)))]
                     (when wire (surv-on-wire! body))   ; the server's mob stream: SURVIVAL's, never shown in a log
                     (when (and (> style 0) (not wire))
                       (let [d (js/call (doc) "createElement" "div")]

@@ -93,6 +93,44 @@ setI(w, 'last-damager', 0); setI(w, 'shield', 5); frame(2);
 ok(dv().getInt32(T + 32, true) === a1 + 1 && dv().getInt32(T + 36, true) === 11, 'a hero hit on the worm itself still asks for the worm');
 dv().setInt32(G(662), 0, true);
 
+// auto-attack, RTS / FPS style (founder 2026-11-29: "right clicking on mobs has the player run up and start auto attacking ... when in
+// range it stops ... via the GFD server"): SVTGT gives the target, reach and kind; the hero runs in and stops; SVSWING is one server swing
+for (let i = 0; i < 12; i++) x.sp_zoom(-1);
+frame(120);
+ok(dv().getInt32(G(652), true) === 0, 'the wheel zooms out to third person');
+const sp = (k, v, f = false) => f ? dv().setFloat32(T + k, v, true) : dv().setInt32(T + k, v, true);
+const svtgt = (key, reach, kind) => { sp(964, key); sp(968, reach, true); sp(972, kind); sp(960, dv().getInt32(T + 960, true) + 1); };
+dv().setFloat32(x.sp_player_addr(0) + fields.x * 4, 60, true); dv().setFloat32(x.sp_player_addr(0) + fields.z * 4, 70, true);
+snapshot([[11, 60, 0, 40, 50, 0, 'worm'], [22, 0, 240, 90, 90, 0, 'Goblin the Bold']]);
+frame(2);
+svtgt(11, 30, 0); frame(2);
+ok(dv().getInt32(G(677), true) === 11 && dv().getInt32(G(662), true) === w + 1, 'SVTGT: the worm is the server\'s target and the hero chases it');
+ok(dv().getInt32(G(245), true) === 0 && x.mod_unarmed_p(0) !== 0, 'an empty main hand (kind 0) holds the knife slot, drawn as fists');
+frame(60 * 4);
+const dW = () => Math.hypot(pf(0, 'x') - pf(w, 'x'), pf(0, 'z') - pf(w, 'z'));
+ok(dW() <= 5.5 && dW() > 1.5, `the hero ran up and stopped short of the worm (${dW().toFixed(1)} away, from 70)`);
+const stopAt = [pf(0, 'x'), pf(0, 'z')]; frame(60);
+ok(Math.hypot(pf(0, 'x') - stopAt[0], pf(0, 'z') - stopAt[1]) < 0.5, 'and stays stopped there (the server swings, the hero does not hold fire)');
+const a2 = dv().getInt32(T + 32, true);
+sp(980, 11); sp(984, 7); sp(988, 1); sp(976, dv().getInt32(T + 976, true) + 1); frame(2);
+ok(dv().getInt32(G(681), true) > 50 && dv().getInt32(G(683), true) === 7 && dv().getInt32(G(684), true) === 1, 'SVSWING: the server\'s 7 (a crit) floats over the worm');
+ok(pi(0, 'is-shooting') > 0 || pi(0, 'attack-cooldown') > 0, 'and the hero swings once for it');
+frame(40);
+ok(dv().getInt32(T + 32, true) === a2, 'the hero\'s own swing at the server\'s target posts no new attack (no chat spam)');
+sp(980, 11); sp(984, -1); sp(988, 0); sp(976, dv().getInt32(T + 976, true) + 1); frame(2);
+ok(dv().getInt32(G(683), true) === -1, 'a server miss shows MISS');
+svtgt(11, 250, 2); frame(2);
+ok(dv().getInt32(G(245), true) === 4 && x.mod_unarmed_p(0) === 0, 'a ranged main hand (kind 2) takes up the sniper');
+svtgt(11, 30, 1); frame(2);
+ok(dv().getInt32(G(245), true) === 0 && x.mod_unarmed_p(0) === 0, 'a blade (kind 1) is the knife, not fists');
+x.sp_rclick(320, 350); frame(2);
+ok(dv().getInt32(T + 32, true) === a2 + 1 && dv().getInt32(T + 36, true) === 0 && dv().getInt32(G(677), true) === 0,
+   'a right click on the ground is a move order: the host is asked to stop');
+svtgt(11, 30, 1); frame(2);
+svtgt(0, 30, 1); frame(2);
+ok(dv().getInt32(G(662), true) === 0 && dv().getInt32(G(677), true) === 0, 'SVTGT - (killed, gone, stop): the chase drops');
+ok(x.mod_weapon_ok_p(0, 3) !== 0, 'in a GFD zone the whole arsenal is in the hero\'s hands');
+
 // the server moved the hero (SVPOS)
 dv().setFloat32(T + 44, -50, true); dv().setFloat32(T + 48, 30, true); dv().setInt32(T + 40, 1, true);
 frame(1);

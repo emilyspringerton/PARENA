@@ -341,8 +341,9 @@
 (defn mod-bounds [] : F32 (+ (sv-city-edge) 10.0))
 (defn mod-bot-think! [(p : I32)] : Bool (do (when (and (mod-active?) (not (svm-puppet? p))) (sv-zombie-think! p)) (mod-active?)))   ; a puppet's brain is the server (sv_srvmob.prn)
 (defn mod-respawn? [(p : I32)] : Bool (not (mod-active?)))
+(defn mod-unarmed? [(p : I32)] : Bool (svm-unarmed? p))   ; sp_view.prn draws fists instead of the knife
 (defn mod-weapon-ok? [(p : I32) (w : I32)] : Bool
-  (or (not (mod-active?)) (!= (bit-and (gi (g-sv-owned)) (shl 1 (clamp-i w 0 7))) 0)))
+  (or (not (mod-active?)) (or (svm-on?) (!= (bit-and (gi (g-sv-owned)) (shl 1 (clamp-i w 0 7))) 0))))   ; GFD zone: the whole arsenal
 (defn mod-hitscan! [(p : I32) (ox : F32) (oy : F32) (oz : F32) (dx : F32) (dy : F32) (dz : F32)] : Unit
   (when (mod-active?)
     (let [(reach : F32) (if (wpn-melee? (p-weapon p)) 4.5 600.0)]
@@ -388,6 +389,7 @@
     (sv-trees-draw!)
     (when (not (sv-meadow?)) (svx-draw!))
     (svc-draw!)
+    (svm-draw!)
     (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))]
       (dotimes [i (sv-max-guns)]
         (let [a (sv-gun-addr i)]
@@ -409,6 +411,7 @@
 
 (defn mod-hud! [(me : I32)] : Unit
   (do
+    (svm-hud!)
     (sv-trees-hud!)
     (when (not (sv-meadow?)) (svx-hud!))
     (sv-zone-hud!)
