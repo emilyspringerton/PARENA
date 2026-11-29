@@ -11,11 +11,12 @@
 ;;   bottom-right circle   FIRE   (centre 880,780 radius 110)
 ;;   above it              JUMP   (centre 880,540 radius 90)
 ;;   left of FIRE          CROUCH (centre 700,860 radius 80)
+;;   above CROUCH          USE    (centre 720,600 radius 75) = the F key: play the arcade cabinet, pick up, open
 ;;   anywhere else right   LOOK   drag = turn
 ;; Everything is I32 and total: no state, no allocation. Retune here and `make regen-touch-rules`.
 (module shankpit/touch-rules)
 (export touch-region-none touch-region-move touch-region-look touch-region-fire touch-region-jump
-        touch-region-crouch touch-region-at touch-stick-axis-permille touch-axis-key-down
+        touch-region-crouch touch-region-use touch-region-at touch-back-action touch-back-to-world touch-back-escape touch-stick-axis-permille touch-axis-key-down
         touch-look-delta-px touch-stick-radius-px)
 
 (defn touch-region-none [] : I32 0)
@@ -24,6 +25,7 @@
 (defn touch-region-fire [] : I32 3)
 (defn touch-region-jump [] : I32 4)
 (defn touch-region-crouch [] : I32 5)
+(defn touch-region-use [] : I32 6)
 
 (defn touch-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
 
@@ -41,7 +43,16 @@
   (if (touch-in-circle x_permille y_permille 880 780 110) 3
     (if (touch-in-circle x_permille y_permille 880 540 90) 4
       (if (touch-in-circle x_permille y_permille 700 860 80) 5
-        (if (< x_permille 400) 1 2)))))
+        (if (touch-in-circle x_permille y_permille 720 600 75) 6
+          (if (< x_permille 400) 1 2))))))
+
+;; The phone's Back key (founder 2026-11-29: "brawlpit level over the top and no way to escape"). A phone has no
+;; Shift+M, so Back is the way out: with a level (BRAWLPIT) in front it hands the screen back to the world, the
+;; same as walking away from the arcade cabinet; in the world it is Escape (the pause menu). Never "quit the app".
+(defn touch-back-to-world [] : I32 1)
+(defn touch-back-escape [] : I32 2)
+(defn touch-back-action [(level_in_front : Bool)] : I32
+  (if level_in_front 1 2))
 
 ;; The stick's travel in pixels before it saturates: a fixed physical-ish size, not a fraction of the screen,
 ;; so a tablet is not a marathon. The host passes the screen's short edge; this is 14% of it, floored so a
