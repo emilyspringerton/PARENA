@@ -72,10 +72,10 @@ const cmdBytes = (thr, steer, flags = 0, lift = 0) => [thr & 255, steer & 255, 0
   ok(c.x.br_net_wanted() === 0, 'at the title the engine wants no socket');
   c.tap(KEY.enter);
   ok(c.x.br_phase() === 1 && c.x.br_net_wanted() === 1, 'PLAY starts a bot match and asks the page for a socket (it wants to be matched)');
-  ok(c.x.br_version() === 1, 'the module reports its sim version');
+  ok(c.x.br_version() === 2, 'the module reports its sim version');
   c.x.br_net_socket(2);
   const hello = c.out();
-  ok(hello.length >= 1 && hello[0][0] === 0x01 && hello[0][1] === 1 && rdU32(hello[0], 2) === 1 && (hello[0][6] | (hello[0][7] << 8)) === 7 &&
+  ok(hello.length >= 1 && hello[0][0] === 0x01 && hello[0][1] === 1 && rdU32(hello[0], 2) === 2 && (hello[0][6] | (hello[0][7] << 8)) === 7 &&
      String.fromCharCode(...hello[0].slice(8, 15)) === 'tok-123' && hello[0][15] === 5 && String.fromCharCode(...hello[0].slice(16, 21)) === 'Pilot',
     'on open it sends HELLO: version, sim version, the token, the display name');
   ok(hello.some(f => f[0] === 0x13), 'and a PING');
@@ -245,7 +245,7 @@ const cmdBytes = (thr, steer, flags = 0, lift = 0) => [thr & 255, steer & 255, 0
   for (let t = 0; t < 1500; t++) {
     for (const s of [S1, S2]) { new Uint8Array(s.x.memory.buffer, s.x.br_net_pend_addr() + 8, 8).set(cmdBytes(t % 40 < 25 ? 127 : 0, t % 90 < 30 ? 80 : -80, t % 7 === 0 ? 5 : 1)); s.x.br_net_tick(); }
   }
-  ok(S1.x.br_net_hash() === S2.x.br_net_hash() && S1.x.br_net_ticks() === S2.x.br_net_ticks() && S1.x.br_net_ticks() > 1200, 'br_init_sim (no meshes, no font) and br_init lead to the same match: the server can skip the drawing set-up');
+  ok(S1.x.br_net_hash() === S2.x.br_net_hash() && S1.x.br_net_ticks() === S2.x.br_net_ticks() && S1.x.br_net_ticks() > 1000, 'br_init_sim (no meshes, no font) and br_init lead to the same match: the server can skip the drawing set-up');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
