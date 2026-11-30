@@ -31,8 +31,10 @@
 (defn svt-r [] : F32 (+ 9.0 (f32 (mod (abs-i (shr (svt-seed) 3)) 6))))            ; 9..14
 (defn svt-dist [] : F32 (+ 46.0 (f32 (mod (abs-i (shr (svt-seed) 11)) 20))))        ; 46..65 from the zone's centre: found quickly, clear of the spawn
 (defn svt-ang [] : F32 (/ (f32 (mod (abs-i (shr (svt-seed) 5)) 628)) 100.0))
-(defn svt-cx [] : F32 (* (svt-dist) (cosf (svt-ang))))
-(defn svt-cz [] : F32 (* (svt-dist) (sinf (svt-ang))))
+(defn g-svt-ox [] : I32 686)        ; (float) draw offset: a neighbouring zone's water drawn past the edge (sv_zone.prn); 0 otherwise
+(defn g-svt-oz [] : I32 687)
+(defn svt-cx [] : F32 (+ (gf (g-svt-ox)) (* (svt-dist) (cosf (svt-ang)))))
+(defn svt-cz [] : F32 (+ (gf (g-svt-oz)) (* (svt-dist) (sinf (svt-ang)))))
 (defn svt-rows [] : I32 (i32 (/ (svt-r) (svt-row-h))))                              ; rows -n..n
 
 (defn svt-hash [(j : I32) (k : I32)] : I32 (sv-bhash j (+ k 91) (svt-seed)))
@@ -153,7 +155,7 @@
                 (draw-aabb! (+ ox (* (- (/ (f32 (mod (shr hh 12) 100)) 100.0) 0.5) h)) 0.13 z 0.9 0.03 0.9 (rgb 70 150 76) 1))))
           (recur (+ j 1))))
       ;; the cast: a bobber bobbing on the water and the line to it from the hero's hand
-      (when (> (gi (g-svt-fish-t)) 0)
+      (when (and (> (gi (g-svt-fish-t)) 0) (and (= (gf (g-svt-ox)) 0.0) (= (gf (g-svt-oz)) 0.0)))
         (let [(bob : F32) (* 0.06 (sinf (* (f32 (gi (g-svt-fish-t))) 0.2)))
               (bx : F32) (gf (g-svt-bx)) (bz : F32) (gf (g-svt-bz))
               (fx : F32) (fwd-x (p-yaw 0)) (fz : F32) (fwd-z (p-yaw 0))

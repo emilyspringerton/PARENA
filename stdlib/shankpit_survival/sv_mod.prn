@@ -388,7 +388,11 @@
   (case tier 0 (rgb 150 104 64) 1 (rgb 128 136 150) (rgb 226 186 92)))
 
 (defn mod-draw-world! [] : Unit
+  (do (sv-draw-world!)
+      (when (= (gi (g-map-id)) 3) (svn-wall-draw!))))   ; see-through: last, after everything it lets show through (sv_zone.prn)
+(defn sv-draw-world! [] : Unit
   (when (= (gi (g-map-id)) 3)
+    (svn-draw!)                                                   ; the next zone, past the edge (sv_zone.prn)
     (svt-draw!)
     (sv-trees-draw!)
     (when (not (sv-meadow?)) (svx-draw!))

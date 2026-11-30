@@ -248,13 +248,14 @@
 
 ;; true = this line was the interface's
 (defn svu-on-wire! [(text : String)] : Bool
-  (cond (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
+  (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
+        (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
         (or (= (js/call text "startsWith" "SVKIT ") true)
             (or (= (js/call text "startsWith" "SVBAG ") true) (= (js/call text "startsWith" "SVSHEET ") true))) (do (svu-on-chunk! text) true)
         :else false))
 
 (defn svu-wire? [(body : String)] : Bool
-  (or (= (js/call body "startsWith" "SVSTAT ") true)
+  (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
       (or (= (js/call body "startsWith" "SVKIT ") true)
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 

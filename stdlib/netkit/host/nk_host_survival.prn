@@ -305,6 +305,8 @@
               (do (set! surv-room key)
                   (set! surv-dir 0)
                   (js/call surv-x "sp_zone" (surv-hash key) side (surv-biome-of key))
+                  (surv-near-from-exits!)                ; walls where the room has no exit, until SVNEAR names the rooms behind the rest
+                  (gfd-send-text! "svnear")
                   (surv-mobs-reset!)                     ; the table holds the old zone's mobs until this zone's SVMOBS lands
                   (set! surv-exit-at -1.0)
                   (surv-chat-add! "s5" (str "Zone: " (gfd-word0 "nk_gfd_room_addr")))
@@ -318,6 +320,27 @@
                   (do (set! surv-exit-at -1.0)
                       (js/call surv-x "sp_zone_ack")
                       (surv-chat-add! "s8" (if live "You cannot go that way." "Not connected to GoblinFoxDragon: the edge of this zone is closed."))))))))))
+
+;; ---- seamless edges (stdlib/shankpit_survival/sv_zone.prn's sp_zone_near) -----------------------------------------------------------------
+;; the room's Exits line (nk_gfd.prn's bits: 1 n, 2 s, 4 e, 8 w): an exit (no preview yet) or a wall
+(defn surv-near-from-exits! [] : Unit
+  (let [m (js/call (js/get gfd "x") "nk_gfd_exits")]
+    (dotimes [k 4]
+      (js/call surv-x "sp_zone_near" (+ k 1) (if (!= (bit-and m (shl 1 k)) 0) 1 2) 0 0))))
+
+;; "SVNEAR n=<room>;e=<room>" (GoblinFoxDragon svmobs.go): the room behind each compass exit; the rest are walls. A room is keyed the way
+;; surv-zone-sync! keys the room the hero stands in, so its seed and biome (and so its trees and water) match what the hero walks into.
+(defn surv-on-svnear! [(text : String)] : Unit
+  (when (not (js/null? surv-x))
+    (let [parts (js/call (js/call text "slice" 7) "split" ";")]
+      (do (dotimes [k 4] (js/call surv-x "sp_zone_near" (+ k 1) 2 0 0))
+          (dotimes [i (js/get parts "length")]
+            (let [p (js/aget parts i)
+                  d (surv-dir-of (js/call p "slice" 0 1))
+                  name (js/call p "slice" 2)]
+              (when (and (> d 0) (> (js/get name "length") 0))
+                (let [key (str name "|" name)]
+                  (js/call surv-x "sp_zone_near" d 1 (surv-hash key) (surv-biome-of key))))))))))
 
 (defn on-sv-gfd-toggle [(e : Any)] : Unit
   (let [box (el "sv-gfd")

@@ -10,6 +10,15 @@
 ;;                                 command (`east`...) and then either sp_zone(...) (the room changed) or sp_zone_ack() (it did not / no link).
 ;;   sp_zone_ack()                 the exit was refused: the hero is stepped back in and the edge sleeps for a moment.
 ;; Biomes (sv_biome.prn): the host names the biome of a known zone; the seed picks one for the rest and tints / thins every zone's trees.
+;;   sp_zone_near(dir, state, seed, biome)   the host: what lies past edge dir (1 N 2 S 3 E 4 W). state 0 unknown (the server decides when the
+;;                                 hero walks off), 1 an exit (seed/biome = the room behind it, seed 0 = no preview), 2 no exit. Cleared by sp_zone.
+;;
+;; Seamless edges (founder 2026-11-29: "no more GFD buttons when i get to the edge of the zone it needs to switch me over to the new zone if i
+;; get to the north edge and there is no new zone that way have there be like a yellow transparent wall or something that flashes along the
+;; north wall ... theoretically we should be able to see into the next zone before we are even in it so once we are close enough load it
+;; (25% between the middle and the edge or something?)"): an edge with no exit is a flashing see-through yellow wall the hero cannot pass;
+;; once the hero is a quarter of the way from the middle towards an edge with an exit, the next zone is drawn past it -- its ground colour,
+;; its trees and its water, grown from its own seed exactly as they will stand when the hero walks in.
 
 (defn sv-zone-margin [] : F32 14.0)
 
@@ -18,6 +27,7 @@
       (gi! (g-sv-zin) side)
       (gi! (g-sv-biome) (if (= biome 255) (sv-biome-pick seed) biome))
       (gi! (g-sv-zexit) 0)
+      (dotimes [k 4] (store32! (svn-hdr (+ k 1) 0) 0) (store32! (svn-hdr (+ k 1) 3) 0))   ; the old zone's neighbours are not this one's
       (gi! (g-sv-zpend) 1)))
 (defn sp-zone-exit [] : I32 (gi (g-sv-zexit)))
 (defn sp-zone-ack [] : Unit
@@ -61,14 +71,139 @@
 (defn sv-zone-tick! [] : Unit
   (do (when (!= (gi (g-sv-zpend)) 0) (sv-zone-apply!))
       (when (> (gi (g-sv-zcool)) 0) (gi! (g-sv-zcool) (- (gi (g-sv-zcool)) 1)))
-      (when (and (sv-meadow?) (and (= (gi (g-sv-zexit)) 0) (and (= (gi (g-sv-zcool)) 0) (alive? 0))))
+      (when (and (sv-meadow?) (and (= (gi (g-sv-zexit)) 0) (alive? 0)))   ; walls hold always; svn-edge! makes travel wait out the cooldown
         (let [(lim : F32) (- (sv-city-edge) (sv-zone-margin))]
           (cond
-            (> (p-z 0) lim) (gi! (g-sv-zexit) 1)
-            (< (p-z 0) (- 0.0 lim)) (gi! (g-sv-zexit) 2)
-            (> (p-x 0) lim) (gi! (g-sv-zexit) 3)
-            (< (p-x 0) (- 0.0 lim)) (gi! (g-sv-zexit) 4)
-            :else unit)))))
+            (> (p-z 0) lim) (svn-edge! 1)
+            (< (p-z 0) (- 0.0 lim)) (svn-edge! 2)
+            (> (p-x 0) lim) (svn-edge! 3)
+            (< (p-x 0) (- 0.0 lim)) (svn-edge! 4)
+            :else unit)))
+      (when (> (gi (g-svn-bump-t)) 0) (gi! (g-svn-bump-t) (- (gi (g-svn-bump-t)) 1)))))
+
+;; the hero is past edge d: travel, or (no exit that way) the wall stops them and flashes
+(defn svn-edge! [(d : I32)] : Unit
+  (if (= (svn-state d) 2)
+      (let [(lim : F32) (- (- (sv-city-edge) (sv-zone-margin)) 0.2)]
+        (cond (= d 1) (do (set-p-z! 0 lim) (set-p-vz! 0 0.0))
+              (= d 2) (do (set-p-z! 0 (- 0.0 lim)) (set-p-vz! 0 0.0))
+              (= d 3) (do (set-p-x! 0 lim) (set-p-vx! 0 0.0))
+              :else (do (set-p-x! 0 (- 0.0 lim)) (set-p-vx! 0 0.0)))
+        (gi! (g-svc-dest) 0)
+        (when (= (gi (g-svn-bump-t)) 0) (snd-ui! 15))
+        (gi! (g-svn-bump-t) 45) (gi! (g-svn-bump-d) d))
+      (when (= (gi (g-sv-zcool)) 0) (gi! (g-sv-zexit) d))))
+
+;; ---- the neighbours (sv-base + 20480): header 16 B per edge (state, seed, biome, trees), then 48 trees x 16 B per edge (kind, x, z, scale) ----
+(defn svn-base [] : I32 (+ (sv-base) 20480))
+(defn svn-hdr [(d : I32) (k : I32)] : I32 (+ (svn-base) (+ (* (- d 1) 16) (shl k 2))))
+(defn svn-tree [(d : I32) (i : I32) (k : I32)] : I32 (+ (svn-base) (+ 64 (+ (* (- d 1) 768) (+ (* i 16) (shl k 2))))))
+(defn svn-state [(d : I32)] : I32 (if (and (>= d 1) (<= d 4)) (load32 (svn-hdr d 0)) 0))
+(defn g-svn-bump-t [] : I32 688)     ; ticks the wall stays bright after the hero hit it
+(defn g-svn-bump-d [] : I32 689)     ; which wall
+(defn g-svn-sseed [] : I32 690)      ; this zone's seed and biome while a neighbour's are swapped in
+(defn g-svn-sbiome [] : I32 691)
+(defn svn-dir-x [(d : I32)] : F32 (case d 3 1.0 4 -1.0 0.0))
+(defn svn-dir-z [(d : I32)] : F32 (case d 1 1.0 2 -1.0 0.0))
+
+(defn sp-zone-near [(d : I32) (state : I32) (seed : I32) (biome : I32)] : Unit
+  (when (and (>= d 1) (<= d 4))
+    (store32! (svn-hdr d 0) state)
+    (store32! (svn-hdr d 1) seed)
+    (store32! (svn-hdr d 2) (if (= biome 255) (sv-biome-pick seed) biome))
+    (store32! (svn-hdr d 3) 0)
+    (when (and (= state 1) (!= seed 0)) (svn-grow! d))))
+
+;; every rule that reads "this zone" (sv_biome, sv_trees, sv_terrain) reads these two words: swap a neighbour in, and back
+(defn svn-enter! [(d : I32)] : Unit
+  (do (gi! (g-svn-sseed) (gi (g-sv-zseed))) (gi! (g-svn-sbiome) (gi (g-sv-biome)))
+      (gi! (g-sv-zseed) (load32 (svn-hdr d 1))) (gi! (g-sv-biome) (load32 (svn-hdr d 2)))))
+(defn svn-leave! [] : Unit
+  (do (gi! (g-sv-zseed) (gi (g-svn-sseed))) (gi! (g-sv-biome) (gi (g-svn-sbiome)))))
+
+;; the neighbour's trees, the way sv-trees-grow! places them (ring by ring from its centre, 48 at most, none in its water)
+(defn svn-grow! [(d : I32)] : Unit
+  (do
+    (svn-enter! d)
+    (let [(cell : F32) (milli (tree-cell-milli))
+          (lim : F32) (- (sv-city-edge) 12.0)
+          n (/ (i32 (* 2.0 lim)) (i32 cell))
+          seed (sv-forest-seed)
+          count 0]
+      (dotimes [ring (+ (/ n 2) 1)]
+        (when (< count (sv-max-trees))
+          (dotimes [ci (* (+ (* ring 2) 1) (+ (* ring 2) 1))]
+            (let [gx (- (mod ci (+ (* ring 2) 1)) ring)
+                  gz (- (/ ci (+ (* ring 2) 1)) ring)
+                  kind (if (and (< count (sv-max-trees)) (= (max-i (abs-i gx) (abs-i gz)) ring)) (sv-tree-kind-at gx gz seed) 0)]
+              (when (> kind 0)
+                (let [(x : F32) (+ (* (f32 gx) cell) (milli (tree-jitter-milli gx gz seed 0)))
+                      (z : F32) (+ (* (f32 gz) cell) (milli (tree-jitter-milli gx gz seed 1)))]
+                  (when (and (and (< (fabs x) lim) (< (fabs z) lim))
+                             (and (not (and (< (fabs x) 14.0) (< (fabs z) 14.0))) (not (svt-in-water? x z 3.0))))
+                    (store32! (svn-tree d count 0) kind)
+                    (storef32! (svn-tree d count 1) x)
+                    (storef32! (svn-tree d count 2) z)
+                    (storef32! (svn-tree d count 3) (/ (f32 (tree-scale-permille gx gz seed)) 1000.0))
+                    (set! count (+ count 1)))))))))
+      (store32! (svn-hdr d 3) count))
+    (svn-leave!)))
+
+;; how far the hero is from the middle towards edge d (1 = at the edge)
+(defn svn-along [(d : I32)] : F32
+  (/ (+ (* (p-x 0) (svn-dir-x d)) (* (p-z 0) (svn-dir-z d))) (sv-city-edge)))
+
+;; past the quarter mark towards an edge with an exit: the next zone, drawn where it lies
+(defn svn-draw! [] : Unit
+  (when (sv-meadow?)
+    (dotimes [k 4]
+      (let [d (+ k 1)]
+        (when (and (= (svn-state d) 1) (and (!= (load32 (svn-hdr d 1)) 0) (> (svn-along d) 0.25)))
+          (svn-draw-one! d))))))
+
+(defn svn-draw-one! [(d : I32)] : Unit
+  (let [(e : F32) (sv-city-edge)
+        (ox : F32) (* (svn-dir-x d) (* 2.0 e))
+        (oz : F32) (* (svn-dir-z d) (* 2.0 e))
+        n (load32 (svn-hdr d 3))]
+    (do
+      (svn-enter! d)
+      (let [fc (sv-biome-floor)]
+        (when (!= fc -1) (draw-aabb! ox 0.01 oz (* 2.0 e) 0.02 (* 2.0 e) fc 0)))
+      (dotimes [i n]
+        (let [kind (load32 (svn-tree d i 0))
+              (x : F32) (+ ox (loadf32 (svn-tree d i 1)))
+              (z : F32) (+ oz (loadf32 (svn-tree d i 2)))
+              (sc : F32) (loadf32 (svn-tree d i 3))]
+          (when (sv-near? x z)
+            (dotimes [p (tree-parts kind)]
+              (draw-aabb! (+ x (* (milli (tree-part kind p 0)) sc)) (* (milli (tree-part kind p 1)) sc) (+ z (* (milli (tree-part kind p 2)) sc))
+                          (* (milli (tree-part kind p 3)) sc) (* (milli (tree-part kind p 4)) sc) (* (milli (tree-part kind p 5)) sc)
+                          (rgb-of-hex (if (= p 0) (tree-part-color kind 0) (sv-tree-hex kind p))) 1)))))
+      (gf! (g-svt-ox) ox) (gf! (g-svt-oz) oz)
+      (svt-draw!)
+      (gf! (g-svt-ox) 0.0) (gf! (g-svt-oz) 0.0)
+      (svn-leave!))))
+
+;; the walls where there is no way on: see-through yellow, pulsing, bright when the hero walks into one; seen from 160 units off
+(defn svn-wall-draw! [] : Unit
+  (when (sv-meadow?)
+    (let [(lim : F32) (- (sv-city-edge) (sv-zone-margin))
+          (e : F32) (sv-city-edge)
+          (pulse : F32) (+ 0.5 (* 0.5 (sinf (* (f32 (gi (g-ticker))) 0.006))))]
+      (dotimes [k 4]
+        (let [d (+ k 1)
+              (gap : F32) (- lim (+ (* (p-x 0) (svn-dir-x d)) (* (p-z 0) (svn-dir-z d))))]
+          (when (and (= (svn-state d) 2) (< gap 160.0))
+            (let [bump (and (> (gi (g-svn-bump-t)) 0) (= (gi (g-svn-bump-d)) d))
+                  (fade : F32) (clamp-f (- 1.0 (/ gap 160.0)) 0.0 1.0)
+                  a (if bump (+ 130 (gi (g-svn-bump-t))) (i32 (* fade (+ 70.0 (* 110.0 pulse)))))
+                  xd (!= (svn-dir-x d) 0.0)]
+              (when (> a 4)
+                (gi! (g-pa) (min-i a 220))
+                (draw-aabb! (* (svn-dir-x d) (+ lim 0.6)) 7.0 (* (svn-dir-z d) (+ lim 0.6))
+                            (if xd 0.3 (* 2.0 e)) 14.0 (if xd (* 2.0 e) 0.3) (rgb 250 212 52) 2)
+                (gi! (g-pa) 255)))))))))
 
 (defn sv-zone-hud! [] : Unit
   (when (!= (gi (g-sv-zexit)) 0)
