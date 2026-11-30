@@ -1,0 +1,180 @@
+;; stdlib/shankpit_survival/sv_buffs.prn -- the buff bar: the hero's buffs and debuffs at the top right, World of Warcraft style.
+;;
+;; Founder 2026-11-30: "when we cast a bard song it should give us a buff id like to see the buff on the top right of the screen just like
+;; world of warcraft ensure it is set up so that when we add edit mode we will be able to easily move the buffs it should show the duration
+;; of the buff and a second row for debuffs like poison".
+;;
+;; What the server says is what is shown: GoblinFoxDragon sends SVBUFFS with every SVSTAT (1 Hz, apps2/mud/svkit.go svBuffsLine), every
+;; status effect on the hero (a song's Haste or Attack Up, Protect, Regen ... and Poison, Slow, Silence ...), and the page host writes it
+;; into the table below (nk_host_svui.prn). Between updates the timers count down here, from the moment the list arrived.
+;;
+;;   buffs    a row of icons growing leftward from the top-right corner, wrapping every 5; under each, the time left (3m, 45s; blinking
+;;            under 10 s; nothing for no end)
+;;   debuffs  the same, on their own row(s) below the buffs, red-framed
+;;   hover    with a mouse: the effect's name and potency in a tooltip
+;;
+;; MOVABLE FRAMES (for the edit mode to come): nothing here has a fixed position. Each piece of the interface that can move is a FRAME
+;; with an id (svf-buffs 1, svf-debuffs 2; more as they are moved over); its place is resolved by svf-x / svf-y from the frame registry
+;; (table +23040): an anchor corner and an offset. An unset slot uses the frame's default (svf-default-*). Edit mode only has to write a
+;; slot (svf-place!) and the host to keep the slots in its store, like the binds; the drawing code never changes.
+;;
+;; Table (svu-tab, sv_ui.prn), host-written:
+;;   +23040 + 16 f (f < 32): frame f's placement: 0 set (1 = placed by the player)  4 anchor (0 top-left 1 top-right 2 bottom-left
+;;        3 bottom-right)  8 dx  12 dy (pixels in from the anchor's edges, towards the middle)
+;;   +23552 buffs seq  +23556 n  +23568 + 28 i (i < 16): 0 cat (1 buff 2 debuff)  4 kind (GFD status.Kind)  8 secs left when sent
+;;        (-1 = no end)  12 potency  16 name (12)
+;; State words: G 739 the buffs seq last seen, 740 g-ticker when it arrived.
+
+(defn svb-max [] : I32 16)
+(defn svb-base [] : I32 (+ (svu-tab) 23552))
+(defn svb-ent [(i : I32)] : I32 (+ (svu-tab) (+ 23568 (* i 28))))
+(defn svb-n [] : I32 (min-i (svb-max) (load32 (+ (svb-base) 4))))
+(defn svb-cat [(i : I32)] : I32 (load32 (svb-ent i)))
+(defn svb-kind [(i : I32)] : I32 (load32 (+ (svb-ent i) 4)))
+(defn svb-secs [(i : I32)] : I32 (load32 (+ (svb-ent i) 8)))
+(defn svb-potency [(i : I32)] : I32 (load32 (+ (svb-ent i) 12)))
+(defn svb-name [(i : I32)] : I32 (+ (svb-ent i) 16))
+(defn g-svb-seen [] : I32 739)
+(defn g-svb-t0 [] : I32 740)
+
+;; ---- the frame registry (movable interface pieces) --------------------------------------------------------------------------------
+(defn svf-buffs [] : I32 1)
+(defn svf-debuffs [] : I32 2)
+(defn svf-slot [(f : I32)] : I32 (+ (svu-tab) (+ 23040 (* (clamp-i f 0 31) 16))))
+(defn svf-set? [(f : I32)] : Bool (= (load32 (svf-slot f)) 1))
+;; the defaults: both rows hang from the top-right corner, right of the minimap; the debuffs start below the buffs (svb-draw! moves them
+;; down past however many buff rows there are, unless the player has placed them)
+(defn svf-default-anchor [(f : I32)] : I32 1)
+(defn svf-default-dx [(f : I32)] : I32 6)
+(defn svf-default-dy [(f : I32)] : I32 (if (= f (svf-debuffs)) 48 7))
+(defn svf-anchor [(f : I32)] : I32 (if (svf-set? f) (load32 (+ (svf-slot f) 4)) (svf-default-anchor f)))
+(defn svf-dx [(f : I32)] : I32 (if (svf-set? f) (load32 (+ (svf-slot f) 8)) (svf-default-dx f)))
+(defn svf-dy [(f : I32)] : I32 (if (svf-set? f) (load32 (+ (svf-slot f) 12)) (svf-default-dy f)))
+;; the frame's top-left corner for a box w x h: anchored right/bottom frames grow from that edge
+(defn svf-x [(f : I32) (w : I32)] : I32
+  (let [a (svf-anchor f)] (if (or (= a 1) (= a 3)) (- (- 640 (svf-dx f)) w) (svf-dx f))))
+(defn svf-y [(f : I32) (h : I32)] : I32
+  (let [a (svf-anchor f)] (if (>= a 2) (- (- 360 (svf-dy f)) h) (svf-dy f))))
+;; edit mode's one call: put frame f at (dx, dy) in from anchor a's edges
+(defn svf-place! [(f : I32) (a : I32) (dx : I32) (dy : I32)] : Unit
+  (let [s (svf-slot f)]
+    (do (store32! (+ s 4) a) (store32! (+ s 8) dx) (store32! (+ s 12) dy) (store32! s 1))))
+(defn svf-reset! [(f : I32)] : Unit (store32! (svf-slot f) 0))
+;; for the host and tests
+(defn sp-svf-place [(f : I32) (a : I32) (dx : I32) (dy : I32)] : Unit (svf-place! f a dx dy))
+
+;; ---- time --------------------------------------------------------------------------------------------------------------------------
+;; a new list from the server: the timers count from now
+(defn svb-tick! [] : Unit
+  (let [seq (load32 (svb-base))]
+    (when (!= seq (gi (g-svb-seen)))
+      (do (gi! (g-svb-seen) seq) (gi! (g-svb-t0) (gi (g-ticker)))))))
+;; ms left (-1 = no end; 0 = run out, not drawn)
+(defn svb-left-ms [(i : I32)] : I32
+  (let [s (svb-secs i)]
+    (if (< s 0) -1 (max-i 0 (- (* s 1000) (- (gi (g-ticker)) (gi (g-svb-t0))))))))
+(defn svb-shown? [(i : I32)] : Bool (!= (svb-left-ms i) 0))
+;; for tests
+(defn sp-svb-left-ms [(i : I32)] : I32 (svb-left-ms i))
+
+;; ---- the icons ---------------------------------------------------------------------------------------------------------------------
+(defn svb-label [(kind : I32)] : String
+  (case kind
+    1 "PSN" 2 "PAR" 3 "SLW" 4 "SIL" 5 "BND"
+    10 "HST" 11 "RGN" 12 "RFR" 13 "PRO" 14 "SHL" 15 "ATK" 16 "ACC" 17 "EVA" 18 "CRT"
+    "???"))
+(defn svb-color [(kind : I32)] : I32
+  (case kind
+    1 (rgb 96 170 60) 2 (rgb 214 200 70) 3 (rgb 110 120 150) 4 (rgb 140 80 170) 5 (rgb 140 100 60)
+    10 (rgb 236 150 60) 11 (rgb 90 200 110) 12 (rgb 80 140 236) 13 (rgb 150 170 190) 14 (rgb 90 200 210)
+    15 (rgb 220 80 70) 16 (rgb 230 210 90) 17 (rgb 70 200 170) 18 (rgb 230 120 190)
+    (rgb 160 160 160)))
+
+(defn svb-icon-w [] : I32 24)
+(defn svb-step [] : I32 28)      ; icon + gap
+(defn svb-row-h [] : I32 40)     ; icon + its timer
+(defn svb-per-row [] : I32 5)
+
+;; one icon with its top-left at (x, y)
+(defn svb-icon! [(i : I32) (x : I32) (y : I32)] : Unit
+  (let [kind (svb-kind i)
+        debuff (= (svb-cat i) 2)
+        left (svb-left-ms i)
+        w (svb-icon-w)]
+    (do (fill-rect x y w w (rgb 20 20 28))
+        (fill-rect (+ x 2) (+ y 2) (- w 4) (- w 4) (svb-color kind))
+        (fill-rect-a (+ x 2) (+ y 2) (- w 4) (/ (- w 4) 2) (rgb 255 255 255) 40)      ; a little shine
+        (rect-outline x y w w (if debuff (rgb 220 50 50) (rgb 200 170 100)))
+        (draw-text-c (svb-label kind) (+ x (/ w 2)) (+ y 4) 1 (rgb 255 255 255))
+        ;; the time left: minutes from a minute up, seconds under; blinking in the last 10 s
+        (when (and (> left 0) (or (> left 10000) (< (mod (gi (g-ticker)) 500) 330)))
+          (let [s (/ (+ left 999) 1000)]
+            (if (>= s 60)
+                (let [m (/ (+ s 59) 60)]
+                  (do (draw-int-s m (- (+ x (/ w 2)) (/ (+ (num-width m 1) 7) 2)) (+ y w) 1 (rgb 255 236 170))
+                      (draw-text-s "m" (+ (- (+ x (/ w 2)) (/ (+ (num-width m 1) 7) 2)) (num-width m 1)) (+ y w) 1 (rgb 255 236 170))))
+                (do (draw-int-s s (- (+ x (/ w 2)) (/ (+ (num-width s 1) 7) 2)) (+ y w) 1 (if (<= s 10) (rgb 255 120 100) (rgb 255 236 170)))
+                    (draw-text-s "s" (+ (- (+ x (/ w 2)) (/ (+ (num-width s 1) 7) 2)) (num-width s 1)) (+ y w) 1
+                                 (if (<= s 10) (rgb 255 120 100) (rgb 255 236 170))))))))))
+
+;; how many shown effects of category cat
+(defn svb-count [(cat : I32)] : I32
+  (loop [i 0 c 0] (if (>= i (svb-n)) c (recur (+ i 1) (if (and (= (svb-cat i) cat) (svb-shown? i)) (+ c 1) c)))))
+;; the rows a group of n takes
+(defn svb-rows [(n : I32)] : I32 (/ (+ n (- (svb-per-row) 1)) (svb-per-row)))
+
+;; where icon k of frame f goes (the frame's box is per-row wide, rows tall): from the anchored corner inward, wrapping
+(defn svb-icon-x [(f : I32) (k : I32) (n : I32)] : I32
+  (let [cols (min-i n (svb-per-row))
+        w (- (* cols (svb-step)) 4)
+        x0 (svf-x f w)
+        col (mod k (svb-per-row))
+        right (or (= (svf-anchor f) 1) (= (svf-anchor f) 3))]
+    ;; anchored right: the first icon is the rightmost (WoW's buffs grow leftward)
+    (if right (+ x0 (* (- (- cols 1) col) (svb-step))) (+ x0 (* col (svb-step))))))
+(defn svb-icon-y [(f : I32) (k : I32) (n : I32) (y0 : I32)] : I32 (+ y0 (* (/ k (svb-per-row)) (svb-row-h))))
+
+;; the debuffs' top: the player's place for them, or (by default) under however many buff rows there are
+(defn svb-debuff-y [(nbuffs : I32) (ndebuffs : I32)] : I32
+  (if (svf-set? (svf-debuffs))
+      (svf-y (svf-debuffs) (* (svb-rows ndebuffs) (svb-row-h)))
+      (+ (svf-y (svf-buffs) 0) (* (max-i 1 (svb-rows nbuffs)) (svb-row-h)))))
+
+(defn svb-group! [(cat : I32) (f : I32) (y0 : I32) (n : I32)] : Unit
+  (loop [i 0 k 0]
+    (when (< i (svb-n))
+      (if (and (= (svb-cat i) cat) (svb-shown? i))
+          (do (svb-icon! i (svb-icon-x f k n) (svb-icon-y f k n y0)) (recur (+ i 1) (+ k 1)))
+          (recur (+ i 1) k)))))
+
+;; the effect under (px, py), or -1 (the tooltip)
+(defn svb-hit-group [(cat : I32) (f : I32) (y0 : I32) (n : I32) (px : I32) (py : I32)] : I32
+  (loop [i 0 k 0]
+    (if (>= i (svb-n)) -1
+        (if (and (= (svb-cat i) cat) (svb-shown? i))
+            (let [x (svb-icon-x f k n) y (svb-icon-y f k n y0)]
+              (if (and (and (>= px x) (< px (+ x (svb-icon-w)))) (and (>= py y) (< py (+ y (svb-icon-w)))))
+                  i
+                  (recur (+ i 1) (+ k 1))))
+            (recur (+ i 1) k)))))
+(defn svb-at [(px : I32) (py : I32)] : I32
+  (let [nb (svb-count 1) nd (svb-count 2)
+        b (svb-hit-group 1 (svf-buffs) (svf-y (svf-buffs) (* (svb-rows nb) (svb-row-h))) nb px py)]
+    (if (>= b 0) b (svb-hit-group 2 (svf-debuffs) (svb-debuff-y nb nd) nd px py))))
+(defn sp-svb-at [(px : I32) (py : I32)] : I32 (svb-at px py))
+
+(defn svb-draw! [] : Unit
+  (let [nb (svb-count 1) nd (svb-count 2)]
+    (do
+      (when (> nb 0) (svb-group! 1 (svf-buffs) (svf-y (svf-buffs) (* (svb-rows nb) (svb-row-h))) nb))
+      (when (> nd 0) (svb-group! 2 (svf-debuffs) (svb-debuff-y nb nd) nd))
+      ;; the tooltip (a mouse over an icon): the name, and the potency
+      (let [px (load32 (+ (ctl-base) 1024)) py (load32 (+ (ctl-base) 1028))
+            i (if (or (> nb 0) (> nd 0)) (svb-at px py) -1)]
+        (when (>= i 0)
+          (let [w (+ 16 (max-i (text-width-at (svb-name i) 1) 70))
+                x (max-i 4 (- px w))]
+            (do (panel x (+ py 14) w 34)
+                (draw-text-at-s (svb-name i) (+ x 8) (+ py 16) 1 (if (= (svb-cat i) 2) (rgb 255 120 100) (rgb 255 236 170)))
+                (draw-text-s "power" (+ x 8) (+ py 31) 1 (rgb 200 200 210))
+                (draw-int-s (svb-potency i) (+ x 52) (+ py 31) 1 (rgb 255 255 255)))))))))

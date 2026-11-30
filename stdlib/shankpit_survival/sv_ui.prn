@@ -32,6 +32,7 @@
 ;;   +48 combat  +52 level  +56 job (C string, 8)  +64 sub (8)  +72 name (24)
 ;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)  +116 gear seq  +120 gear n
 ;;   +124 debug logging on (the SYSTEM page's toggle; the host owns it and keeps it in the store)
+;;   +23040 the frame registry (movable interface pieces), +23552 the buffs and debuffs (SVBUFFS): see sv_buffs.prn
 ;;   +256 xp into this level  +260 xp this level needs (0 = at the cap): the experience bar across the top (SVSTAT)
 ;;   +24576 + 4 k: the character sheet (SVSTATS): k 0..6 STR DEX VIT AGI INT MND CHR totals, 7..13 their gear/food bonus, 14..25 attack,
 ;;        accuracy, crit, haste, defense, evasion, magic attack, magic defense, fast cast, enmity, ranged attack, ranged accuracy; 26 = 1
@@ -606,6 +607,8 @@
   (when (svu-live?)
     (do
       (svu-xp-bar!)
+      (svb-tick!)
+      (svb-draw!)                 ; the buffs and debuffs, top right (sv_buffs.prn)
       (svu-player-frame!)
       (svu-target-frame!)
       (svu-bars!)

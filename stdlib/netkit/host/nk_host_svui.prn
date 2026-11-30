@@ -256,6 +256,21 @@
               (svu-write-binds!)
               (gfd-send-text! "svkit"))))))
 
+;; SVBUFFS cat,kind,secs,potency,name;... (GoblinFoxDragon svkit.go svBuffsLine, 1 Hz) -> the buff bar's table (sv_buffs.prn, +23552)
+(defn svu-apply-buffs! [(text : String)] : Unit
+  (let [body (js/call text "slice" 8)
+        parts (if (= body "") (js/new "Array") (js/call body "split" ";"))
+        n (if (> (js/get parts "length") 16) 16 (js/get parts "length"))
+        t (svu-tab-addr)]
+    (do (dotimes [i n]
+          (let [f (js/call (js/aget parts i) "split" ",")
+                e (+ 23568 (* i 28))]
+            (do (svu-i! e (svu-int (js/aget f 0))) (svu-i! (+ e 4) (svu-int (js/aget f 1)))
+                (svu-i! (+ e 8) (svu-int (js/aget f 2))) (svu-i! (+ e 12) (svu-int (js/aget f 3)))
+                (svu-cstr! (+ t (+ e 16)) (str (js/aget f 4)) 12))))
+        (svu-i! 23556 n)
+        (svu-bump! 23552))))
+
 ;; "TAG i/n payload": the parts gathered until the last one, then applied whole
 (defn svu-on-chunk! [(text : String)] : Unit
   (let [sp1 (js/call text "indexOf" " ")
@@ -333,12 +348,13 @@
                 true))
         (= (js/call text "startsWith" "SVPICKED ") true) (do (svd-picked! text) true)
         (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
+        (= (js/call text "startsWith" "SVBUFFS") true) (do (svu-apply-buffs! text) true)
         (or (or (= (js/call text "startsWith" "SVKIT ") true) (= (js/call text "startsWith" "SVGEAR ") true))
             (or (= (js/call text "startsWith" "SVBAG ") true) (= (js/call text "startsWith" "SVSHEET ") true))) (do (svu-on-chunk! text) true)
         :else false))
 
 (defn svu-wire? [(body : String)] : Bool
-  (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
+  (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (or (= (js/call body "startsWith" "SVNEAR ") true) (= (js/call body "startsWith" "SVBUFFS") true)))
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
               (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
                   (or (or (= (js/call body "startsWith" "SVSHOP ") true) (= (js/call body "startsWith" "SVAH ") true))
