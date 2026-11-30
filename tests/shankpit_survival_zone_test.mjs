@@ -52,6 +52,24 @@ const picked = gi(664);
 ok(picked >= 1 && picked <= 12, `255 = the seed picks a biome (${picked})`);
 x.sp_zone(333, 0, 255); frame(3);
 ok(gi(664) === picked, 'the same seed picks the same biome');
+// New Handington (biome 11, sv_town.prn) is Emily's blueprint (GoblinFoxDragon town-map.jpeg, "THAT BLUEPRINT IS AUTHORITATIVE")
+x.sp_zone(4, 0, 11); frame(4);
+dv().setInt32(524288 + 12288 + 64, 1, true);   // server mobs on (svm-on?): the town's affordances run then
+ok(Math.abs(hx()) < 1 && Math.abs(hz()) < 1, 'town: an arriving hero stands at the origin');
+frame(30);
+ok(Math.abs(hx()) < 1 && Math.abs(hz()) < 1 && x.sp_town_here() === 0, `town: the origin is open street, no building beside it (${hx().toFixed(1)}, ${hz().toFixed(1)}, here ${x.sp_town_here()})`);
+const at = (px, pz) => { place(px, pz); frame(3); const h = x.sp_town_here(); return h ? [h - 1, x.sp_town_kind(h - 1)] : [-1, 0]; };
+let [b, k] = at(52, -178);
+ok(b === 7 && k === 4, `town: south of the Town Hall -> the Town Hall, sethome (${b}, ${k})`);
+[b, k] = at(60, -196);
+ok(b === -1, `town: the plaza (the blueprint's triangle) is open (${b})`);
+[b, k] = at(-58, -76);
+ok(b >= 0 && b <= 6 && k === 2, `town: beside the diagonal Auction House's middle -> the Auction House (${b}, ${k})`);
+[b, k] = at(-144, -4);
+ok(b === 8 && k === 1, `town: south-east of the Guild House -> the Guild House, change job (${b}, ${k})`);
+[b, k] = at(0, -398);
+ok(k === 5, `town: the south road's stairway -> down to the Meadow (${k})`);
+dv().setInt32(524288 + 12288 + 64, 0, true);
 for (const b of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) { x.sp_zone(77, 0, b); frame(4); }
 ok(true, 'every biome renders frames without trapping');
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

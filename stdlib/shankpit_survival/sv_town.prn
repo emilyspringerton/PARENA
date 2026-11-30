@@ -1,14 +1,17 @@
 ;; stdlib/shankpit_survival/sv_town.prn -- New Handington (GFD zone 4, biome 11) in Hamr World: the town's buildings and what they do.
 ;;
 ;; Founder 2026-11-30: "New Handington affordances: pull all the existing New Handington pieces together and build the town's affordances
-;; into Hamr World." The pieces: the layout is GoblinFoxDragon data/maps/town.wmap (seeded from the old GFD GUI's town, packages/world/
-;; town_map.c, which follows Emily's blueprint, GoblinFoxDragon town-map.jpeg); the affordances are the old GFD MUD GUI's (battlegrounds_gui:
-;; the Guild House switches jobs, the Auction House is a menu over the MUD's own AH) plus the town's vendor and Town Hall; the way down to
-;; the Meadow is the MUD's `down` (world_links.go: Meadow up <-> New Handington down), which no compass edge can walk.
+;; into Hamr World", and of Emily's blueprint (GoblinFoxDragon town-map.jpeg): "THAT BLUEPRINT IS AUTHORITATIVE". The layout is the
+;; blueprint, transcribed into GoblinFoxDragon data/maps/town.wmap (blueprint pixel (px, py) -> x = (px - 560) * 0.8, z = (865 - py) * 0.8,
+;; north = +z); the rows below are that file's, in Hamr World units. The affordances are the old GFD MUD GUI's (battlegrounds_gui: the
+;; Guild House switches jobs, the Auction House is a menu over the MUD's own AH) plus the shops' vendor and the Town Hall; the way down
+;; to the Meadow is the MUD's `down` (world_links.go: Meadow up <-> New Handington down), which no compass edge can walk.
 ;;
-;; Geometry: each town.wmap building (x z w d h, in its seed units) becomes a wall box and a darker roof box, laid out around an open square
-;; at the zone's centre (where the server puts an arriving hero): x, z = (wmap - centre) * svtn-scale, heights * 1.6. Trees grow around
-;; them (sv-point-blocked?). The stairway down is a stone landing at the south edge.
+;; Geometry: each footprint becomes a wall box and a darker roof box. Boxes cannot turn, so the blueprint's long diagonal Auction House is
+;; seven stepped footprints and the diagonal district's shops stand square at their drawn spots. The origin, where the server puts an
+;; arriving hero, is the street just north of the Auction House; the plaza (the blueprint's triangle) is south-east of it, between the
+;; Town Hall, the Gem Dealer, the Police and the General Tower. The gates and the two roads out are marker posts; the docks, the water
+;; beyond them, the waterfall and the sewer grate are drawn, not built. Trees grow around the buildings (sv-point-blocked?).
 ;;
 ;; Affordance: standing beside a building (within svtn-reach of its walls) makes it "here". sp-town-here says which (index + 1, 0 none)
 ;; and sp-town-kind what it does; the page host opens that building's panel (nk_host_svui.prn) and closes it when the hero walks away:
@@ -16,46 +19,43 @@
 ;;   3 a shop       the town vendor (`shop buy`, SVSHOP)    4 Town Hall      set your Home Point here (`sethome`)
 ;;   5 the stairway down to the Meadow (`down`)            0 nothing to do yet (the name is still shown)
 
-(defn svtn-n [] : I32 18)            ; 17 buildings + the stairway
-(defn svtn-cx [] : F32 78.0)
-(defn svtn-cz [] : F32 72.0)
-(defn svtn-scale [] : F32 4.2)
+(defn svtn-n [] : I32 34)            ; 33 footprints (the Auction House is 7 of them) + the stairway
+(defn svtn-x [(i : I32)] : F32
+  (case i 0 -162.6 1 -127.7 2 -92.9 3 -58.0 4 -23.1 5 11.7 6 46.6 7 52.0 8 -144.0 9 -212.0 10 -240.0 11 -200.0 12 -172.0 13 -48.0 14 4.0 15 -76.0 16 65.6 17 -12.0 18 121.6 19 32.0 20 164.0 21 -56.0 22 52.0 23 140.0 24 185.6 25 -64.0 26 36.0 27 132.0 28 -262.4 29 104.0 30 228.0 31 -288.0 32 -208.0
+          0.0))
+(defn svtn-z [(i : I32)] : F32
+  (case i 0 -179.4 1 -154.3 2 -129.1 3 -104.0 4 -78.9 5 -53.7 6 -28.6 7 -148.0 8 -40.0 9 -96.0 10 -216.0 11 40.0 12 152.0 13 256.0 14 156.0 15 104.0 16 93.6 17 52.0 18 29.6 19 -108.0 20 -148.0 21 -228.0 22 -256.0 23 -232.0 24 -285.6 25 -324.0 26 -332.0 27 -344.0 28 112.0 29 -52.0 30 -376.0 31 -148.0 32 -352.0
+          -392.0))
+(defn svtn-w [(i : I32)] : F32
+  (case i 0 52.5 1 52.5 2 52.5 3 52.5 4 52.5 5 52.5 6 52.5 7 64.0 8 64.0 9 64.0 10 72.0 11 56.0 12 84.0 13 64.0 14 60.8 15 64.0 16 60.8 17 64.0 18 60.8 19 32.0 20 72.0 21 72.0 22 64.0 23 56.0 24 32.0 25 88.0 26 72.0 27 56.0 28 16.0 29 24.0 30 16.0 31 11.2 32 11.2
+          48.0))
+(defn svtn-d [(i : I32)] : F32
+  (case i 0 42.7 1 42.7 2 42.7 3 42.7 4 42.7 5 42.7 6 42.7 7 48.0 8 64.0 9 64.0 10 72.0 11 56.0 12 76.0 13 64.0 14 60.8 15 64.0 16 60.8 17 64.0 18 60.8 19 20.0 20 80.0 21 80.0 22 36.0 23 72.0 24 20.0 25 76.0 26 76.0 27 72.0 28 16.0 29 11.2 30 16.0 31 11.2 32 11.2
+          11.2))
+(defn svtn-h [(i : I32)] : F32
+  (case i 0 40.0 1 40.0 2 40.0 3 40.0 4 40.0 5 40.0 6 40.0 7 40.0 8 32.0 9 30.0 10 24.0 11 24.0 12 34.0 13 22.0 14 22.0 15 22.0 16 26.0 17 26.0 18 26.0 19 12.0 20 34.0 21 28.0 22 26.0 23 64.0 24 12.0 25 28.0 26 24.0 27 22.0 28 36.0 29 16.0 30 36.0 31 14.0 32 14.0
+          1.0))
+(defn svtn-district [(i : I32)] : I32
+  (case i 0 0 1 0 2 0 3 0 4 0 5 0 6 0 7 0 8 0 9 1 10 2 11 2 12 2 13 1 14 3 15 1 16 3 17 1 18 1 19 2 20 4 21 4 22 4 23 4 24 1 25 2 26 3 27 4 28 5 29 5 30 5 31 5 32 5
+          5))
+(defn sp-town-kind [(i : I32)] : I32
+  (case i 0 2 1 2 2 2 3 2 4 2 5 2 6 2 7 4 8 1 9 0 10 0 11 3 12 3 13 3 14 3 15 3 16 3 17 3 18 3 19 3 20 0 21 3 22 0 23 0 24 3 25 0 26 3 27 3 28 0 29 0 30 0 31 0 32 0
+          5))
+(defn svtn-name [(i : I32)] : String
+  (case i 0 "Auction House" 1 "Auction House" 2 "Auction House" 3 "Auction House" 4 "Auction House" 5 "Auction House" 6 "Auction House" 7 "Town Hall" 8 "Guild House" 9 "Gold Guild" 10 "Post Office" 11 "Blacksmith" 12 "Warrior Guild" 13 "Seed Shop" 14 "Fishing Shop" 15 "Butcher" 16 "Armor Shop" 17 "Potions Shop" 18 "Shady Dealer" 19 "Worm Hut" 20 "Archery Guild" 21 "Gem Dealer" 22 "Police" 23 "General Tower" 24 "Hat Shop" 25 "MineCo Ops Office" 26 "Mining Supplies" 27 "Glove Shop" 28 "Dragon Gate" 29 "Secret Gate" 30 "Diamond Gate" 31 "Road to the Residences" 32 "Road to the Mines"
+          "Stairway down to the Meadow"))
+(defn sp-town-name-addr [(i : I32)] : I32 (str-addr (svtn-name i)))
 (defn svtn-reach [] : F32 10.0)
 (defn g-svtn-here [] : I32 724)      ; the building the hero stands at, index + 1 (0 none)
 
 (defn svtn-town? [] : Bool (= (sv-biome) 11))
 
-;; town.wmap rows: x z w d h (seed units), district (0 civic 1 market 2 brush 3 warehouse 4 financial 5 stone), kind (above)
-(defn svtn-x [(i : I32)] : F32
-  (case i 0 60.0 1 60.0 2 40.0 3 84.0 4 12.0 5 28.0 6 12.0 7 94.0 8 112.0 9 112.0 10 2.0 11 2.0 12 22.0 13 28.0 14 132.0 15 150.0 16 122.0
-          78.0))
-(defn svtn-z [(i : I32)] : F32
-  (case i 0 58.0 1 80.0 2 44.0 3 92.0 4 106.0 5 128.0 6 156.0 7 144.0 8 130.0 9 96.0 10 60.0 11 86.0 12 88.0 13 46.0 14 34.0 15 26.0 16 14.0
-          -16.0))
-(defn svtn-w [(i : I32)] : F32
-  (case i 0 28.0 1 22.0 2 24.0 3 22.0 4 24.0 5 24.0 6 34.0 7 34.0 8 24.0 9 30.0 10 34.0 11 32.0 12 20.0 13 20.0 14 30.0 15 28.0 16 24.0
-          16.0))
-(defn svtn-d [(i : I32)] : F32
-  (case i 0 22.0 1 18.0 2 18.0 3 18.0 4 20.0 5 18.0 6 22.0 7 24.0 8 18.0 9 28.0 10 20.0 11 20.0 12 14.0 13 14.0 14 20.0 15 24.0 16 18.0
-          4.0))
-(defn svtn-h [(i : I32)] : F32
-  (case i 0 30.0 1 24.0 2 18.0 3 18.0 4 14.0 5 14.0 6 18.0 7 20.0 8 16.0 9 20.0 10 16.0 11 16.0 12 12.0 13 12.0 14 22.0 15 24.0 16 18.0
-          1.0))
-(defn svtn-district [(i : I32)] : I32
-  (case i 0 0 1 0 2 0 3 1 4 2 5 2 6 2 7 1 8 1 9 1 10 3 11 3 12 2 13 3 14 4 15 4 16 4 5))
-(defn sp-town-kind [(i : I32)] : I32
-  (case i 0 2 1 4 2 1 5 3 6 3 7 3 8 3 9 3 10 3 11 3 13 3 16 3 17 5 0))
-(defn svtn-name [(i : I32)] : String
-  (case i 0 "Auction House" 1 "Town Hall" 2 "Guild House" 3 "Gold Guild" 4 "Post Office" 5 "Blacksmith" 6 "Warrior Guild"
-          7 "Potions Shop" 8 "Alchemy Shop" 9 "Shady Dealer" 10 "Fishmonger" 11 "Armor Shop" 12 "MineCo Ops Office"
-          13 "Mining Supplies" 14 "Archery Guild" 15 "Town Watch" 16 "Market Exchange" "Stairway down to the Meadow"))
-(defn sp-town-name-addr [(i : I32)] : I32 (str-addr (svtn-name i)))
-
-(defn svtn-wx [(i : I32)] : F32 (* (- (svtn-x i) (svtn-cx)) (svtn-scale)))
-(defn svtn-wz [(i : I32)] : F32 (* (- (svtn-z i) (svtn-cz)) (svtn-scale)))
-(defn svtn-ww [(i : I32)] : F32 (* (svtn-w i) (svtn-scale)))
-(defn svtn-wd [(i : I32)] : F32 (* (svtn-d i) (svtn-scale)))
-(defn svtn-wh [(i : I32)] : F32 (* (svtn-h i) 1.6))
+;; the rows are already Hamr World units (town.wmap's)
+(defn svtn-wx [(i : I32)] : F32 (svtn-x i))
+(defn svtn-wz [(i : I32)] : F32 (svtn-z i))
+(defn svtn-ww [(i : I32)] : F32 (svtn-w i))
+(defn svtn-wd [(i : I32)] : F32 (svtn-d i))
+(defn svtn-wh [(i : I32)] : F32 (svtn-h i))
 
 (defn svtn-wall-color [(district : I32)] : I32
   (case district 0 (rgb 226 222 210) 1 (rgb 214 184 140) 2 (rgb 168 128 92) 3 (rgb 150 140 128) 4 (rgb 160 172 190) (rgb 170 168 160)))
@@ -86,12 +86,27 @@
       (gi! (g-svtn-here) 0)))
 (defn sp-town-here [] : I32 (gi (g-svtn-here)))
 
+;; the blueprint's drawn-only pieces: the docks (two runs of planks along its north-west and north-east shores), the water past them,
+;; the waterfall on the east side and the sewer grate beside the Fishing Shop / Armor Shop row
+(defn svtn-planks! [(x0 : F32) (z0 : F32) (x1 : F32) (z1 : F32)] : Unit
+  (dotimes [k 7]
+    (let [(t : F32) (/ (+ (f32 k) 0.5) 7.0)]
+      (draw-aabb! (+ x0 (* (- x1 x0) t)) 0.3 (+ z0 (* (- z1 z0) t)) 22.0 0.6 22.0 (rgb 128 96 62) 1))))
+(defn svtn-scenery! [] : Unit
+  (do (draw-aabb! 0.0 0.15 372.0 420.0 0.3 92.0 (rgb 58 104 150) 1)          ; the water north of the docks
+      (draw-aabb! 190.0 0.15 278.0 120.0 0.3 170.0 (rgb 58 104 150) 1)       ; the basin under the waterfall
+      (draw-aabb! 248.0 30.0 220.0 6.0 60.0 120.0 (rgb 150 196 230) 1)       ; the waterfall
+      (svtn-planks! -184.0 216.0 -80.0 300.0)                                ; Docks (north-west)
+      (svtn-planks! -64.0 308.0 96.0 204.0)                                  ; Docks (north-east)
+      (draw-aabb! 104.0 0.25 132.0 18.0 0.5 40.0 (rgb 52 52 56) 1)))         ; Sewers
+
 ;; the stairway's landing and the "you are here" glow on the building
 (defn svtn-draw! [] : Unit
   (when (svtn-town?)
     (let [i (- (svtn-n) 1)
           (x : F32) (svtn-wx i) (z : F32) (svtn-wz i)]
-      (do (draw-aabb! x 0.2 z (svtn-ww i) 0.4 (svtn-wd i) (rgb 170 168 160) 1)
+      (do (svtn-scenery!)
+          (draw-aabb! x 0.2 z (svtn-ww i) 0.4 (svtn-wd i) (rgb 170 168 160) 1)
           (dotimes [k 3] (draw-aabb! x (+ 0.5 (* (f32 k) 0.5)) (- z (* (f32 (+ k 1)) 3.0)) (- (svtn-ww i) (* (f32 k) 8.0)) 0.4 3.0 (rgb 150 148 140) 1))
           (let [h (- (gi (g-svtn-here)) 1)]
             (when (>= h 0)
