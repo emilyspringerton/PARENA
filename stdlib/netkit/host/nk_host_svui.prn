@@ -278,6 +278,16 @@
                               (= tag "SVGEAR") (svu-apply-gear! whole)
                               :else (svu-apply-sheet! whole)))))))))))
 
+;; ---- the character sheet (SVSTATS, GoblinFoxDragon svkit.go): seven "total:bonus" abilities, then twelve combat numbers -> +24576 ----------
+(defn svu-apply-stats! [(text : String)] : Unit
+  (let [f (js/call text "split" " ")]
+    (do (dotimes [k 7]
+          (let [ab (js/call (str (js/aget f (+ k 1))) "split" ":")]
+            (do (svu-i! (+ 24576 (* k 4)) (svu-int (js/aget ab 0)))
+                (svu-i! (+ 24576 (* (+ k 7) 4)) (svu-int (js/aget ab 1))))))
+        (dotimes [k 12] (svu-i! (+ 24576 (* (+ k 14) 4)) (svu-int (js/aget f (+ k 8)))))
+        (svu-i! (+ 24576 (* 26 4)) 1))))
+
 ;; ---- ground drops (stdlib/shankpit_survival/sv_drops.prn; GoblinFoxDragon apps2/mud/grounddrops.go) -------------------------------------
 ;; SVDROPS <zone> id,kind,x,z,arg;... -> the table at sp-svd-tab (n at +4, entries of 32 B at +64), the ids kept here for svpickup
 (def svd-ids (js/array))
@@ -309,6 +319,7 @@
 (defn svu-on-wire! [(text : String)] : Bool
   (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
         (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
+        (= (js/call text "startsWith" "SVSTATS ") true) (do (svu-apply-stats! text) true)
         (= (js/call text "startsWith" "SVITEM ") true)
           (let [sp (js/call text "indexOf" " " 7)]
             (do (when (> sp 0) (js/aset! svu-item-text (js/call text "slice" 7 sp) (js/call text "slice" (+ sp 1))))
@@ -323,7 +334,7 @@
 (defn svu-wire? [(body : String)] : Bool
   (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
-              (= (js/call body "startsWith" "SVITEM ") true)))
+              (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
