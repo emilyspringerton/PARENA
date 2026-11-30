@@ -13,8 +13,11 @@
 ;; macro's lines). This file draws it and decides what a key, a click or a bar slot means. Every rule (MP, recasts, levels, targets) stays
 ;; the server's: an entry the server says is not ready draws dim but is still sent if you insist, and the server answers why not.
 ;;
-;;   M (or the MENU button by the bars, or pad Y)   open / close the menu. Up/Down or W/S move, Enter / D / Right choose, Backspace / A / Left
-;;                                             back, B (in a list) binds the chosen row to a bar key: press it (1-0, Shift/Ctrl/Alt + 1-0)
+;;   M or Enter (or the MENU button by the bars, or pad Y)   open the menu (M closes it). Only the arrow keys (and the pad's d-pad) drive
+;;                                             it: Up/Down move, Enter / Right choose, Backspace / Left back, B (in a list) binds the chosen row to
+;;                                             a bar key: press it (1-0, Shift/Ctrl/Alt + 1-0). WASD stays on movement with the menu up (founder
+;;                                             2026-11-30: "Enter opens the menu as well as M ... only the arrow keys drive the menu. WASD stays on
+;;                                             movement and no longer moves through the menu").
 ;;   1-0                                       bar 1, the arsenal (stdlib/actionbar/action_bar_rules.prn's default: slots 1-6 = the six
 ;;                                             weapons). Shift + 1-0 = bar 2 (the job: the hero's abilities, then spells), Ctrl + 1-0 = bar 3
 ;;                                             (the macros), Alt + 1-0 = bar 4 (usable items). A bind (menu B, saved by the page) beats the
@@ -233,15 +236,15 @@
   (let [a (svu-row-action (gi (g-svu-sel)))]
     (when (!= a 0) (gi! (g-svu-bind) 1) (gi! (g-svu-bindp) a))))
 
-;; the menu's keys (the engine's own movement, jump, crouch and fire are held off while it is up)
+;; the menu's keys: the arrows (WASD keeps walking the hero); jump, crouch and fire are held off while it is up (Enter, pad A/B and a
+;; click are the menu's)
 (defn svu-menu-keys! [] : Unit
   (do
-    (when (or (key-hit? (kc-up)) (or (key-hit? (kc-w)) (any-pad-hit? (pb-up)))) (svu-move! -1))
-    (when (or (key-hit? (kc-down)) (or (key-hit? (kc-s)) (any-pad-hit? (pb-down)))) (svu-move! 1))
-    (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (or (key-hit? (kc-d)) (any-pad-hit? (pb-a))))) (svu-choose!))
-    (when (or (key-hit? 8) (or (key-hit? (kc-left)) (or (key-hit? (kc-a)) (any-pad-hit? (pb-b))))) (svu-back!))
+    (when (or (key-hit? (kc-up)) (any-pad-hit? (pb-up))) (svu-move! -1))
+    (when (or (key-hit? (kc-down)) (any-pad-hit? (pb-down))) (svu-move! 1))
+    (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (any-pad-hit? (pb-a)))) (svu-choose!))
+    (when (or (key-hit? 8) (or (key-hit? (kc-left)) (any-pad-hit? (pb-b)))) (svu-back!))
     (when (key-hit? 66) (svu-start-bind!))
-    (gf! (g-cmd-fwd) 0.0) (gf! (g-cmd-str) 0.0)
     (gi! (g-cmd-jump) 0) (gi! (g-cmd-crouch) 0) (gi! (g-cmd-fire) 0)))
 
 ;; the digit keys: bar 1 is the engine's own weapon pick unless a bind says otherwise; a modified digit (or a bind waiting) is never a
@@ -268,8 +271,11 @@
 (defn svu-cmd! [] : Unit
   (when (svu-live?)
     (do
-      (when (or (key-hit? 77) (any-pad-hit? (pb-y))) (sp-menu-toggle))
-      (when (= (gi (g-svu-open)) 1) (svu-menu-keys!))
+      (let [was (gi (g-svu-open))]
+        (do (when (or (key-hit? 77) (any-pad-hit? (pb-y))) (sp-menu-toggle))
+            ;; Enter opens a closed menu; the same press is not also its first choice
+            (when (and (= was 0) (and (= (gi (g-svu-open)) 0) (key-hit? (kc-enter)))) (svu-open!))
+            (when (and (= was 1) (= (gi (g-svu-open)) 1)) (svu-menu-keys!))))
       (svu-digits!)
       (gi! (g-cmd-weapon) (gi (want-weapon))))))
 

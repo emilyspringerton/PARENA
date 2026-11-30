@@ -68,8 +68,10 @@ let r = reqs();
 ok(r.length === 1 && r[0][0] === 5, `opening it asks for svkit (${JSON.stringify(r)})`);
 const hx = pf(0, 'x'), hz = pf(0, 'z');
 x.sp_key(87, 1); frame(30); x.sp_key(87, 0); frame(2);
-ok(Math.hypot(pf(0, 'x') - hx, pf(0, 'z') - hz) < 0.5, 'W with the menu up moves the cursor, not the hero');
-ok(G(702) === 5, `and the cursor wrapped up to Gear, the last row (row ${G(702)})`);
+ok(Math.hypot(pf(0, 'x') - hx, pf(0, 'z') - hz) > 0.5, 'W with the menu up still walks the hero');
+ok(G(702) === 0 && x.sp_menu_open() === 1, `and leaves the menu alone (row ${G(702)})`);
+tap(83); tap(68); ok(G(702) === 0 && G(701) === 0, 'S and D do not move through or choose in the menu either');
+tap(38); ok(G(702) === 5, `Up wraps the cursor to Gear, the last row (row ${G(702)})`);
 tap(40); tap(40); ok(G(702) === 1, 'Down twice: Magic');
 tap(13); ok(G(701) === 2, 'Enter: the MAGIC list');
 tap(40); ok(G(702) === 1, 'Down: Sleep');
@@ -162,6 +164,16 @@ ok(x.sp_menu_open() === 1, 'the in-game MENU button opens the menu');
   x.sp_click(560, 300); frame(60);
   ok(Math.hypot(pf(0, 'x') - mx0, pf(0, 'z') - mz0) > 3, `a tap beside the menu walks the hero with the menu open (${Math.hypot(pf(0, 'x') - mx0, pf(0, 'z') - mz0).toFixed(1)} units)`);
   ok(x.sp_menu_open() === 1, 'and the menu stays open');
+}
+// Enter opens the menu as well as M (founder 2026-11-30), and that press is not also a choice
+{
+  if (x.sp_menu_open() === 1) tap(77);
+  ok(x.sp_menu_open() === 0, 'M closes the menu');
+  reqs(); tap(13);
+  ok(x.sp_menu_open() === 1 && G(701) === 0, `Enter opens it, on the main menu (screen ${G(701)})`);
+  const q = reqs(); ok(q.length === 1 && q[0][0] === 5, `and only asks for fresh lists (${JSON.stringify(q)})`);
+  tap(13); ok(G(701) !== 0, 'the next Enter chooses the row');
+  tap(8); tap(77);
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
