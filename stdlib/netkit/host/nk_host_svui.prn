@@ -395,7 +395,7 @@
                     (= kind 4) (do (svu-run-macro! arg key) (set! svu-refresh-at (+ svu-now 2500.0)))
                     (= kind 5) (gfd-send-text! "svkit")
                     (= kind 7) (svu-bind! arg extra)
-                    (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 2500.0)))   ; the pond (sv_terrain.prn): the server's fishing, the catch in the chat log
+                    (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 3500.0)))   ; the pond (sv_terrain.prn): the server's fishing (a 3 s cast, the catch in the chat log); the bag refreshes after the bite
                     (= kind 10) (when (= arg 0) (gfd-debug-set! (not gfd-debug)))                          ; SYSTEM: debug logging
                     (= kind 11) (let [id (js/aget svd-ids arg)]                                             ; run over a ground drop
                                   (when (= (js/typeof id) "string") (gfd-send-text! (str "svpickup " id))))

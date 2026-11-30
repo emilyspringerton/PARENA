@@ -108,7 +108,7 @@
           (set! s (+ s 0.5)) (recur)))
       (gf! (g-svt-bx) (+ x (* dx (+ s 1.0))))
       (gf! (g-svt-bz) (+ z (* dz (+ s 1.0))))
-      (gi! (g-svt-fish-t) 190)
+      (gi! (g-svt-fish-t) 180)              ; 3 s at 60 fps: the server's cast (GoblinFoxDragon fishing.go fishCastTime), one rule for MUD and Hamr World
       (gi! (g-svt-fish-cd) 200)
       (gi! (g-svt-casts) (+ (gi (g-svt-casts)) 1))
       (svu-req! 8 0 0)
