@@ -49,6 +49,10 @@
                   (recur (+ off k))))))
         (gfd-drain-log!)
         (gfd-paint!)
+        ;; in the world: ask the server for the live who-is-here roster (SVROSTER, GoblinFoxDragon svroster.go), so the mob buttons'
+        ;; HP bars move with every hit and a dead mob's button goes
+        (when (and (= (js/call x "nk_gfd_state") 3) (not (js/get gfd "roster")))
+          (do (js/set! gfd "roster" true) (gfd-send-text! "svroster on")))
         ;; a guest answers the name prompt with the name typed on the connect panel
         (when (and (= (js/call x "nk_gfd_state") 2) (not (js/get gfd "named")))
           (do (js/set! gfd "named" true)
@@ -161,6 +165,33 @@
                 (js/set! (js/get bar "style") "width" (str (/ (js/call x "nk_gfd_cr_bar" i) 10.0) "%"))
                 (js/call b "appendChild" bar)
                 (js/call box "appendChild" b)))))))
+
+;; ---- the two panes: the log (the terminal) on the left, the mob buttons in a column on the right, a divider to drag between ------
+;; Founder 2026-11-30: "a tall terminal on the left and the mob buttons in a column on the right. The divider can be dragged to resize
+;; the panes." The log's share of the width (25..85 %) is kept in the store.
+(def gfd-split-drag false)
+(defn gfd-split-set! [(pct : F64)] : F64
+  (let [p (math/max 25.0 (math/min 85.0 pct))]
+    (do (js/set! (js/get (el "gfd-log") "style") "flexBasis" (str p "%"))
+        p)))
+(defn gfd-split-at! [(e : Any)] : F64
+  (let [r (js/call (el "gfd-split") "getBoundingClientRect")]
+    (gfd-split-set! (/ (* (- (js/get e "clientX") (js/get r "left")) 100.0) (math/max 1.0 (js/get r "width"))))))
+(defn on-gfd-split-down [(e : Any)] : Unit
+  (do (js/call e "preventDefault")
+      (js/call (el "gfd-split-bar") "setPointerCapture" (js/get e "pointerId"))
+      (js/call (js/get (el "gfd-split-bar") "classList") "add" "down")
+      (set! gfd-split-drag true)))
+(defn on-gfd-split-move [(e : Any)] : Unit
+  (when gfd-split-drag (gfd-split-at! e)))
+(defn on-gfd-split-up [(e : Any)] : Unit
+  (when gfd-split-drag
+    (do (set! gfd-split-drag false)
+        (js/call (js/get (el "gfd-split-bar") "classList") "remove" "down")
+        (store-set! "gfd_split" (str (gfd-split-at! e))))))
+(defn gfd-split-restore! [] : Unit
+  (let [s (store-get "gfd_split")]
+    (when (not (= s "")) (gfd-split-set! (js/call-fn (js/global "parseFloat") s)))))
 
 ;; ---- bytes out -------------------------------------------------------------------------------------------------------------------------------
 (defn gfd-send-text! [(text : String)] : Unit
@@ -342,5 +373,10 @@
             (on! "btn-gfd-sso" "click" (callback on-gfd-sso))
             (on! "btn-gfd-resume" "click" (callback on-gfd-resume))
             (on! "btn-gfd-signout" "click" (callback on-gfd-signout))
-            (on! "btn-gfd-leave" "click" (callback on-gfd-leave))))
+            (on! "btn-gfd-leave" "click" (callback on-gfd-leave))
+            (on! "gfd-split-bar" "pointerdown" (callback on-gfd-split-down))
+            (on! "gfd-split-bar" "pointermove" (callback on-gfd-split-move))
+            (on! "gfd-split-bar" "pointerup" (callback on-gfd-split-up))
+            (on! "gfd-split-bar" "pointercancel" (callback on-gfd-split-up))
+            (gfd-split-restore!)))
       (gfd-render-connect!)))

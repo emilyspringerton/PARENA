@@ -12,6 +12,9 @@
 ;;   "[ Lv.1  HP:90/90  MP:0/0  TP:38  Haste:0%  Zone:Meadow ]"   the vitals line (shown as bars, hidden from the log)
 ;;   "[!] ... HP: 82/90"                       a hit on you (updates HP at once)
 ;;   "Enter your character name:"              the guest name prompt
+;;   "SVROSTER <zone> id,hp,hpmax,burrowed,name;..."   the server's live list of who is here (asked for with `svroster on`,
+;;                                             GoblinFoxDragon svroster.go): replaces the creatures, keeps the pick by id;
+;;                                             a mob that died is simply not in it (hidden from the log)
 ;; ANSI colour codes are dropped; CR is ignored; a line ends at LF.
 ;;
 ;; Memory (netkit-lite, 8 MB): region GFD at 0x3C0000 (256 KB, below the editor's 0x400000). G words 338..399.
@@ -176,6 +179,42 @@
           (gfd-copy! a s e (gfd-zone) 64)))
       (gi! (gg-vit-seq) (+ (gi (gg-vit-seq)) 1)))))
 
+;; "SVROSTER <zone> id,hp,hpmax,burrowed,name;id,..." -- the whole who-is-here list, every live mob. The pick follows its id; if
+;; that mob is gone (dead), nothing is picked.
+(defn gfd-field-end [(a : I32) (n : I32) (from : I32)] : I32
+  (loop [i from] (if (and (< i n) (and (!= (load8 (+ a i)) 44) (!= (load8 (+ a i)) 59))) (recur (+ i 1)) i)))
+(defn gfd-parse-roster! [(a : I32) (n : I32)] : Unit
+  (let [z (gfd-find a n 9 " ")
+        k 0]
+    (do
+      (when (>= z 0)
+        (loop [i (+ z 1)]
+          (when (and (< i n) (< k (gfd-max-cr)))
+            (let [e-id (gfd-field-end a n i)
+                  e-hp (gfd-field-end a n (+ e-id 1))
+                  e-mx (gfd-field-end a n (+ e-hp 1))
+                  e-bu (gfd-field-end a n (+ e-mx 1))
+                  ;; the name runs to the next ';' (a ',' never appears in it: the server makes it a space)
+                  e-nm (loop [j (+ e-bu 1)] (if (and (< j n) (!= (load8 (+ a j)) 59)) (recur (+ j 1)) j))]
+              (do (when (and (> e-id i) (< e-bu n))
+                    (do (gfd-copy! a i e-id (gfd-cr k) 48)
+                        (gfd-copy! a (+ e-bu 1) (min-i e-nm n) (+ (gfd-cr k) 48) 48)
+                        (store32! (+ (gfd-cr k) 96) (gfd-num a n (+ e-id 1)))
+                        (store32! (+ (gfd-cr k) 100) (gfd-num a n (+ e-hp 1)))
+                        (store32! (+ (gfd-cr k) 104) (if (= (load8 (+ a (+ e-mx 1))) 49) 1 0))
+                        (set! k (+ k 1))))
+                  (recur (+ e-nm 1)))))))
+      (gi! (gg-ncr) k)
+      ;; keep the pick on the same mob, wherever it now is in the list
+      (let [t (gfd-target) tl (gfd-cstr-len (gfd-target))]
+        (gi! (gg-sel) -1)
+        (when (> tl 0)
+          (dotimes [i k]
+            (when (= (gfd-cstr-len (gfd-cr i)) tl)
+              (when (loop [j 0] (cond (>= j tl) true (!= (load8 (+ t j)) (load8 (+ (gfd-cr i) j))) false :else (recur (+ j 1))))
+                (gi! (gg-sel) i))))
+          (when (< (gi (gg-sel)) 0) (store8! (gfd-target) 0)))))))
+
 (defn gfd-line! [(a : I32) (n0 : I32)] : Unit
   (let [n (gfd-trim-end a n0)
         ;; a creature row keeps its leading spaces; everything else is judged from its first non-space byte
@@ -183,6 +222,7 @@
     (gi! (gg-cand-age) (+ (gi (gg-cand-age)) 1))
     (cond
       (gfd-has-at? a n 0 "[ Lv.") (do (gi! (gg-mode) 0) (gfd-parse-vitals! a n) (gfd-log-put! 4 a n))
+      (gfd-has-at? a n 0 "SVROSTER ") (do (gi! (gg-mode) 0) (gfd-parse-roster! a n) (gfd-log-put! 4 a n))
       ;; a creature row is indented "  [id] ..."; a blank line or anything else ends the list
       (and (= (gi (gg-mode)) 1) (and (>= lead 2) (gfd-has-at? a n lead "[")))
         (if (gfd-parse-creature! a n) (gfd-log-put! 3 (+ a lead) (- n lead)) (gfd-log-put! 0 a n))
