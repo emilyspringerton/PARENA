@@ -38,4 +38,5 @@ stdlib/shankpit_survival/sv_srvmob.prn
 stdlib/actionbar/action_bar_rules.prn
 stdlib/shankpit_survival/sv_ui.prn
 stdlib/shankpit_survival/sv_drops.prn
+stdlib/shankpit_survival/sv_minimap.prn
 stdlib/shankpit460/sp_main.prn

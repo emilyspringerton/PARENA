@@ -1,0 +1,60 @@
+;; stdlib/shankpit_survival/sv_minimap.prn -- Hamr World's minimap (founder 2026-11-30: "Minimap: Hamr World has no minimap. Add one.").
+;;
+;; A north-up square at the top of the picture, right of the MOBS panel (clear of the phone's zoom buttons), the whole zone at once: the edges that lead on to another zone lit (sv_zone.prn's
+;; neighbours), the pond, the mobs (red), the server's ground drops (a crystal blue, a gun amber; sv_drops.prn) and the hero (white, with a
+;; tick for where it faces). It steps aside while the menu is up (the menu window reaches over it). Drawing only: it reads what
+;; the other mods already keep.
+
+(defn svmm-x [] : I32 410)
+(defn svmm-y [] : I32 4)
+(defn svmm-s [] : I32 80)
+(defn svmm-half [] : F32 (- (/ (f32 (svmm-s)) 2.0) 3.0))
+(defn svmm-px [(x : F32)] : I32 (+ (+ (svmm-x) (/ (svmm-s) 2)) (i32 (* (/ x (sv-city-edge)) (svmm-half)))))
+(defn svmm-py [(z : F32)] : I32 (- (+ (svmm-y) (/ (svmm-s) 2)) (i32 (* (/ z (sv-city-edge)) (svmm-half)))))
+(defn svmm-in? [(px : I32) (py : I32)] : Bool
+  (and (and (>= px (+ (svmm-x) 1)) (< px (- (+ (svmm-x) (svmm-s)) 1)))
+       (and (>= py (+ (svmm-y) 1)) (< py (- (+ (svmm-y) (svmm-s)) 1)))))
+(defn svmm-dot! [(x : F32) (z : F32) (r : I32) (c : I32)] : Unit
+  (let [px (svmm-px x) py (svmm-py z)]
+    (when (svmm-in? px py) (fill-rect (- px r) (- py r) (+ 1 (* r 2)) (+ 1 (* r 2)) c))))
+
+(defn svmm-draw! [] : Unit
+  (when (and (mod-active?) (= (gi (g-svu-open)) 0))
+    (let [x0 (svmm-x) y0 (svmm-y) s (svmm-s) mid (/ (svmm-s) 2)]
+      (do
+        (fill-rect-a x0 y0 s s (rgb 8 14 22) 175)
+        (fill-rect-a x0 y0 s 1 (rgb 200 210 255) 120)
+        (fill-rect-a x0 (+ y0 (- s 1)) s 1 (rgb 200 210 255) 60)
+        (fill-rect-a x0 y0 1 s (rgb 200 210 255) 60)
+        (fill-rect-a (+ x0 (- s 1)) y0 1 s (rgb 200 210 255) 60)
+        ;; the ways on: a lit stretch in the middle of each edge that has a neighbouring zone
+        (when (!= (svn-state 1) 0) (fill-rect (+ x0 (- mid 12)) y0 24 2 (sage)))
+        (when (!= (svn-state 2) 0) (fill-rect (+ x0 (- mid 12)) (+ y0 (- s 2)) 24 2 (sage)))
+        (when (!= (svn-state 3) 0) (fill-rect (+ x0 (- s 2)) (+ y0 (- mid 12)) 2 24 (sage)))
+        (when (!= (svn-state 4) 0) (fill-rect x0 (+ y0 (- mid 12)) 2 24 (sage)))
+        (draw-text "N" (+ x0 (- mid 2)) (+ y0 3) 1 (ink-faint))
+        ;; the pond
+        (when (!= (svt-kind) 0)
+          (let [r (max-i 2 (i32 (* (/ (svt-r) (sv-city-edge)) (svmm-half))))
+                px (svmm-px (svt-cx)) py (svmm-py (svt-cz))]
+            (when (svmm-in? px py) (fill-rect-a (- px r) (- py r) (* r 2) (* r 2) (sky-blue) 170))))
+        ;; ground drops
+        (when (svm-on?)
+          (dotimes [i (svd-n)]
+            (let [e (svd-e i)]
+              (when (!= (load32 e) 0)
+                (svmm-dot! (loadf32 (+ e 8)) (loadf32 (+ e 12)) 1 (if (= (load32 e) 1) (svd-crystal-color) (amber)))))))
+        ;; mobs
+        (loop [p 1]
+          (when (<= p (sv-pool))
+            (when (and (!= (p-active p) 0) (alive? p))
+              (svmm-dot! (p-x p) (p-z p) 1 (if (and (svm-on?) (= (svm-key p) (gi (g-svm-tgt)))) (amber) (coral))))
+            (recur (+ p 1))))
+        ;; the hero, and where it faces
+        (when (alive? 0)
+          (let [hx (svmm-px (p-x 0)) hy (svmm-py (p-z 0))
+                (fx : F32) (fwd-x (p-yaw 0)) (fz : F32) (fwd-z (p-yaw 0))]
+            (do (dotimes [k 5]
+                  (let [tx (+ hx (i32 (* fx (f32 k)))) ty (- hy (i32 (* fz (f32 k))))]
+                    (when (svmm-in? tx ty) (put-px tx ty (rgb 255 240 170)))))
+                (when (svmm-in? hx hy) (fill-rect (- hx 1) (- hy 1) 3 3 (rgb 255 255 255))))))))))

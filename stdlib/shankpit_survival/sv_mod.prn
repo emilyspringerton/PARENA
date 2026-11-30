@@ -427,6 +427,7 @@
     (svm-hud!)
     (sv-trees-hud!)
     (svu-hud!)
+    (svmm-draw!)                                                  ; the minimap (sv_minimap.prn)
     (svt-hud!)
     (when (not (sv-meadow?)) (svx-hud!))
     (sv-zone-hud!)
