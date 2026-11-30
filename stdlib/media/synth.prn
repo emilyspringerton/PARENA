@@ -1,0 +1,149 @@
+;; stdlib/media/synth.prn -- PARENA's synthesis primitives: oscillators, filters, the reverb's building blocks and the "twang" effects.
+;;
+;; Founder 2026-11-30: "USE PARENA SOUND ENGINEERING PRIMATIVES" (about the bard songs, which first hand-rolled their own DSP inside the
+;; game). PARENA's sound kit was MIXFORGE's two DSP files: stdlib/mixforge/mixer.prn (equal-power pan, fader taper, one-knob filter,
+;; soft clip) and stdlib/mixforge/sampler.prn (exact 12-TET note ratios, ADSR held/release, interpolation). This file is the third:
+;; what a synthesizer needs that a mixer and a sampler do not. It is built on those two (note-rate for pitch, soft-clip for drive,
+;; lerp-sample + clamp01 for glides) and depends on nothing else.
+;;
+;; Same contract as MIXFORGE's DSP, so the same file reaches C, wasm and native LLVM: scalar F64 / I32 in and out, one expression per
+;; function, no allocation, no I/O. The caller owns every buffer and every float of state (a phase, a filter's memory, a comb's store)
+;; and passes it in; each `-next` function returns the new state. Oscillator phases are in TURNS (0..1), not radians.
+;;
+;;   pitch       syn-midi-hz  syn-cents
+;;   oscillators syn-phase-next  syn-sine  syn-saw  syn-tri  syn-pulse  syn-pm (phase modulation: FM bells)
+;;   envelopes   syn-decay (e^-t/tau)  syn-smooth (a one-pole glide toward a target, de-clicks envelopes)  syn-glide (portamento)
+;;               (ADSR itself is sampler.prn's env-held / env-release)
+;;   filters     syn-onepole-alpha / syn-onepole-next (low-pass by cutoff in Hz)
+;;               syn-svf-f / syn-svf-low-next / syn-svf-band-next (Chamberlin state-variable: band-pass formants)
+;;   reverb      syn-comb-store-next / syn-comb-write (Freeverb's damped feedback comb)  syn-allpass-write / syn-allpass-out
+;;   twang       syn-crush (bit depth)  syn-ring (ring mod)  syn-drive (overdrive via mixer.prn soft-clip)  syn-tremolo-gain
+;;   noise       syn-noise-next (LCG)  syn-noise-bits  syn-noise-unit
+;;
+;; Checked by tests/test_media_synth.c (make test-media-synth) on the C target against libm, and in use by Hamr World's bard songs
+;; (stdlib/shankpit_survival/sv_song.prn, tests/shankpit_survival_bard_test.mjs) on wasm and native.
+
+(module media/synth)
+(export syn-midi-hz)
+(export syn-cents)
+(export syn-frac)
+(export syn-phase-next)
+(export syn-sine)
+(export syn-saw)
+(export syn-tri)
+(export syn-pulse)
+(export syn-pm)
+(export syn-decay)
+(export syn-smooth)
+(export syn-glide)
+(export syn-onepole-alpha)
+(export syn-onepole-next)
+(export syn-svf-f)
+(export syn-svf-low-next)
+(export syn-svf-band-next)
+(export syn-comb-store-next)
+(export syn-comb-write)
+(export syn-allpass-write)
+(export syn-allpass-out)
+(export syn-crush)
+(export syn-ring)
+(export syn-drive)
+(export syn-tremolo-gain)
+(export syn-noise-next)
+(export syn-noise-bits)
+(export syn-noise-unit)
+
+;; ---- pitch -------------------------------------------------------------------------------------------------------------------
+;; syn-midi-hz -- a MIDI note's frequency, A4 (69) = 440 Hz, exact 12-TET (sampler.prn's note-rate): D4 62 = 293.66, C5 72 = 523.25.
+(defn syn-midi-hz [(note : I32)] : F64 (* 440.0 (note-rate note 69)))
+
+;; syn-cents -- the ratio for a detune of c cents, 2^(c/1200). Third-order series in c*ln2/1200: within 0.001 cent for |c| <= 100,
+;; which covers detune, vibrato, blips and sags (a tape stop is a plain multiplier, not cents).
+(defn syn-cents [(c : F64)] : F64
+  (+ 1.0 (* (* c 0.0005776226504666211)
+            (+ 1.0 (* (* c 0.0005776226504666211) (+ 0.5 (* (* c 0.0005776226504666211) 0.16666666666666666)))))))
+
+;; ---- oscillators ---------------------------------------------------------------------------------------------------------------
+(defn syn-frac [(x : F64)] : F64 (- x (floor x)))
+
+;; syn-phase-next -- advance a phase (turns) by one sample of `hz` at `rate`; it stays in [0, 1)
+(defn syn-phase-next [(p : F64) (hz : F64) (rate : F64)] : F64 (syn-frac (+ p (/ hz rate))))
+
+;; syn-sine -- sin(2 pi p), p in turns (any value). A parabola refined once (0.225 blend): within 0.0011 of sin, everywhere, and
+;; cheap enough to run several per sample with no libm.
+(defn syn-sine [(p : F64)] : F64
+  (- 0.0 (+ (- (* 8.0 (- (syn-frac p) 0.5)) (* 16.0 (* (- (syn-frac p) 0.5) (fabs (- (syn-frac p) 0.5)))))
+            (* 0.225 (- (* (- (* 8.0 (- (syn-frac p) 0.5)) (* 16.0 (* (- (syn-frac p) 0.5) (fabs (- (syn-frac p) 0.5)))))
+                           (fabs (- (* 8.0 (- (syn-frac p) 0.5)) (* 16.0 (* (- (syn-frac p) 0.5) (fabs (- (syn-frac p) 0.5)))))))
+                        (- (* 8.0 (- (syn-frac p) 0.5)) (* 16.0 (* (- (syn-frac p) 0.5) (fabs (- (syn-frac p) 0.5))))))))))
+
+;; the classic shapes, -1..1, from a phase in turns (naive: the caller's low-pass tames the aliasing)
+(defn syn-saw [(p : F64)] : F64 (- (* 2.0 (syn-frac p)) 1.0))
+(defn syn-tri [(p : F64)] : F64 (- (* 4.0 (fabs (- (syn-frac p) 0.5))) 1.0))
+(defn syn-pulse [(p : F64) (width : F64)] : F64 (if (< (syn-frac p) width) 1.0 -1.0))
+
+;; syn-pm -- phase modulation (what "FM" synths do): a sine carrier at phase p, pushed by a modulator's output m scaled by index
+;; (in turns). A modulator at 3.5x the carrier with a decaying index is the music-box bell.
+(defn syn-pm [(p : F64) (m : F64) (index : F64)] : F64 (syn-sine (+ p (* index m))))
+
+;; ---- envelopes -----------------------------------------------------------------------------------------------------------------
+;; syn-decay -- e^(-t/tau) for t >= 0: (1 - x/8)^8, within 0.04 of the exponential and exactly 0 from 8 time constants on
+(defn syn-decay [(t : F64) (tau : F64)] : F64
+  (if (>= (/ t (if (> tau 0.0) tau 0.0001)) 8.0) 0.0
+      (* (* (* (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)) (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)))
+            (* (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)) (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125))))
+         (* (* (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)) (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)))
+            (* (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)) (- 1.0 (* (/ t (if (> tau 0.0) tau 0.0001)) 0.125)))))))
+
+;; syn-smooth -- one step of a one-pole glide from cur toward target (k per sample, 0..1). On an envelope it removes the click when
+;; a monophonic voice retriggers; k = 1 / (seconds * rate).
+(defn syn-smooth [(cur : F64) (target : F64) (k : F64)] : F64 (+ cur (* k (- target cur))))
+
+;; syn-glide -- portamento: the frequency t seconds into a note that slides from `from` to `to` over `glide` seconds
+;; (sampler.prn's lerp-sample, mixer.prn's clamp01)
+(defn syn-glide [(from : F64) (to : F64) (t : F64) (glide : F64)] : F64
+  (if (> glide 0.0) (lerp-sample from to (clamp01 (/ t glide))) to))
+
+;; ---- filters -------------------------------------------------------------------------------------------------------------------
+;; one-pole low-pass by cutoff in Hz (mixer.prn's DJ filter is by knob position; this is by frequency):
+;;   a = (syn-onepole-alpha fc rate)  then per sample  y' = (syn-onepole-next y x a)
+(defn syn-onepole-alpha [(fc : F64) (rate : F64)] : F64
+  (clamp01 (/ (* 6.283185307179586 fc) (+ rate (* 6.283185307179586 fc)))))
+(defn syn-onepole-next [(y : F64) (x : F64) (a : F64)] : F64 (+ y (* a (- x y))))
+
+;; the Chamberlin state-variable filter, two floats of state (low, band); q = 1/Q. Per sample:
+;;   f = (syn-svf-f fc rate)   low' = (syn-svf-low-next low band f)   band' = (syn-svf-band-next x low' band f q)
+;; band' is the band-pass output (a formant peak), low' the low-pass. Stable while fc stays under about rate / 6.
+(defn syn-svf-f [(fc : F64) (rate : F64)] : F64 (* 2.0 (syn-sine (/ (* 0.5 fc) rate))))
+(defn syn-svf-low-next [(low : F64) (band : F64) (f : F64)] : F64 (+ low (* f band)))
+(defn syn-svf-band-next [(x : F64) (low1 : F64) (band : F64) (f : F64) (q : F64)] : F64
+  (+ band (* f (- (- x low1) (* q band)))))
+
+;; ---- reverb blocks (Freeverb's) ------------------------------------------------------------------------------------------------
+;; a damped feedback comb: y = the delay line's oldest sample; the caller writes (syn-comb-write x store' fb) back into the line,
+;; where store' = (syn-comb-store-next y store damp) is the comb's one float of low-pass memory (damp 0 = bright, 1 = dull)
+(defn syn-comb-store-next [(y : F64) (store : F64) (damp : F64)] : F64 (+ (* y (- 1.0 damp)) (* store damp)))
+(defn syn-comb-write [(x : F64) (store : F64) (fb : F64)] : F64 (+ x (* store fb)))
+;; a Schroeder allpass: b = the line's oldest sample; write (syn-allpass-write x b g) back, output (syn-allpass-out b x)
+(defn syn-allpass-write [(x : F64) (b : F64) (g : F64)] : F64 (+ x (* b g)))
+(defn syn-allpass-out [(b : F64) (x : F64)] : F64 (- b x))
+
+;; ---- the twang -----------------------------------------------------------------------------------------------------------------
+;; syn-crush -- bit reduction to `levels` steps a side (512 = 10 bits); levels <= 0 passes the sample through
+(defn syn-crush [(x : F64) (levels : F64)] : F64
+  (if (> levels 0.0)
+      (/ (if (< x 0.0) (- 0.0 (floor (* (- 0.0 x) levels))) (floor (* x levels))) (if (> levels 0.0) levels 1.0))
+      x))
+;; syn-ring -- ring modulation mixed under the dry signal: carrier is the modulator's output (-1..1), mix 0..1
+(defn syn-ring [(x : F64) (carrier : F64) (mix : F64)] : F64 (+ x (* mix (* x carrier))))
+;; syn-drive -- overdrive: gain into mixer.prn's soft clip (a tanh-like curve), amount 0 = clean
+(defn syn-drive [(x : F64) (amount : F64)] : F64 (if (> amount 0.0) (soft-clip (* x (+ 1.0 amount))) x))
+;; syn-tremolo-gain -- the gain for an LFO value lfo (-1..1) at depth 0..1: 1 at the top, 1 - depth at the bottom
+(defn syn-tremolo-gain [(lfo : F64) (depth : F64)] : F64 (- 1.0 (* depth (+ 0.5 (* 0.5 lfo)))))
+
+;; ---- noise ---------------------------------------------------------------------------------------------------------------------
+;; a 32-bit LCG (Numerical Recipes): the caller keeps the seed. syn-noise-bits takes 16 good bits of it (0..65535) and
+;; syn-noise-unit maps those, converted to F64 by the caller (each target has its own cast), to -1..1.
+(defn syn-noise-next [(seed : I32)] : I32 (+ (* seed 1664525) 1013904223))
+(defn syn-noise-bits [(seed : I32)] : I32 (bit-and (shr seed 8) 65535))
+(defn syn-noise-unit [(bits : F64)] : F64 (- (/ bits 32768.0) 1.0))

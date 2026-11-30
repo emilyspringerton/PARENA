@@ -1669,6 +1669,29 @@ codec, a real audio backend for `audio`), not reimplemented natively.
   : (Result Unit StreamError))               ; fan-out to every connected destination at once
 ```
 
+### `media/synth` — synthesis primitives, real and tested (2026-11-30)
+
+Founder: "USE PARENA SOUND ENGINEERING PRIMATIVES". `stdlib/media/synth.prn` is the third sound file next to MIXFORGE's
+`mixforge/mixer.prn` (equal-power pan, fader taper, DJ filter, soft clip) and `mixforge/sampler.prn` (exact 12-TET ratios,
+ADSR, interpolation), and is built on both. It holds what a synthesizer needs that a mixer and a sampler do not:
+
+- **pitch:** `syn-midi-hz` (via `note-rate`) and `syn-cents`;
+- **oscillators** on phases in turns: `syn-phase-next`, `syn-sine` (within 0.0011, no libm), `syn-saw`, `syn-tri`, `syn-pulse`, and
+  `syn-pm` (phase modulation, the FM bell);
+- **envelope helpers:** `syn-decay`, `syn-smooth`, `syn-glide` (the ADSR itself stays `env-held` / `env-release`);
+- **filters:** a one-pole low-pass by Hz, and the Chamberlin state-variable filter (band-pass formants);
+- **Freeverb's damped comb and Schroeder allpass;**
+- **the "twang" effects:** `syn-crush`, `syn-ring`, `syn-drive` (into `soft-clip`), `syn-tremolo-gain`;
+- **noise:** an LCG.
+
+Same contract as MIXFORGE's DSP, so it reaches C, wasm and native LLVM: scalar F64/I32, one expression per function, no
+allocation, and no int/float casts inside (the C target has none; noise hands its 16 bits to the caller). The caller owns every
+buffer and float of state.
+
+- **Tests:** `make test-media-synth` (16 checks against libm on the C target).
+- **In use by:** Hamr World's bard songs (`shankpit_survival/sv_song.prn`, measured note by note in
+  `tests/shankpit_survival_bard_test.mjs`).
+
 ### `sql/ast` / `sql/planner` / `sql/driver` — building blocks, implementation deferred
 
 Founder: "we need the building blocks for the sql drivers" → "we can deferr that for now i think"

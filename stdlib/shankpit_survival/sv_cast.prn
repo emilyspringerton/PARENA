@@ -116,7 +116,7 @@
         gold (amber)
         key (if (>= cur 0) (svs-note-key cur) 3)
         dt (if (>= cur 0) (- ms (svk-onset-ms cur)) 100000)
-        (ring : F32) (if playing (svs-decay (f32 dt) 420.0) 0.0)
+        (ring : F32) (if playing (f32 (syn-decay (f64 dt) 420.0)) 0.0)
         ;; the right hand glides from the last string to this one, then strokes down across it
         pkey (if (> cur 0) (svs-note-key (- cur 1)) key)
         (mv : F32) (fmin2 1.0 (/ (f32 dt) 70.0))

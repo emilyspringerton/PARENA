@@ -66,7 +66,7 @@
 (defn in-pad-gone! [(s : I32)] : Unit
   (when (and (>= s 0) (< s 4))
     (dotimes [k 16] (store32! (pad-addr s k) 0))))
-(defn pad-count [] : I32
+(defn in-pad-count [] : I32   ; (not pad-count: mixforge/sampler.prn has that name, and Hamr World links both)
   (+ (+ (b2i (pad-connected? 0)) (b2i (pad-connected? 1))) (+ (b2i (pad-connected? 2)) (b2i (pad-connected? 3)))))
 
 ;; standard-mapping buttons

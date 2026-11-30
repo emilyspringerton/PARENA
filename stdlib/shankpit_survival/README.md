@@ -87,7 +87,8 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   design doc "Bard Songs: Melodies and Synth Notes"): the doc's eleven songs (March, Paeon, Ballad, Minne, Lullaby, Mambo, Madrigal, Minuet,
   Requiem, Elegy, Threnody) on its six-key layout (D4 F4 G4 A4 C5 D5), note for note, at the doc's tempos. Each has its own synth voice and
   "cyber twang" (pulse lead + 1/16 arp, FM music box + ping-pong delay, formant choir + ring mod, sagging strings + tape stop, a wide glassy
-  wavetable ...), all synthesized in PARENA in the wasm (22050 Hz stereo F32, a Schroeder hall, delays): the page host only hands the buffer
+  wavetable ...), all synthesized in the wasm from PARENA's sound primitives (`stdlib/media/synth.prn` oscillators, filters, comb/allpass hall
+  and twang effects, on MIXFORGE's `sampler.prn` pitch/ADSR and `mixer.prn` pan/soft clip; 22050 Hz stereo): the page host only hands the buffer
   to WebAudio, and the OG app to an SDL audio queue. A kit entry whose name holds one of the eleven plays that song (so "Foe Lullaby" is a
   song, not black magic); another zone-wide entry (Scherzo, Finale) plays a short flourish. The cast is the bard's own: a six-string lyre
   (one string per key) comes up, the right hand plucks each note on its string in time with the music, the string lights in the song's

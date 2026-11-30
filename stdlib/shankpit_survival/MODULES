@@ -39,6 +39,9 @@ stdlib/actionbar/action_bar_rules.prn
 stdlib/shankpit_survival/sv_ui.prn
 stdlib/shankpit_survival/sv_drops.prn
 stdlib/shankpit_survival/sv_minimap.prn
+stdlib/mixforge/mixer.prn
+stdlib/mixforge/sampler.prn
+stdlib/media/synth.prn
 stdlib/shankpit_survival/sv_song.prn
 stdlib/shankpit_survival/sv_cast.prn
 stdlib/shankpit_survival/sv_town.prn
