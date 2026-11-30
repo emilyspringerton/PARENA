@@ -1,0 +1,124 @@
+;; stdlib/shankpit_survival/sv_cast.prn -- the cast animation: Hamr World's hands when a spell or a job ability goes off.
+;;
+;; Founder 2026-11-30: "Cast animation: very basic, with a few particle effects. On cast, switch to the existing two-hand FPS view and play
+;; a different hand animation for each spell school, such as black magic (BLM) vs white magic (WHM). Take inspiration from FFXI's cast
+;; animations."
+;;
+;; When the hero uses a kit entry (a menu row, a bar slot: sv_ui.prn svu-run!) this starts. For its length the camera is the engine's
+;; first-person one (the hero's eyes, level, facing where the hero faces; mod-third-person? steps aside and the zoom is kept, so third
+;; person comes back after) and the two hands are
+;; this file's (mod-viewmodel!). The school comes from what the server's SVKIT says the entry targets:
+;;   black   an enemy (or an area of enemies): the hands come together in front, a swirl of the element's colour grows between the palms
+;;           and bursts forward (FFXI's black-magic channel). Fire red, Blizzard ice, Thunder yellow, Stone earth, Water blue, Aero green,
+;;           dark (Bio, Drain, Aspir, Sleep, Poison ...) violet.
+;;   white   the hero or an ally: the hands rise apart, palms up, and sparks of light drift upward (FFXI's white-magic lift).
+;;   song    the whole zone: the hands sway, notes drift out to the sides.
+;;   ability a job ability (not a spell): the fists pull back and punch out, an amber flash.
+;; Drawing only; nothing here touches the server or the rules.
+
+(defn g-svk-t [] : I32 720)       ; ticks left (0 = not casting)
+(defn g-svk-n [] : I32 721)       ; the cast's length in ticks
+(defn g-svk-school [] : I32 722)  ; 1 black  2 white  3 song  4 ability
+(defn g-svk-col [] : I32 723)     ; the particles' colour
+
+(defn svk-casting? [] : Bool (> (gi (g-svk-t)) 0))
+
+;; the first letters of the entry's name, any case
+(defn svk-up [(c : I32)] : I32 (if (and (>= c 97) (<= c 122)) (- c 32) c))
+(defn svk-starts? [(a : I32) (s : String)] : Bool
+  (let [p (str-addr s)]
+    (loop [i 0]
+      (cond (= (load8 (+ p i)) 0) true
+            (!= (svk-up (load8 (+ a i))) (load8 (+ p i))) false
+            :else (recur (+ i 1))))))
+(defn svk-color [(name : I32) (school : I32)] : I32
+  (cond (= school 4) (amber)
+        (= school 3) (rgb 200 150 255)
+        (svk-starts? name "FIRE") (rgb 255 120 60)
+        (svk-starts? name "FLARE") (rgb 255 120 60)
+        (svk-starts? name "BLIZ") (rgb 170 230 255)
+        (svk-starts? name "FREEZE") (rgb 170 230 255)
+        (svk-starts? name "THUN") (rgb 255 236 90)
+        (svk-starts? name "BURST") (rgb 255 236 90)
+        (svk-starts? name "STONE") (rgb 196 150 90)
+        (svk-starts? name "QUAKE") (rgb 196 150 90)
+        (svk-starts? name "WATER") (rgb 80 150 255)
+        (svk-starts? name "FLOOD") (rgb 80 150 255)
+        (svk-starts? name "AERO") (rgb 130 230 140)
+        (svk-starts? name "TORNADO") (rgb 130 230 140)
+        (or (svk-starts? name "BIO") (or (svk-starts? name "DRAIN") (or (svk-starts? name "ASPIR")
+            (or (svk-starts? name "SLEEP") (or (svk-starts? name "POISON") (svk-starts? name "BIND")))))) (rgb 170 90 230)
+        (= school 1) (rgb 255 150 110)
+        :else (rgb 255 246 210)))
+
+;; a kit entry was used (sv_ui.prn svu-run!)
+(defn svk-start! [(i : I32)] : Unit
+  (let [e (svu-kit i)
+        tgt (load32 (+ e 16))
+        school (cond (= (load32 e) 1) 4 (<= tgt 1) 1 (<= tgt 3) 2 :else 3)
+        n (case school 1 60 2 70 3 80 32)]
+    (do (gi! (g-svk-school) school)
+        (gi! (g-svk-col) (svk-color (+ e 24) school))
+        (gi! (g-svk-n) n)
+        (gi! (g-svk-t) n))))
+
+(defn svk-tick! [] : Unit
+  (when (> (gi (g-svk-t)) 0) (gi! (g-svk-t) (if (alive? 0) (- (gi (g-svk-t)) 1) 0))))
+
+(defn svk-ease [(f : F32)] : F32 (let [(c : F32) (fmin2 1.0 (fmax2 0.0 f))] (* c (- 2.0 c))))
+(defn svk-frac [(v : F32)] : F32 (- v (f32 (i32 v))))
+
+;; one hand: a palm (skin) and its sleeve behind it
+(defn svk-hand! [(x : F32) (y : F32) (z : F32) (lift : F32)] : Unit
+  (do (vm-part! x y z 0.06 (- 0.055 (* lift 0.015)) 0.07 (skin-color))
+      (vm-part! (* x 1.08) (- (- y 0.02) (* lift 0.08)) (- z 0.2) 0.042 0.042 0.13 (rgb 44 46 56))))
+
+(defn svk-draw-hands! [] : Unit
+  (let [n (max-i 1 (gi (g-svk-n)))
+        (f : F32) (- 1.0 (/ (f32 (gi (g-svk-t))) (f32 n)))      ; 0 -> 1 over the cast
+        (e : F32) (svk-ease (* f 2.0))
+        (tk : F32) (f32 (gi (g-ticker)))
+        col (gi (g-svk-col))
+        school (gi (g-svk-school))]
+    (do
+      (gi! (g-cs) 1)
+      (gi! (g-pa) 255)
+      (clear-zbuf-region! 0 110 640 360)
+      (gf! (g-vm-sa) 0.0) (gf! (g-vm-ca) 1.0) (gf! (g-vm-sb) 0.0) (gf! (g-vm-cb) 1.0)
+      (gf! (g-vm-ox) 0.0) (gf! (g-vm-oy) -0.3) (gf! (g-vm-oz) 0.9)
+      (case school
+        ;; black: together in front, the element swirling between the palms, then a burst forward
+        1 (let [(hx : F32) (- 0.34 (* 0.22 e)) (hy : F32) (* 0.1 e) (hz : F32) (* 0.22 e)
+                (r : F32) (+ 0.03 (* 0.1 (fmin2 1.0 (* f 1.4))))]
+            (do (svk-hand! hx hy hz 0.0)
+                (svk-hand! (- 0.0 hx) hy hz 0.0)
+                (dotimes [k 10]
+                  (let [(a : F32) (+ (* tk 0.012) (* (f32 k) 0.628))
+                        (burst : F32) (if (> f 0.8) (* (- f 0.8) 5.0) 0.0)]
+                    (vm-part! (* (cosf a) (* r (+ 1.0 burst))) (+ (+ hy 0.03) (* (sinf a) (* r 0.7)))
+                              (+ (+ hz 0.18) (* burst 0.9)) 0.018 0.018 0.018 col)))))
+        ;; white: palms rise apart, light drifting up
+        2 (let [(hx : F32) (+ 0.22 (* 0.07 e)) (hy : F32) (+ -0.08 (* 0.34 e)) (hz : F32) 0.05]
+            (do (svk-hand! hx hy hz e)
+                (svk-hand! (- 0.0 hx) hy hz e)
+                (dotimes [k 12]
+                  (let [(u : F32) (svk-frac (+ (* tk 0.0009) (* (f32 k) 0.083)))
+                        (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
+                    (vm-part! (* side (+ 0.08 (* 0.2 (svk-frac (* (f32 k) 0.37))))) (+ hy (* u 0.6)) (+ hz 0.1)
+                              0.012 0.012 0.012 (if (= (mod k 3) 0) (amber) col))))))
+        ;; song: a sway, notes drifting outward
+        3 (let [(sw : F32) (* 0.06 (sinf (* tk 0.008)))]
+            (do (svk-hand! (+ 0.24 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
+                (svk-hand! (+ -0.24 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
+                (dotimes [k 8]
+                  (let [(u : F32) (svk-frac (+ (* tk 0.0007) (* (f32 k) 0.125)))
+                        (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
+                    (vm-part! (* side (+ 0.35 (* u 0.5))) (+ 0.15 (* 0.08 (sinf (+ (* tk 0.01) (f32 k))))) 0.3
+                              0.02 0.026 0.012 col)))))
+        ;; ability: pull back, punch, an amber flash
+        (let [(pull : F32) (if (< f 0.45) (* f -0.5) (* (- f 0.45) 0.9))]
+          (do (svk-hand! 0.3 -0.02 pull 0.0)
+              (svk-hand! -0.3 -0.02 pull 0.0)
+              (when (> f 0.5)
+                (vm-part! 0.0 0.0 (+ pull 0.35) (* 0.12 (- 1.0 f)) (* 0.12 (- 1.0 f)) 0.02 col)))))
+      (gi! (g-cs) 0))))

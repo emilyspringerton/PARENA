@@ -157,7 +157,7 @@
     (cond
       (= a (svu-fish-act)) (if (svt-at-shore?) (svt-cast!) (svu-note! 4))
       (= kind (ab-kind-weapon)) (when (mod-weapon-ok? 0 id) (gi! (want-weapon) id))
-      (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (svu-req! 1 id 0))
+      (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (do (when (svu-kit-ready? id) (svk-start! id)) (svu-req! 1 id 0)))
       (= kind (ab-kind-item)) (when (< id (svu-bag-n)) (svu-req! 3 id 0))
       (= kind (ab-kind-mod)) (when (< id (svu-macro-n)) (svu-req! 4 id 0))
       :else (svu-note! 2))))

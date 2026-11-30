@@ -63,11 +63,20 @@
       false))
 
 ;; ---- the camera --------------------------------------------------------------------------------------------------------------------
-(defn mod-third-person? [] : Bool (and (svc-tp?) (alive? 0)))
+;; a cast (sv_cast.prn) shows the two-hand first-person view for its length; the zoom is kept, so third person comes back after
+(defn mod-third-person? [] : Bool (and (svc-tp?) (and (alive? 0) (not (svk-casting?)))))
 
 (defn mod-camera! [(alpha : F32)] : Bool
   (if (not (mod-active?))
       false
+  (if (and (svk-casting?) (alive? 0))
+      ;; a cast: the hero's own eyes, level, facing where the hero faces (the third-person camera's state is left as it is)
+      (let [me 0
+            (yaw : F32) (if (svc-tp?) (gf (g-svc-hyaw)) (gf (g-cam-yaw)))
+            (pitch : F32) (if (svc-tp?) -6.0 (gf (g-cam-pitch)))]
+        (do (gf! (g-fov) 75.0)
+            (set-camera! (lerp-pos me 0 alpha) (+ (lerp-pos me 1 alpha) (c-eye-height)) (lerp-pos me 2 alpha) yaw pitch 75.0)
+            true))
       (let [was (gi (g-svc-fp))]
         (do (gi! (g-svc-arm) (zoom-cam-ease-arm-milli (gi (g-svc-arm)) (gi (g-svc-target)) 16 (zoom-cam-tau-ms)))
             (gi! (g-svc-fp) (zoom-cam-is-first-person (gi (g-svc-arm)) was))
@@ -96,7 +105,7 @@
                   (gf! (g-cam-pitch) pitch)
                   (gf! (g-fov) 75.0)
                   (set-camera! (- hx (* arm fx)) ey (- hz (* arm fz)) yaw pitch 75.0)
-                  true))))))
+                  true)))))))
 
 ;; ---- the click -----------------------------------------------------------------------------------------------------------------------
 ;; framebuffer pixel -> a ray through the camera (basis as sp_3d to-camera!: right (cy 0 sy), up (-sy*sp cp cy*sp), forward (sy*cp sp -cy*cp))

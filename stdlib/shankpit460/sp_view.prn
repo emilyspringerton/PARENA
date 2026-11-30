@@ -222,6 +222,8 @@
       (recur (+ y 1)))))
 
 (defn draw-viewmodel! [(p : I32)] : Unit
+  (when (not (mod-viewmodel! p)) (draw-viewmodel-own! p)))   ; a mode may draw its own hands (sp_mods.prn)
+(defn draw-viewmodel-own! [(p : I32)] : Unit
   (let [w (p-weapon p)
         (kick : F32) (* (p-recoil-anim p) 0.14)
         (dip : F32) (if (> (p-reload-timer p) 0) (- (* (sinf (* (f32 (p-reload-timer p)) 0.2)) 0.3) 0.3) 0.0)
