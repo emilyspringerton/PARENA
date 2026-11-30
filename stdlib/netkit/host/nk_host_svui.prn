@@ -337,6 +337,7 @@
                     (= kind 5) (gfd-send-text! "svkit")
                     (= kind 7) (svu-bind! arg extra)
                     (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 2500.0)))   ; the pond (sv_terrain.prn): the server's fishing, the catch in the chat log
+                    (= kind 10) (when (= arg 0) (gfd-debug-set! (not gfd-debug)))                          ; SYSTEM: debug logging
                     (= kind 9) (let [c (js/aget svu-gear-cmds arg)]                                    ; the GEAR page: wear / take off, then a fresh page
                                  (when (and (= (js/typeof c) "string") (> (js/get c "length") 0))
                                    (do (gfd-command! c) (set! svu-refresh-at (+ svu-now 600.0)))))
@@ -346,6 +347,7 @@
 ;; every frame while SURVIVAL runs live (surv-mobs-relay!)
 (defn svu-relay! [(t : F64)] : Unit
   (do (set! svu-now t)
+      (svu-i! 124 (if gfd-debug 1 0))   ; the SYSTEM page shows it
       (when (> (svu-iget 108) (+ svu-req-seen 8)) (set! svu-req-seen (- (svu-iget 108) 8)))   ; never replay more than the ring holds
       (svu-requests!)
       ;; due macro lines, in order

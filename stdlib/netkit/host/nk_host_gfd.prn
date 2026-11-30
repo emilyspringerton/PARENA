@@ -18,6 +18,23 @@
 (def gfd-hist (js/array))  ; the lines typed on the command line, oldest first (at most 50), like a terminal's history
 (def gfd-hist-i 0)         ; where Up/Down is in it; = its length when on the line being typed
 (def gfd-hist-draft "")    ; that line, kept while Up/Down walk the history
+;; debug logging (the in-game menu's SYSTEM page, founder 2026-11-30: svpos messages "behind a debug-logging toggle in the system menu, off
+;; by default"). Off: the wire lines (SVMOBS, SVPOS, SVSTAT ...) and anything the server says back about a wire command (svpos, svkit ...)
+;; never reach the GFD log or the chat log. On: they are shown there, dimmed, and so is every wire command the page sends.
+(def gfd-debug false)   ; read from the store when a session starts (the shell is not there yet when this module loads)
+(defn gfd-debug-set! [(on : Bool)] : Unit
+  (do (set! gfd-debug on)
+      (store-set! "gfd_debug" (if on "1" "0"))
+      (surv-chat-add! "s8" (str "Debug logging is " (if on "on." "off.")))))
+(defn gfd-wire-cmd? [(text : String)] : Bool
+  (js/call (js/new "RegExp" "\\bsv(pos|near|kit|roster|travel|gear|bag|sheet|stat|mobs|zone|tgt|swing)\\b" "i") "test" text))
+(defn gfd-debug-line! [(text : String)] : Unit
+  (let [d (js/call (doc) "createElement" "div") box (el "gfd-log")]
+    (do (js/set! d "className" "gl dbg")
+        (js/set! d "textContent" text)
+        (surv-chat-add! "dbg" text)
+        (js/call box "appendChild" d)
+        (set! gfd-lines (+ gfd-lines 1)))))
 
 (defn gfd-state [] : I32
   (cond (js/null? gfd) 0
@@ -87,8 +104,9 @@
                                      (= (js/call body "startsWith" "SVZONE ") true))
                                   (or (or (= (js/call body "startsWith" "SVTGT ") true) (= (js/call body "startsWith" "SVSWING ") true))
                                       (svu-wire? body)))]
-                    (when wire (surv-on-wire! body))   ; the server's mob stream: SURVIVAL's, never shown in a log
-                    (when (and (> style 0) (not wire))
+                    (when wire (surv-on-wire! body))   ; the server's mob stream: SURVIVAL's, shown in a log only with debug logging on
+                    (when (and gfd-debug (or wire (= (js/call body "startsWith" "SVROSTER ") true))) (gfd-debug-line! body))
+                    (when (and (> style 0) (and (not wire) (or gfd-debug (not (gfd-wire-cmd? body)))))
                       (let [d (js/call (doc) "createElement" "div")]
                         (do (js/set! d "className" (str "gl s" style))
                             (js/set! d "textContent" (js/call ln "slice" 1))
@@ -197,10 +215,11 @@
 (defn gfd-send-text! [(text : String)] : Unit
   (when (and (not (js/null? gfd)) (js/get gfd "up"))
     (let [b (js/call (js/new "TextEncoder") "encode" (str text "\r\n"))]
-      (if (= (js/get gfd "kind") "ws")
-          (js/call (js/get gfd "ws") "send" b)
-          (tcp-write! (js/get gfd "id")
-                      (js/call-fn (js/global "btoa") (js/call (js/get (js/global "String") "fromCharCode") "apply" null b)))))))
+      (do (when (and gfd-debug (gfd-wire-cmd? text)) (gfd-debug-line! (str ">> " text)))
+          (if (= (js/get gfd "kind") "ws")
+              (js/call (js/get gfd "ws") "send" b)
+              (tcp-write! (js/get gfd "id")
+                          (js/call-fn (js/global "btoa") (js/call (js/get (js/global "String") "fromCharCode") "apply" null b))))))))
 
 ;; a leading "/" is optional: "/cast fire" is "cast fire" (founder 2026-11-30); /p (party chat) keeps it, the server spells it so
 (defn gfd-command! [(text : String)] : Unit
@@ -260,7 +279,8 @@
 ;; ---- connecting ---------------------------------------------------------------------------------------------------------------------------------
 (defn gfd-new-session! [(kind : String) (name : String)] : Any
   (let [x (exports-of (instantiate mod-lite))]
-    (do (js/call x "nk_gfd_reset")
+    (do (set! gfd-debug (= (store-get "gfd_debug") "1"))
+        (js/call x "nk_gfd_reset")
         (set! gfd (js/obj "x" x "u8" (u8-of x) "kind" kind "id" (new-id!) "up" false "named" false "name" name "ws" null))
         (set! gfd-lines 0)
         (js/set! (el "gfd-log") "textContent" "")

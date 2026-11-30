@@ -71,7 +71,10 @@ x.sp_key(87, 1); frame(30); x.sp_key(87, 0); frame(2);
 ok(Math.hypot(pf(0, 'x') - hx, pf(0, 'z') - hz) > 0.5, 'W with the menu up still walks the hero');
 ok(G(702) === 0 && x.sp_menu_open() === 1, `and leaves the menu alone (row ${G(702)})`);
 tap(83); tap(68); ok(G(702) === 0 && G(701) === 0, 'S and D do not move through or choose in the menu either');
-tap(38); ok(G(702) === 5, `Up wraps the cursor to Gear, the last row (row ${G(702)})`);
+tap(38); ok(G(702) === 6, `Up wraps the cursor to System, the last row (row ${G(702)})`);
+tap(13); ok(G(701) === 7, 'Enter: the SYSTEM page');
+reqs(); tap(13); { const q = reqs(); ok(q.length === 1 && q[0][0] === 10 && q[0][1] === 0, `Enter on Debug logging asks the host to toggle it (${JSON.stringify(q)})`); }
+tap(8); ok(G(701) === 0 && G(702) === 6, 'Backspace: back to the main menu, on System');
 tap(40); tap(40); ok(G(702) === 1, 'Down twice: Magic');
 tap(13); ok(G(701) === 2, 'Enter: the MAGIC list');
 tap(40); ok(G(702) === 1, 'Down: Sleep');
