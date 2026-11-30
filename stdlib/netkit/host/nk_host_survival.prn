@@ -70,6 +70,8 @@
 (def surv-cap-off false)     ; Esc let go of it; the next mouse press on the picture takes it back
 (def surv-mbtn 0)            ; captured-mouse buttons as last reported (bit 0 left, bit 1 right)
 (def surv-live false)       ; the badge's last state
+(def surv-tip-x -1)          ; the free pointer over the picture, in framebuffer pixels (-1: none), for the menu's item tooltip
+(def surv-tip-y -1)
 
 (defn surv-say! [(text : Any)] : Unit
   (do (set-text! "survival-msg" text)
@@ -552,7 +554,9 @@
           (do (set! surv-look-x (js/get e "clientX"))
               (set! surv-look-y (js/get e "clientY"))
               (js/call surv-x "sp_mouse" dx dy)))
-        (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e)))))
+        (do (set! surv-tip-x (surv-fb-x e)) (set! surv-tip-y (surv-fb-y e))
+            (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e))))))
+(defn surv-canvas-leave [(e : Any)] : Unit (do (set! surv-tip-x -1) (set! surv-tip-y -1)))
 
 (defn surv-abs [(v : F64)] : F64 (if (< v 0.0) (- 0.0 v) v))
 
@@ -605,6 +609,7 @@
               (js/call (doc) "addEventListener" "visibilitychange" (callback surv-on-visibility))))
         (js/call surv-canvas "addEventListener" "pointerdown" (callback surv-canvas-down))
         (js/call surv-canvas "addEventListener" "pointermove" (callback surv-canvas-move))
+        (js/call surv-canvas "addEventListener" "pointerleave" (callback surv-canvas-leave))
         (js/call surv-canvas "addEventListener" "pointerup" (callback surv-canvas-up))
         (js/call surv-canvas "addEventListener" "pointercancel" (callback surv-canvas-up))
         (js/call surv-canvas "addEventListener" "contextmenu" (callback arc-no-menu))

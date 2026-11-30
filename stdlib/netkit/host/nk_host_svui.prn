@@ -17,6 +17,9 @@
 (def svu-kit-ids (js/array))   ; kit index -> "k:id:target" (k s / a)
 (def svu-bag-ids (js/array))   ; bag index -> item id
 (def svu-gear-cmds (js/array)) ; gear row -> the MUD command it runs ("" = nothing: an empty slot)
+(def svu-gear-ids (js/array))  ; gear row -> the item id ("" = an empty slot), for the tooltip
+(def svu-item-text (js/obj))   ; item id -> SVITEM's words ("" = asked, not answered yet)
+(def svu-tip-key "")           ; what the tooltip shows now ("id|x|y"), so it is only redrawn when that changes
 (def svu-parts (js/obj))       ; tag -> the chunks so far
 (def svu-req-seen 0)
 (def svu-queue (js/array))     ; macro lines waiting: {at, text}
@@ -205,6 +208,7 @@
         dv (surv-view)
         n (js/call (js/global "Math") "min" (js/get ents "length") 48)]
     (do (set! svu-gear-cmds (js/array))
+        (set! svu-gear-ids (js/array))
         (dotimes [i n]
           (let [f (js/call (js/aget ents i) "split" ",")
                 e (+ t (+ 20480 (* i 64)))
@@ -213,6 +217,7 @@
                 id (str (js/aget f 2))
                 empty (and (not bag) (= id "-"))]
             (do (js/call svu-gear-cmds "push" (cond bag (str "equip " slot " " id) empty "" :else (str "unequip " slot)))
+                (js/call svu-gear-ids "push" (if empty "" id))
                 (js/call dv "setInt32" e (if bag 1 0) true)
                 (js/call dv "setInt32" (+ e 4) (svu-int (js/aget f 4)) true)
                 (js/call dv "setInt32" (+ e 8) (svu-int (js/aget f 5)) true)
@@ -304,6 +309,11 @@
 (defn svu-on-wire! [(text : String)] : Bool
   (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
         (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
+        (= (js/call text "startsWith" "SVITEM ") true)
+          (let [sp (js/call text "indexOf" " " 7)]
+            (do (when (> sp 0) (js/aset! svu-item-text (js/call text "slice" 7 sp) (js/call text "slice" (+ sp 1))))
+                (set! svu-tip-key "")
+                true))
         (= (js/call text "startsWith" "SVPICKED ") true) (do (svd-picked! text) true)
         (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
         (or (or (= (js/call text "startsWith" "SVKIT ") true) (= (js/call text "startsWith" "SVGEAR ") true))
@@ -312,7 +322,8 @@
 
 (defn svu-wire? [(body : String)] : Bool
   (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
-          (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true)))
+          (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
+              (= (js/call body "startsWith" "SVITEM ") true)))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
@@ -377,8 +388,46 @@
               (recur)))))))
 
 ;; every frame while SURVIVAL runs live (surv-mobs-relay!)
+;; ---- the item tooltip (ITEMS and GEAR pages): what the pointer is over, else the cursor's row; the words from `svitem`, asked once ----
+(defn svu-tip-hide! [] : Unit
+  (when (not (= svu-tip-key ""))
+    (do (set! svu-tip-key "") (set-hidden! "sv-tip" true))))
+(defn svu-tip! [] : Unit
+  (let [hover (if (>= surv-tip-x 0) (js/call surv-x "sp_menu_item_at" surv-tip-x surv-tip-y) -1)
+        k (if (>= hover 0) hover (js/call surv-x "sp_menu_item_at" -1 -1))]
+    (if (< k 0)
+        (svu-tip-hide!)
+        (let [sc (math/floor (/ k 256))
+              row (- k (* sc 256))
+              id (str (if (= sc 4) (js/aget svu-bag-ids row) (js/aget svu-gear-ids row)))]
+          (if (or (= id "") (= id "undefined"))
+              (svu-tip-hide!)
+              (let [have (js/aget svu-item-text id)
+                    text (if (= (js/typeof have) "string") (if (= have "") "..." have) "...")
+                    key (str id "|" (if (>= hover 0) (str surv-tip-x "," surv-tip-y) (str "row" row)) "|" text)]
+                (do (when (not (= (js/typeof have) "string"))
+                      (do (js/aset! svu-item-text id "") (gfd-send-text! (str "svitem " id))))
+                    (when (not (= key svu-tip-key))
+                      (let [tip (el "sv-tip")
+                            cr (js/call surv-canvas "getBoundingClientRect")
+                            sr (js/call (el "sv-stage") "getBoundingClientRect")
+                            sx (/ (js/get cr "width") (js/call surv-x "sp_fb_w"))
+                            sy (/ (js/get cr "height") (js/call surv-x "sp_fb_h"))
+                            ;; beside the pointer, or to the left of the menu window at the cursor's row
+                            fx (if (>= hover 0) (+ surv-tip-x 10) (js/call surv-x "sp_menu_x"))
+                            fy (if (>= hover 0) (+ surv-tip-y 12) (js/call surv-x "sp_menu_row_y" row))
+                            left (+ (- (js/get cr "left") (js/get sr "left")) (* fx sx))
+                            top (+ (- (js/get cr "top") (js/get sr "top")) (* fy sy))]
+                        (do (set! svu-tip-key key)
+                            (js/set! tip "textContent" text)
+                            (set-hidden! "sv-tip" false)
+                            (js/aset! (js/get tip "dataset") "side" (if (>= hover 0) "right" "left"))
+                            (js/set! (js/get tip "style") "left" (str left "px"))
+                            (js/set! (js/get tip "style") "top" (str top "px"))))))))))))
+
 (defn svu-relay! [(t : F64)] : Unit
   (do (set! svu-now t)
+      (svu-tip!)
       (svu-i! 124 (if gfd-debug 1 0))   ; the SYSTEM page shows it
       (when (> (svu-iget 108) (+ svu-req-seen 8)) (set! svu-req-seen (- (svu-iget 108) 8)))   ; never replay more than the ring holds
       (svu-requests!)

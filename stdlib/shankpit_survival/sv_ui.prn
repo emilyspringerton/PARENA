@@ -314,6 +314,24 @@
 (defn svu-menu-h [] : I32
   (+ 34 (* (max-i 1 (min-i (svu-rows) (- (svu-row-n) (gi (g-svu-top))))) 13)))
 
+;; the item tooltip's row (founder 2026-11-30: "hovering over an item in the items menu or the gear menu shows a tooltip saying what the
+;; item is"): on the ITEMS or GEAR page, the row under (px, py) in the framebuffer, or with px < 0 the cursor's row (the keyboard, a pad, a
+;; phone with no hover). screen * 256 + row, or -1. The host fetches the words (`svitem`) and draws the tooltip.
+(defn sp-menu-item-at [(px : I32) (py : I32)] : I32
+  (let [sc (gi (g-svu-screen))]
+    (if (or (= (gi (g-svu-open)) 0) (and (!= sc 4) (!= sc 6)))
+        -1
+        (if (< px 0)
+            (if (< (gi (g-svu-sel)) (svu-row-n)) (+ (* sc 256) (gi (g-svu-sel))) -1)
+            (let [r (/ (- py (+ (svu-my) 20)) 13)]
+              (if (and (and (>= px (svu-mx)) (< px (+ (svu-mx) (svu-mw))))
+                       (and (>= py (+ (svu-my) 20)) (and (< r (svu-rows)) (< (+ r (gi (g-svu-top))) (svu-row-n)))))
+                  (+ (* sc 256) (+ r (gi (g-svu-top))))
+                  -1))))))
+;; where a row is drawn (framebuffer y of its top), for the host to put the tooltip beside it
+(defn sp-menu-row-y [(row : I32)] : I32 (svu-row-y (- row (gi (g-svu-top)))))
+(defn sp-menu-x [] : I32 (svu-mx))
+
 ;; a click (third person, or a tap): a bar slot or a menu row? true = it was the UI's
 (defn svu-click! [(px : I32) (py : I32)] : Bool
   (if (not (svu-live?))
