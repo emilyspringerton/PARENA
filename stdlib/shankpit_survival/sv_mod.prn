@@ -344,7 +344,7 @@
 (defn mod-bot-think! [(p : I32)] : Bool (do (when (and (mod-active?) (not (svm-puppet? p))) (sv-zombie-think! p)) (mod-active?)))   ; a puppet's brain is the server (sv_srvmob.prn)
 (defn mod-respawn? [(p : I32)] : Bool (not (mod-active?)))
 (defn mod-unarmed? [(p : I32)] : Bool (svm-unarmed? p))
-(defn mod-viewmodel! [(p : I32)] : Bool (if (and (= p 0) (svk-casting?)) (do (svk-draw-hands!) true) false))   ; the cast (sv_cast.prn)
+(defn mod-viewmodel! [(p : I32)] : Bool (if (and (= p 0) (and (svk-casting?) (not (svc-tp?)))) (do (svk-draw-hands!) true) false))   ; the cast (sv_cast.prn)
 (defn mod-weapon-strip? [] : Bool (not (svu-live?)))   ; sv_ui.prn's action bars replace the engine's six slots   ; sp_view.prn draws fists instead of the knife
 (defn mod-weapon-ok? [(p : I32) (w : I32)] : Bool
   (or (not (mod-active?)) (or (svm-on?) (!= (bit-and (gi (g-sv-owned)) (shl 1 (clamp-i w 0 7))) 0))))   ; GFD zone: the whole arsenal
@@ -407,6 +407,7 @@
     (svd-draw!)
     (svtn-draw!)
     (svu-arc!)
+    (when (and (svk-casting?) (svc-tp?)) (svk-draw-3p!))           ; a cast seen from third person (sv_cast.prn)
     (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))]
       (dotimes [i (sv-max-guns)]
         (let [a (sv-gun-addr i)]

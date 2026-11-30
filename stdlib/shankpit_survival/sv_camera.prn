@@ -63,13 +63,17 @@
       false))
 
 ;; ---- the camera --------------------------------------------------------------------------------------------------------------------
-;; a cast (sv_cast.prn) shows the two-hand first-person view for its length; the zoom is kept, so third person comes back after
-(defn mod-third-person? [] : Bool (and (svc-tp?) (and (alive? 0) (not (svk-casting?)))))
+;; a cast (sv_cast.prn): in first person, the two hands; in third person the camera stays where it is and the cast is drawn on the
+;; hero's body (svk-draw-3p!). Founder: "it shouldnt zoom in to first person when casting if in 3p".
+(defn mod-third-person? [] : Bool (and (svc-tp?) (alive? 0)))
 
+(defn g-svk-alpha [] : I32 738)   ; F32: this frame's interpolation alpha, for the third-person cast (it draws on the moving body)
 (defn mod-camera! [(alpha : F32)] : Bool
+  (do (gf! (g-svk-alpha) alpha) (mod-camera-pick! alpha)))
+(defn mod-camera-pick! [(alpha : F32)] : Bool
   (if (not (mod-active?))
       false
-  (if (and (svk-casting?) (alive? 0))
+  (if (and (svk-casting?) (and (alive? 0) (not (svc-tp?))))
       ;; a cast: the hero's own eyes, level, facing where the hero faces (the third-person camera's state is left as it is)
       (let [me 0
             (yaw : F32) (if (svc-tp?) (gf (g-svc-hyaw)) (gf (g-cam-yaw)))

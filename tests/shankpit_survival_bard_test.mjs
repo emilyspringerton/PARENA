@@ -134,5 +134,23 @@ frame(50); shot('bard_threnody');
 // a new song cuts off the one before (the hosts replace the buffer on every bump)
 frame(G(720) + 2);
 
+// ---- third person: the camera stays out, the cast is drawn on the hero ("it shouldnt zoom in to first person when casting if in 3p")
+for (let i = 0; i < 4; i++) { x.sp_zoom(-1); frame(30); } frame(60);
+ok(x.sp_third_person() === 1, 'zoomed out: third person');
+const camY0 = dv().getFloat32(135168 + 55 * 4, true);
+const hue0 = fbHas((150 | 120 << 8 | 230 << 16) >>> 0);
+d = cast(1);
+frame(40);
+ok(d === 1 && x.sp_third_person() === 1, `casting Foe Lullaby in third person stays in third person (song ${G(732)})`);
+ok(Math.abs(dv().getFloat32(135168 + 55 * 4, true) - camY0) < 1.5, 'the camera does not move to the hero\'s eyes');
+let lit3 = 0;
+for (let k = 0; k < 30; k++) { frame(4); if (fbHas(G(723) >>> 0) > 8) lit3++; if (k === 10) shot('bard_3p'); }
+ok(hue0 < 3 && lit3 > 8, `the lyre's lit string, the notes and the song's ring show round the hero in Lullaby's violet (${lit3}/30 samples; none before: ${hue0} px)`);
+frame(G(720) + 2);
+d = cast(4); frame(20); shot('black_3p');
+const fire3 = fbHas((255 | 120 << 8 | 60 << 16) >>> 0);
+ok(x.sp_third_person() === 1 && G(722) === 1 && fire3 > 10, `black magic in third person stays in third person too, Fire's swirl showing round the hero (${fire3} px)`);
+frame(G(720) + 2);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

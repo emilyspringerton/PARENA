@@ -429,27 +429,41 @@
   (when (not (js/null? surv-song-src))
     (do (js/call surv-song-src "stop") (set! surv-song-src null))))
 
+(def surv-song-wait 0)        ; frames a new song has waited for the AudioContext to run
+
+;; a new song (sp_song_seq went up) -> WebAudio. If the context is not running yet (made or resumed on this very tap, or not made:
+;; no input yet) the song waits up to 90 frames, nudging it, rather than being lost; started late, it starts that far in, so the
+;; music stays with the lyre's hands.
 (defn surv-song-sync! [] : Unit
   (let [seq (js/call surv-x "sp_song_seq")]
     (when (!= seq surv-song-seen)
-      (do (set! surv-song-seen seq)
-          (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
-            (let [n (js/call surv-x "sp_song_frames")
-                  pcm (js/new "Float32Array" (js/get surv-mem "buffer") (js/call surv-x "sp_song_addr") (* n 2))
-                  buf (js/call surv-actx "createBuffer" 2 n (js/call surv-x "sp_song_rate"))
-                  l (js/call buf "getChannelData" 0)
-                  r (js/call buf "getChannelData" 1)
-                  src (js/call surv-actx "createBufferSource")
-                  g (js/call surv-actx "createGain")]
-              (do (dotimes [i n]
-                    (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
-                  (surv-song-stop!)
-                  (js/set! src "buffer" buf)
-                  (js/set! (js/get g "gain") "value" 0.8)
-                  (js/call src "connect" g)
-                  (js/call g "connect" (js/get surv-actx "destination"))
-                  (js/call src "start")
-                  (set! surv-song-src src))))))))
+      (if (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
+          (let [n (js/call surv-x "sp_song_frames")
+                rate (js/call surv-x "sp_song_rate")
+                pcm (js/new "Float32Array" (js/get surv-mem "buffer") (js/call surv-x "sp_song_addr") (* n 2))
+                buf (js/call surv-actx "createBuffer" 2 n rate)
+                l (js/call buf "getChannelData" 0)
+                r (js/call buf "getChannelData" 1)
+                src (js/call surv-actx "createBufferSource")
+                g (js/call surv-actx "createGain")
+                late (/ (* surv-song-wait 16.0) 1000.0)]
+            (do (dotimes [i n]
+                  (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
+                (surv-song-stop!)
+                (js/set! src "buffer" buf)
+                (js/set! (js/get g "gain") "value" 0.8)
+                (js/call src "connect" g)
+                (js/call g "connect" (js/get surv-actx "destination"))
+                (js/call src "start" 0 late)
+                (set! surv-song-src src)
+                (set! surv-song-seen seq)
+                (set! surv-song-wait 0)))
+          (do (surv-audio-wake!)
+              (set! surv-song-wait (+ surv-song-wait 1))
+              (when (> surv-song-wait 90)
+                (do (js/call (js/global "console") "warn" "SURVIVAL: no running AudioContext; the bard's song is skipped")
+                    (set! surv-song-seen seq)
+                    (set! surv-song-wait 0))))))))
 
 ;; ---- entering and leaving ---------------------------------------------------------------------------------------------------------
 (defn survival-enter! [] : Unit
