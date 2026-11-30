@@ -108,7 +108,19 @@ ok(dv().getInt32(G(677), true) === 11 && dv().getInt32(G(662), true) === w + 1, 
 ok(dv().getInt32(G(245), true) === 0 && x.mod_unarmed_p(0) !== 0, 'an empty main hand (kind 0) holds the knife slot, drawn as fists');
 frame(60 * 4);
 const dW = () => Math.hypot(pf(0, 'x') - pf(w, 'x'), pf(0, 'z') - pf(w, 'z'));
-ok(dW() <= 5.5 && dW() > 1.5, `the hero ran up and stopped short of the worm (${dW().toFixed(1)} away, from 70)`);
+ok(dW() <= 8.0 && dW() >= 6.0, `the hero ran up and stopped short of the worm, not on top of it (${dW().toFixed(1)} away, from 70)`);
+// personal space (founder 2026-11-30: "we dont want the mob and the player to be standing on top of eachother"): the server says the
+// worm is right where the hero stands (it only knew where the hero was) -- the puppet glides up to 6 away and no closer
+{
+  const hx0 = pf(0, 'x'), hz0 = pf(0, 'z');
+  snapshot([[11, hx0 + 0.5, hz0, 40, 50, 0, 'worm'], [22, 0, 240, 90, 90, 0, 'Goblin the Bold']]);
+  let closest = 1e9; for (let i = 0; i < 120; i++) { frame(1); closest = Math.min(closest, dW()); }
+  ok(closest >= 5.9 && dW() < 6.3, `a mob reported on top of the hero keeps its distance (closest ${closest.toFixed(2)}, now ${dW().toFixed(2)})`);
+  snapshot([[11, hx0, hz0, 40, 50, 0, 'worm'], [22, 0, 240, 90, 90, 0, 'Goblin the Bold']]);
+  closest = 1e9; for (let i = 0; i < 60; i++) { frame(1); closest = Math.min(closest, dW()); }
+  ok(closest >= 5.9, `even dead centre on the hero (closest ${closest.toFixed(2)})`);
+  snapshot([[11, 60, 0, 40, 50, 0, 'worm'], [22, 0, 240, 90, 90, 0, 'Goblin the Bold']]);
+}
 const stopAt = [pf(0, 'x'), pf(0, 'z')]; frame(60);
 ok(Math.hypot(pf(0, 'x') - stopAt[0], pf(0, 'z') - stopAt[1]) < 0.5, 'and stays stopped there (the server swings, the hero does not hold fire)');
 const a2 = dv().getInt32(T + 32, true);

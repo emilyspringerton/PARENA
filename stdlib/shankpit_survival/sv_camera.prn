@@ -179,10 +179,11 @@
     best))
 
 ;; where the hero stops short of a server mob: inside the server's reach (sv_srvmob.prn), and for fists and blades close enough to look like
-;; contact (the GFD reach is 30 SURVIVAL units: a body is 2 wide)
+;; contact but not on top of it (the GFD reach is 30 SURVIVAL units: a body is 2 wide). Founder 2026-11-30: "we dont want the mob and
+;; the player to be standing on top of eachother": just outside the puppet's personal space (svm-sep, 6), so neither crowds the other.
 (defn svc-srv-stop [] : F32
   (let [(r : F32) (* (gf (g-svm-reach)) 0.85)]
-    (if (= (gi (g-svm-kind)) 2) r (fmin2 r 5.0))))
+    (if (= (gi (g-svm-kind)) 2) r (fmin2 r (+ (svm-sep) 1.5)))))
 
 (defn mod-cmd! [] : Unit
   (do

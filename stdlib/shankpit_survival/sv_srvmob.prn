@@ -127,6 +127,32 @@
       (recur (+ p 1)))))
 
 ;; every tick, instead of the waves
+;; personal space (founder 2026-11-30: "we dont want the mob and the player to be standing on top of eachother"): a puppet never glides
+;; inside svm-sep of the hero. The server stops a chasing mob short (GoblinFoxDragon server/mob PersonalSpace, 0.6 GFD = 6 here), but
+;; it only knows where the hero was a report ago, so the place the puppet glides to is pushed out to the circle along the line from
+;; the hero (or, dead on the hero, along the puppet's own side). Bodies are 2 wide: 6 centre to centre leaves a clear gap.
+(defn svm-sep [] : F32 6.0)
+(defn svm-sep-ux [(p : I32) (tx : F32) (tz : F32)] : F32
+  (let [(rx : F32) (- tx (p-x 0)) (rz : F32) (- tz (p-z 0))
+        (ox : F32) (- (p-x p) (p-x 0)) (oz : F32) (- (p-z p) (p-z 0))]
+    (cond (>= (len2 rx rz) 0.05) rx (>= (len2 ox oz) 0.05) ox :else 1.0)))
+(defn svm-sep-uz [(p : I32) (tx : F32) (tz : F32)] : F32
+  (let [(rx : F32) (- tx (p-x 0)) (rz : F32) (- tz (p-z 0))
+        (ox : F32) (- (p-x p) (p-x 0)) (oz : F32) (- (p-z p) (p-z 0))]
+    (cond (>= (len2 rx rz) 0.05) rz (>= (len2 ox oz) 0.05) oz :else 0.0)))
+(defn svm-sep-in? [(tx : F32) (tz : F32)] : Bool
+  (and (alive? 0) (< (len2 (- tx (p-x 0)) (- tz (p-z 0))) (svm-sep))))
+(defn svm-sep-x [(p : I32) (tx : F32) (tz : F32)] : F32
+  (if (svm-sep-in? tx tz)
+      (let [(ux : F32) (svm-sep-ux p tx tz) (uz : F32) (svm-sep-uz p tx tz)]
+        (+ (p-x 0) (* ux (/ (svm-sep) (len2 ux uz)))))
+      tx))
+(defn svm-sep-z [(p : I32) (tx : F32) (tz : F32)] : F32
+  (if (svm-sep-in? tx tz)
+      (let [(ux : F32) (svm-sep-ux p tx tz) (uz : F32) (svm-sep-uz p tx tz)]
+        (+ (p-z 0) (* uz (/ (svm-sep) (len2 ux uz)))))
+      tz))
+
 (defn svm-tick! [] : Unit
   (do
     (when (= (gi (g-svm-was)) 0)
@@ -163,14 +189,16 @@
     (loop [p 1]
       (when (<= p (sv-pool))
         (when (and (svm-puppet? p) (alive? p))
-          (let [(tx : F32) (loadf32 (+ (svm-map p) 4))
-                (tz : F32) (loadf32 (+ (svm-map p) 8))
+          (let [(tx : F32) (svm-sep-x p (loadf32 (+ (svm-map p) 4)) (loadf32 (+ (svm-map p) 8)))
+                (tz : F32) (svm-sep-z p (loadf32 (+ (svm-map p) 4)) (loadf32 (+ (svm-map p) 8)))
                 (dx : F32) (- tx (p-x p))
                 (dz : F32) (- tz (p-z p))]
             (do
               (if (> (+ (* dx dx) (* dz dz)) 40000.0)
                   (do (set-p-x! p tx) (set-p-z! p tz))
-                  (do (set-p-x! p (+ (p-x p) (* dx 0.08))) (set-p-z! p (+ (p-z p) (* dz 0.08)))))
+                  ;; the glide, kept out of the circle too (a straight line to the far side would cut through the hero)
+                  (let [(nx : F32) (+ (p-x p) (* dx 0.08)) (nz : F32) (+ (p-z p) (* dz 0.08))]
+                    (do (set-p-x! p (svm-sep-x p nx nz)) (set-p-z! p (svm-sep-z p nx nz)))))
               (set-p-vx! p 0.0) (set-p-vz! p 0.0)
               (if (> (+ (* dx dx) (* dz dz)) 1.0)
                   (set-p-yaw! p (yaw-to dx dz))
