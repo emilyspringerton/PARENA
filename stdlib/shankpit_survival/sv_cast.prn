@@ -12,7 +12,7 @@
 ;;           and bursts forward (FFXI's black-magic channel). Fire red, Blizzard ice, Thunder yellow, Stone earth, Water blue, Aero green,
 ;;           dark (Bio, Drain, Aspir, Sleep, Poison ...) violet.
 ;;   white   the hero or an ally: the hands rise apart, palms up, and sparks of light drift upward (FFXI's white-magic lift).
-;;   song    the whole zone: the hands sway, notes drift out to the sides.
+;;   song    a bard song (sv_song.prn: by name, or anything aimed at the whole zone): the lyre, played in time with real music.
 ;;   ability a job ability (not a spell): the fists pull back and punch out, an amber flash.
 ;; Drawing only; nothing here touches the server or the rules.
 
@@ -51,16 +51,22 @@
         (= school 1) (rgb 255 150 110)
         :else (rgb 255 246 210)))
 
-;; a kit entry was used (sv_ui.prn svu-run!)
+;; a kit entry was used (sv_ui.prn svu-run!). A bard song (by its name: sv_song.prn) or anything aimed at the whole zone is a song:
+;; it plays (sv_song.prn renders it, the host plays it) and the hands play the lyre for as long as the melody lasts.
 (defn svk-start! [(i : I32)] : Unit
   (let [e (svu-kit i)
         tgt (load32 (+ e 16))
-        school (cond (= (load32 e) 1) 4 (<= tgt 1) 1 (<= tgt 3) 2 :else 3)
-        n (case school 1 60 2 70 3 80 32)]
+        song (if (= (load32 e) 1) 0 (svs-song-of (+ e 24)))
+        school (cond (= (load32 e) 1) 4 (> song 0) 3 (>= tgt 4) 3 (<= tgt 1) 1 (<= tgt 3) 2 :else 3)
+        s (if (> song 0) song 12)]
     (do (gi! (g-svk-school) school)
-        (gi! (g-svk-col) (svk-color (+ e 24) school))
-        (gi! (g-svk-n) n)
-        (gi! (g-svk-t) n))))
+        (if (= school 3)
+          (do (svs-play! s)
+              (gi! (g-svk-col) (svs-color s))
+              (gi! (g-svk-n) (/ (+ (svs-melody-ms) 700) 16)))
+          (do (gi! (g-svk-col) (svk-color (+ e 24) school))
+              (gi! (g-svk-n) (case school 1 60 2 70 32))))
+        (gi! (g-svk-t) (gi (g-svk-n))))))
 
 (defn svk-tick! [] : Unit
   (when (> (gi (g-svk-t)) 0) (gi! (g-svk-t) (if (alive? 0) (- (gi (g-svk-t)) 1) 0))))
@@ -72,6 +78,95 @@
 (defn svk-hand! [(x : F32) (y : F32) (z : F32) (lift : F32)] : Unit
   (do (vm-part! x y z 0.06 (- 0.055 (* lift 0.015)) 0.07 (skin-color))
       (vm-part! (* x 1.08) (- (- y 0.02) (* lift 0.08)) (- z 0.2) 0.042 0.042 0.13 (rgb 44 46 56))))
+
+;; ---- the bard ------------------------------------------------------------------------------------------------------------------
+;; A six-string lyre comes up in the left hand, one string per key of the songbook (1 = D4 on the left .. 6 = D5 on the right). Each
+;; note of the melody, as the music plays it (sv_song.prn's note table and clock, not the sim's ticks): the right hand moves to that
+;; string and plucks it down, the string lights in the song's colour and shivers, and a note glyph rises off it and drifts away. The
+;; whole view sways on the beat. Buffs' notes are bright; the enfeebles' dark.
+(defn svk-string-x [(key : I32)] : F32 (+ -0.12 (* (f32 (- key 1)) 0.042)))
+(defn svk-onset-ms [(i : I32)] : I32 (i32 (/ (f32 (svs-note-start i)) 22.05)))
+;; the last note started by `ms` (-1 before the first)
+(defn svk-note-now [(ms : I32)] : I32
+  (loop [i 0 c -1]
+    (if (and (< i (gi (g-svs-nn))) (>= ms (svk-onset-ms i))) (recur (+ i 1) i) c)))
+
+;; a rising note: a head, a stem, a flag
+(defn svk-glyph! [(x : F32) (y : F32) (z : F32) (k : F32) (col : I32)] : Unit
+  (do (vm-part! x y z (* 0.017 k) (* 0.013 k) (* 0.009 k) col)
+      (vm-part! (+ x (* 0.014 k)) (+ y (* 0.032 k)) z (* 0.0035 k) (* 0.032 k) (* 0.004 k) col)
+      (vm-part! (+ x (* 0.024 k)) (+ y (* 0.058 k)) z (* 0.011 k) (* 0.005 k) (* 0.004 k) col)))
+
+;; the lyre is drawn in its own units (its sound box at 0, the yoke at 0.235), scaled up (svk-ly-s) and set in front of the eyes
+(defn svk-ly-s [] : F32 1.75)
+(defn g-svk-ly [] : I32 737)       ; F32: the lyre's height now (it rises in, sinks at the end)
+(defn svk-ly! [(x : F32) (y : F32) (z : F32) (hw : F32) (hh : F32) (hd : F32) (col : I32)] : Unit
+  (vm-part! (* x (svk-ly-s)) (+ (gf (g-svk-ly)) (* y (svk-ly-s))) (+ 0.3 (* z (svk-ly-s)))
+            (* hw (svk-ly-s)) (* hh (svk-ly-s)) (* hd (svk-ly-s)) col))
+
+(defn svk-draw-bard! [(e : F32) (col : I32)] : Unit
+  (let [ms (svs-ms)
+        cur (svk-note-now ms)
+        playing (and (>= cur 0) (< ms (+ (svs-melody-ms) 250)))
+        beat-ms (max-i 1 (i32 (/ (f32 (* (gi (g-svs-8th)) (svs-per-beat (gi (g-svs-song))))) 22.05)))
+        (bp : F32) (/ (f32 (mod ms beat-ms)) (f32 beat-ms))
+        (sway : F32) (* 0.02 (sinf (* bp 6.2831853)))
+        wood (rgb 122 78 44)
+        dark (rgb 64 40 22)
+        gold (amber)
+        key (if (>= cur 0) (svs-note-key cur) 3)
+        dt (if (>= cur 0) (- ms (svk-onset-ms cur)) 100000)
+        (ring : F32) (if playing (svs-decay (f32 dt) 420.0) 0.0)
+        ;; the right hand glides from the last string to this one, then strokes down across it
+        pkey (if (> cur 0) (svs-note-key (- cur 1)) key)
+        (mv : F32) (fmin2 1.0 (/ (f32 dt) 70.0))
+        (hx : F32) (+ (svk-string-x pkey) (* (- (svk-string-x key) (svk-string-x pkey)) mv))
+        (stroke : F32) (cond (not playing) 0.0 (< dt 70) 0.0 (< dt 150) (/ (f32 (- dt 70)) 80.0)
+                             :else (fmax2 0.0 (- 1.0 (/ (f32 (- dt 150)) 300.0))))
+        (S : F32) (svk-ly-s)]
+    (do
+      ;; up in 0.3 s from the first note's clock, down in the cast's last 0.3 s
+      (gf! (g-svk-ly) (- 0.0 (* (- 1.0 (svk-ease (fmin2 (/ (f32 ms) 300.0) (/ (f32 (* (gi (g-svk-t)) 16)) 300.0)))) 0.9)))
+      (gf! (g-vm-ox) sway) (gf! (g-vm-oy) (+ -0.06 (* 0.01 (sinf (* bp 12.566371))))) (gf! (g-vm-oz) 0.9)
+      ;; the lyre: a rounded sound box with its hole and a gold bridge, two arms curving out into horns, the gold yoke, six strings
+      (svk-ly! 0.0 -0.1 0.0 0.15 0.04 0.035 wood)
+      (svk-ly! 0.0 -0.15 0.0 0.11 0.018 0.03 wood)
+      (svk-ly! 0.0 -0.1 -0.036 0.045 0.018 0.002 dark)
+      (svk-ly! 0.015 -0.06 -0.01 0.12 0.007 0.012 gold)
+      (dotimes [i 4]
+        (let [(ax : F32) (+ 0.125 (* 0.011 (f32 (* i i))))
+              (ay : F32) (+ -0.035 (* (f32 i) 0.075))]
+          (do (svk-ly! (- 0.0 ax) ay 0.0 0.014 0.042 0.018 wood)
+              (svk-ly! ax ay 0.0 0.014 0.042 0.018 wood))))
+      (svk-ly! -0.2 0.29 0.0 0.022 0.016 0.018 dark)
+      (svk-ly! 0.2 0.29 0.0 0.022 0.016 0.018 dark)
+      (svk-ly! 0.0 0.235 0.0 0.16 0.011 0.02 gold)
+      (dotimes [k 6]
+        (let [lit (and playing (= (+ k 1) key))
+              (sx : F32) (+ (svk-string-x (+ k 1)) (if lit (* 0.006 (* ring (sinf (* (f32 ms) 0.9)))) 0.0))]
+          (svk-ly! (+ sx 0.015) 0.0875 -0.01 (if lit (+ 0.0035 (* 0.003 ring)) 0.0028) 0.1475 0.003
+                   (if (and lit (> ring 0.15)) col (rgb 236 226 196)))))
+      ;; the left hand holds the box's corner; the right hand plucks
+      (svk-hand! (* S -0.15) (+ (gf (g-svk-ly)) (* S -0.12)) (+ 0.3 (* S -0.04)) 0.0)
+      (svk-hand! (* S (+ hx 0.015)) (+ (gf (g-svk-ly)) (* S (- 0.0 (* 0.06 stroke)))) (+ 0.3 (* S -0.06)) 0.3)
+      ;; the notes that have been played rise off their strings and drift away for 1.6 s
+      (when (>= cur 0)
+        (dotimes [j 6]
+          (let [i (- cur j)]
+            (when (>= i 0)
+              (let [age (- ms (svk-onset-ms i))
+                    (a : F32) (/ (f32 age) 1600.0)]
+                (when (and (>= age 0) (< a 1.0))
+                  (let [(side : F32) (if (= (mod i 2) 0) 1.0 -1.0)
+                        (gx : F32) (* S (+ 0.015 (+ (svk-string-x (svs-note-key i)) (* side (* a 0.2)))))
+                        (gy : F32) (+ (gf (g-svk-ly)) (* S (+ 0.27 (+ (* a 0.2) (* 0.012 (sinf (+ (* a 9.0) (f32 i))))))))]
+                    (svk-glyph! gx gy (+ 0.3 (* a 0.15)) (* 1.7 (- 1.0 (* a 0.5))) col))))))))
+      ;; the enfeebles: a dark wisp curling round the lyre
+      (when (svs-dark? (gi (g-svs-song)))
+        (dotimes [k 7]
+          (let [(u : F32) (svk-frac (+ (* (f32 ms) 0.00025) (* (f32 k) 0.1429)))
+                (ang : F32) (* u 6.2831853)]
+            (svk-ly! (* 0.24 (cosf ang)) (+ 0.08 (* 0.2 (sinf ang))) 0.03 0.008 0.008 0.008 (rgb 54 26 74))))))))
 
 (defn svk-draw-hands! [] : Unit
   (let [n (max-i 1 (gi (g-svk-n)))
@@ -106,15 +201,8 @@
                         (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
                     (vm-part! (* side (+ 0.12 (* 0.25 (svk-frac (* (f32 k) 0.37))))) (+ hy (* u 0.6)) (+ hz 0.1)
                               0.012 0.012 0.012 (if (= (mod k 3) 0) (amber) col))))))
-        ;; song: a sway, notes drifting outward
-        3 (let [(sw : F32) (* 0.06 (sinf (* tk 0.008)))]
-            (do (svk-hand! (+ 0.3 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
-                (svk-hand! (+ -0.3 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
-                (dotimes [k 8]
-                  (let [(u : F32) (svk-frac (+ (* tk 0.0007) (* (f32 k) 0.125)))
-                        (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
-                    (vm-part! (* side (+ 0.35 (* u 0.5))) (+ 0.15 (* 0.08 (sinf (+ (* tk 0.01) (f32 k))))) 0.3
-                              0.02 0.026 0.012 col)))))
+        ;; song: the bard's lyre, played in time with the music (svk-draw-bard!)
+        3 (svk-draw-bard! e col)
         ;; ability: pull back, punch, an amber flash
         (let [(pull : F32) (if (< f 0.45) (* f -0.5) (* (- f 0.45) 0.9))]
           (do (svk-hand! 0.3 -0.02 pull 0.0)

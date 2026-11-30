@@ -23,10 +23,16 @@
 ;; and everything the MUD says comes back into it. The same connection settles telecrystal casts: survival.wasm's mailbox (sv_crystal.prn)
 ;; holds a request when a cast commits; each frame this file turns it into `svtravel <id> <x> <z> <fight>` and turns the server's
 ;; `SVTRAVEL OK|FIZZLE|NO ...` reply line back into the mailbox. No live connection = server-on 0 = the offline rules (wood, local d20).
-;; NOT here (named): sound (the engine fills its sound ring; nothing plays it in the SHANKPHONE yet -- BRAWLPIT has no sound here either).
+;; SOUND (2026-11-30): the bard's songs. survival.wasm renders each one itself (stdlib/shankpit_survival/sv_song.prn, 22050 Hz stereo F32
+;; in its memory); this host only hands the new buffer to WebAudio when sp_song_seq goes up (surv-song-sync!). The AudioContext is made
+;; and resumed on the player's own input (a key, a tap, a pad button), as browsers and WebViews require.
+;; NOT here (named): the engine's other sounds (its sound ring of gunshots and steps; nothing plays it in the SHANKPHONE yet).
 
 (def surv-state 0)          ; 0 not loaded, 1 loading, 2 ready, 3 could not load (nk_garage.prn's codes)
 (def surv-x null)
+(def surv-actx null)         ; WebAudio, made on the first input (surv-audio-wake!)
+(def surv-song-seen 0)       ; sp_song_seq last played
+(def surv-song-src null)     ; the song playing (a newer song cuts it off)
 (def surv-mem null)
 (def surv-canvas null)
 (def surv-ctx null)
@@ -405,6 +411,7 @@
             (surv-mobs-relay! t)
             (surv-capture-sync!)
             (js/call surv-x "sp_frame" t)
+            (surv-song-sync!)
             (js/call surv-ctx "putImageData" surv-img 0 0)
             (surv-start-loop!)))))
 
@@ -412,6 +419,37 @@
   (when (not surv-looping)
     (do (set! surv-looping true)
         (js/call (win) "requestAnimationFrame" (callback surv-tick)))))
+
+;; ---- the bard's songs (sv_song.prn renders them; this plays them) -------------------------------------------------------------------
+(defn surv-audio-wake! [] : Unit
+  (do (when (and (js/null? surv-actx) (js/defined? "AudioContext")) (set! surv-actx (js/new "AudioContext")))
+      (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "suspended")) (js/call surv-actx "resume"))))
+
+(defn surv-song-stop! [] : Unit
+  (when (not (js/null? surv-song-src))
+    (do (js/call surv-song-src "stop") (set! surv-song-src null))))
+
+(defn surv-song-sync! [] : Unit
+  (let [seq (js/call surv-x "sp_song_seq")]
+    (when (!= seq surv-song-seen)
+      (do (set! surv-song-seen seq)
+          (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
+            (let [n (js/call surv-x "sp_song_frames")
+                  pcm (js/new "Float32Array" (js/get surv-mem "buffer") (js/call surv-x "sp_song_addr") (* n 2))
+                  buf (js/call surv-actx "createBuffer" 2 n (js/call surv-x "sp_song_rate"))
+                  l (js/call buf "getChannelData" 0)
+                  r (js/call buf "getChannelData" 1)
+                  src (js/call surv-actx "createBufferSource")
+                  g (js/call surv-actx "createGain")]
+              (do (dotimes [i n]
+                    (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
+                  (surv-song-stop!)
+                  (js/set! src "buffer" buf)
+                  (js/set! (js/get g "gain") "value" 0.8)
+                  (js/call src "connect" g)
+                  (js/call g "connect" (js/get surv-actx "destination"))
+                  (js/call src "start")
+                  (set! surv-song-src src))))))))
 
 ;; ---- entering and leaving ---------------------------------------------------------------------------------------------------------
 (defn survival-enter! [] : Unit
@@ -425,6 +463,7 @@
   (when surv-run
     (do (set! surv-run false)
         (surv-release-all!)
+        (surv-song-stop!)
         (when (not (js/null? surv-x)) (js/call surv-x "sp_lock" 0)))))
 
 (defn surv-unpress! [(b : Any)] : Unit (js/call (js/get b "classList") "remove" "down"))
@@ -473,6 +512,7 @@
             (js/call b "setPointerCapture" pid)
             (js/call (js/get b "classList") "add" "down")
             (js/aset! surv-held (str pid) code)
+            (surv-audio-wake!)
             (surv-code-down! code))))))
 
 (defn surv-pad-up [(e : Any)] : Unit
@@ -527,6 +567,7 @@
 (defn surv-canvas-down [(e : Any)] : Unit
   (when (= surv-state 2)
     (do (js/call e "preventDefault")
+        (surv-audio-wake!)
         (when (= (js/get e "pointerType") "mouse") (do (set! surv-mouse-seen true) (set! surv-cap-off false)))
         (if (= (js/call surv-x "sp_phase") 1)
             (if (and (= (js/get e "pointerType") "mouse") (and (= (js/get e "button") 2) (= (js/call surv-x "sp_third_person") 0)))
@@ -592,6 +633,7 @@
     (if (and (= (js/get e "key") "/") (not (or (js/get e "ctrlKey") (or (js/get e "metaKey") (js/get e "altKey")))))
         (do (js/call e "preventDefault") (surv-slash!))
         (do (when (= (js/get e "keyCode") 27) (set! surv-cap-off true))
+            (surv-audio-wake!)
             (js/call surv-x "sp_key" (js/get e "keyCode") 1)
             (when (arc-game-key? e) (js/call e "preventDefault"))))))
 (defn surv-on-keyup [(e : Any)] : Unit

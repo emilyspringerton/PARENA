@@ -83,13 +83,26 @@ scripts/test_shankpit460.sh                                    # the arena's par
 It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/netkit`, host
 `stdlib/netkit/host/nk_host_survival.prn`).
 
+- **the Bard's songs** (2026-11-30, `sv_song.prn`; founder: *"can we add unique cast animation for bard with actual music?"* with the
+  design doc "Bard Songs: Melodies and Synth Notes"): the doc's eleven songs (March, Paeon, Ballad, Minne, Lullaby, Mambo, Madrigal, Minuet,
+  Requiem, Elegy, Threnody) on its six-key layout (D4 F4 G4 A4 C5 D5), note for note, at the doc's tempos. Each has its own synth voice and
+  "cyber twang" (pulse lead + 1/16 arp, FM music box + ping-pong delay, formant choir + ring mod, sagging strings + tape stop, a wide glassy
+  wavetable ...), all synthesized in PARENA in the wasm (22050 Hz stereo F32, a Schroeder hall, delays): the page host only hands the buffer
+  to WebAudio, and the OG app to an SDL audio queue. A kit entry whose name holds one of the eleven plays that song (so "Foe Lullaby" is a
+  song, not black magic); another zone-wide entry (Scherzo, Finale) plays a short flourish. The cast is the bard's own: a six-string lyre
+  (one string per key) comes up, the right hand plucks each note on its string in time with the music, the string lights in the song's
+  colour, notes rise off it, and the view sways on the beat. Enfeebles are darker, with a wisp round the lyre. It lasts as long as the
+  melody (3.6 to 9.6 s). `tests/shankpit_survival_bard_test.mjs` (61 checks): every song's notes, rhythm and tempo against the doc, every
+  note's pitch measured in the audio, clean buffers, names to songs, and casts.
+
 ## Honest limits
 
 - Deviations from the C client: the 7 x 7 city instead of 25 x 25; no ring highway, hydrants or props; one zombie class (the base
   walker) with a plain chase brain (the bots' steering) instead of witness_ai's moods, hunger and infighting; 9 zombie slots, not 16
   (a capped wave waits, it is never skipped); the missile launcher (weapon 6) comes out of chests as the sniper; no flashlight; katana
   slashes do not hit chests (knife and guns do); no day/night.
-- No sound in the SHANKPHONE yet. The engine fills its sound ring, but nothing plays it.
+- Sound is only the bard's songs. The engine's sound ring (shots, steps) is still not played in the SHANKPHONE. A song is heard only by the
+  bard who casts it, not by party members, and is rendered in one go at cast time (4-22 ms on a desktop; not measured on a phone).
 - Server mobs: positions arrive at 1 Hz (the MUD's tick) and puppets glide between them; the hero's position is client-reported
   (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; server swings land on the MUD's 1 Hz tick; the reach table and the 5-unit
   melee stop are first guesses; the fists are boxes, not a model.

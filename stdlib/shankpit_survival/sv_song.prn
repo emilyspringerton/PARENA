@@ -1,0 +1,403 @@
+;; stdlib/shankpit_survival/sv_song.prn -- the Bard's songs: real music, synthesized here, for the bard cast (sv_cast.prn).
+;;
+;; Founder 2026-11-30: "can we add unique cast animation for bard with actual music?" with the design doc "Bard Songs: Melodies and Synth
+;; Notes" (eleven short original songs in the Ocarina style on one six-key layout, F major pentatonic for buffs, D minor pentatonic for
+;; enfeebles; a classical-fantasy sound with one cyberpunk "twang" per song). This file is that doc, played:
+;;
+;;   key   1  2  3  4  5  6
+;;   note  D4 F4 G4 A4 C5 D5
+;;
+;;   song      effect             mood / mode / tempo          keys            the voice and its twang
+;;   March     Haste              F major 132 4/4              2 2 4 5 4 5 6   25% pulse, fast attack, 1/16 arp on the held D5; pitch blip
+;;   Paeon     Regen              F major  76 3/4              4 5 6 5 4 2     sine+triangle pad, 350 ms attack, chorus; tape wobble 5 c
+;;   Ballad    Refresh            F major  66 4/4              6 5 4 5 3 2 3   warm saw, low-pass 1.2 kHz, long reverb; 80 ms glide
+;;   Minne     Defense up         F major  88 4/4              2 5 2 3 4 2     organ square + sine an octave down, slow tremolo; bitcrush
+;;   Lullaby   Sleep              D minor  60 6/8              4 3 2 3 1       FM music box (3.5x), ping-pong delay at a dotted quarter;
+;;                                                                             vinyl crackle, 1-2 c drift
+;;   Mambo     Evasion up         F major 120 4/4              5 6 4 5 3 2     plucky saw, fast filter envelope, dotted-eighth slap; crushed
+;;                                                                             noise ticks on the offbeats
+;;   Madrigal  Accuracy up        F major 100 4/4              5 6 5 4 2 4 5   harpsichord (two detuned squares), fast decay; no reverb tail
+;;   Minuet    Attack up          F major 108 3/4              2 4 5 6 5 4 5   brass: three saws +-15 c, filter opens on the attack, drive
+;;   Requiem   Damage over time   D minor  54 4/4              6 5 4 3 2 1     choir: saws through an "ah" formant, dark, long reverb;
+;;                                                                             distant ring mod underneath
+;;   Elegy     Slow               D minor  50 4/4              2 4 3 2 1       string pad, every note sags 20 c flat; tape stop on the last
+;;   Threnody  Elemental res down D minor  72 5/4              1 4 3 6 5 4     glassy wavetable, wide (a Haas spread); ring mod + bitcrush,
+;;                                                                             slow wandering detune
+;;
+;; Buffs are bright (high cutoffs), the four enfeebles dark (low cutoffs, more modulation). Song 12 is the bard's generic flourish (F4 A4
+;; C5 D5) for a song the doc has no melody for (Scherzo, Finale ...).
+;;
+;; THE HOST'S SIDE: when a song starts, the whole thing (melody + reverb tail, at most 12 s) is rendered into SONG below, 22050 Hz stereo
+;; F32, interleaved L R, and the counter sp_song_seq() goes up. The page (nk_host_survival.prn) and the OG app (SHANKPIT
+;; apps/lobby/src/hamr_world_host.c) play sp_song_frames() frames from sp_song_addr() each time it changes, replacing the one before.
+;; Nothing here touches the server or the rules; only the hero who casts hears it.
+;;
+;; Memory (free above the engine's sound ring, sp_mem.prn):
+;;   0x310000 SONG   264600 stereo F32 frames (12 s)
+;;   0x51E000 state  128 F32: the voice's parameters (0-63) and running state (64-127); words 128-143 the noise seed and the rings' heads
+;;   0x51F000 notes  24 x 16 B {start sample, length, key, F32 Hz}
+;;   0x520000 delay  4 combs x 2048 F32, 4 allpasses x 1024 F32, the delay's L and R rings (32768 F32 each), the Haas ring (1024 F32)
+
+(defn svs-out [] : I32 3211264)
+(defn svs-cap [] : I32 264600)
+(defn svs-st [] : I32 5365760)
+(defn svs-notes [] : I32 5369856)
+(defn svs-comb [(k : I32)] : I32 (+ 5373952 (* k 8192)))
+(defn svs-ap [(k : I32)] : I32 (+ 5406720 (* k 4096)))
+(defn svs-dl [] : I32 5423104)
+(defn svs-dr [] : I32 5554176)
+(defn svs-haas [] : I32 5685248)          ; .. 5689344
+
+(defn g-svs-seq [] : I32 730)      ; songs rendered (the hosts play on a change)
+(defn g-svs-frames [] : I32 731)   ; frames in SONG
+(defn g-svs-song [] : I32 732)     ; the song playing, 1-12 (0 none)
+(defn g-svs-t0 [] : I32 733)       ; g-ticker (ms) when it started
+(defn g-svs-nn [] : I32 734)       ; notes in the note table
+(defn g-svs-len [] : I32 735)      ; the melody's length in samples (the tail not counted)
+(defn g-svs-8th [] : I32 736)      ; an eighth note, in samples
+
+(defn svs-rate [] : F32 22050.0)
+(defn sf [(k : I32)] : F32 (loadf32 (+ (svs-st) (shl k 2))))
+(defn sf! [(k : I32) (v : F32)] : Unit (storef32! (+ (svs-st) (shl k 2)) v))
+(defn svs-note-addr [(i : I32)] : I32 (+ (svs-notes) (shl i 4)))
+(defn svs-note-start [(i : I32)] : I32 (load32 (svs-note-addr i)))
+(defn svs-note-len [(i : I32)] : I32 (load32 (+ (svs-note-addr i) 4)))
+(defn svs-note-key [(i : I32)] : I32 (load32 (+ (svs-note-addr i) 8)))
+(defn svs-note-hz [(i : I32)] : F32 (loadf32 (+ (svs-note-addr i) 12)))
+
+;; ---- the songbook --------------------------------------------------------------------------------------------------------------
+;; a score is pairs of characters: the key ('0' a rest, '1'-'6') and the length in eighths ('1'-'9', 'a' = 10)
+(defn svs-score [(s : I32)] : String
+  (case s
+    1 "21214254415166"          ; March     F4e F4e A4q C5h | A4e C5e D5dh
+    2 "425262514124"            ; Paeon     A4q C5q D5q | C5e A4e F4h
+    3 "62514154322234"          ; Ballad    D5q C5e A4e C5h | G4q F4q G4h
+    4 "225222324424"            ; Minne     F4q C5q F4q G4q | A4h F4h
+    5 "4231223116"              ; Lullaby   A4q G4e F4q G4e | D4dh
+    6 "5161014154322204"        ; Mambo     C5e D5e r(e) A4e C5h | G4q F4q r(h)
+    7 "51615244224254"          ; Madrigal  C5e D5e C5q A4h | F4q A4q C5h
+    8 "22425264514156"          ; Minuet    F4q A4q C5q | D5h C5e A4e | C5dh
+    9 "645242322214"            ; Requiem   D5h C5q A4q | G4q F4q D4h
+    10 "2442322216"             ; Elegy     F4h A4q G4q | F4q D4dh
+    11 "1242326252"             ; Threnody  D4q A4q G4q D5q C5q | A4 (held, below)
+    "21415161"))                ; the flourish: F4e A4e C5e D5e
+;; Threnody's last note, A4 held 5 beats, is added by svs-score! (a String literal cannot be concatenated here)
+(defn svs-bpm [(s : I32)] : F32
+  (case s 1 132.0 2 76.0 3 66.0 4 88.0 5 60.0 6 120.0 7 100.0 8 108.0 9 54.0 10 50.0 11 72.0 120.0))
+;; eighths per beat: 3 in 6/8 (the beat is a dotted quarter), else 2
+(defn svs-per-beat [(s : I32)] : I32 (if (= s 5) 3 2))
+(defn svs-dark? [(s : I32)] : Bool (or (= s 5) (or (= s 9) (or (= s 10) (= s 11)))))
+(defn svs-key-hz [(k : I32)] : F32
+  (case k 1 293.66 2 349.23 3 392.0 4 440.0 5 523.25 6 587.33 0.0))
+(defn svs-digit [(c : I32)] : I32 (if (>= c 97) (- c 87) (- c 48)))
+
+;; the song's colour (the notes, the lit string): buffs bright, enfeebles dark
+(defn svs-color [(s : I32)] : I32
+  (case s
+    1 (rgb 255 150 70) 2 (rgb 120 240 150) 3 (rgb 110 180 255) 4 (rgb 255 220 110) 5 (rgb 150 120 230) 6 (rgb 90 235 220)
+    7 (rgb 235 240 255) 8 (rgb 255 110 90) 9 (rgb 120 60 170) 10 (rgb 80 100 160) 11 (rgb 110 170 120) (rgb 200 150 255)))
+
+;; which song a kit entry is, from its name (any case, anywhere in it: "Foe Lullaby", "Valor Minuet II"); 0 = not one of the eleven
+(defn svs-up [(c : I32)] : I32 (if (and (>= c 97) (<= c 122)) (- c 32) c))
+(defn svs-at? [(a : I32) (p : I32)] : Bool
+  (loop [i 0]
+    (cond (= (load8 (+ p i)) 0) true
+          (!= (svs-up (load8 (+ a i))) (load8 (+ p i))) false
+          :else (recur (+ i 1)))))
+(defn svs-has? [(a : I32) (s : String)] : Bool
+  (let [p (str-addr s)]
+    (loop [i 0]
+      (cond (= (load8 (+ a i)) 0) false
+            (svs-at? (+ a i) p) true
+            (>= i 40) false
+            :else (recur (+ i 1))))))
+(defn svs-song-of [(name : I32)] : I32
+  (cond (svs-has? name "MARCH") 1 (svs-has? name "PAEON") 2 (svs-has? name "BALLAD") 3 (svs-has? name "MINNE") 4
+        (svs-has? name "LULLABY") 5 (svs-has? name "MAMBO") 6 (svs-has? name "MADRIGAL") 7 (svs-has? name "MINUET") 8
+        (svs-has? name "REQUIEM") 9 (svs-has? name "ELEGY") 10 (svs-has? name "THRENODY") 11
+        :else 0))
+
+;; ---- the voices ------------------------------------------------------------------------------------------------------------------
+;; parameters (sf 0-63)
+(defn p-wave [] : I32 0) (defn p-att [] : I32 1) (defn p-dec [] : I32 2) (defn p-sus [] : I32 3) (defn p-rel [] : I32 4)
+(defn p-cut [] : I32 5) (defn p-fenv [] : I32 6) (defn p-fdec [] : I32 7) (defn p-rvb [] : I32 8) (defn p-rfb [] : I32 9)
+(defn p-dly [] : I32 10) (defn p-dfb [] : I32 11) (defn p-dmix [] : I32 12) (defn p-pp [] : I32 13) (defn p-glide [] : I32 14)
+(defn p-blip [] : I32 15) (defn p-wob [] : I32 16) (defn p-wobhz [] : I32 17) (defn p-crush [] : I32 18) (defn p-ring [] : I32 19)
+(defn p-ringmix [] : I32 20) (defn p-crackle [] : I32 21) (defn p-sag [] : I32 22) (defn p-stop [] : I32 23) (defn p-wander [] : I32 24)
+(defn p-trem [] : I32 25) (defn p-tremhz [] : I32 26) (defn p-detune [] : I32 27) (defn p-drive [] : I32 28) (defn p-haas [] : I32 29)
+(defn p-arp [] : I32 30) (defn p-ticks [] : I32 31) (defn p-pw [] : I32 32) (defn p-gain [] : I32 33)
+
+(defn svs-set! [(w : F32) (a : F32) (d : F32) (s : F32) (r : F32) (cut : F32) (fenv : F32) (fdec : F32) (rvb : F32) (rfb : F32)] : Unit
+  (do (sf! (p-wave) w) (sf! (p-att) a) (sf! (p-dec) d) (sf! (p-sus) s) (sf! (p-rel) r)
+      (sf! (p-cut) cut) (sf! (p-fenv) fenv) (sf! (p-fdec) fdec) (sf! (p-rvb) rvb) (sf! (p-rfb) rfb)))
+
+(defn svs-voice-of! [(s : I32)] : Unit
+  (do
+    (dotimes [k 128] (sf! k 0.0))
+    (sf! (p-pw) 0.5) (sf! (p-gain) 1.0)
+    ;;         wave att    dec   sus  rel   cutoff  fenv    fdec  reverb fb
+    (case s
+      1 (do (svs-set! 2.0 0.004 0.12 0.35 0.12 3600.0 2400.0 0.08 0.18 0.78)
+            (sf! (p-pw) 0.25) (sf! (p-blip) 1.0) (sf! (p-arp) 1.0))
+      2 (do (svs-set! 0.0 0.35 0.4 0.8 0.6 2600.0 0.0 0.2 0.35 0.84)
+            (sf! (p-wob) 5.0) (sf! (p-wobhz) 0.7) (sf! (p-detune) 9.0))
+      3 (do (svs-set! 1.0 0.03 0.5 0.7 0.5 1200.0 300.0 0.3 0.45 0.88)
+            (sf! (p-glide) 0.08))
+      4 (do (svs-set! 3.0 0.02 0.3 0.8 0.25 2400.0 600.0 0.2 0.3 0.82)
+            (sf! (p-trem) 0.3) (sf! (p-tremhz) 3.2) (sf! (p-crush) 512.0))
+      5 (do (svs-set! 4.0 0.002 1.1 0.0 0.9 2200.0 0.0 0.2 0.28 0.84)
+            (sf! (p-dly) 3.0) (sf! (p-dfb) 0.42) (sf! (p-dmix) 0.45) (sf! (p-pp) 1.0) (sf! (p-crackle) 1.0) (sf! (p-wander) 1.5))
+      6 (do (svs-set! 1.0 0.002 0.18 0.15 0.12 600.0 4200.0 0.07 0.16 0.74)
+            (sf! (p-dly) 1.5) (sf! (p-dfb) 0.3) (sf! (p-dmix) 0.35) (sf! (p-ticks) 1.0))
+      7 (do (svs-set! 5.0 0.001 0.32 0.0 0.12 5200.0 0.0 0.2 0.0 0.0))
+      8 (do (svs-set! 6.0 0.02 0.35 0.75 0.25 900.0 3200.0 0.18 0.3 0.84)
+            (sf! (p-drive) 1.6))
+      9 (do (svs-set! 7.0 0.25 0.5 0.85 0.9 1400.0 0.0 0.2 0.55 0.9)
+            (sf! (p-ring) 73.0) (sf! (p-ringmix) 0.35) (sf! (p-gain) 1.4))
+      10 (do (svs-set! 8.0 0.3 0.5 0.85 0.7 1300.0 0.0 0.2 0.42 0.88)
+             (sf! (p-sag) 20.0) (sf! (p-stop) 1.0))
+      11 (do (svs-set! 9.0 0.05 0.6 0.7 0.7 2400.0 0.0 0.2 0.4 0.86)
+             (sf! (p-ring) 41.0) (sf! (p-ringmix) 0.4) (sf! (p-crush) 384.0) (sf! (p-wander) 14.0) (sf! (p-haas) 260.0))
+      (do (svs-set! 5.0 0.001 0.4 0.0 0.2 4200.0 0.0 0.2 0.25 0.8)))))
+
+;; ---- the oscillators -------------------------------------------------------------------------------------------------------------
+(defn svs-cents [(c : F32)] : F32 (+ 1.0 (* c 0.00057779)))
+(defn svs-adv! [(k : I32) (f : F32)] : F32
+  (let [(p : F32) (+ (sf k) (/ f (svs-rate)))
+        (q : F32) (if (>= p 1.0) (- p (f32 (i32 p))) p)]
+    (do (sf! k q) q)))
+(defn svs-sin [(p : F32)] : F32       ; sin(2 pi p), p in turns: a refined parabola, within 0.001 (cheap: no F64 series per sample)
+  (let [(v : F32) (- (- p (f32 (floor (f64 p)))) 0.5)
+        (y : F32) (- (* 8.0 v) (* 16.0 (* v (fabs v))))]
+    (- 0.0 (+ y (* 0.225 (- (* y (fabs y)) y))))))
+(defn svs-saw [(p : F32)] : F32 (- (* 2.0 p) 1.0))
+(defn svs-pulse [(p : F32) (pw : F32)] : F32 (if (< p pw) 1.0 -1.0))
+(defn svs-tri [(p : F32)] : F32 (- (* 4.0 (fabs (- p 0.5))) 1.0))
+;; e^-x, close enough for envelopes
+(defn svs-decay [(t : F32) (tau : F32)] : F32
+  (let [(x : F32) (/ t (fmax2 tau 0.0001))]
+    (if (>= x 8.0) 0.0 (let [(b : F32) (- 1.0 (* x 0.125)) (b2 : F32) (* b b) (b4 : F32) (* b2 b2)] (* b4 b4)))))
+
+(defn svs-osc [(w : I32) (f : F32) (t : F32)] : F32
+  (case w
+    0 (+ (* 0.6 (svs-sin (svs-adv! 64 f))) (* 0.4 (svs-tri (svs-adv! 65 (* f (svs-cents (sf (p-detune))))))))
+    1 (svs-saw (svs-adv! 64 f))
+    2 (svs-pulse (svs-adv! 64 f) (sf (p-pw)))
+    3 (+ (* 0.55 (svs-pulse (svs-adv! 64 f) 0.5)) (* 0.7 (svs-sin (svs-adv! 65 (* f 0.5)))))
+    4 (let [(m : F32) (svs-sin (svs-adv! 65 (* f 3.5)))
+            (idx : F32) (* 0.45 (svs-decay t 0.5))]
+        (svs-sin (+ (svs-adv! 64 f) (* idx m))))
+    5 (* 0.5 (+ (svs-pulse (svs-adv! 64 f) 0.5) (svs-pulse (svs-adv! 65 (* f (svs-cents 9.0))) 0.32)))
+    6 (* 0.4 (+ (svs-saw (svs-adv! 64 f))
+                (+ (svs-saw (svs-adv! 65 (* f (svs-cents 15.0)))) (svs-saw (svs-adv! 66 (* f (svs-cents -15.0)))))))
+    7 (* 0.5 (+ (svs-saw (svs-adv! 64 f)) (svs-saw (svs-adv! 65 (* f (svs-cents 11.0))))))
+    8 (* 0.5 (+ (svs-saw (svs-adv! 64 (* f (svs-cents 7.0)))) (svs-saw (svs-adv! 65 (* f (svs-cents -7.0))))))
+    (* 0.6 (+ (svs-sin (svs-adv! 64 f))
+              (+ (* 0.5 (svs-sin (svs-adv! 65 (* f 2.0))))
+                 (+ (* 0.3 (svs-sin (svs-adv! 66 (* f 3.0)))) (* 0.22 (svs-sin (svs-adv! 67 (* f 4.2))))))))))
+
+;; a state-variable band-pass (Chamberlin), state in sf lo / sf lo+1; the "ah" formant's two peaks
+(defn svs-bp! [(lo : I32) (x : F32) (fc : F32) (q : F32)] : F32
+  (let [(fk : F32) (* 2.0 (svs-sin (/ (* 0.5 fc) (svs-rate))))
+        (l : F32) (+ (sf lo) (* fk (sf (+ lo 1))))
+        (h : F32) (- (- x l) (* q (sf (+ lo 1))))
+        (b : F32) (+ (sf (+ lo 1)) (* fk h))]
+    (do (sf! lo l) (sf! (+ lo 1) b) b)))
+
+;; one-pole low-pass, state in sf k
+(defn svs-lp-a [(fc : F32)] : F32 (fmin2 1.0 (/ (* 6.2831853 fc) (+ (svs-rate) (* 6.2831853 fc)))))
+(defn svs-lp! [(k : I32) (x : F32) (a : F32)] : F32
+  (let [(y : F32) (+ (sf k) (* a (- x (sf k))))]
+    (do (sf! k y) y)))
+
+;; ---- the score, laid out ---------------------------------------------------------------------------------------------------------
+(defn svs-add-note! [(i : I32) (start : I32) (len : I32) (key : I32)] : Unit
+  (let [a (svs-note-addr i)]
+    (do (store32! a start) (store32! (+ a 4) len) (store32! (+ a 8) key) (storef32! (+ a 12) (svs-key-hz key)))))
+
+(defn svs-lay-out! [(s : I32)] : Unit
+  (let [p (str-addr (svs-score s))
+        e8 (i32 (/ (* (svs-rate) 60.0) (* (svs-bpm s) (f32 (svs-per-beat s)))))]
+    (do (gi! (g-svs-8th) e8)
+        (loop [i 0 at 0 n 0]
+          (if (= (load8 (+ p i)) 0)
+            (if (= s 11)
+              (do (svs-add-note! n at (* 10 e8) 4) (gi! (g-svs-nn) (+ n 1)) (gi! (g-svs-len) (+ at (* 10 e8))))
+              (do (gi! (g-svs-nn) n) (gi! (g-svs-len) at)))
+            (let [key (- (load8 (+ p i)) 48)
+                  len (* (svs-digit (load8 (+ p (+ i 1)))) e8)]
+              (if (= key 0)
+                (recur (+ i 2) (+ at len) n)
+                (do (svs-add-note! n at len key) (recur (+ i 2) (+ at len) (+ n 1))))))))))
+
+;; the note sounding at sample n (the last one started; a rest keeps the one before releasing)
+(defn svs-note-at [(n : I32) (from : I32)] : I32
+  (loop [i from]
+    (if (and (< (+ i 1) (gi (g-svs-nn))) (>= n (svs-note-start (+ i 1)))) (recur (+ i 1)) i)))
+
+(defn svs-env [(t : F32) (len : F32)] : F32
+  (let [(a : F32) (sf (p-att)) (d : F32) (sf (p-dec)) (s : F32) (sf (p-sus))
+        (shape : F32) (if (< t a) (/ t a) (+ s (* (- 1.0 s) (svs-decay (- t a) d))))]
+    (if (< t len) shape
+        (let [(at-end : F32) (if (< len a) (/ len a) (+ s (* (- 1.0 s) (svs-decay (- len a) d))))]
+          (* at-end (svs-decay (- t len) (sf (p-rel))))))))
+
+;; ---- rendering -------------------------------------------------------------------------------------------------------------------
+(defn svs-ring-rd [(base : I32) (mask : I32) (i : I32)] : F32 (loadf32 (+ base (shl (bit-and i mask) 2))))
+(defn svs-ring-wr! [(base : I32) (mask : I32) (i : I32) (v : F32)] : Unit (storef32! (+ base (shl (bit-and i mask) 2)) v))
+
+;; a damped feedback comb (Freeverb's), its filter state in sf 84 + k
+;; the rings' read heads run in st words 520 + k (combs) and 528 + k (allpasses), so no division per sample
+(defn svs-head! [(w : I32) (len : I32)] : I32
+  (let [i (load32 (+ (svs-st) (shl w 2)))]
+    (do (store32! (+ (svs-st) (shl w 2)) (if (>= (+ i 1) len) 0 (+ i 1))) i)))
+(defn svs-comb! [(k : I32) (len : I32) (n : I32) (x : F32) (fb : F32)] : F32
+  (let [a (+ (svs-comb k) (shl (svs-head! (+ 130 k) len) 2))
+        (y : F32) (loadf32 a)
+        (fs : F32) (+ (* y 0.7) (* (sf (+ 84 k)) 0.3))]
+    (do (sf! (+ 84 k) fs) (storef32! a (+ x (* fs fb))) y)))
+(defn svs-allpass! [(k : I32) (len : I32) (n : I32) (x : F32)] : F32
+  (let [a (+ (svs-ap k) (shl (svs-head! (+ 134 k) len) 2))
+        (b : F32) (loadf32 a)]
+    (do (storef32! a (+ x (* b 0.5))) (- b x))))
+
+(defn svs-noise! [] : F32
+  (let [r (+ (* (load32 (+ (svs-st) 512)) 1103515245) 12345)]
+    (do (store32! (+ (svs-st) 512) r) (- (/ (f32 (bit-and (shr r 9) 65535)) 32768.0) 1.0))))
+
+;; one sample of the dry voice
+(defn svs-dry! [(s : I32) (n : I32) (cur : I32)] : F32
+  (let [(sr : F32) (svs-rate)
+        (T : F32) (/ (f32 n) sr)
+        start (svs-note-start cur)
+        len (svs-note-len cur)
+        last? (= cur (- (gi (g-svs-nn)) 1))
+        (t0 : F32) (/ (f32 (- n start)) sr)
+        (lenf : F32) (/ (f32 len) sr)
+        ;; March: a 1/16 arpeggio over the held D5 (D5 F5 A5 D6)
+        arp? (and (> (sf (p-arp)) 0.0) last?)
+        six (max-i 1 (/ (gi (g-svs-8th)) 2))
+        step (/ (- n start) six)
+        (t : F32) (if (and arp? (< n (+ start len))) (/ (f32 (mod (- n start) six)) sr) t0)
+        (L : F32) (if (and arp? (< n (+ start len))) (* 0.85 (/ (f32 six) sr)) lenf)
+        (target : F32) (if (and arp? (< n (+ start len))) (case (mod step 4) 0 587.33 1 698.46 2 880.0 1174.66) (svs-note-hz cur))
+        (prev : F32) (if (> cur 0) (svs-note-hz (- cur 1)) target)
+        (g : F32) (sf (p-glide))
+        (f0 : F32) (if (and (> g 0.0) (< t0 g)) (+ prev (* (- target prev) (/ t0 g))) target)
+        (blip : F32) (if (> (sf (p-blip)) 0.0) (svs-cents (* 30.0 (fmax2 0.0 (- 1.0 (/ t 0.06))))) 1.0)
+        (wob : F32) (if (> (sf (p-wob)) 0.0) (svs-cents (* (sf (p-wob)) (svs-sin (* (sf (p-wobhz)) T)))) 1.0)
+        (wan : F32) (if (> (sf (p-wander)) 0.0) (svs-cents (* (sf (p-wander)) (+ (* 0.6 (svs-sin (* 0.13 T))) (* 0.4 (svs-sin (+ 0.16 (* 0.37 T))))))) 1.0)
+        (sag : F32) (svs-cents (* -1.0 (* (sf (p-sag)) (fmin2 1.0 (/ t0 (fmax2 lenf 0.01))))))
+        ;; Elegy: the tape stops over the last note's final 0.8 s
+        (sp : F32) (if (and (> (sf (p-stop)) 0.0) last?) (clamp-f (/ (- t0 (- lenf 0.8)) 0.8) 0.0 1.0) 0.0)
+        (stop : F32) (- 1.0 (* 0.85 (* sp sp)))
+        (f : F32) (* f0 (* blip (* wob (* wan (* sag stop)))))
+        w (i32 (sf (p-wave)))
+        (o : F32) (svs-osc w f t)
+        ;; the choir's "ah": F1 730 Hz, F2 1090 Hz, F3 2440 Hz
+        (v : F32) (if (= w 7)
+                    (* 1.6 (+ (svs-bp! 72 o 730.0 0.12) (+ (* 0.6 (svs-bp! 74 o 1090.0 0.12)) (* 0.25 (svs-bp! 76 o 2440.0 0.15)))))
+                    o)
+        (fc : F32) (+ (sf (p-cut)) (* (sf (p-fenv)) (svs-decay t (sf (p-fdec)))))
+        (la : F32) (svs-lp-a fc)
+        (lp : F32) (svs-lp! 69 (svs-lp! 68 v la) la)
+        (dr : F32) (sf (p-drive))
+        (x1 : F32) (if (> dr 0.0) (/ (* lp (+ 1.0 dr)) (+ 1.0 (* dr (fabs lp)))) lp)
+        (trem : F32) (if (> (sf (p-trem)) 0.0) (- 1.0 (* (sf (p-trem)) (+ 0.5 (* 0.5 (svs-sin (* (sf (p-tremhz)) T)))))) 1.0)
+        (tgt : F32) (* (svs-env t L) (* trem (- 1.0 (* sp 0.6))))
+        (env : F32) (+ (sf 70) (* 0.02 (- tgt (sf 70))))
+        (x2 : F32) (* x1 env)
+        (ring : F32) (if (> (sf (p-ring)) 0.0) (+ x2 (* (sf (p-ringmix)) (* x2 (svs-sin (* (sf (p-ring)) T))))) x2)
+        (cr : F32) (sf (p-crush))
+        (x3 : F32) (if (> cr 0.0) (/ (f32 (i32 (* ring cr))) cr) ring)
+        ;; Lullaby: vinyl crackle; Mambo: crushed noise ticks on the offbeats
+        (nz : F32) (svs-noise!)
+        (crk : F32) (if (> (sf (p-crackle)) 0.0)
+                      (+ (* 0.006 nz) (if (> (fabs nz) 0.9994) (* 0.35 nz) 0.0))
+                      0.0)
+        e8 (max-i 1 (gi (g-svs-8th)))
+        k8 (/ n e8)
+        (tick : F32) (if (and (> (sf (p-ticks)) 0.0) (and (= (mod k8 2) 1) (< n (gi (g-svs-len)))))
+                       (let [(tt : F32) (/ (f32 (- n (* k8 e8))) sr)]
+                         (* 0.22 (* (svs-decay tt 0.012) (/ (f32 (i32 (* nz 3.0))) 3.0))))
+                       0.0)]
+    (do (sf! 70 env) (* (sf (p-gain)) (+ x3 (+ crk tick))))))
+
+(defn svs-render! [(s : I32)] : Unit
+  (do
+    (svs-voice-of! s)
+    (svs-lay-out! s)
+    (dotimes [k 16] (store32! (+ (svs-st) (shl (+ 128 k) 2)) 0))
+    (store32! (+ (svs-st) 512) 22222)
+    (dotimes [i 2048] (do (storef32! (+ (svs-comb 0) (shl i 2)) 0.0) (storef32! (+ (svs-comb 1) (shl i 2)) 0.0)
+                          (storef32! (+ (svs-comb 2) (shl i 2)) 0.0) (storef32! (+ (svs-comb 3) (shl i 2)) 0.0)))
+    (dotimes [i 4096] (storef32! (+ (svs-ap 0) (shl i 2)) 0.0))
+    (dotimes [i 32768] (do (storef32! (+ (svs-dl) (shl i 2)) 0.0) (storef32! (+ (svs-dr) (shl i 2)) 0.0)))
+    (dotimes [i 1024] (storef32! (+ (svs-haas) (shl i 2)) 0.0))
+    (let [mel (gi (g-svs-len))
+          dly (i32 (* (sf (p-dly)) (f32 (gi (g-svs-8th)))))
+          tail (if (> dly 0) 44100 33075)
+          total (min-i (svs-cap) (+ mel tail))
+          (rv : F32) (sf (p-rvb)) (rfb : F32) (sf (p-rfb))
+          (dfb : F32) (sf (p-dfb)) (dmix : F32) (sf (p-dmix))
+          pp (> (sf (p-pp)) 0.0)
+          haas (i32 (sf (p-haas)))]
+      (do
+        (loop [n 0 cur 0 (peak : F32) 0.0001]
+          (if (< n total)
+            (let [c (svs-note-at n cur)
+                  (x : F32) (if (< n (+ mel 30000)) (svs-dry! s n c) 0.0)
+                  ;; the delay: ping-pong (the echoes alternate sides) or a plain slap
+                  (yl : F32) (if (> dly 0) (svs-ring-rd (svs-dl) 32767 (- n dly)) 0.0)
+                  (yr : F32) (if (> dly 0) (svs-ring-rd (svs-dr) 32767 (- n dly)) 0.0)]
+              (do
+                (when (> dly 0)
+                  (if pp
+                    (do (svs-ring-wr! (svs-dl) 32767 n (+ x (* dfb yr))) (svs-ring-wr! (svs-dr) 32767 n (* dfb yl)))
+                    (svs-ring-wr! (svs-dl) 32767 n (+ x (* dfb yl)))))
+                (svs-ring-wr! (svs-haas) 1023 n x)
+                (let [(dl : F32) (* dmix yl)
+                      (dr : F32) (* dmix (if pp yr yl))
+                      ;; the hall: four combs, two allpasses a side
+                      (rin : F32) (* 0.12 (+ x (* 0.5 (+ dl dr))))
+                      (c0 : F32) (if (> rv 0.0) (svs-comb! 0 1116 n rin rfb) 0.0)
+                      (c1 : F32) (if (> rv 0.0) (svs-comb! 1 1188 n rin rfb) 0.0)
+                      (c2 : F32) (if (> rv 0.0) (svs-comb! 2 1277 n rin rfb) 0.0)
+                      (c3 : F32) (if (> rv 0.0) (svs-comb! 3 1356 n rin rfb) 0.0)
+                      (wl : F32) (if (> rv 0.0) (svs-allpass! 1 441 n (svs-allpass! 0 556 n (+ (+ c0 c1) (+ c2 c3)))) 0.0)
+                      (wr : F32) (if (> rv 0.0) (svs-allpass! 3 479 n (svs-allpass! 2 589 n (- (+ c0 c2) (+ c1 c3)))) 0.0)
+                      ;; Threnody: the right side a few ms late (a Haas spread)
+                      (xr : F32) (if (> haas 0) (svs-ring-rd (svs-haas) 1023 (- n haas)) x)
+                      (l : F32) (+ (+ x dl) (* rv wl))
+                      (r : F32) (+ (+ xr dr) (* rv wr))
+                      a (+ (svs-out) (shl n 3))]
+                  (do (storef32! a l) (storef32! (+ a 4) r)
+                      (recur (+ n 1) c (fmax2 peak (fmax2 (fabs l) (fabs r))))))))
+            ;; the same loudness for every song: the peak at 0.6, a 20 ms fade at the end
+            (let [(gain : F32) (/ 0.6 peak)]
+              (dotimes [i total]
+                (let [a (+ (svs-out) (shl i 3))
+                      (fade : F32) (fmin2 1.0 (/ (f32 (- total i)) 441.0))]
+                  (do (storef32! a (* (loadf32 a) (* gain fade))) (storef32! (+ a 4) (* (loadf32 (+ a 4)) (* gain fade)))))))))
+        (gi! (g-svs-frames) total)))))
+
+;; play song s (1-12): render it, tell the hosts, start the clock the hands keep time by
+(defn svs-play! [(s : I32)] : Unit
+  (do (svs-render! s)
+      (gi! (g-svs-song) s)
+      (gi! (g-svs-t0) (gi (g-ticker)))
+      (gi! (g-svs-seq) (+ (gi (g-svs-seq)) 1))))
+
+;; ms since the song started, and the note sounding then (-1 before the first / after the melody)
+(defn svs-ms [] : I32 (- (gi (g-ticker)) (gi (g-svs-t0))))
+(defn svs-sample-now [] : I32 (i32 (* (f32 (svs-ms)) 22.05)))
+(defn svs-melody-ms [] : I32 (i32 (/ (f32 (gi (g-svs-len))) 22.05)))
+
+;; for the hosts
+(defn sp-song-seq [] : I32 (gi (g-svs-seq)))
+(defn sp-song-addr [] : I32 (svs-out))
+(defn sp-song-frames [] : I32 (gi (g-svs-frames)))
+(defn sp-song-rate [] : I32 22050)
+;; for tests and tools: render a song without casting (the hosts' sp_song_* then describe it)
+(defn sp-song-render [(s : I32)] : Unit (svs-play! s))
+(defn sp-song-of [(addr : I32)] : I32 (svs-song-of addr))
