@@ -1,0 +1,198 @@
+;; stdlib/netkit/host/nk_host_town.prn -- New Handington's building panels in Hamr World (the wasm's half: stdlib/shankpit_survival/sv_town.prn;
+;; the server's: GoblinFoxDragon apps2/mud/svtown.go).
+;;
+;; Walk up to a building and its panel opens beside the picture; walk away and it closes (the x closes it until you walk off and back).
+;;   Guild House     every job with its own level; a tap is `setjob <JOB>` (the server says no outside town or in a fight)
+;;   Auction House   the market (SVAH: item, cheapest ask, listings, units, last trade); an item opens its order book (SVAHBOOK: the asks
+;;                   by price level with the units at each and a running total, the last trades) and Buy takes the cheapest (`ah buy`).
+;;                   Selling stays `ah sell <item> <price>` in the chat (said in the panel).
+;;   a shop          the town vendor (SVSHOP); a tap is `shop buy <item>`
+;;   Town Hall       `sethome`: your Home Point is here
+;;   the stairway    `down`: to the Meadow
+;; Each action is the MUD's own command (gfd-command!, so it shows in the log with the server's answer), then the panel refreshes.
+
+(def svtn-open 0)          ; the building whose panel is up, index + 1 (0 none)
+(def svtn-dismissed 0)     ; the building whose panel the x closed (until the hero leaves it)
+(def svtn-kind 0)
+(def svtn-book-id "")      ; the Auction House shows this item's book ("" = the market list)
+(def svtn-refresh-at 0.0)
+(def svtn-jobs null)       ; {cur, rows: [[job, level, enabled]]}
+(def svtn-shop null)       ; {name, rows: [[id, name, price]]}
+(def svtn-ah null)         ; rows: [[id, name, best, listings, qty, last]]
+(def svtn-book null)       ; {id, name, asks: [[price, qty]], trades: [price], cheapest}
+
+(defn svtn-el [(tag : String) (cls : String) (text : String)] : Any
+  (let [d (js/call (doc) "createElement" tag)]
+    (do (when (> (js/get cls "length") 0) (js/set! d "className" cls))
+        (js/set! d "textContent" text)
+        d)))
+(defn svtn-btn [(label : String) (key : String) (val : String)] : Any
+  (let [b (svtn-el "button" "" label)]
+    (do (js/call b "setAttribute" (str "data-" key) val) (js/set! b "type" "button") b)))
+(defn svtn-add! [(parent : Any) (child : Any)] : Any (do (js/call parent "appendChild" child) child))
+
+;; ---- what the server sent ------------------------------------------------------------------------------------------------------------
+(defn svtn-apply-jobs! [(text : String)] : Unit
+  (let [f (js/call text "split" " ")
+        rows (js/array)
+        es (js/call (str (js/aget f 2)) "split" ";")]
+    (do (dotimes [i (js/get es "length")]
+          (let [p (js/call (js/aget es i) "split" ":")]
+            (when (>= (js/get p "length") 3) (js/call rows "push" (js/array (js/aget p 0) (svu-int (js/aget p 1)) (= (js/aget p 2) "1"))))))
+        (set! svtn-jobs (js/obj "cur" (str (js/aget f 1)) "rows" rows))
+        (svtn-render!))))
+(defn svtn-apply-shop! [(whole : String)] : Unit
+  (let [es (js/call whole "split" ";")
+        rows (js/array)]
+    (do (dotimes [i (js/get es "length")]
+          (let [e (str (js/aget es i))]
+            (when (and (> (js/get e "length") 0) (not (= (js/call e "charAt" 0) "=")))
+              (let [p (js/call e "split" ",")] (js/call rows "push" (js/array (js/aget p 0) (js/aget p 1) (svu-int (js/aget p 2))))))))
+        (set! svtn-shop (js/obj "name" (js/call (str (js/aget es 0)) "slice" 1) "rows" rows))
+        (svtn-render!))))
+(defn svtn-apply-ah! [(whole : String)] : Unit
+  (let [es (if (= whole "") (js/array) (js/call whole "split" ";"))
+        rows (js/array)]
+    (do (dotimes [i (js/get es "length")]
+          (let [p (js/call (js/aget es i) "split" ",")]
+            (when (>= (js/get p "length") 6)
+              (js/call rows "push" (js/array (js/aget p 0) (js/aget p 1) (svu-int (js/aget p 2)) (svu-int (js/aget p 3)) (svu-int (js/aget p 4))
+                                             (svu-int (js/aget p 5)))))))
+        (set! svtn-ah rows)
+        (svtn-render!))))
+(defn svtn-apply-book! [(text : String)] : Unit
+  (let [f (js/call (js/call text "slice" 9) "split" "|")
+        asks (js/array) trades (js/array)
+        as (if (= (str (js/aget f 2)) "") (js/array) (js/call (str (js/aget f 2)) "split" ","))
+        ts (if (= (str (js/aget f 3)) "") (js/array) (js/call (str (js/aget f 3)) "split" ","))]
+    (do (dotimes [i (js/get as "length")]
+          (let [p (js/call (js/aget as i) "split" ":")] (js/call asks "push" (js/array (svu-int (js/aget p 0)) (svu-int (js/aget p 1))))))
+        (dotimes [i (js/get ts "length")] (js/call trades "push" (svu-int (js/aget ts i))))
+        (set! svtn-book (js/obj "id" (str (js/aget f 0)) "name" (str (js/aget f 1)) "asks" asks "trades" trades
+                                "cheapest" (if (js/null? (js/aget f 4)) "" (str (js/aget f 4)))))
+        (svtn-render!))))
+
+;; ---- asking ------------------------------------------------------------------------------------------------------------------------------
+(defn svtn-fetch! [] : Unit
+  (cond (= svtn-kind 1) (gfd-send-text! "svjobs")
+        (= svtn-kind 2) (if (= svtn-book-id "") (gfd-send-text! "svah") (gfd-send-text! (str "svahbook " svtn-book-id)))
+        (= svtn-kind 3) (gfd-send-text! "svshop")
+        :else unit))
+
+;; ---- drawing the panel ---------------------------------------------------------------------------------------------------------------
+(defn svtn-sub [] : String
+  (cond (= svtn-kind 1) "Change your job. Each job levels on its own."
+        (= svtn-kind 2) (if (= svtn-book-id "") "The market: tap an item for its order book." "Order book: the asks, cheapest first.")
+        (= svtn-kind 3) "The town vendor. Tap to buy."
+        (= svtn-kind 4) "Set your Home Point here: you come back here when you are knocked out."
+        (= svtn-kind 5) "The switchback stair down to the Meadow."
+        :else "Nothing to do here yet."))
+
+(defn svtn-render! [] : Unit
+  (when (> svtn-open 0)
+    (let [body (el "sv-town-body")]
+      (do (set-text! "sv-town-sub" (svtn-sub))
+          (js/set! body "textContent" "")
+          (cond
+            (= svtn-kind 1)
+              (if (js/null? svtn-jobs)
+                  (svtn-add! body (svtn-el "p" "muted" "asking the Guild House..."))
+                  (let [grid (svtn-add! body (svtn-el "div" "tgrid" ""))
+                        rows (js/get svtn-jobs "rows")]
+                    (dotimes [i (js/get rows "length")]
+                      (let [r (js/aget rows i)
+                            b (svtn-add! grid (svtn-btn (str (js/aget r 0) " Lv" (js/aget r 1)) "cmd" (str "setjob " (js/aget r 0))))]
+                        (do (when (= (js/aget r 0) (js/get svtn-jobs "cur")) (js/set! b "className" "on"))
+                            (when (not (js/aget r 2)) (js/set! b "disabled" true)))))))
+            (= svtn-kind 2)
+              (if (= svtn-book-id "")
+                  (if (js/null? svtn-ah)
+                      (svtn-add! body (svtn-el "p" "muted" "asking the Auction House..."))
+                      (if (= (js/get svtn-ah "length") 0)
+                          (svtn-add! body (svtn-el "p" "muted" "Nothing is listed. Sell with: ah sell <item> <price>"))
+                          (let [t (svtn-add! body (svtn-el "table" "tbook" ""))
+                                hd (svtn-add! t (svtn-el "tr" "" ""))]
+                            (do (dotimes [k 4] (svtn-add! hd (svtn-el "th" "" (case k 0 "Item" 1 "Ask" 2 "Units" "Last"))))
+                                (dotimes [i (js/get svtn-ah "length")]
+                                  (let [r (js/aget svtn-ah i)
+                                        tr (svtn-add! t (svtn-el "tr" "pick" ""))]
+                                    (do (js/call tr "setAttribute" "data-book" (js/aget r 0))
+                                        (svtn-add! tr (svtn-el "td" "" (str (js/aget r 1))))
+                                        (svtn-add! tr (svtn-el "td" "num" (str (js/aget r 2))))
+                                        (svtn-add! tr (svtn-el "td" "num" (str (js/aget r 4))))
+                                        (svtn-add! tr (svtn-el "td" "num" (if (> (js/aget r 5) 0) (str (js/aget r 5)) "-"))))))
+                                (svtn-add! body (svtn-el "p" "muted" "Sell with: ah sell <item> <price> in the chat"))))))
+                  (if (or (js/null? svtn-book) (not (= (js/get svtn-book "id") svtn-book-id)))
+                      (svtn-add! body (svtn-el "p" "muted" "asking for the book..."))
+                      (let [asks (js/get svtn-book "asks")
+                            trades (js/get svtn-book "trades")]
+                        (do (svtn-add! body (svtn-btn "< Market" "back" "1"))
+                            (svtn-add! body (svtn-el "h4" "" (js/get svtn-book "name")))
+                            (let [t (svtn-add! body (svtn-el "table" "tbook" ""))
+                                  hd (svtn-add! t (svtn-el "tr" "" ""))
+                                  (cum : F64) 0.0]
+                              (do (dotimes [k 3] (svtn-add! hd (svtn-el "th" "" (case k 0 "Ask (flow)" 1 "Units" "Total"))))
+                                  (when (= (js/get asks "length") 0)
+                                    (let [tr (svtn-add! t (svtn-el "tr" "" ""))] (svtn-add! tr (svtn-el "td" "muted" "no asks"))))
+                                  (dotimes [i (js/get asks "length")]
+                                    (let [a (js/aget asks i)
+                                          tr (svtn-add! t (svtn-el "tr" (if (= i 0) "best" "") ""))]
+                                      (do (set! cum (+ cum (js/aget a 1)))
+                                          (svtn-add! tr (svtn-el "td" "num" (str (js/aget a 0))))
+                                          (svtn-add! tr (svtn-el "td" "num" (str (js/aget a 1))))
+                                          (svtn-add! tr (svtn-el "td" "num" (str cum))))))))
+                            (svtn-add! body (svtn-el "p" "muted" (if (= (js/get trades "length") 0) "No trades yet."
+                                                                    (str "Last trades: " (js/call trades "join" ", ")))))
+                            (when (> (js/get (js/get svtn-book "cheapest") "length") 0)
+                              (svtn-add! body (svtn-btn (str "Buy the cheapest (" (js/aget (js/aget asks 0) 0) " flow)") "cmd"
+                                                        (str "ah buy " (js/get svtn-book "cheapest")))))))))
+            (= svtn-kind 3)
+              (if (js/null? svtn-shop)
+                  (svtn-add! body (svtn-el "p" "muted" "asking the vendor..."))
+                  (if (= (js/get (js/get svtn-shop "rows") "length") 0)
+                      (svtn-add! body (svtn-el "p" "muted" "No vendor is open in this zone."))
+                      (let [rows (js/get svtn-shop "rows")
+                            grid (svtn-add! body (svtn-el "div" "tlist" ""))]
+                        (do (svtn-add! body (svtn-el "p" "muted" (str (js/get svtn-shop "name") "'s wares")))
+                            (dotimes [i (js/get rows "length")]
+                              (let [r (js/aget rows i)]
+                                (svtn-add! grid (svtn-btn (str (js/aget r 1) "  " (js/aget r 2) " flow") "cmd" (str "shop buy " (js/aget r 0))))))))))
+            (= svtn-kind 4) (svtn-add! body (svtn-btn "Set my Home Point here" "cmd" "sethome"))
+            (= svtn-kind 5) (svtn-add! body (svtn-btn "Go down to the Meadow" "cmd" "down"))
+            :else unit)))))
+
+(defn svtn-show! [(here : I32)] : Unit
+  (let [i (- here 1)
+        nm (cstr (js/new "Uint8Array" (js/get surv-mem "buffer")) (js/call surv-x "sp_town_name_addr" i))]
+    (do (set! svtn-open here)
+        (set! svtn-kind (js/call surv-x "sp_town_kind" i))
+        (set! svtn-book-id "")
+        (set-text! "sv-town-name" nm)
+        (set-hidden! "sv-town" false)
+        (svtn-render!)
+        (svtn-fetch!))))
+(defn svtn-hide! [] : Unit (do (set! svtn-open 0) (set-hidden! "sv-town" true)))
+
+;; every frame (svu-relay!)
+(defn svtn-relay! [(t : F64)] : Unit
+  (let [here (if (surv-gfd-live?) (js/call surv-x "sp_town_here") 0)]
+    (do (when (!= here svtn-open)
+          (if (or (= here 0) (= here svtn-dismissed))
+              (do (when (> svtn-open 0) (svtn-hide!)) (when (!= here svtn-dismissed) (set! svtn-dismissed 0)))
+              (svtn-show! here)))
+        (when (= here 0) (set! svtn-dismissed 0))
+        (when (and (> svtn-refresh-at 0.0) (>= t svtn-refresh-at))
+          (do (set! svtn-refresh-at 0.0) (when (> svtn-open 0) (svtn-fetch!)))))))
+
+;; taps in the panel
+(defn on-sv-town-click [(e : Any)] : Unit
+  (let [tg (js/get e "target")
+        c (js/call tg "closest" "[data-cmd]")
+        bk (js/call tg "closest" "[data-book]")
+        back (js/call tg "closest" "[data-back]")]
+    (cond
+      (not (js/null? c)) (do (gfd-command! (js/call c "getAttribute" "data-cmd")) (set! svtn-refresh-at (+ svu-now 700.0)))
+      (not (js/null? bk)) (do (set! svtn-book-id (js/call bk "getAttribute" "data-book")) (set! svtn-book null) (svtn-render!) (svtn-fetch!))
+      (not (js/null? back)) (do (set! svtn-book-id "") (svtn-render!) (svtn-fetch!))
+      :else unit)))
+(defn on-sv-town-x [(e : Any)] : Unit (do (set! svtn-dismissed svtn-open) (svtn-hide!)))

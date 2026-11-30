@@ -374,6 +374,7 @@
     (sv-zone-tick!)
     (svu-tick!)                                                   ; the menu, bars and frames (sv_ui.prn)
     (svk-tick!)                                                   ; the cast animation (sv_cast.prn)
+    (svtn-tick!)                                                  ; New Handington: which building the hero is at (sv_town.prn)
     (if (alive? 0)
         (if (svm-on?) (svm-tick!) (do (svm-leave!) (sv-waves!)))   ; a live GFD zone: the server's mobs, not waves
         (do (gi! (g-sv-dead-t) (+ (gi (g-sv-dead-t)) 1))
@@ -404,6 +405,7 @@
     (svc-draw!)
     (svm-draw!)
     (svd-draw!)
+    (svtn-draw!)
     (svu-arc!)
     (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))]
       (dotimes [i (sv-max-guns)]

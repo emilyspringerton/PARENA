@@ -616,6 +616,8 @@
         (js/call surv-canvas "addEventListener" "wheel" (callback surv-canvas-wheel) (js/obj "passive" false))
         (on! "sv-chat-form" "submit" (callback on-sv-chat-send))
         (on! "sv-chat-input" "keydown" (callback on-sv-chat-key))
+        (on! "sv-town-body" "click" (callback on-sv-town-click))        ; New Handington's panels (nk_host_town.prn)
+        (on! "btn-sv-town-x" "click" (callback on-sv-town-x))
         (surv-chat-show! (not (= (store-get "sv_chat") "0")))
         (on! "btn-sv-chat" "click" (callback on-sv-chat-toggle))
         (on! "btn-sv-gfd" "click" (callback on-sv-gfd-toggle))

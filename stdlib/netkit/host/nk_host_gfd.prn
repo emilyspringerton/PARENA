@@ -20,14 +20,14 @@
 (def gfd-hist-draft "")    ; that line, kept while Up/Down walk the history
 ;; debug logging (the in-game menu's SYSTEM page, founder 2026-11-30: svpos messages "behind a debug-logging toggle in the system menu, off
 ;; by default"). Off: the wire lines (SVMOBS, SVPOS, SVSTAT ...) and anything the server says back about a wire command (svpos, svkit ...)
-;; never reach the GFD log or the chat log. On: they are shown there, dimmed, and so is every wire command the page sends.
+;; never reach the GFD log or the chat log (any line naming an sv... command: an older server answering "Unknown command"). On: they are shown there, dimmed, and so is every wire command the page sends.
 (def gfd-debug false)   ; read from the store when a session starts (the shell is not there yet when this module loads)
 (defn gfd-debug-set! [(on : Bool)] : Unit
   (do (set! gfd-debug on)
       (store-set! "gfd_debug" (if on "1" "0"))
       (surv-chat-add! "s8" (str "Debug logging is " (if on "on." "off.")))))
 (defn gfd-wire-cmd? [(text : String)] : Bool
-  (js/call (js/new "RegExp" "\\bsv(pos|near|kit|roster|travel|gear|bag|sheet|stat|mobs|zone|tgt|swing)\\b" "i") "test" text))
+  (js/call (js/new "RegExp" "\\bsv[a-z]+\\b" "i") "test" text))
 (defn gfd-debug-line! [(text : String)] : Unit
   (let [d (js/call (doc) "createElement" "div") box (el "gfd-log")]
     (do (js/set! d "className" "gl dbg")

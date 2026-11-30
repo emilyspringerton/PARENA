@@ -92,6 +92,7 @@
       (sv-push-box! 0.0 5.0 e (* e 2.0) 10.0 4.0 (wall-color))
       (sv-push-box! (- 0.0 e) 5.0 0.0 4.0 10.0 (* e 2.0) (wall-color))
       (sv-push-box! e 5.0 0.0 4.0 10.0 (* e 2.0) (wall-color)))
+    (when (= (gi (g-sv-biome)) 11) (svtn-build!))                       ; New Handington's buildings (sv_town.prn)
     (loop [gx (- 0 r)]
       (when (<= gx r)
         (loop [gz (- 0 r)]

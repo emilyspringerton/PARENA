@@ -276,6 +276,8 @@
                         (cond (= tag "SVKIT") (svu-apply-kit! whole)
                               (= tag "SVBAG") (svu-apply-bag! whole)
                               (= tag "SVGEAR") (svu-apply-gear! whole)
+                              (= tag "SVSHOP") (svtn-apply-shop! whole)      ; New Handington's panels (nk_host_town.prn)
+                              (= tag "SVAH") (svtn-apply-ah! whole)
                               :else (svu-apply-sheet! whole)))))))))))
 
 ;; ---- the character sheet (SVSTATS, GoblinFoxDragon svkit.go): seven "total:bonus" abilities, then twelve combat numbers -> +24576 ----------
@@ -319,6 +321,9 @@
 (defn svu-on-wire! [(text : String)] : Bool
   (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
         (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
+        (or (= (js/call text "startsWith" "SVSHOP ") true) (= (js/call text "startsWith" "SVAH ") true)) (do (svu-on-chunk! text) true)
+        (= (js/call text "startsWith" "SVJOBS ") true) (do (svtn-apply-jobs! text) true)
+        (= (js/call text "startsWith" "SVAHBOOK ") true) (do (svtn-apply-book! text) true)
         (= (js/call text "startsWith" "SVSTATS ") true) (do (svu-apply-stats! text) true)
         (= (js/call text "startsWith" "SVITEM ") true)
           (let [sp (js/call text "indexOf" " " 7)]
@@ -334,7 +339,9 @@
 (defn svu-wire? [(body : String)] : Bool
   (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
-              (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))))
+              (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
+                  (or (or (= (js/call body "startsWith" "SVSHOP ") true) (= (js/call body "startsWith" "SVAH ") true))
+                      (or (= (js/call body "startsWith" "SVJOBS ") true) (= (js/call body "startsWith" "SVAHBOOK ") true))))))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
@@ -439,6 +446,7 @@
 (defn svu-relay! [(t : F64)] : Unit
   (do (set! svu-now t)
       (svu-tip!)
+      (svtn-relay! t)                   ; New Handington's building panels (nk_host_town.prn)
       (svu-i! 124 (if gfd-debug 1 0))   ; the SYSTEM page shows it
       (when (> (svu-iget 108) (+ svu-req-seen 8)) (set! svu-req-seen (- (svu-iget 108) 8)))   ; never replay more than the ring holds
       (svu-requests!)

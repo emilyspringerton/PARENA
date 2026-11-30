@@ -33,6 +33,7 @@
         (when (!= (svn-state 3) 0) (fill-rect (+ x0 (- s 2)) (+ y0 (- mid 12)) 2 24 (sage)))
         (when (!= (svn-state 4) 0) (fill-rect x0 (+ y0 (- mid 12)) 2 24 (sage)))
         (draw-text "N" (+ x0 (- mid 2)) (+ y0 3) 1 (ink-faint))
+        (svtn-minimap!)                                            ; New Handington's buildings (sv_town.prn)
         ;; the pond
         (when (!= (svt-kind) 0)
           (let [r (max-i 2 (i32 (* (/ (svt-r) (sv-city-edge)) (svmm-half))))
