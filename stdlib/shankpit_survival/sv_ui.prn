@@ -29,7 +29,7 @@
 ;;   +48 combat  +52 level  +56 job (C string, 8)  +64 sub (8)  +72 name (24)
 ;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)
 ;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
-;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot
+;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot  8 fish (sv_terrain.prn)
 ;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
 ;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
 ;;   +8192 + 48 i (i < 96): bag: 0 qty  4 usable  8 name (40)
@@ -129,8 +129,12 @@
 
 (defn svu-action [(bank : I32) (slot : I32)] : I32
   (let [a (ab-resolve bank slot (svu-bind bank slot) (svu-plugin bank slot))]
-    ;; the arsenal has six weapons: the rules' defaults for 7-9 (flashlight, hammer, spraycan) are not in SURVIVAL
-    (if (and (= (ab-kind-of a) (ab-kind-weapon)) (> (ab-id-of a) 5)) 0 a)))
+    ;; the arsenal has six weapons: the rules' defaults for 7-9 (flashlight, hammer, spraycan) are not in SURVIVAL.
+    ;; Bar 1's 0 (when nothing is bound there) is FISH (sv_terrain.prn: works at the water's edge).
+    (cond (and (= bank 1) (and (= slot 10) (or (= a 0) (and (= (ab-kind-of a) (ab-kind-weapon)) (> (ab-id-of a) 5))))) (svu-fish-act)
+          (and (= (ab-kind-of a) (ab-kind-weapon)) (> (ab-id-of a) 5)) 0
+          :else a)))
+(defn svu-fish-act [] : I32 (ab-pack (ab-kind-weapon) 15))
 
 (defn svu-note! [(k : I32)] : Unit (do (gi! (g-svu-note) k) (gi! (g-svu-note-t) 90)))
 
@@ -138,6 +142,7 @@
 (defn svu-run! [(a : I32)] : Unit
   (let [kind (ab-kind-of a) id (ab-id-of a)]
     (cond
+      (= a (svu-fish-act)) (if (svt-at-shore?) (svt-cast!) (svu-note! 4))
       (= kind (ab-kind-weapon)) (when (mod-weapon-ok? 0 id) (gi! (want-weapon) id))
       (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (svu-req! 1 id 0))
       (= kind (ab-kind-item)) (when (< id (svu-bag-n)) (svu-req! 3 id 0))
@@ -329,6 +334,7 @@
       (fill-rect-a x y 24 1 (if held (amber) (rgb 255 250 240)) (if held 255 50))
       (draw-int (ab-digit-for-slot slot) (+ x 2) (+ y 2) 1 (ink-faint))
       (cond
+        (= a (svu-fish-act)) (draw-text "FSH" (+ x 2) (+ y 12) 1 (if (svt-at-shore?) (sky-blue) (ink-faint)))
         (= kind (ab-kind-weapon)) (draw-text (svu-weapon-abbr id) (+ x 2) (+ y 12) 1 (weapon-color id))
         (= kind (ab-kind-ability))
           (let [e (svu-kit id)
@@ -458,7 +464,7 @@
       (when (= (gi (g-svu-open)) 1) (svu-menu!))
       (when (> (gi (g-svu-note-t)) 0)
         (panel 250 270 140 20)
-        (draw-text-c (case (gi (g-svu-note)) 1 "BOUND" 2 "NOTHING ON THAT KEY" "NO TARGET") 320 276 1 (amber))))))
+        (draw-text-c (case (gi (g-svu-note)) 1 "BOUND" 2 "NOTHING ON THAT KEY" 4 "FISH AT THE WATER'S EDGE" "NO TARGET") 320 276 1 (amber))))))
 
 ;; ---- the engage arc: a curved white line from the hero to the mob it is fighting (FFXI's engage line) ---------------------------------
 (defn svu-arc! [] : Unit

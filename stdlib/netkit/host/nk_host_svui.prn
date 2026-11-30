@@ -308,6 +308,7 @@
                     (= kind 4) (do (svu-run-macro! arg key) (set! svu-refresh-at (+ svu-now 2500.0)))
                     (= kind 5) (gfd-send-text! "svkit")
                     (= kind 7) (svu-bind! arg extra)
+                    (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 2500.0)))   ; the pond (sv_terrain.prn): the server's fishing, the catch in the chat log
                     :else unit)
               (recur)))))))
 

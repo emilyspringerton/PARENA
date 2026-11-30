@@ -63,7 +63,7 @@
               (when (and (and (< (fabs x) lim) (< (fabs z) lim))
                          (and (not (and (< (fabs x) 14.0) (< (fabs z) 14.0)))
                               (and (or (sv-meadow?) (not (or (sv-near-road? x) (sv-near-road? z))))
-                                   (not (sv-point-blocked? x z 4.0)))))
+                                   (and (not (sv-point-blocked? x z 4.0)) (not (svt-in-water? x z 3.0))))))   ; no tree in the pond (sv_terrain.prn)
                 (store32! (sv-tree-addr count 0) kind)
                 (store32! (sv-tree-addr count 1) (map-count))
                 (store32! (sv-tree-addr count 2) (tree-max-hp kind))

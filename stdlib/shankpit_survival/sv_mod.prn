@@ -365,6 +365,7 @@
     (sv-corpses!)
     (sv-pickups!)
     (sv-trees-tick!)
+    (svt-tick!)                                                   ; the pond: stay dry, fish (sv_terrain.prn)
     (when (not (sv-meadow?)) (svx-tick!))
     (sv-zone-tick!)
     (svu-tick!)                                                   ; the menu, bars and frames (sv_ui.prn)
@@ -388,6 +389,7 @@
 
 (defn mod-draw-world! [] : Unit
   (when (= (gi (g-map-id)) 3)
+    (svt-draw!)
     (sv-trees-draw!)
     (when (not (sv-meadow?)) (svx-draw!))
     (svc-draw!)
@@ -417,6 +419,7 @@
     (svm-hud!)
     (sv-trees-hud!)
     (svu-hud!)
+    (svt-hud!)
     (when (not (sv-meadow?)) (svx-hud!))
     (sv-zone-hud!)
     (panel 238 6 164 34)

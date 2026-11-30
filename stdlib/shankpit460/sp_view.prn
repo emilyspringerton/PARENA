@@ -4,10 +4,10 @@
 ;; every edge, and ten muted player hues. Nothing flashes; the loudest thing on screen is a muzzle.
 
 ;; ---- palette -----------------------------------------------------------------------------------------
-(defn sky-top [] : I32 (let [m (mod-sky-top)] (if (>= m 0) m (rgb 126 150 188))))
-(defn sky-mid [] : I32 (let [m (mod-sky-mid)] (if (>= m 0) m (rgb 188 190 204))))
-(defn sky-horizon [] : I32 (let [m (mod-sky-horizon)] (if (>= m 0) m (rgb 232 218 200))))
-(defn floor-color [] : I32 (let [m (mod-floor-color)] (if (>= m 0) m (rgb 198 190 176))))
+(defn sky-top [] : I32 (let [m (mod-sky-top)] (if (!= m -1) m (rgb 126 150 188))))
+(defn sky-mid [] : I32 (let [m (mod-sky-mid)] (if (!= m -1) m (rgb 188 190 204))))
+(defn sky-horizon [] : I32 (let [m (mod-sky-horizon)] (if (!= m -1) m (rgb 232 218 200))))
+(defn floor-color [] : I32 (let [m (mod-floor-color)] (if (!= m -1) m (rgb 198 190 176))))
 (defn wall-color [] : I32 (rgb 120 128 146))
 
 ;; ten player hues, soft but distinct against pale concrete
@@ -90,7 +90,7 @@
                             (* dz (* (- 0.0 (gf (g-cam-cy))) (gf (g-cam-cp)))))]
           (when (> (+ fd rad) 0.0)
             (let [mc (mod-box-color i)]
-              (draw-aabb! (bx i) (by i) (bz i) (bw i) (bh i) (bd i) (if (>= mc 0) mc (box-color i)) 1))))
+              (draw-aabb! (bx i) (by i) (bz i) (bw i) (bh i) (bd i) (if (and (!= mc -1) (!= mc 0)) mc (box-color i)) 1))))
         (recur (+ i 1))))
     (mod-draw-world!)))
 

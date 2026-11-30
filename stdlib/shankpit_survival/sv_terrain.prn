@@ -1,0 +1,182 @@
+;; stdlib/shankpit_survival/sv_terrain.prn -- SURVIVAL's ground features beyond the trees: the meadow's pond (and the swamp's bog pool),
+;; and fishing at it.   (list: BIOMES.md)
+;;
+;; Founder 2026-11-29: "can we actually generate some terrains for the biomes besides the trees like for example meadow is supposed to
+;; have a pond i want to fish at the pond in game".
+;;
+;; The pond is a pure function of the zone seed and the biome (nothing stored), so the trees, the drawing, the walk check and the tests
+;; all see the same water. Its shape is Minecraft-blocky: rows of water 1.5 units deep, each row a little wider or narrower than a circle
+;; would give, shifted a little sideways, edged with sand (the meadow) or mud (the swamp), reeds at some row ends and lily pads on top.
+;; Nobody walks into it: a hero who steps in is put back where they were dry, and a click-to-move order into it stops at the shore.
+;;
+;; Fishing is GoblinFoxDragon's own: the server already has fishing spots in the Meadow and the swamp (gather.MeadowFishingPoints, the
+;; `fish` command: skill, catch, trophies). At the shore, bar 1's 0 key (or a tap on that slot) casts: the line and the bobber are drawn here,
+;; and the request ring asks the page host to send `fish` (kind 8, nk_host_svui.prn). The catch is the server's and reads in the chat log.
+;;
+;; G words 640..647.
+
+(defn g-svt-fish-t [] : I32 640)     ; ticks the bobber stays out
+(defn g-svt-fish-cd [] : I32 641)    ; ticks before another cast
+(defn g-svt-okx [] : I32 642)        ; (float) where the hero last stood dry
+(defn g-svt-okz [] : I32 643)        ; (float)
+(defn g-svt-bx [] : I32 644)         ; (float) the bobber
+(defn g-svt-bz [] : I32 645)         ; (float)
+(defn g-svt-casts [] : I32 646)      ; casts this run
+(defn g-svt-ok [] : I32 647)         ; 1 = okx/okz hold a dry spot
+
+;; 0 none, 1 pond (meadow), 2 bog pool (swamp)
+(defn svt-kind [] : I32 (case (sv-biome) 1 1 2 2 0))
+(defn svt-seed [] : I32 (sv-forest-seed))
+(defn svt-row-h [] : F32 1.5)
+(defn svt-r [] : F32 (+ 9.0 (f32 (mod (abs-i (shr (svt-seed) 3)) 6))))            ; 9..14
+(defn svt-dist [] : F32 (+ 46.0 (f32 (mod (abs-i (shr (svt-seed) 11)) 20))))        ; 46..65 from the zone's centre: found quickly, clear of the spawn
+(defn svt-ang [] : F32 (/ (f32 (mod (abs-i (shr (svt-seed) 5)) 628)) 100.0))
+(defn svt-cx [] : F32 (* (svt-dist) (cosf (svt-ang))))
+(defn svt-cz [] : F32 (* (svt-dist) (sinf (svt-ang))))
+(defn svt-rows [] : I32 (i32 (/ (svt-r) (svt-row-h))))                              ; rows -n..n
+
+(defn svt-hash [(j : I32) (k : I32)] : I32 (sv-bhash j (+ k 91) (svt-seed)))
+
+;; row j's half width (0 = no water in that row) and its sideways shift, whole units
+(defn svt-row-half [(j : I32)] : F32
+  (if (> (abs-i j) (svt-rows))
+      0.0
+      (let [(zc : F32) (* (f32 j) (svt-row-h))
+            (r : F32) (svt-r)
+            (c : F32) (- (* r r) (* zc zc))]
+        (if (<= c 0.0)
+            0.0
+            (let [(h : F32) (floor (* (sqrt c) (+ 0.8 (/ (f32 (mod (svt-hash j 1) 400)) 1000.0))))]
+              (if (< h 1.0) 0.0 h))))))
+(defn svt-row-off [(j : I32)] : F32 (f32 (- (mod (svt-hash j 2) 3) 1)))
+(defn svt-row-z [(j : I32)] : F32 (+ (svt-cz) (* (f32 j) (svt-row-h))))
+
+;; is (x, z) within pad of the water?
+(defn svt-in-water? [(x : F32) (z : F32) (pad : F32)] : Bool
+  (if (= (svt-kind) 0)
+      false
+      (let [j0 (i32 (floor (+ (/ (- (- z pad) (svt-cz)) (svt-row-h)) 0.5)))
+            j1 (i32 (floor (+ (/ (- (+ z pad) (svt-cz)) (svt-row-h)) 0.5)))
+            hit false]
+        (loop [j j0]
+          (when (and (<= j j1) (not hit))
+            (let [(h : F32) (svt-row-half j)]
+              (when (and (> h 0.0) (< (fabs (- x (+ (svt-cx) (svt-row-off j)))) (+ h pad)))
+                (set! hit true)))
+            (recur (+ j 1))))
+        hit)))
+
+(defn svt-at-shore? [] : Bool
+  (and (alive? 0) (and (not (svt-in-water? (p-x 0) (p-z 0) 0.6)) (svt-in-water? (p-x 0) (p-z 0) 3.5))))
+
+;; ---- the tick: keep the hero dry, run the cast ----------------------------------------------------------------------------------------
+(defn svt-tick! [] : Unit
+  (do
+    (when (> (gi (g-svt-fish-t)) 0) (gi! (g-svt-fish-t) (- (gi (g-svt-fish-t)) 1)))
+    (when (> (gi (g-svt-fish-cd)) 0) (gi! (g-svt-fish-cd) (- (gi (g-svt-fish-cd)) 1)))
+    (when (and (> (svt-kind) 0) (alive? 0))
+      (let [(x : F32) (p-x 0) (z : F32) (p-z 0)]
+        (if (svt-in-water? x z 0.6)
+            (do (if (and (= (gi (g-svt-ok)) 1) (< (len2 (- x (gf (g-svt-okx))) (- z (gf (g-svt-okz)))) 6.0))
+                    (do (set-p-x! 0 (gf (g-svt-okx))) (set-p-z! 0 (gf (g-svt-okz))))
+                    ;; no dry spot nearby (just arrived): out to the shore, away from the middle
+                    (let [(dx : F32) (- x (svt-cx)) (dz : F32) (- z (svt-cz))
+                          (d : F32) (fmax2 (len2 dx dz) 0.01)
+                          (k : F32) (/ (+ (svt-r) 4.0) d)]
+                      (set-p-x! 0 (+ (svt-cx) (* dx k))) (set-p-z! 0 (+ (svt-cz) (* dz k)))))
+                (set-p-vx! 0 0.0) (set-p-vz! 0 0.0)
+                (gi! (g-svc-dest) 0))                                          ; a walk order into the water ends at the shore
+            (do (gf! (g-svt-okx) x) (gf! (g-svt-okz) z) (gi! (g-svt-ok) 1)))))
+))
+
+;; F / the FISH button: the bobber goes out onto the water the hero faces (or the nearest water), the server gets `fish`
+(defn svt-cast! [] : Unit
+  (when (and (svt-at-shore?) (and (svu-live?) (= (gi (g-svt-fish-cd)) 0)))
+    (let [(fx : F32) (fwd-x (p-yaw 0)) (fz : F32) (fwd-z (p-yaw 0))
+          (x : F32) (p-x 0) (z : F32) (p-z 0)
+          (tx : F32) (- (svt-cx) x) (tz : F32) (- (svt-cz) z)
+          (td : F32) (fmax2 (len2 tx tz) 0.01)
+          ;; facing the water: along the facing; otherwise towards the middle
+          facing (svt-in-water? (+ x (* fx 4.0)) (+ z (* fz 4.0)) 0.0)
+          (dx : F32) (if facing fx (/ tx td))
+          (dz : F32) (if facing fz (/ tz td))
+          (s : F32) 1.0]
+      (loop []
+        (when (and (< s 8.0) (not (svt-in-water? (+ x (* dx s)) (+ z (* dz s)) -0.5)))
+          (set! s (+ s 0.5)) (recur)))
+      (gf! (g-svt-bx) (+ x (* dx (+ s 1.0))))
+      (gf! (g-svt-bz) (+ z (* dz (+ s 1.0))))
+      (gi! (g-svt-fish-t) 190)
+      (gi! (g-svt-fish-cd) 200)
+      (gi! (g-svt-casts) (+ (gi (g-svt-casts)) 1))
+      (svu-req! 8 0 0)
+      (snd-ui! 15))))
+
+;; (the cast is bar 1's 0 key: sv_ui.prn's svu-fish-act; F stays the interact key)
+
+;; ---- drawing ------------------------------------------------------------------------------------------------------------------------------
+(defn svt-water-color [(j : I32)] : I32
+  (let [k (- (mod (svt-hash j 3) 9) 4)]
+    (if (= (svt-kind) 2) (rgb (+ 64 k) (+ 84 k) (+ 70 k)) (rgb (+ 58 k) (+ 118 k) (+ 186 k)))))
+(defn svt-shore-color [] : I32 (if (= (svt-kind) 2) (rgb 92 82 56) (rgb 206 190 140)))
+
+(defn svt-draw! [] : Unit
+  (when (and (> (svt-kind) 0) (sv-near? (svt-cx) (svt-cz)))
+    (let [n (svt-rows)
+          (rh : F32) (svt-row-h)
+          (cx : F32) (svt-cx)]
+      ;; the shore: each row widened, plus a cap above and below
+      (loop [j (- -1 n)]
+        (when (<= j (+ n 1))
+          (let [(h : F32) (if (> (abs-i j) n) (* 0.6 (svt-row-half (if (< j 0) (+ j 1) (- j 1)))) (svt-row-half j))]
+            (when (> h 0.0)
+              (draw-aabb! (+ cx (svt-row-off j)) 0.03 (svt-row-z j) (+ (* 2.0 h) 2.6) 0.06 (+ rh 0.02) (svt-shore-color) 1)))
+          (recur (+ j 1))))
+      ;; the water
+      (loop [j (- 0 n)]
+        (when (<= j n)
+          (let [(h : F32) (svt-row-half j)
+                (ox : F32) (+ cx (svt-row-off j))
+                (z : F32) (svt-row-z j)
+                hh (svt-hash j 4)]
+            (when (> h 0.0)
+              (draw-aabb! ox 0.08 z (* 2.0 h) 0.06 (+ rh 0.02) (svt-water-color j) 1)
+              ;; reeds at some row ends (more of them in the swamp), cattail tops
+              (when (< (mod hh 5) (if (= (svt-kind) 2) 3 2))
+                (let [(rx : F32) (+ ox (if (= (mod (shr hh 4) 2) 0) (- 0.0 (+ h 0.4)) (+ h 0.4)))
+                      (rhgt : F32) (+ 1.2 (/ (f32 (mod (shr hh 6) 8)) 10.0))]
+                  (draw-aabb! rx (/ rhgt 2.0) z 0.14 rhgt 0.14 (rgb 92 138 64) 1)
+                  (draw-aabb! (+ rx 0.3) (/ rhgt 2.5) (+ z 0.3) 0.12 (* rhgt 0.8) 0.12 (rgb 104 150 70) 1)
+                  (when (= (svt-kind) 2) (draw-aabb! rx rhgt z 0.22 0.4 0.22 (rgb 110 72 40) 1))))
+              ;; lily pads (the pond)
+              (when (and (= (svt-kind) 1) (and (= (mod (shr hh 9) 4) 0) (> h 2.0)))
+                (draw-aabb! (+ ox (* (- (/ (f32 (mod (shr hh 12) 100)) 100.0) 0.5) h)) 0.13 z 0.9 0.03 0.9 (rgb 70 150 76) 1))))
+          (recur (+ j 1))))
+      ;; the cast: a bobber bobbing on the water and the line to it from the hero's hand
+      (when (> (gi (g-svt-fish-t)) 0)
+        (let [(bob : F32) (* 0.06 (sinf (* (f32 (gi (g-svt-fish-t))) 0.2)))
+              (bx : F32) (gf (g-svt-bx)) (bz : F32) (gf (g-svt-bz))
+              (fx : F32) (fwd-x (p-yaw 0)) (fz : F32) (fwd-z (p-yaw 0))
+              (ax : F32) (+ (p-x 0) (* fx (if (mod-third-person?) 0.8 1.6)))
+              (ay : F32) (+ (p-y 0) (if (mod-third-person?) 2.6 1.6))
+              (az : F32) (+ (p-z 0) (* fz (if (mod-third-person?) 0.8 1.6)))]
+          (draw-aabb! bx (+ 0.2 bob) bz 0.26 0.14 0.26 (rgb 236 236 230) 1)
+          (draw-aabb! bx (+ 0.32 bob) bz 0.18 0.1 0.18 (rgb 214 64 52) 1)
+          (let [px -100000 py -100000]
+            (dotimes [i 9]
+              (let [(u : F32) (/ (f32 i) 8.0)
+                    (sag : F32) (* 0.8 (* u (- 1.0 u)))
+                    (z : F32) (project-point (+ ax (* u (- bx ax))) (- (+ ay (* u (- (+ 0.3 bob) ay))) sag) (+ az (* u (- bz az))))]
+                (if (> z (near-plane))
+                    (let [sx (i32 (gf (g-sx))) sy (i32 (gf (g-sy)))]
+                      (when (and (> px -100000) (and (< (abs-i (- sx px)) 2000) (< (abs-i (- sy py)) 2000)))
+                        (line-a px py sx sy (rgb 240 240 232) 200))
+                      (set! px sx) (set! py sy))
+                    (set! px -100000))))))))))
+
+;; at the water's edge, a hint over bar 1's 0 slot
+(defn svt-hud! [] : Unit
+  (when (and (svt-at-shore?) (and (svu-live?) (= (gi (g-svu-open)) 0)))
+    (let [x (svu-slot-x 10)]
+      (panel (- x 22) 292 68 16)
+      (draw-text-c (if (> (gi (g-svt-fish-t)) 0) "CASTING" "0  FISH") (+ x 12) 296 1 (sky-blue)))))
