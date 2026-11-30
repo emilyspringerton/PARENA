@@ -60,6 +60,17 @@ stat(80, 100, 35, 50, 120, 0);
 frame(2);
 ok(x.svu_live_p() !== 0, 'SVSTAT in a GFD zone: the interface is live');
 
+// the experience bar across the top edge (SVSTAT's xp / xpnext at +256 / +260): filled to the fraction, full at the cap
+const px = (sx, sy) => { const a = x.sp_fb_addr() + (sy * 640 + sx) * 4, d = dv(); return [d.getUint8(a), d.getUint8(a + 1), d.getUint8(a + 2)]; };
+const lilac = ([r, g, b]) => b > 200 && r > 150 && g < 180 && b > g + 40;
+ui(256, 750); ui(260, 3000); frame(2);
+ok(lilac(px(100, 1)) && lilac(px(150, 1)) && !lilac(px(170, 1)) && !lilac(px(600, 1)), `xp 750/3000: the top bar is a quarter full (${px(150, 1)} | ${px(170, 1)})`);
+ok(x.svu_xp_frac() > 0.249 && x.svu_xp_frac() < 0.251, `svu-xp-frac ${x.svu_xp_frac()}`);
+ui(256, 0); ui(260, 0); frame(2);
+ok(lilac(px(630, 1)) && x.svu_xp_frac() === 1, 'at the level cap (needs 0) the bar is full');
+ui(256, 0); ui(260, 3000); frame(2);
+ok(!lilac(px(10, 1)) && x.svu_xp_frac() === 0, 'a fresh level: empty');
+
 // the menu: M opens it (and asks the server for fresh lists), Down/Enter go into Magic, Enter casts the row
 reqs();
 tap(77);

@@ -32,6 +32,7 @@
 ;;   +48 combat  +52 level  +56 job (C string, 8)  +64 sub (8)  +72 name (24)
 ;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)  +116 gear seq  +120 gear n
 ;;   +124 debug logging on (the SYSTEM page's toggle; the host owns it and keeps it in the store)
+;;   +256 xp into this level  +260 xp this level needs (0 = at the cap): the experience bar across the top (SVSTAT)
 ;;   +24576 + 4 k: the character sheet (SVSTATS): k 0..6 STR DEX VIT AGI INT MND CHR totals, 7..13 their gear/food bonus, 14..25 attack,
 ;;        accuracy, crit, haste, defense, evasion, magic attack, magic defense, fast cast, enmity, ranged attack, ranged accuracy; 26 = 1
 ;;        once the server has sent one
@@ -558,6 +559,13 @@
       (draw-text-r "Lv" (+ x (- w 24)) (+ y 5) 1 (ink-faint))
       (draw-int-r (svu-w 52) (+ x (- w 8)) (+ y 5) 1 (amber))
       (draw-text-at (+ t 72) (+ x 8) (+ y 19) 1 (ink))
+      (if (> (svu-w 260) 0)
+          (do (draw-int-r (svu-w 260) (+ x (- w 8)) (+ y 19) 1 (ink-dim))
+              (let [sx (- (+ x (- w 8)) (+ (num-width (svu-w 260) 1) 7))]
+                (draw-text "/" sx (+ y 19) 1 (ink-faint))
+                (draw-int-r (svu-w 256) (- sx 2) (+ y 19) 1 (rgb 178 140 236))
+                (draw-text-r "XP" (- (- sx 2) (+ (num-width (svu-w 256) 1) 6)) (+ y 19) 1 (ink-faint))))
+          (draw-text-r "XP MAX" (+ x (- w 8)) (+ y 19) 1 (rgb 178 140 236)))
       ;; job / sub
       (draw-text-at (+ t 56) (+ x 8) (+ y 31) 1 (amber))
       (when (!= (load8 (+ t 64)) 45)
@@ -581,9 +589,23 @@
               (svu-sheet-combat! (* r 2) (+ x 8) (+ y (+ 134 (* r 11))))
               (svu-sheet-combat! (+ (* r 2) 1) (+ x 104) (+ y (+ 134 (* r 11))))))))))
 
+;; ---- the experience bar: the screen's top edge, filled by the xp the hero has toward the next level (founder 2026-11-30: "add an
+;; experience bar to the top of the screen that shows progress to the next level"). Ticks every tenth; full at the level cap. --------
+(defn svu-xp-frac [] : F32
+  (let [need (svu-w 260)]
+    (if (<= need 0) 1.0 (clamp-f (/ (f32 (svu-w 256)) (f32 need)) 0.0 1.0))))
+
+(defn svu-xp-bar! [] : Unit
+  (let [(f : F32) (svu-xp-frac)
+        fw (i32 (* 640.0 f))]
+    (do (bar 0 0 640 3 f (rgb 178 140 236))
+        (fill-rect-a 0 0 fw 1 (rgb 255 255 255) 70)
+        (dotimes [k 9] (fill-rect-a (* (+ k 1) 64) 0 1 3 (rgb 12 12 18) 170)))))
+
 (defn svu-hud! [] : Unit
   (when (svu-live?)
     (do
+      (svu-xp-bar!)
       (svu-player-frame!)
       (svu-target-frame!)
       (svu-bars!)

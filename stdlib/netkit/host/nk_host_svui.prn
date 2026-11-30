@@ -235,7 +235,7 @@
         (svu-i! 20 n)
         (svu-bump! 16))))
 
-;; SVSTAT hp hpmax mp mpmax tp combat level job sub name...
+;; SVSTAT hp hpmax mp mpmax tp combat level job sub xp xpnext name... (xp into the level, what it needs; 0 at the cap -> the xp bar, sv_ui.prn)
 (defn svu-apply-stat! [(text : String)] : Unit
   (let [f (js/call text "split" " ")
         t (svu-tab-addr)
@@ -246,7 +246,8 @@
         (svu-i! 52 (svu-int (js/aget f 7)))
         (svu-cstr! (+ t 56) job 8)
         (svu-cstr! (+ t 64) (str (js/aget f 9)) 8)
-        (svu-cstr! (+ t 72) (js/call (js/call f "slice" 10) "join" " ") 24)
+        (svu-i! 256 (svu-int (js/aget f 10))) (svu-i! 260 (svu-int (js/aget f 11)))
+        (svu-cstr! (+ t 72) (js/call (js/call f "slice" 12) "join" " ") 24)
         (svu-bump! 24)
         ;; a new job (or the first frame): its macros, its binds, and its spells from the server
         (when (!= job svu-job)
