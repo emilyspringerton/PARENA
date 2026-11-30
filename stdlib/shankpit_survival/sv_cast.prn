@@ -98,18 +98,18 @@
                     (vm-part! (* (cosf a) (* r (+ 1.0 burst))) (+ (+ hy 0.03) (* (sinf a) (* r 0.7)))
                               (+ (+ hz 0.18) (* burst 0.9)) 0.018 0.018 0.018 col)))))
         ;; white: palms rise apart, light drifting up
-        2 (let [(hx : F32) (+ 0.22 (* 0.07 e)) (hy : F32) (+ -0.08 (* 0.34 e)) (hz : F32) 0.05]
+        2 (let [(hx : F32) (+ 0.3 (* 0.1 e)) (hy : F32) (+ -0.08 (* 0.34 e)) (hz : F32) 0.05]
             (do (svk-hand! hx hy hz e)
                 (svk-hand! (- 0.0 hx) hy hz e)
                 (dotimes [k 12]
                   (let [(u : F32) (svk-frac (+ (* tk 0.0009) (* (f32 k) 0.083)))
                         (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
-                    (vm-part! (* side (+ 0.08 (* 0.2 (svk-frac (* (f32 k) 0.37))))) (+ hy (* u 0.6)) (+ hz 0.1)
+                    (vm-part! (* side (+ 0.12 (* 0.25 (svk-frac (* (f32 k) 0.37))))) (+ hy (* u 0.6)) (+ hz 0.1)
                               0.012 0.012 0.012 (if (= (mod k 3) 0) (amber) col))))))
         ;; song: a sway, notes drifting outward
         3 (let [(sw : F32) (* 0.06 (sinf (* tk 0.008)))]
-            (do (svk-hand! (+ 0.24 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
-                (svk-hand! (+ -0.24 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
+            (do (svk-hand! (+ 0.3 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
+                (svk-hand! (+ -0.3 sw) (+ 0.05 (* 0.1 e)) 0.1 (* 0.5 e))
                 (dotimes [k 8]
                   (let [(u : F32) (svk-frac (+ (* tk 0.0007) (* (f32 k) 0.125)))
                         (side : F32) (if (= (mod k 2) 0) 1.0 -1.0)]
