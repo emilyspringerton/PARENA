@@ -27,9 +27,10 @@
 ;; The table (sv-base + 32768), host-written unless marked:
 ;;   +0 kit seq  +4 kit n  +8 bag seq  +12 bag n  +16 sheet seq  +20 sheet n  +24 stat seq  +28 hp  +32 hpmax  +36 mp  +40 mpmax  +44 tp
 ;;   +48 combat  +52 level  +56 job (C string, 8)  +64 sub (8)  +72 name (24)
-;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)
+;;   +96 macro seq  +100 macro n  +104 binds seq  +108 request head (HERE)  +112 menu open (HERE, for the host's taps)  +116 gear seq  +120 gear n
 ;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
 ;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot  8 fish (sv_terrain.prn)
+;;        9 gear row arg (wear it / take it off)
 ;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
 ;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
 ;;   +8192 + 48 i (i < 96): bag: 0 qty  4 usable  8 name (40)
@@ -37,6 +38,8 @@
 ;;   +14336 + 32 i (i < 20): macro names
 ;;   +16384 + 4 k (k = (bank-1)*10 + slot-1 < 40): the player's binds, packed (ab-pack; 0 = none)
 ;;   +16640: scratch text
+;;   +20480 + 64 i (i < 48): the gear page (SVGEAR, founder 2026-11-30 "add gear to the GFD gui survival menu"): 0 kind (0 worn, every slot;
+;;        1 a bag item that can be worn)  4 item level / level  8 wearable  12 empty slot  16 slot (8)  24 name (40)
 ;; State words: G 700..719.
 
 (defn svu-tab [] : I32 (+ (sv-base) 32768))
@@ -46,6 +49,7 @@
 (defn svu-bag [(i : I32)] : I32 (+ (svu-tab) (+ 8192 (* i 48))))
 (defn svu-sheet [(i : I32)] : I32 (+ (svu-tab) (+ 12800 (* i 64))))
 (defn svu-macro [(i : I32)] : I32 (+ (svu-tab) (+ 14336 (* i 32))))
+(defn svu-gear [(i : I32)] : I32 (+ (svu-tab) (+ 20480 (* i 64))))
 (defn svu-bind [(bank : I32) (slot : I32)] : I32 (load32 (+ (svu-tab) (+ 16384 (* 4 (+ (* (- bank 1) 10) (- slot 1)))))))
 (defn svu-scratch [] : I32 (+ (svu-tab) 16640))
 (defn svu-w [(k : I32)] : I32 (load32 (+ (svu-tab) k)))
@@ -54,10 +58,11 @@
 (defn svu-bag-n [] : I32 (clamp-i (svu-w 12) 0 96))
 (defn svu-sheet-n [] : I32 (clamp-i (svu-w 20) 0 16))
 (defn svu-macro-n [] : I32 (clamp-i (svu-w 100) 0 20))
+(defn svu-gear-n [] : I32 (clamp-i (svu-w 120) 0 48))
 (defn svu-live? [] : Bool (and (svm-on?) (> (svu-w 24) 0)))   ; a GFD zone with the server's frame in
 
 (defn g-svu-open [] : I32 700)     ; 1 = the menu is up
-(defn g-svu-screen [] : I32 701)   ; 0 main  1 status  2 magic  3 abilities  4 items  5 macros
+(defn g-svu-screen [] : I32 701)   ; 0 main  1 status  2 magic  3 abilities  4 items  5 macros  6 gear
 (defn g-svu-sel [] : I32 702)
 (defn g-svu-top [] : I32 703)      ; the first row shown (scrolling)
 (defn g-svu-bind [] : I32 704)     ; 1 = waiting for a bar key to bind
@@ -157,18 +162,23 @@
   (ab-bank-for-mods (b2i (key-down? (kc-shift))) (b2i (key-down? (kc-ctrl))) (b2i (key-down? 18))))
 
 ;; ---- the menu ---------------------------------------------------------------------------------------------------------------------------
-(defn svu-main-label [(i : I32)] : String (case i 0 "Status" 1 "Magic" 2 "Abilities" 3 "Items" 4 "Macros" ""))
-(defn svu-title [(s : I32)] : String (case s 1 "STATUS" 2 "MAGIC" 3 "ABILITIES" 4 "ITEMS" 5 "MACROS" "MENU"))
+(defn svu-main-label [(i : I32)] : String (case i 0 "Status" 1 "Magic" 2 "Abilities" 3 "Items" 4 "Macros" 5 "Gear" ""))
+(defn svu-title [(s : I32)] : String (case s 1 "STATUS" 2 "MAGIC" 3 "ABILITIES" 4 "ITEMS" 5 "MACROS" 6 "GEAR" "MENU"))
+;; a gear row does something: a worn item (take it off) or a bag item this job and level can wear
+(defn svu-gear-act? [(r : I32)] : Bool
+  (and (< r (svu-gear-n))
+       (if (= (load32 (svu-gear r)) 0) (= (load32 (+ (svu-gear r) 12)) 0) (!= (load32 (+ (svu-gear r) 8)) 0))))
 
 ;; the screen's rows: main 5; status the sheet; magic / abilities the kit entries of that kind; items the bag; macros the macros
 (defn svu-row-n [] : I32
   (case (gi (g-svu-screen))
-    0 5
+    0 6
     1 (svu-sheet-n)
     2 (let [n 0] (dotimes [i (svu-kit-n)] (when (not (svu-kit-ability? i)) (set! n (+ n 1)))) n)
     3 (let [n 0] (dotimes [i (svu-kit-n)] (when (svu-kit-ability? i) (set! n (+ n 1)))) n)
     4 (svu-bag-n)
     5 (svu-macro-n)
+    6 (svu-gear-n)
     0))
 
 ;; row r of a kit screen -> kit index
@@ -207,8 +217,10 @@
   (if (= (gi (g-svu-screen)) 0)
       (do (gi! (g-svu-msel) (gi (g-svu-sel))) (gi! (g-svu-screen) (+ (gi (g-svu-sel)) 1)) (gi! (g-svu-sel) 0) (gi! (g-svu-top) 0)
           (snd-ui! 15))
-      (let [a (svu-row-action (gi (g-svu-sel)))]
-        (when (!= a 0) (svu-run! a) (snd-ui! 15)))))
+      (if (= (gi (g-svu-screen)) 6)
+          (when (svu-gear-act? (gi (g-svu-sel))) (svu-req! 9 (gi (g-svu-sel)) 0) (snd-ui! 15))
+          (let [a (svu-row-action (gi (g-svu-sel)))]
+            (when (!= a 0) (svu-run! a) (snd-ui! 15))))))
 
 (defn svu-back! [] : Unit
   (if (= (gi (g-svu-bind)) 1)
@@ -283,6 +295,9 @@
 (defn svu-btn-x [] : I32 166)
 (defn svu-bar-y [(row : I32)] : I32 (if (= row 0) 336 312))        ; row 0 = bar 1 (bottom), row 1 = the bar of the held modifier
 (defn svu-upper-bank [] : I32 (let [b (svu-bank)] (if (= b 1) 2 b)))
+;; the menu window's height as drawn (svu-menu!): a title, the rows shown, the hint line
+(defn svu-menu-h [] : I32
+  (+ 34 (* (max-i 1 (min-i (svu-rows) (- (svu-row-n) (gi (g-svu-top))))) 13)))
 
 ;; a click (third person, or a tap): a bar slot or a menu row? true = it was the UI's
 (defn svu-click! [(px : I32) (py : I32)] : Bool
@@ -304,7 +319,8 @@
           (sp-menu-toggle))
         ;; the menu
         (when (and (not hit) (= (gi (g-svu-open)) 1))
-          (when (and (>= px (svu-mx)) (< px (+ (svu-mx) (svu-mw))))
+          ;; only the window itself: a tap beside or below it is the world's (click to move works with the menu up)
+          (when (and (and (>= px (svu-mx)) (< px (+ (svu-mx) (svu-mw)))) (and (>= py (svu-my)) (< py (+ (svu-my) (svu-menu-h)))))
             (set! hit true)
             (let [r (/ (- py (+ (svu-my) 20)) 13)]
               (when (and (>= py (+ (svu-my) 20)) (and (< r (svu-rows)) (< (+ r (gi (g-svu-top))) (svu-row-n))))
@@ -413,6 +429,18 @@
       4 (do (draw-text-at (svu-abbr (+ (svu-bag r) 8) 18) (+ x 6) y 1 (if (!= (load32 (+ (svu-bag r) 4)) 0) c (ink-faint)))
             (draw-int-r (load32 (svu-bag r)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (ink-faint)))
       5 (do (draw-int (+ r 1) x y 1 (ink-faint)) (draw-text-at (svu-macro r) (+ x 16) y 1 c))
+      ;; gear: worn rows "slot  item" (IL on the right), then the bag's wearables "+ item" with the slot they would go in
+      6 (let [g (svu-gear r)
+              bag (!= (load32 g) 0)]
+          (do (draw-text-at (+ g 16) x y 1 (if bag (ink-faint) (sky-blue)))
+              (if bag
+                  (draw-text-at (svu-abbr (+ g 24) 14) (+ x 48) y 1 (if (svu-gear-act? r) c (ink-faint)))
+                  (if (!= (load32 (+ g 12)) 0)
+                      (draw-text "-" (+ x 40) y 1 (ink-faint))
+                      (draw-text-at (svu-abbr (+ g 24) 15) (+ x 40) y 1 c)))
+              (when bag (draw-text "+" (+ x 41) y 1 (amber)))
+              (when (> (load32 (+ g 4)) 0)
+                (draw-int-r (load32 (+ g 4)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (ink-faint)))))
       (let [i (svu-kit-row r (= (gi (g-svu-screen)) 3))]
         (when (>= i 0)
           (let [e (svu-kit i)
@@ -431,7 +459,7 @@
         n (svu-row-n)
         top (gi (g-svu-top))
         shown (min-i (svu-rows) (- n top))
-        h (+ 34 (* (max-i 1 shown) 13))]
+        h (svu-menu-h)]
     (do
       ;; the FFXI window: deep blue, a light rim
       (fill-rect-a x y w h (rgb 22 32 70) 215)
@@ -452,6 +480,7 @@
                        (= (gi (g-svu-screen)) 0) "Enter choose  M close"
                        (= (gi (g-svu-screen)) 1) "Backspace back"
                        (= (gi (g-svu-screen)) 5) "B bind  /macro in chat"
+                       (= (gi (g-svu-screen)) 6) "Enter wear / take off"
                        :else "Enter use  B bind")
                  (+ x 8) (+ y (- h 12)) 1 (if (= (gi (g-svu-bind)) 1) (amber) (ink-faint))))))
 

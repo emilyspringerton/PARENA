@@ -69,7 +69,7 @@ ok(r.length === 1 && r[0][0] === 5, `opening it asks for svkit (${JSON.stringify
 const hx = pf(0, 'x'), hz = pf(0, 'z');
 x.sp_key(87, 1); frame(30); x.sp_key(87, 0); frame(2);
 ok(Math.hypot(pf(0, 'x') - hx, pf(0, 'z') - hz) < 0.5, 'W with the menu up moves the cursor, not the hero');
-ok(G(702) === 4, `and the cursor wrapped up to Macros (row ${G(702)})`);
+ok(G(702) === 5, `and the cursor wrapped up to Gear, the last row (row ${G(702)})`);
 tap(40); tap(40); ok(G(702) === 1, 'Down twice: Magic');
 tap(13); ok(G(701) === 2, 'Enter: the MAGIC list');
 tap(40); ok(G(702) === 1, 'Down: Sleep');
@@ -134,5 +134,34 @@ ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 1, `clicking bar 2 slot 1 = Pr
 x.sp_click(180, 340); frame(2);
 ok(x.sp_menu_open() === 1, 'the in-game MENU button opens the menu');
 
+
+// ---- the GEAR page (founder 2026-11-30: "add gear to the GFD gui survival menu") and click to move with the menu up ------------------
+{
+  const gear = [[0, 'main', 'Bronze Sword', 5, 1, 0], [0, 'head', '', 0, 1, 1], [1, 'ring-r', 'Copper Ring', 3, 1, 0], [1, 'main', 'Oak Staff', 9, 0, 0]];
+  gear.forEach(([k, slot, name, n, okk, empty], i) => {
+    const e = U + 20480 + i * 64; [k, n, okk, empty].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); cstr(e + 16, slot, 8); cstr(e + 24, name, 40);
+  });
+  ui(120, gear.length); bump(116);
+  if (x.sp_menu_open() === 0) tap(77);
+  while (G(701) !== 0) { tap(8); if (x.sp_menu_open() === 0) tap(77); }
+  while (G(702) !== 5) tap(40);
+  tap(13);
+  ok(G(701) === 6 && x.svu_row_n() === 4, `Gear opens the GEAR page: ${x.svu_row_n()} rows`);
+  reqs(); tap(13); let q = reqs();
+  ok(q.length === 1 && q[0][0] === 9 && q[0][1] === 0, `Enter on the worn sword asks the host to take it off (${JSON.stringify(q)})`);
+  tap(40); reqs(); tap(13);
+  ok(reqs().length === 0, 'an empty slot does nothing');
+  tap(40); reqs(); tap(13); q = reqs();
+  ok(q.length === 1 && q[0][0] === 9 && q[0][1] === 2, `the ring in the bag: wear it (${JSON.stringify(q)})`);
+  tap(40); reqs(); tap(13);
+  ok(reqs().length === 0, 'a staff this job cannot wear: nothing sent');
+  // click to move with the menu open: a tap below the menu, in its column, walks the hero
+  for (let i = 0; i < 12; i++) { x.sp_zoom(-1); frame(2); }
+  ok(x.sp_menu_open() === 1, 'the menu is still up');
+  const mx0 = pf(0, 'x'), mz0 = pf(0, 'z');
+  x.sp_click(560, 300); frame(60);
+  ok(Math.hypot(pf(0, 'x') - mx0, pf(0, 'z') - mz0) > 3, `a tap beside the menu walks the hero with the menu open (${Math.hypot(pf(0, 'x') - mx0, pf(0, 'z') - mz0).toFixed(1)} units)`);
+  ok(x.sp_menu_open() === 1, 'and the menu stays open');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
