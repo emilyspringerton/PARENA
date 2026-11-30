@@ -7,7 +7,8 @@
 ;;   waves      wave n wants sv-quota(n) zombies, at most sv-max-alive(n) on the street, one every sv-spawn-gap-ms, on a
 ;;              hidden ring around the hero; a cleared wave rests sv-intermission-ms     (witness_ai_survival_tick)
 ;;   zombies    walk at the hero around buildings (the bots' own steering), claw inside 3 units once per 1.1 s
-;;   arsenal    the hero starts with the knife only; guns lie on the roads and drop from 35% of kills; walking over
+;;   arsenal    the hero starts with the knife only; guns lie on the roads and drop from 35% of kills (offline; in a live GFD zone
+;;              the server's ground drops, sv_drops.prn, where only NMs drop guns); walking over
 ;;              one takes it, refills it and equips it; unowned slots refuse                (lobby_survival_guns_tick)
 ;;   chests     destructible loot chests on the road ring; tiers, toughness and loot from chest_rules.prn  (card #528)
 ;;   game over  the hero does not respawn: death ends the run on a wave / kills / time screen
@@ -247,7 +248,8 @@
     (when (<= p (sv-pool))
       (when (and (!= (p-active p) 0) (= (p-state p) (state-dead)))
         (sv-corpse! p (+ (sv-corpse p) 1))
-        (when (= (sv-corpse p) 1)
+        ;; offline only: in a live GFD zone the server decides what a dead mob leaves (sv_drops.prn; guns only from NMs)
+        (when (and (= (sv-corpse p) 1) (not (svm-on?)))
           (when (< (rnd 100) (sv-gun-drop-percent))
             (sv-gun-drop! (sv-gun-loot-pick (rnd 100)) (p-x p) (p-z p))))
         (when (> (sv-corpse p) 180) (set-p-active! p 0)))
@@ -364,6 +366,7 @@
     (when (> (gi (g-sv-wave-t)) 0) (gi! (g-sv-wave-t) (- (gi (g-sv-wave-t)) 1)))
     (sv-corpses!)
     (sv-pickups!)
+    (svd-tick!)                                                   ; the server's ground drops (sv_drops.prn)
     (sv-trees-tick!)
     (svt-tick!)                                                   ; the pond: stay dry, fish (sv_terrain.prn)
     (when (not (sv-meadow?)) (svx-tick!))
@@ -398,6 +401,7 @@
     (when (not (sv-meadow?)) (svx-draw!))
     (svc-draw!)
     (svm-draw!)
+    (svd-draw!)
     (svu-arc!)
     (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))]
       (dotimes [i (sv-max-guns)]

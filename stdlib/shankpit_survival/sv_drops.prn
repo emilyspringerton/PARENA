@@ -1,0 +1,61 @@
+;; stdlib/shankpit_survival/sv_drops.prn -- what a dead GFD mob left on the ground, in a live GFD zone (Hamr World).
+;;
+;; Founder 2026-11-30: "Killing a mob still gives the killer a crystal. Regular mobs drop either an extra crystal into the world or nothing
+;; ... Anyone can pick up a dropped crystal by running over it, and it goes into their GFD account. Each crystal carries provenance so it
+;; can't be claimed twice by accident. Guns become rare drops. Only notorious monsters (NMs) keep the old gun-drop behavior."
+;;
+;; The server decides and owns every drop (GoblinFoxDragon apps2/mud/grounddrops.go): SVDROPS lists the zone's drops, the page host writes
+;; them into the table below; this file draws them and, when the hero runs over one, asks the host to claim it (request kind 11 -> the
+;; host sends `svpickup <id>`). The server answers SVPICKED to the one who got it: a gun is equipped (sp-take-gun, the loot roll through
+;; the same gun table the street uses), a crystal goes into the GFD inventory. Offline (no GFD zone) nothing here runs: the street's
+;; guns and the corpses' own gun roll are sv_mod.prn's, as before.
+;;
+;; The table (sv-base + 28672), host-written unless marked:
+;;   +0 seq  +4 n
+;;   +64 + 32 i (i < 48): 0 kind (1 crystal, 2 gun)  4 arg (a gun's loot roll 0..99)  8 x (f32)  12 z (f32)  16 asked at (HERE, g-tick)
+
+(defn svd-tab [] : I32 (+ (sv-base) 28672))
+(defn sp-svd-tab [] : I32 (svd-tab))   ; for the page host
+(defn svd-max [] : I32 48)
+(defn svd-n [] : I32 (clamp-i (load32 (+ (svd-tab) 4)) 0 (svd-max)))
+(defn svd-e [(i : I32)] : I32 (+ (svd-tab) (+ 64 (* i 32))))
+(defn svd-gun-w [(roll : I32)] : I32 (sv-weapon (sv-gun-loot-pick roll)))
+
+;; the server says this hero got a gun: equip it, as walking over a street gun does
+(defn sp-take-gun [(roll : I32)] : Unit (sv-take! (svd-gun-w roll)))
+
+;; every tick: a drop under the hero is asked for (again a second later if it is still there: the server checks the reported position,
+;; which runs a little behind)
+(defn svd-tick! [] : Unit
+  (when (and (svm-on?) (alive? 0))
+    (let [(r : F32) (+ (milli (sv-pickup-radius-milli)) 0.4)
+          now (gi (g-tick))]
+      (dotimes [i (svd-n)]
+        (let [e (svd-e i)]
+          (when (!= (load32 e) 0)
+            (let [(dx : F32) (- (loadf32 (+ e 8)) (p-x 0))
+                  (dz : F32) (- (loadf32 (+ e 12)) (p-z 0))
+                  asked (load32 (+ e 16))]
+              (when (and (<= (+ (* dx dx) (* dz dz)) (* r r))
+                         (or (= asked 0) (> (- now asked) 60)))
+                (store32! (+ e 16) (max-i 1 now))
+                (svu-req! 11 i 0)))))))))
+
+(defn svd-crystal-color [] : I32 (rgb 150 225 255))
+
+(defn svd-draw! [] : Unit
+  (when (svm-on?)
+    (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))
+          (spin : F32) (* 0.15 (sinf (* (f32 (gi (g-ticker))) 0.009)))]
+      (dotimes [i (svd-n)]
+        (let [e (svd-e i)
+              (x : F32) (loadf32 (+ e 8))
+              (z : F32) (loadf32 (+ e 12))]
+          (when (sv-near? x z)
+            (case (load32 e)
+              1 (do (draw-aabb! x (+ 1.0 bob) z (+ 0.6 spin) 1.1 (- 0.6 spin) (svd-crystal-color) 2)
+                    (draw-aabb! x (+ 1.0 bob) z 0.9 0.35 0.9 (shade (svd-crystal-color) 180) 2)
+                    (draw-aabb! x 0.04 z 1.4 0.08 1.4 (shade (svd-crystal-color) 120) 1))
+              2 (do (draw-aabb! x (+ 0.9 bob) z 1.6 0.45 0.45 (weapon-color (svd-gun-w (load32 (+ e 4)))) 1)
+                    (draw-aabb! x 3.5 z 0.18 7.0 0.18 (rgb 246 214 140) 2))
+              unit)))))))

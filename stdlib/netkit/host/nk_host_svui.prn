@@ -273,16 +273,46 @@
                               (= tag "SVGEAR") (svu-apply-gear! whole)
                               :else (svu-apply-sheet! whole)))))))))))
 
+;; ---- ground drops (stdlib/shankpit_survival/sv_drops.prn; GoblinFoxDragon apps2/mud/grounddrops.go) -------------------------------------
+;; SVDROPS <zone> id,kind,x,z,arg;... -> the table at sp-svd-tab (n at +4, entries of 32 B at +64), the ids kept here for svpickup
+(def svd-ids (js/array))
+(defn svd-apply! [(text : String)] : Unit
+  (let [t (js/call surv-x "sp_svd_tab")
+        dv (surv-view)
+        sp (js/call text "indexOf" " " 8)
+        body (if (< sp 0) "" (js/call text "slice" (+ sp 1)))
+        es (if (= body "") (js/array) (js/call body "split" ";"))
+        n (math/min 48 (js/get es "length"))]
+    (do (set! svd-ids (js/array))
+        (dotimes [i n]
+          (let [f (js/call (js/aget es i) "split" ",")
+                e (+ t (+ 64 (* i 32)))]
+            (do (js/call svd-ids "push" (str (js/aget f 0)))
+                (js/call dv "setInt32" e (svu-int (js/aget f 1)) true)
+                (js/call dv "setInt32" (+ e 4) (svu-int (js/aget f 4)) true)
+                (js/call dv "setFloat32" (+ e 8) (js/call-fn (js/global "parseFloat") (js/aget f 2)) true)
+                (js/call dv "setFloat32" (+ e 12) (js/call-fn (js/global "parseFloat") (js/aget f 3)) true)
+                (js/call dv "setInt32" (+ e 16) 0 true))))
+        (js/call dv "setInt32" (+ t 4) n true)
+        (js/call dv "setInt32" t (+ (js/call dv "getInt32" t true) 1) true))))
+;; SVPICKED <id> <kind> <arg>: this hero got it; a gun is equipped (a crystal's words come from the server as an ordinary line)
+(defn svd-picked! [(text : String)] : Unit
+  (let [f (js/call text "split" " ")]
+    (when (= (svu-int (js/aget f 2)) 2) (js/call surv-x "sp_take_gun" (svu-int (js/aget f 3))))))
+
 ;; true = this line was the interface's
 (defn svu-on-wire! [(text : String)] : Bool
   (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
+        (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
+        (= (js/call text "startsWith" "SVPICKED ") true) (do (svd-picked! text) true)
         (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
         (or (or (= (js/call text "startsWith" "SVKIT ") true) (= (js/call text "startsWith" "SVGEAR ") true))
             (or (= (js/call text "startsWith" "SVBAG ") true) (= (js/call text "startsWith" "SVSHEET ") true))) (do (svu-on-chunk! text) true)
         :else false))
 
 (defn svu-wire? [(body : String)] : Bool
-  (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
+  (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVNEAR ") true))
+          (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true)))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
@@ -338,6 +368,8 @@
                     (= kind 7) (svu-bind! arg extra)
                     (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 2500.0)))   ; the pond (sv_terrain.prn): the server's fishing, the catch in the chat log
                     (= kind 10) (when (= arg 0) (gfd-debug-set! (not gfd-debug)))                          ; SYSTEM: debug logging
+                    (= kind 11) (let [id (js/aget svd-ids arg)]                                             ; run over a ground drop
+                                  (when (= (js/typeof id) "string") (gfd-send-text! (str "svpickup " id))))
                     (= kind 9) (let [c (js/aget svu-gear-cmds arg)]                                    ; the GEAR page: wear / take off, then a fresh page
                                  (when (and (= (js/typeof c) "string") (> (js/get c "length") 0))
                                    (do (gfd-command! c) (set! svu-refresh-at (+ svu-now 600.0)))))

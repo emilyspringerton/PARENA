@@ -35,6 +35,7 @@
 ;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
 ;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot  8 fish (sv_terrain.prn)
 ;;        9 gear row arg (wear it / take it off)  10 a SYSTEM row arg (0: toggle debug logging)
+;;        11 claim ground drop arg (sv_drops.prn)
 ;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
 ;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
 ;;   +8192 + 48 i (i < 96): bag: 0 qty  4 usable  8 name (40)
