@@ -38,6 +38,22 @@ static const char *build_llvm(Arena *arena, const char *src, const char **out_er
     return emit_llvm(arena, program, out_error);
 }
 
+/* the same, through emit_llvm_native (`-o x.native.ll`) */
+static const char *build_llvm_native(Arena *arena, const char *src, const char **out_error) {
+    const char *parse_err = NULL;
+    Node *program = parse_program(arena, src, strlen(src), &parse_err);
+    if (!program) {
+        *out_error = parse_err;
+        return NULL;
+    }
+    const char *region_err = region_analyze(arena, program);
+    if (region_err) {
+        *out_error = region_err;
+        return NULL;
+    }
+    return emit_llvm_native(arena, program, out_error);
+}
+
 int main(void) {
     /* --- real, zero-arg I32 constant --- */
     {
@@ -766,6 +782,31 @@ int main(void) {
         CHECK(ir != NULL, "a let initializer that is an if/cond over number literals takes its type from the literals");
         if (ir) CHECK(strstr(ir, "select i1") != NULL && strstr(ir, "i32 1, i32 -1") != NULL, "an I32 literal if as a let binding lowers to a select");
         else printf("  error: %s\n", err);
+        arena_free_all(&arena);
+    }
+
+    /* native mode (Hamr World in the SHANKPIT OG C app): linear memory is @parena_mem, not address 0 */
+    {
+        Arena arena;
+        arena_init(&arena);
+        const char *src =
+            "(defn put [(p : I32) (v : I32)] : Unit (store32! (+ p 524288) v))"
+            "(defn get [(p : I32)] : I32 (load32 (+ p 524288)))"
+            "(defn nm [] : String \"Whisker Charm\")"
+            "(defn at [(i : I32)] : I32 (load8 (+ (str-addr (nm)) i)))";
+        const char *err = NULL;
+        const char *ir = build_llvm_native(&arena, src, &err);
+        CHECK(ir != NULL, "native: memory ops and str-addr emit successfully");
+        if (ir) {
+            CHECK(strstr(ir, "@parena_mem = global [8388608 x i8] zeroinitializer") != NULL, "native: the module defines its 8 MB @parena_mem");
+            CHECK(strstr(ir, "getelementptr i8, ptr @parena_mem, i32") != NULL, "native: an address is an offset into @parena_mem");
+            CHECK(strstr(ir, "inttoptr") == NULL, "native: no inttoptr (there is no memory at address 0)");
+            CHECK(strstr(ir, "sub i64") != NULL && strstr(ir, "ptrtoint (ptr @parena_mem to i64)") != NULL,
+                  "native: str-addr is the String's offset from @parena_mem");
+        } else printf("  error: %s\n", err);
+        const char *wasm = build_llvm(&arena, src, &err);
+        CHECK(wasm != NULL && strstr(wasm, "@parena_mem") == NULL && strstr(wasm, "inttoptr i32") != NULL,
+              "the wasm module is unchanged: no @parena_mem, addresses still inttoptr");
         arena_free_all(&arena);
     }
 

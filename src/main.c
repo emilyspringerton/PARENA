@@ -328,6 +328,8 @@ static int cmd_build(const char **paths, size_t path_count, const char *out_path
     int is_ts_target = out_path_len >= 3 && strcmp(out_path + out_path_len - 3, ".ts") == 0;
     int is_java_target = out_path_len >= 5 && strcmp(out_path + out_path_len - 5, ".java") == 0;
     int is_llvm_target = out_path_len >= 3 && strcmp(out_path + out_path_len - 3, ".ll") == 0;
+    /* `-o output.native.ll`: the LLVM module for a native target (emit_llvm.h emit_llvm_native: linear memory is @parena_mem) */
+    int is_llvm_native = is_llvm_target && out_path_len >= 10 && strcmp(out_path + out_path_len - 10, ".native.ll") == 0;
     int is_lua_target = out_path_len >= 4 && strcmp(out_path + out_path_len - 4, ".lua") == 0;
     /* `-o output.js`: the TypeScript emitter with the annotations left out (emit_ts.h), so a browser page needs
        no TypeScript toolchain (no Node) between PARENA and the browser. */
@@ -343,6 +345,8 @@ static int cmd_build(const char **paths, size_t path_count, const char *out_path
         const char *class_name = java_class_name_from_path(&arena, out_path);
         const char *package_name = java_package_name_from_path(&arena, out_path);
         emitted_source = emit_java(&arena, program, class_name, package_name, &emit_err);
+    } else if (is_llvm_native) {
+        emitted_source = emit_llvm_native(&arena, program, &emit_err);
     } else if (is_llvm_target) {
         emitted_source = emit_llvm(&arena, program, &emit_err);
     } else if (is_lua_target) {

@@ -72,4 +72,11 @@
  * emitter in this repo already establishes. */
 const char *emit_llvm(Arena *arena, Node *program, const char **out_error);
 
+/* emit_llvm_native: the same module for a native target (`-o x.native.ll`; llc for x86-64 / aarch64, then linked into a C
+ * program). A 64-bit process has no linear memory at address 0, so the module defines `@parena_mem`, PARENA_NATIVE_MEM
+ * zeroed bytes (the wasm modules' fixed 8 MB), and every load/store address is an offset into it; str-addr gives a
+ * String's offset from it. The host reaches the same bytes through the `parena_mem` symbol. */
+#define PARENA_NATIVE_MEM 8388608
+const char *emit_llvm_native(Arena *arena, Node *program, const char **out_error);
+
 #endif /* PARENA_EMIT_LLVM_H */

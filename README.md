@@ -502,6 +502,27 @@ live at WOTAN `/bedrockracers/` since 2026-10-21; only two humans have been test
 car classes are not started, and the CHAMPION bot level has no league yet. Frame time in Node on a shared vCPU: median ~8.4 ms,
 p99 ~10 ms. Details: `stdlib/bedrockracers/README.md`, `HANDOFF.md`.
 
+## Hamr World as native code — the same game in a C program (2026-11-30)
+
+Hamr World (the SHANKPHONE SURVIVAL pane's game: the shankpit-460 engine plus `stdlib/shankpit_survival/`) also builds to
+**one native object** that a C program links and calls, for the SHANKPIT OG app (Android NDK / desktop). The LLVM emitter
+has a native mode: `parena build x.prn -o x.native.ll`. A 64-bit process has no linear memory at address 0, so the module
+defines its own 8 MB `parena_mem` and every load/store address is an offset into it. `str-addr` gives a String's offset
+from that block, and the wasm output is unchanged.
+
+```bash
+scripts/build_hamr_world_native.sh hw.o                            # host (x86-64)
+scripts/build_hamr_world_native.sh hw.o aarch64-linux-android26    # Android arm64 (armv7a-linux-androideabi26 too)
+tests/hamr_world_native_test.sh                                     # native vs wasm, bit for bit
+```
+
+The exports are the wasm module's, as C functions (`sp_init`, `sp_frame`, `sp_key`, `sp_pointer`, `sp_zone`, …). The host
+reads the 640×360 framebuffer at `parena_mem + sp_fb_addr()`. Every other symbol is made local, and the object needs only
+`floor`/`floorf` and `memset` from libc. **Status:** the test drives the wasm and native builds with the same input (title,
+arena, a walk, New Handington, the Meadow) and the framebuffer hashes match at every checkpoint. The arm64 and armv7
+objects build. The C emitter (`-o x.c`) cannot compile this game yet: it lacks typed `let` bindings and the memory
+built-ins.
+
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 
 Headless binary analysis: `Lifter.open(path)` (ELF64 / PE32+ / raw x86-64) indexes functions and gives each

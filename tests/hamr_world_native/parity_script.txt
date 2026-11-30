@@ -1,0 +1,25 @@
+init
+frame 3
+hash title
+ptr 320 204
+btn 0 1
+btn 0 0
+lock 1
+frame 140
+hash arena-start
+key 87 1
+mouse 40 0
+frame 90
+key 87 0
+hash walked
+zone 4 0 11
+frame 30
+hash town
+mouse -120 10
+key 65 1
+frame 60
+key 65 0
+hash town-strafe
+zone 111 0 1
+frame 200
+hash meadow
