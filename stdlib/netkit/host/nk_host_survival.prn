@@ -54,6 +54,17 @@
 (def surv-dir 0)             ; the way the hero last went (1 N, 2 S, 3 E, 4 W): where the next zone's arrival side comes from
 (def surv-dir-at 0.0)
 (def surv-exit-at -1.0)      ; when an edge exit's move command went out (-1 none)
+;; SVZONE <epoch> <zone> <x> <z> (GoblinFoxDragon svmobs.go): the server moved the hero (a zone change, a respawn, a teleport) and says
+;; where. The epoch rides on every svpos after it, so the server can drop reports from before the move (they would drag the hero back).
+(def surv-sv-epoch 0)
+(def surv-srv-zone -1)       ; the zone the last SVZONE was for
+(def surv-arr-pending false) ; an SVZONE for a new zone, waiting for this host to build that zone (surv-zone-sync!)
+(def surv-arr-x 0.0)
+(def surv-arr-z 0.0)
+(def surv-arr-at 0.0)
+(def surv-zone-fresh false)  ; a zone was built (in the last 3 s) that no SVZONE has placed the hero in yet
+(def surv-zone-built-at 0.0)
+(def surv-runs-seen -1)      ; SURVIVAL's run counter: a new run after the server KO'd the hero = release (`home`)
 (def surv-mouse-seen false)  ; a real mouse has touched the picture: FPS-style look (the app captures the pointer) is worth doing
 (def surv-cap false)         ; the app currently holds the pointer captured (relative mouse: NetkitNative.mouseCapture)
 (def surv-cap-off false)     ; Esc let go of it; the next mouse press on the picture takes it back
@@ -305,12 +316,17 @@
               (do (set! surv-room key)
                   (set! surv-dir 0)
                   (js/call surv-x "sp_zone" (surv-hash key) side (surv-biome-of key))
+                  (if surv-arr-pending                   ; the server already said where the hero lands in this zone
+                      (do (js/call surv-x "sp_zone_pos" surv-arr-x surv-arr-z) (set! surv-arr-pending false))
+                      (do (set! surv-zone-fresh true) (set! surv-zone-built-at t)))
                   (surv-near-from-exits!)                ; walls where the room has no exit, until SVNEAR names the rooms behind the rest
                   (gfd-send-text! "svnear")
                   (surv-mobs-reset!)                     ; the table holds the old zone's mobs until this zone's SVMOBS lands
                   (set! surv-exit-at -1.0)
                   (surv-chat-add! "s5" (str "Zone: " (gfd-word0 "nk_gfd_room_addr")))
                   (js/set! (el "sv-room") "title" key))))))
+      (when (and surv-arr-pending (> (- t surv-arr-at) 2500.0))   ; no new room came (the same room again): place the hero anyway
+        (do (js/call surv-x "sp_zone_pos" surv-arr-x surv-arr-z) (set! surv-arr-pending false)))
       (let [d (js/call surv-x "sp_zone_exit")]
         (if (= d 0)
             (set! surv-exit-at -1.0)
@@ -597,11 +613,13 @@
   (let [rest (js/call text "slice" 7)
         sp (js/call rest "indexOf" " ")
         body (if (< sp 0) "" (js/call rest "slice" (+ sp 1)))
+        mz (js/call-fn (js/global "parseInt") (if (< sp 0) rest (js/call rest "slice" 0 sp)) 10)
         ents (if (= body "") (js/array) (js/call body "split" ";"))
         dv (surv-view)
         t (surv-tab)
         n (js/call (js/global "Math") "min" (js/get ents "length") 9)]
-    (do (set! surv-mob-ids (js/obj))
+    (do (when (not (js/call-fn (js/global "isNaN") mz)) (set! surv-srv-zone mz))   ; the zone the server has the hero in (SVZONE compares)
+        (set! surv-mob-ids (js/obj))
         (dotimes [i n]
           (let [f (js/call (js/aget ents i) "split" ",")
                 e (+ t (+ 64 (* i 96)))
@@ -652,13 +670,30 @@
         (js/call dv "setInt32" (+ t 988) (js/call-fn (js/global "parseInt") (js/aget p 3) 10) true)
         (js/call dv "setInt32" (+ t 976) (+ (js/call dv "getInt32" (+ t 976) true) 1) true))))
 
+(defn surv-on-svzone! [(text : String)] : Unit
+  (let [p (js/call text "split" " ")
+        zone (js/call-fn (js/global "parseInt") (js/aget p 2) 10)
+        x (js/call-fn (js/global "parseFloat") (js/aget p 3))
+        z (js/call-fn (js/global "parseFloat") (js/aget p 4))]
+    (do (set! surv-sv-epoch (js/call-fn (js/global "parseInt") (js/aget p 1) 10))
+        (set! surv-exit-at -1.0)
+        (if (or (= zone surv-srv-zone)
+                (and surv-zone-fresh (< (- (js/call (js/global "performance") "now") surv-zone-built-at) 3000.0)))
+            (do (js/call surv-x "sp_zone_pos" x z)           ; this zone (a respawn here), or the zone is already built: put the hero there
+                (set! surv-zone-fresh false)
+                (set! surv-arr-pending false))
+            (do (set! surv-arr-x x) (set! surv-arr-z z) (set! surv-arr-pending true)       ; the room text follows: surv-zone-sync! lands it
+                (set! surv-arr-at (js/call (js/global "performance") "now"))))
+        (set! surv-srv-zone zone))))
+
 (defn surv-on-wire! [(text : String)] : Unit
   (when (and (and (not (js/null? surv-mem)) (= surv-state 2)) (not (svu-on-wire! text)))   ; the menu / bars / frames' lines first
+    (if (= (js/call text "startsWith" "SVZONE ") true) (surv-on-svzone! text)
     (if (= (js/call text "startsWith" "SVMOBS ") true)
         (surv-on-svmobs! text)
         (if (= (js/call text "startsWith" "SVTGT ") true)
             (surv-on-svtgt! text)
-            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text))))))
+            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text)))))))
 
 (defn surv-mobs-relay! [(t : F64)] : Unit
   (when (surv-gfd-live?)
@@ -672,7 +707,14 @@
           (when (and (> (- t surv-pos-at) 250.0) (= (js/call surv-x "sv_meadow_p") 1))
             (do (set! surv-pos-at t)
                 (gfd-send-text! (str "svpos " (js/call (js/call surv-x "sp_hero_x") "toFixed" 1) " "
-                                     (js/call (js/call surv-x "sp_hero_z") "toFixed" 1)))))
+                                     (js/call (js/call surv-x "sp_hero_z") "toFixed" 1) " " surv-sv-epoch))))
+          ;; game over after the server KO'd the hero, then a new run: that is the release, so the server brings the hero back
+          ;; (`home`: the Home Point, or the Meadow) and its SVZONE puts the new run there. Without it the server stays KO'd and
+          ;; refuses every move, and the zone edges stop working.
+          (let [runs (js/call dv "getInt32" (+ 135168 (* 614 4)) true)]
+            (do (when (and (>= surv-runs-seen 0) (and (!= runs surv-runs-seen) (<= (js/call gx "nk_gfd_vital" 1) 0)))
+                  (gfd-command! "home"))
+                (set! surv-runs-seen runs)))
           ;; the menu, the bars and the macros (nk_host_svui.prn)
           (svu-relay! t)
           ;; a puppet was hit or clicked: the MUD fights that mob

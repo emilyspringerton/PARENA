@@ -27,8 +27,18 @@
       (gi! (g-sv-zin) side)
       (gi! (g-sv-biome) (if (= biome 255) (sv-biome-pick seed) biome))
       (gi! (g-sv-zexit) 0)
+      (gi! (g-sv-zpos) 0)
       (dotimes [k 4] (store32! (svn-hdr (+ k 1) 0) 0) (store32! (svn-hdr (+ k 1) 3) 0))   ; the old zone's neighbours are not this one's
       (gi! (g-sv-zpend) 1)))
+;; SVZONE (GoblinFoxDragon svmobs.go): the server's word on where the hero stands after a zone change or a respawn. With a
+;; zone change pending (sp_zone first) it is the arrival point; otherwise (a respawn in this zone, or the zone already
+;; built) the hero is put there now.
+(defn sp-zone-pos [(x : F32) (z : F32)] : Unit
+  (if (!= (gi (g-sv-zpend)) 0)
+      (do (gf! (g-sv-zpx) x) (gf! (g-sv-zpz) z) (gi! (g-sv-zpos) 1))
+      (do (set-p-x! 0 x) (set-p-z! 0 z) (set-p-vx! 0 0.0) (set-p-vz! 0 0.0)
+          (gi! (g-sv-zexit) 0)
+          (gi! (g-sv-zcool) 120))))
 (defn sp-zone-exit [] : I32 (gi (g-sv-zexit)))
 (defn sp-zone-ack [] : Unit
   (let [d (gi (g-sv-zexit))
@@ -42,6 +52,9 @@
         (gi! (g-sv-zcool) 120))))
 
 ;; the hero's arrival point: the edge opposite the way they were going, 40 units in; across the edge they keep their other coordinate
+;; (WoW-style, founder 2026-11-30: "a natural zone transfer ... not teleport to the center"): walking in, the hero also keeps
+;; their speed, facing and height, so the run carries on into the next zone. The server's point (sp_zone_pos) wins when it
+;; named one: the same rule (PARENA stdlib/worldmap/wm_mobsync.prn ms-arrive-x/z) worked out where the server has the hero.
 (defn sv-zone-apply! [] : Unit
   (let [(e : F32) (- (sv-city-edge) 40.0)
         side (gi (g-sv-zin))
@@ -59,13 +72,16 @@
         (gi! (g-sv-next-ms) (+ (sv-now) (sv-first-spawn-ms)))
         (gi! (g-sv-wave-t) 150)
         (cond
+          (!= (gi (g-sv-zpos)) 0) (do (set! x (gf (g-sv-zpx))) (set! z (gf (g-sv-zpz))))
           (= side 1) (do (set! z (- 0.0 e)) (set! x (clamp-f x (- 0.0 e) e)))
           (= side 2) (do (set! z e) (set! x (clamp-f x (- 0.0 e) e)))
           (= side 3) (do (set! x (- 0.0 e)) (set! z (clamp-f z (- 0.0 e) e)))
           (= side 4) (do (set! x e) (set! z (clamp-f z (- 0.0 e) e)))
           :else (do (set! x 0.0) (set! z 0.0)))
-        (set-p-x! 0 x) (set-p-z! 0 z) (set-p-y! 0 6.0)
-        (set-p-vx! 0 0.0) (set-p-vy! 0 0.0) (set-p-vz! 0 0.0)
+        (gi! (g-sv-zpos) 0)
+        (set-p-x! 0 x) (set-p-z! 0 z)
+        (when (or (< side 1) (> side 4))          ; a respawn, a teleport, the first room: dropped in, standing still
+          (do (set-p-y! 0 6.0) (set-p-vx! 0 0.0) (set-p-vy! 0 0.0) (set-p-vz! 0 0.0)))
         (gi! (g-sv-zcool) 120))))
 
 (defn sv-zone-tick! [] : Unit

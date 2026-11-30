@@ -39,6 +39,16 @@
 (defn ms-step-ok [(dx : F32) (dz : F32) (dt-s : F32)] : Bool
   (<= (+ (* dx dx) (* dz dz)) (* (ms-max-step dt-s) (ms-max-step dt-s))))
 
+;; zoning, WoW-style (founder 2026-11-30: "a natural zone transfer just like world of warcraft ... not teleport to the center"): walking
+;; off an edge (side: the way the hero went, 1 north (+z), 2 south, 3 east (+x), 4 west) the hero arrives just inside the opposite edge
+;; of the next zone and keeps the coordinate along it. 38 = SURVIVAL's meadow arrival line (sv_zone.prn: its 420 edge less 40, /10).
+(defn ms-arrive-edge [] : F32 38.0)
+(defn ms-arrive-clamp [(v : F32)] : F32 (if (< v -38.0) -38.0 (if (> v 38.0) 38.0 v)))
+(defn ms-arrive-x [(side : I32) (x : F32)] : F32
+  (if (= side 3) (- 0.0 (ms-arrive-edge)) (if (= side 4) (ms-arrive-edge) (ms-arrive-clamp x))))
+(defn ms-arrive-z [(side : I32) (z : F32)] : F32
+  (if (= side 1) (- 0.0 (ms-arrive-edge)) (if (= side 2) (ms-arrive-edge) (ms-arrive-clamp z))))
+
 ;; how many mobs one snapshot carries (nearest first): fits one MUD line and SURVIVAL's puppet pool
 (defn ms-snapshot-max [] : I32 9)
 

@@ -19,3 +19,6 @@ echo "== bot soak";                        node tests/shankpit460_bot_soak.mjs "
 scripts/build_shankpit_survival_wasm.sh "$W/survival.wasm" | grep -E "^built|FAIL"
 echo "== survival";                        node tests/shankpit_survival_test.mjs "$W/survival.wasm" | tail -1
 echo "== survival server mobs";           node tests/shankpit_survival_srvmob_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival zone edges";            node tests/shankpit_survival_edges_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival pond + fishing";        node tests/shankpit_survival_terrain_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival WoW-style zoning";      node tests/shankpit_survival_zoning_test.mjs "$W/survival.wasm" | tail -1
