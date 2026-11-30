@@ -148,6 +148,7 @@
                          (not (js/null? gfd)) "Connecting to GoblinFoxDragon..."
                          signed "Signed in with IDUNA. Not connected."
                          :else "Not signed in. SURVIVAL is offline."))
+        (set-hidden! "sv-link" live)              ; connected: the pane is all log
         (set-hidden! "btn-sv-sso" (or signed live))
         (set-hidden! "btn-sv-connect" (or (not signed) (or live (not (js/null? gfd))))))))
 
@@ -216,24 +217,47 @@
                                        (js/call (js/call dv "getFloat32" (+ b 12) true) "toFixed" 2) " "
                                        (js/call dv "getInt32" (+ b 16) true)))))))))))
 
+;; a line typed in the chat: the host's own /macro commands first; anything else is a MUD command, a leading / optional (founder 2026-11-30:
+;; "/cast and other slash-prefixed MUD commands work exactly like the plain versions") and <t> the target, exactly as a macro line. Sending
+;; hands the keys back to the game (FFXI: the input closes after a line).
 (defn on-sv-chat-send [(e : Any)] : Unit
   (do (js/call e "preventDefault")
       (let [t (str (val "sv-chat-input"))]
-        (when (> (js/get t "length") 0)
-          (do (set-val! "sv-chat-input" "")
+        (do (set-val! "sv-chat-input" "")
+            (js/call (el "sv-chat-input") "blur")
+            (when (> (js/get (js/call t "trim") "length") 0)
               (if (svu-chat! t)
                   unit
               (if (surv-gfd-live?)
-                  (do (surv-note-dir! (surv-dir-of t)) (gfd-command! t))
+                  (let [line (js/call (svu-line t (svu-target-id svu-srv-tgt)) "trim")]
+                    (when (> (js/get line "length") 0)
+                      (do (surv-note-dir! (surv-dir-of line)) (gfd-echo! t) (gfd-send-text! line))))
                   (surv-chat-add! "s8" "Not connected to GoblinFoxDragon. Open the GFD tab, sign in or play as a guest, and tap Play; this log then reaches the whole MUD."))))))))
 
+;; Esc in the chat input gives the keys back to the game
+(defn on-sv-chat-key [(e : Any)] : Unit
+  (when (= (js/get e "key") "Escape")
+    (do (js/call e "preventDefault") (set-val! "sv-chat-input" "") (js/call (el "sv-chat-input") "blur"))))
+
+;; "/" in the game focuses the chat with the slash already typed (founder 2026-11-30: "pressing / focuses the chat input so you can start
+;; typing"); the pane is shown if it was put away
+(defn surv-slash! [] : Unit
+  (do (when (js/get (el "sv-chat") "hidden") (surv-chat-show! true))
+      (let [box (el "sv-chat-input")]
+        (do (set-val! "sv-chat-input" "/")
+            (js/call box "focus")
+            (js/call box "setSelectionRange" 1 1)))))
+
+;; the chat pane is always there (founder 2026-11-30: "Hamr World has no chat pane. Add one."); the Chat button puts it away and back,
+;; remembered in the store
+(defn surv-chat-show! [(open : Bool)] : Unit
+  (do (set-hidden! "sv-chat" (not open))
+      (js/call (el "btn-sv-chat") "setAttribute" "aria-expanded" (if open "true" "false"))
+      (store-set! "sv_chat" (if open "1" "0"))
+      (surv-link-paint!)))
+
 (defn on-sv-chat-toggle [(e : Any)] : Unit
-  (let [box (el "sv-chat")
-        open (js/get box "hidden")]
-    (do (set-hidden! "sv-chat" (not open))
-        (js/call (el "btn-sv-chat") "setAttribute" "aria-expanded" (if open "true" "false"))
-        (surv-link-paint!)
-        (when open (js/call (el "sv-chat-input") "focus")))))
+  (surv-chat-show! (js/get (el "sv-chat") "hidden")))
 
 ;; ---- the frame loop (only while the view is up) ------------------------------------------------------------------------------------
 ;; ---- FPS-style mouse (the Android app captures the pointer: WebView has no Pointer Lock) -----------------------------------------------
@@ -561,9 +585,11 @@
 ;; hardware keyboard (Bluetooth, ChromeOS, a desktop browser): forwarded while the view is up and no text field has focus
 (defn surv-on-keydown [(e : Any)] : Unit
   (when (and surv-run (and (= surv-state 2) (not (arc-typing?))))
-    (do (when (= (js/get e "keyCode") 27) (set! surv-cap-off true))
-        (js/call surv-x "sp_key" (js/get e "keyCode") 1)
-        (when (arc-game-key? e) (js/call e "preventDefault")))))
+    (if (and (= (js/get e "key") "/") (not (or (js/get e "ctrlKey") (or (js/get e "metaKey") (js/get e "altKey")))))
+        (do (js/call e "preventDefault") (surv-slash!))
+        (do (when (= (js/get e "keyCode") 27) (set! surv-cap-off true))
+            (js/call surv-x "sp_key" (js/get e "keyCode") 1)
+            (when (arc-game-key? e) (js/call e "preventDefault"))))))
 (defn surv-on-keyup [(e : Any)] : Unit
   (when (and surv-run (= surv-state 2)) (js/call surv-x "sp_key" (js/get e "keyCode") 0)))
 (defn surv-on-blur [(e : Any)] : Unit (surv-release-all!))
@@ -584,6 +610,8 @@
         (js/call surv-canvas "addEventListener" "contextmenu" (callback arc-no-menu))
         (js/call surv-canvas "addEventListener" "wheel" (callback surv-canvas-wheel) (js/obj "passive" false))
         (on! "sv-chat-form" "submit" (callback on-sv-chat-send))
+        (on! "sv-chat-input" "keydown" (callback on-sv-chat-key))
+        (surv-chat-show! (not (= (store-get "sv_chat") "0")))
         (on! "btn-sv-chat" "click" (callback on-sv-chat-toggle))
         (on! "btn-sv-gfd" "click" (callback on-sv-gfd-toggle))
         (on! "sv-actions" "click" (callback on-sv-gfd-btn))

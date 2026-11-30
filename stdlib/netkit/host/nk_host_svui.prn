@@ -290,9 +290,9 @@
 (defn svu-target-id [(key : I32)] : String
   (let [id (js/aget surv-mob-ids (str key))] (if (= (js/typeof id) "string") id "")))
 
-;; one macro line, ready to send (or "" to skip): / dropped, <t> filled in (dropped with no target), <me> dropped
+;; one macro line, ready to send (or "" to skip): / dropped (not /p's: party chat), <t> filled in (dropped with no target), <me> dropped
 (defn svu-line [(raw : String) (tid : String)] : String
-  (let [l (js/call (js/call raw "trim") "replace" (js/new "RegExp" "^/") "")]
+  (let [l (js/call (js/call raw "trim") "replace" (js/new "RegExp" "^/(?!p(?:\\s|$))") "")]
     (js/call (js/call (js/call (js/call l "split" "<t>") "join" tid) "split" "<me>") "join" "")))
 
 (defn svu-run-macro! [(i : I32) (key : I32)] : Unit
