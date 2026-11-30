@@ -21,7 +21,9 @@ const setpf = (p, k, v) => dv().setFloat32(pa(p, k), v, true);
 const SV = 524288, NB = SV + 20480;
 const G = (k) => dv().getInt32(135168 + k * 4, true);
 const fb = () => Uint8Array.from(new Uint8Array(x.memory.buffer, 1048576, 640 * 360 * 4));
-const differs = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++; return n; };
+// the minimap (sv_minimap.prn, 410..490 x 4..84) lights an edge that has a neighbour: it is the HUD, not the world past the edge
+const inMinimap = (i) => { const p = i / 4, x = p % 640, y = Math.floor(p / 640); return x >= 408 && x < 492 && y >= 2 && y < 86; };
+const differs = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (!inMinimap(i) && Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 30) n++; return n; };
 const yellowish = (a) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] > 150 && a[i + 1] > 130 && a[i + 2] < a[i + 1] - 50) n++; return n; };
 const at = (px, pz, yaw) => { setpf(0, 'x', px); setpf(0, 'z', pz); setpf(0, 'vx', 0); setpf(0, 'vz', 0); if (yaw !== undefined) setpf(0, 'yaw', yaw); };
 
