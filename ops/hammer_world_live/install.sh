@@ -13,6 +13,7 @@
 #   hwlive-gui         Chrome kiosk on :99 at index.html#live, software compositing (no GPU)
 #   hwlive-shot        one PNG of the display (step 1's "done" check)
 #   hwlive-relay       the hero's MUD session for the page, and Twitch chat (/etc/hwlive/relay.env: HWLIVE_TWITCH_CHANNEL=...)
+#   hwlive-ctl         step 3: the only command Iduna's SSH key may run (IFC-003), bound in root's authorized_keys
 #   hwlive-stream      the display -> Twitch (720p24, keyframe every 48); started only by hand or by Iduna (step 3)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -53,6 +54,7 @@ install -m 644 "$HERE/hwlive-display.service" "$HERE/hwlive-gui.service" "$HERE/
 install -d -m 755 /opt/hwlive && install -m 644 "$HERE/relay.mjs" /opt/hwlive/relay.mjs
 install -m 755 "$HERE/hwlive-shot.sh" /usr/local/bin/hwlive-shot
 install -m 755 "$HERE/hwlive-stream.sh" /usr/local/bin/hwlive-stream
+install -m 750 "$HERE/hwlive-ctl.sh" /usr/local/sbin/hwlive-ctl   # step 3: Iduna's forced command (status/start/stop/set-key/clear-key)
 install -d -m 750 -o root -g hwlive /etc/hwlive   # twitch.env goes here: TWITCH_STREAM_KEY=..., root:hwlive 0640
 [ -f /etc/hwlive/relay.env ] || install -m 640 -o root -g hwlive /dev/null /etc/hwlive/relay.env   # HWLIVE_TWITCH_CHANNEL=, HWLIVE_HERO=
 systemctl daemon-reload

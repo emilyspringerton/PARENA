@@ -13,7 +13,7 @@ server, NetKit control, the RTMP sender) come in their own steps below.
 |---|------|--------|
 | 1 | **Render.** The GUI in Chrome on a virtual display, no GPU | **done** 2026-12-01: `hwlive-shot` shows the game |
 | 2 | **Stream.** FFmpeg captures the display at 720p 24 fps, keyframe every 48 frames, and pushes to Twitch with silent audio | **built, waiting on the stream key**; a 60 s test encode on the box holds 24 fps (below) |
-| 3 | **Iduna controls.** Stream on, stream off, and the stream key in the back office (IFC-003) | not started |
+| 3 | **Iduna controls.** Stream on, stream off, and the stream key in the back office (IFC-003) | **built**: IDUNA `/admin/hwlive` → SSH → `hwlive-ctl` (below) |
 | 4 | **Chat.** The Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | **built and tested, not yet on the box** (the relay, below); needs the channel name. ZZZVVIBOT not started |
 | 5 | **Audio.** MIXFORGE on the server feeds the stream's audio | not started |
 | 6 | **DJ from iPad.** NetKit control of MIXFORGE, with cue audio back to the iPad (IFC-001) | not started |
@@ -57,6 +57,22 @@ sudo -u hwlive env HWLIVE_OUT=/tmp/t.flv HWLIVE_LOGLEVEL=info timeout -s INT 60 
 `body.hwlive`) opens straight into SURVIVAL with only the game's picture, which fills the window. In 1280×720 that is the 640×360
 framebuffer at exactly 2×. It presses Play by itself. Until chat drives the hero (step 4) the hero plays offline, so it dies about
 every 25 s; stream mode then starts a new run after 6 s on YOU DIED.
+
+## Iduna controls (step 3, IFC-003)
+
+IDUNA's Back Office page **Hammer World Live** (`/admin/hwlive`) shows live/offline, the GUI/display/relay units and the key's last
+four characters, and has Stream on, Stream off, Save/Replace key and Remove key. It reaches the box over SSH with its own key, which
+root's `authorized_keys` binds to one forced command:
+
+```
+restrict,command="/usr/local/sbin/hwlive-ctl" ssh-ed25519 AAAA... iduna-hwlive
+```
+
+`hwlive-ctl` (`hwlive-ctl.sh`, installed by `install.sh`) takes exactly `status`, `start`, `stop`, `set-key` (key on stdin) and
+`clear-key`, and answers one JSON line. The stream key lives only in `/etc/hwlive/twitch.env` (root:hwlive 0640): IDUNA sends it and
+keeps no copy, and nothing ever prints more than its last four characters. A key replaced while live takes effect on the next start.
+IDUNA side: `internal/hwlive`, `HWLIVE_SSH_TARGET` / `HWLIVE_SSH_KEY_FILE` / `HWLIVE_SSH_HOST_KEY` (unset = the page says not
+configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
 
 ## Chat: the relay (step 4)
 
@@ -103,4 +119,4 @@ every 25 s; stream mode then starts a new run after 6 s on YOU DIED.
   - the cue audio's path and latency budget;
   - per-viewer characters through a Twitch Extension;
   - the DJ-side controls;
-  - IFC-001 (NetKit → server) and IFC-003 (Iduna → stream).
+  - IFC-001 (NetKit → server).
