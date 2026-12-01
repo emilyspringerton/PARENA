@@ -1,6 +1,6 @@
 # Hammer World Live: the relay (stdlib/hwlive/relay.prn, built to /opt/hwlive/relay.mjs by install.sh's caller). It holds the shared
 # hero's guest session on the MUD (loopback :2323) for the stream page and hands that page Twitch chat, read anonymously over IRC
-# (HWLIVE_TWITCH_CHANNEL in /etc/hwlive/relay.env; empty = no Twitch reader, chat only from 127.0.0.1:8097). Loopback only.
+# (HWLIVE_TWITCH_CHANNEL in /etc/hwlive/relay.env; signed in to the MUD as a real character with HWLIVE_MUD_WS + HWLIVE_AGENT_NAME/_SECRET; empty = no Twitch reader, chat only from 127.0.0.1:8097). Loopback only.
 [Unit]
 Description=Hammer World Live relay (the hero's MUD session + Twitch chat)
 After=network-online.target
@@ -11,7 +11,7 @@ User=hwlive
 # the relay's own node 22 (install.sh); the system node stays whatever else on the box needs
 Environment=PATH=/opt/hwlive/node/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-/etc/hwlive/relay.env
-ExecStart=/bin/sh -c 'exec node /opt/hwlive/relay.mjs --ws-port 8096 --chat-port 8097 --mud-host 127.0.0.1 --mud-port 2323 --hero "${HWLIVE_HERO:-Hamr}" --twitch-channel "${HWLIVE_TWITCH_CHANNEL:-}"'
+ExecStart=/bin/sh -c 'exec node /opt/hwlive/relay.mjs --ws-port 8096 --chat-port 8097 --mud-host 127.0.0.1 --mud-port 2323 --hero "${HWLIVE_HERO:-Hamr}" --mud-ws "${HWLIVE_MUD_WS:-}" --iduna "${HWLIVE_IDUNA:-https://iam.okemily.com}" --twitch-channel "${HWLIVE_TWITCH_CHANNEL:-}"'
 Restart=always
 RestartSec=3
 Nice=5

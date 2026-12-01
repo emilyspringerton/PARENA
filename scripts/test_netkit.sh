@@ -126,3 +126,6 @@ else echo "SKIP: needs node (to build the page), playwright and the SHANKPIT che
 echo "== hwlive relay_test.mjs (the hero's MUD session, chat in order, anonymous Twitch IRC)"
 if command -v node >/dev/null 2>&1; then scripts/build_hwlive_relay.sh "$W/relay.mjs" >/dev/null && node tests/hwlive/relay_test.mjs "$W/relay.mjs" | summary 1
 else echo "SKIP: node not found (22+ needed)"; fi
+echo "== hwlive relay_signed_in_test.mjs (the hero signed in: IDUNA agent sign-in, the MUD's browser door, token first)"
+if command -v node >/dev/null 2>&1 && [ -f "$W/relay.mjs" ]; then node tests/hwlive/relay_signed_in_test.mjs "$W/relay.mjs" | summary 1
+else echo "SKIP: node not found (22+ needed)"; fi

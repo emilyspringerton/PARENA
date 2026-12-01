@@ -19,7 +19,15 @@
 ;; The WebSocket framing (RFC 6455: masked client frames, 7/16/64-bit lengths, continuation, ping/pong/close) is this file's. The
 ;; handshake's SHA-1 is node's crypto: PARENA has no SHA-1 yet, and it is the system's library, not this product's logic.
 ;;
-;;   node relay.mjs [--ws-port 8096] [--chat-port 8097] [--mud-host 127.0.0.1] [--mud-port 2323] [--hero Hammer]
+;;   mud, signed in (--mud-ws ws://127.0.0.1:8480/ws): the hero is a real, persistent character. The relay signs in to IDUNA as the
+;;                                hero's own agent account (POST <--iduna>/api/v1/auth/agent; HWLIVE_AGENT_NAME and HWLIVE_AGENT_SECRET from
+;;                                the environment, never argv), opens the MUD's browser door and sends {"token":...} first, exactly as the
+;;                                SHANKPHONE page does. The door binds that account to one character: the first session runs the MUD's own
+;;                                name claim (the page answers it with --hero), every later one resumes it. A fresh token per session (they
+;;                                last an hour; the door checks expiry only at connect). Without --mud-ws: the guest TCP door, as before.
+;;
+;;   node relay.mjs [--ws-port 8096] [--chat-port 8097] [--mud-host 127.0.0.1] [--mud-port 2323] [--hero Hamr]
+;;                  [--mud-ws <url>] [--iduna https://iam.okemily.com]
 ;;                  [--twitch-channel <name>] [--irc-host irc.chat.twitch.tv] [--irc-port 6697] [--irc-tls 1]
 
 (defn req [(m : String)] : Any (js/call (js/global "process") "getBuiltinModule" m))
@@ -36,7 +44,12 @@
 
 (def page null)                  ; the page's socket (after the handshake)
 (def page-buf null)              ; bytes from the page not yet a whole frame
-(def mud null)                   ; the MUD socket for the current page
+(def mud null)                   ; the MUD socket for the current page (a TCP socket, or a WebSocket in signed-in mode)
+(def mud-ws "")                  ; signed-in mode: the MUD browser door's URL; "" = the guest TCP door
+(def iduna-url "https://iam.okemily.com")
+(def mud-pending false)          ; signed-in mode: a sign-in is in flight for the current page
+(def mud-ready false)            ; signed-in mode: the door is open and has the token
+(def mud-token "")
 (def sessions 0)                 ; pages served, for the log
 (def chats 0)                    ; chat lines delivered
 
@@ -84,8 +97,25 @@
                 (js/call p "end")))))))
 
 (defn close-mud! [] : Unit
+  (do (set! mud-pending false)
+      (set! mud-ready false)
+      (set! mud-token "")
+      (when (not (js/null? mud))
+        (let [m mud]
+          (do (set! mud null)
+              (if (= mud-ws "")
+                  (do (let-go! m) (js/call m "destroy"))
+                  (do (ws-let-go! m) (js/call m "close"))))))))
+
+;; A WebSocket has no removeAllListeners: its handlers are properties, cleared so a late event cannot touch the next session.
+(defn ws-let-go! [(w : Any)] : Unit
+  (do (js/set! w "onopen" null) (js/set! w "onmessage" null) (js/set! w "onclose" null) (js/set! w "onerror" null)))
+
+(defn mud-write! [(b : Any)] : Unit
   (when (not (js/null? mud))
-    (let [m mud] (do (set! mud null) (let-go! m) (js/call m "destroy")))))
+    (if (= mud-ws "")
+        (js/call mud "write" b)
+        (when mud-ready (js/call mud "send" b)))))
 
 ;; ---- frames in (page -> server: always masked) -----------------------------------------------------------------------------------------
 ;; One whole frame at the front of page-buf: handled and removed, true; not all here yet, false. Data frames (text, binary and their
@@ -115,7 +145,7 @@
                           (set! page-buf (js/call b "subarray" total))
                           (cond
                             (or (= op 0) (or (= op 1) (= op 2)))
-                              (when (and (not (js/null? mud)) (> len 0)) (js/call mud "write" (js/call (js/global "Buffer") "from" p)))
+                              (when (> len 0) (mud-write! (js/call (js/global "Buffer") "from" p)))
                             (= op 8) (do (log! "page closed") (close-page! 1000 "bye") (close-mud!))
                             (= op 9) (page-send! 10 (js/call (js/global "Buffer") "from" p))
                             :else unit)
@@ -131,7 +161,7 @@
 
 ;; ---- the MUD -----------------------------------------------------------------------------------------------------------------------------
 (defn on-mud-connect [] : Unit
-  (do (log! (str "MUD session open (" mud-host ":" mud-port ")"))
+  (do (log! (if (= mud-ws "") (str "MUD session open (" mud-host ":" mud-port ")") (str "MUD session open, signed in (" mud-ws ")")))
       (page-text! (js/obj "t" "relay" "m" "mud-open" "hero" hero))))
 (defn on-mud-data [(chunk : Any)] : Unit (page-send! 2 chunk))
 (defn on-mud-close [] : Unit
@@ -143,6 +173,71 @@
 (defn on-mud-error [(e : Any)] : Unit (log! (str "MUD socket error: " (js/get e "code"))))
 
 (defn open-mud! [] : Unit
+  (if (= mud-ws "") (open-mud-tcp!) (open-mud-signed-in!)))
+
+;; ---- the MUD, signed in -------------------------------------------------------------------------------------------------------------------
+(defn env [(k : String)] : String
+  (let [v (js/get (js/get (js/global "process") "env") k)] (if (= (js/typeof v) "string") v "")))
+
+(defn mud-fail! [(why : String)] : Unit
+  (do (log! why) (close-mud!) (close-page! 1011 "mud sign-in failed")))
+
+(defn open-mud-signed-in! [] : Unit
+  (do (set! mud-pending true)
+      (js/call (js/call (js/call-fn (js/global "fetch") (str iduna-url "/api/v1/auth/agent")
+                                    (js/obj "method" "POST" "headers" (js/obj "content-type" "application/json")
+                                            "body" (js/call (js/global "JSON") "stringify"
+                                                            (js/obj "agent_name" (env "HWLIVE_AGENT_NAME") "agent_secret" (env "HWLIVE_AGENT_SECRET")))))
+                        "then" (callback on-auth-response))
+               "catch" (callback on-auth-error))))
+
+(defn on-auth-error [(e : Any)] : Unit
+  (when mud-pending (mud-fail! (str "IDUNA sign-in failed: " (js/get e "message")))))
+
+(defn on-auth-response [(r : Any)] : Unit
+  (if (= (js/get r "ok") true)
+      (js/call (js/call r "json") "then" (callback on-auth-json))
+      (when mud-pending (mud-fail! (str "IDUNA refused the hero's sign-in: HTTP " (js/get r "status"))))))
+
+;; Only the sign-in for the current page opens a door: a page replaced mid-sign-in has had close-mud! clear mud-pending.
+(defn on-auth-json [(j : Any)] : Unit
+  (let [t (js/get j "access_token")]
+    (when (and mud-pending (js/null? mud))
+      (if (not (= (js/typeof t) "string"))
+          (mud-fail! "IDUNA's sign-in answer had no access_token")
+          (let [w (js/new "WebSocket" mud-ws)]
+            (do (set! mud-pending false)
+                (set! mud-token t)
+                (set! mud w)
+                (js/set! w "binaryType" "arraybuffer")
+                (js/set! w "onopen" (callback on-ws-open))
+                (js/set! w "onmessage" (callback on-ws-message))
+                (js/set! w "onclose" (callback on-ws-close))
+                (js/set! w "onerror" (callback on-ws-error))))))))
+
+(defn on-ws-open [(e : Any)] : Unit
+  (when (not (js/null? mud))
+    (do (js/call mud "send" (js/call (js/global "JSON") "stringify" (js/obj "token" mud-token)))
+        (set! mud-token "")
+        (set! mud-ready true)
+        (on-mud-connect))))
+
+(defn on-ws-message [(e : Any)] : Unit
+  (let [d (js/get e "data")]
+    (page-send! 2 (if (= (js/typeof d) "string") (js/call (js/global "Buffer") "from" d "utf8") (js/call (js/global "Buffer") "from" d)))))
+
+(defn on-ws-close [(e : Any)] : Unit
+  (when (not (js/null? mud))
+    (do (log! (str "the MUD closed the session (code " (js/get e "code")
+                   (if (= (js/get e "code") 4401) ": the hero's IDUNA token was refused" "") ")"))
+        (ws-let-go! mud)
+        (set! mud null)
+        (set! mud-ready false)
+        (close-page! 1000 "mud closed"))))
+
+(defn on-ws-error [(e : Any)] : Unit (log! "MUD door error"))
+
+(defn open-mud-tcp! [] : Unit
   (let [m (js/call (req "node:net") "connect" (js/obj "host" mud-host "port" mud-port))]
     (do (set! mud m)
         (js/call m "setNoDelay" true)
@@ -258,7 +353,9 @@
       (set! chat-port (js/call-fn (js/global "Number") (opt "--chat-port" "8097")))
       (set! mud-host (str (opt "--mud-host" "127.0.0.1")))
       (set! mud-port (js/call-fn (js/global "Number") (opt "--mud-port" "2323")))
-      (set! hero (str (opt "--hero" "Hammer")))
+      (set! hero (str (opt "--hero" "Hamr")))
+      (set! mud-ws (str (opt "--mud-ws" "")))
+      (set! iduna-url (str (opt "--iduna" "https://iam.okemily.com")))
       (set! irc-channel (js/call (js/call (str (opt "--twitch-channel" "")) "replace" (js/new "RegExp" "^#") "") "toLowerCase"))
       (set! irc-host (str (opt "--irc-host" "irc.chat.twitch.tv")))
       (set! irc-port (js/call-fn (js/global "Number") (opt "--irc-port" "6697")))
@@ -269,7 +366,7 @@
         (do (js/call hs "on" "upgrade" (callback on-upgrade))
             (js/call hs "listen" ws-port "127.0.0.1")
             (js/call cs "listen" chat-port "127.0.0.1")
-            (log! (str "hwlive relay: page ws 127.0.0.1:" ws-port ", chat 127.0.0.1:" chat-port ", MUD " mud-host ":" mud-port ", hero " hero
+            (log! (str "hwlive relay: page ws 127.0.0.1:" ws-port ", chat 127.0.0.1:" chat-port ", MUD " (if (= mud-ws "") (str mud-host ":" mud-port " (guest)") (str mud-ws " (signed in as " (env "HWLIVE_AGENT_NAME") ")")) ", hero " hero
                        (if (= irc-channel "") ", no Twitch reader" (str ", Twitch #" irc-channel))))
             (when (not (= irc-channel "")) (irc-connect!))))))
 

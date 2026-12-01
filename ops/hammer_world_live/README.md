@@ -90,13 +90,16 @@ configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
 - **Routing:** each chat line goes to the page in arrival order. The page sends it to the MUD as a command, unvoted (INV-001),
   except `!` lines, which are ZZZVVIBOT's and are not sent. A line that arrives before the hero is in the world is dropped, because
   at the name prompt it would become the hero's name. Chat with no page connected is dropped and logged, not queued.
-- **Blocked (2026-12-01):** the MUD saves every guest login as a character in IDUNA (`apps2/mud/main.go` `CreateCharacter` on the
-  guest path), and the guest name check then refuses that name as "claimed by a permanent character". So a guest name works once:
-  the relay's hero cannot reconnect. Needs a GoblinFoxDragon fix (guests not persisted, or the relay's hero made a real bound
-  character). The relay is installed on the box and joined `#zzzvvi`; it is stopped until then.
-- **Limits:** the hero is a GFD **guest**: level 1 on every reconnect, nothing persists, and guests cannot use say/tell. A persistent
-  hero needs an IDUNA-bound character and a token for the relay (not built). ZZZVVIBOT is not started.
-- **Tests:** `tests/hwlive/relay_test.mjs` (29; fake MUD and fake Twitch IRC; in `scripts/test_netkit.sh`) and
+- **Signed in (live 2026-12-01):** the hero is a real, persistent GFD character, **Zzzvvi**. With `HWLIVE_MUD_WS` set
+  (`ws://127.0.0.1:8480/ws`, the MUD's browser door) the relay signs in to IDUNA as the agent `HWLIVE-HERO`
+  (`HWLIVE_AGENT_NAME`/`HWLIVE_AGENT_SECRET` in `relay.env`, root:hwlive 0640; its only permission, `hwlive.hero`, grants nothing in
+  IDUNA) and sends that token as the door's first message, as the SHANKPHONE does. The door bound the agent's account to Zzzvvi on
+  the first session (the page answered the MUD's name claim with `--hero`) and resumes it every time after. A fresh token per
+  session. Without `HWLIVE_MUD_WS` the relay uses the guest door, which cannot work for long: the MUD saves every guest login as a
+  character, and the guest name check then refuses that name forever (a GoblinFoxDragon bug, not fixed here).
+- **Limits:** a signed-in hero is a full character (it keeps its level and gear, and can use say/tell). ZZZVVIBOT is not started.
+- **Tests:** `tests/hwlive/relay_signed_in_test.mjs` (18; fake IDUNA and a fake browser door: sign-in, token first, a fresh token
+  per page, 4401 and a refused sign-in) and `tests/hwlive/relay_test.mjs` (29; fake MUD and fake Twitch IRC; in `scripts/test_netkit.sh`) and
   `tests/hwlive/live_page_browser_test.mjs` (9; the real page in headless Chromium through an nginx stand-in; needs node playwright,
   so not in CI).
 
