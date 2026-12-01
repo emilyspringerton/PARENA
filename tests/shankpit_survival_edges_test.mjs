@@ -11,7 +11,7 @@ const fields = {};
 for (const m of fs.readFileSync(path.join(here, '../stdlib/shankpit460/sp_fields.prn'), 'utf8').matchAll(/\(defn k-([a-z0-9-]+) \[\] : I32 (\d+)\)/g)) fields[m[1]] = +m[2];
 
 const { instance } = await WebAssembly.instantiate(fs.readFileSync(process.argv[2]), {});
-const x = instance.exports; x.sp_init();
+const x = instance.exports; x.sp_init(); x.sp_t_poke(663, 1);   // the regular scheme (V): these checks are framed for first person; the top-down default is the camera test's
 let now = 1000;
 const dv = () => new DataView(x.memory.buffer);
 const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };

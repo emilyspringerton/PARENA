@@ -11,7 +11,7 @@ const dv = () => new DataView(x.memory.buffer);
 const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };
 const gi = (k) => dv().getInt32(135168 + k * 4, true), gf = (k) => dv().getFloat32(135168 + k * 4, true);
 const poke = (k, v) => x.sp_t_poke(k, v);
-const G = { camX: 54, camY: 55, camZ: 56, sy: 57, cy: 58, sp: 59, cp: 60, scale: 61, pitch: 49, yaw: 48, want: 245, arm: 650, target: 651, fp: 652, dest: 653, dx: 654, dz: 655, hyaw: 657 };
+const G = { view: 663, camX: 54, camY: 55, camZ: 56, sy: 57, cy: 58, sp: 59, cp: 60, scale: 61, pitch: 49, yaw: 48, want: 245, arm: 650, target: 651, fp: 652, dest: 653, dx: 654, dz: 655, hyaw: 657 };
 const hero = () => [x.sp_player_addr(0)].map((a) => [dv().getFloat32(a + 16, true), dv().getFloat32(a + 24, true)])[0];
 const place = (px, pz) => x.sp_t_place(0, px, 6, pz, 0, 0);
 const tap = (code) => { x.sp_key(code, 1); frame(1); x.sp_key(code, 0); frame(1); };
@@ -23,7 +23,12 @@ const pixelOf = (wx, wz, wy = 0) => {
 };
 
 frame(3); x.sp_pointer(320, 204); x.sp_button(0, 1); x.sp_button(0, 0); x.sp_lock(1); frame(140);   // PLAY + the countdown
-ok(gi(G.fp) === 1, 'it starts in first person');
+// ---- the default is the top-down view (its controls are checked at the end, on a fresh instance) ----
+ok(gi(G.view) === 0 && gi(G.fp) === 0, 'it starts in the top-down view (third person, not first)');
+tap(86); frame(60);
+
+// ---- the regular scheme (V), as before ----
+ok(gi(G.fp) === 1, 'the regular scheme is first person');
 place(0, 0); frame(2);
 
 // click in first person: ignored
@@ -102,6 +107,62 @@ ok(gi(G.dest) === 1, 'with the knife again it works');
 for (let i = 0; i < 12; i++) { x.sp_zoom(1); frame(2); }
 frame(150);
 ok(gi(G.fp) === 1 && gi(G.dest) === 0, 'zooming all the way in is first person and drops the destination');
+
+// ---- the top-down view, on a fresh instance (founder 2026-12-01: Hammer World Live) ----
+{
+const { instance: i2 } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
+const x = i2.exports; x.sp_init();
+const dv = () => new DataView(x.memory.buffer);
+const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };
+const gi = (k) => dv().getInt32(135168 + k * 4, true), gf = (k) => dv().getFloat32(135168 + k * 4, true);
+const hero = () => [x.sp_player_addr(0)].map((a) => [dv().getFloat32(a + 16, true), dv().getFloat32(a + 24, true)])[0];
+const place = (px, pz) => x.sp_t_place(0, px, 6, pz, 0, 0);
+const tap = (code) => { x.sp_key(code, 1); frame(1); x.sp_key(code, 0); frame(1); };
+frame(3); x.sp_pointer(320, 204); x.sp_button(0, 1); x.sp_button(0, 0); x.sp_lock(1); frame(140);
+// ---- the top-down view (the default, founder 2026-12-01: Hammer World Live) ----
+place(0, 0); frame(30);
+ok(Math.abs(gi(G.arm) - 24000) < 1500, `the camera is high and behind (arm ${(gi(G.arm) / 1000).toFixed(1)} units)`);
+ok(Math.abs(gf(G.pitch) + 55) < 1, `looking down at the hero (pitch ${gf(G.pitch).toFixed(0)})`);
+const hold = (code, n) => { x.sp_key(code, 1); frame(n); x.sp_key(code, 0); frame(1); };
+const angd = (a, b) => { const d = ((b - a) % 360 + 540) % 360 - 180; return d; };
+{
+  const y0 = gf(G.hyaw), [hx, hz] = hero();
+  hold(68, 30);   // D
+  const y1 = gf(G.hyaw), [hx1, hz1] = hero();
+  ok(angd(y0, y1) < -40, `D turns the hero right (${angd(y0, y1).toFixed(0)} degrees in 0.5 s)`);
+  ok(Math.hypot(hx1 - hx, hz1 - hz) < 0.5, 'and does not strafe (the hero stays put)');
+  frame(60);
+  ok(Math.abs(angd(gf(G.yaw), gf(G.hyaw))) < 3, `the camera follows the turn (camera ${gf(G.yaw).toFixed(0)}, hero ${gf(G.hyaw).toFixed(0)})`);
+  hold(65, 30);   // A
+  ok(angd(y1, gf(G.hyaw)) > 40, 'A turns the hero left');
+}
+{
+  frame(60);
+  const yaw = gf(G.hyaw), r = (-yaw) * Math.PI / 180, fwd = [Math.sin(r), -Math.cos(r)];
+  place(0, 0); frame(5);
+  hold(87, 40);   // W
+  const [a1, b1] = hero();
+  ok(a1 * fwd[0] + b1 * fwd[1] > 10, `W walks along the hero's facing (${(a1 * fwd[0] + b1 * fwd[1]).toFixed(1)} units ahead)`);
+  place(0, 0); frame(5);
+  hold(69, 40);   // E
+  const [a2, b2] = hero(), side = a2 * fwd[1] - b2 * fwd[0], ahead = a2 * fwd[0] + b2 * fwd[1];
+  ok(Math.abs(side) > 8 && Math.abs(ahead) < 2, `E strafes sideways (${side.toFixed(1)} across, ${ahead.toFixed(1)} ahead)`);
+  ok(Math.abs(angd(yaw, gf(G.hyaw))) < 1, 'without turning');
+  place(0, 0); frame(5);
+  hold(81, 40);   // Q
+  const [a3, b3] = hero(), side3 = a3 * fwd[1] - b3 * fwd[0];
+  ok(Math.sign(side3) === -Math.sign(side) && Math.abs(side3) > 8, `Q strafes the other way (${side3.toFixed(1)})`);
+}
+for (let i = 0; i < 12; i++) { x.sp_zoom(1); frame(2); }
+frame(120);
+ok(gi(G.fp) === 0 && gi(G.arm) >= 9500, `the wheel zooms in but never into first person in this view (arm ${(gi(G.arm) / 1000).toFixed(1)})`);
+tap(86); frame(60);
+ok(gi(G.view) === 1 && gi(G.fp) === 1, 'V switches to the regular scheme: first person');
+tap(86); frame(30);
+ok(gi(G.view) === 0 && gi(G.fp) === 0 && Math.abs(gf(G.pitch) + 55) < 1, 'V again: back to the top-down view');
+tap(86); frame(60);
+
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

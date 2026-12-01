@@ -17,6 +17,18 @@
 ;;                    sv_srvmob.prn); on the ground: a move order. A left click on a mob is the same attack order. A move order stops the
 ;;                    server's auto-attack; WASD only drops the chase (walk off and the swings wait until you are back in reach).
 ;;
+;; THE TOP-DOWN VIEW (founder 2026-12-01, for Hammer World Live: "a 2/3ds top down view as the default with the camera auto follow ... V
+;; switching to the default regular control scheme ... if the players on twitch get used to seeing that they should be able to play as that
+;; too but the a and d should be turn instead of strafe and q and e should be strafe"). It is the default view now:
+;;
+;;   the camera       third person, high and behind (arm 24 units, pitch -55), and it FOLLOWS: its yaw eases onto the hero's facing every tick
+;;                    (not while the right button orbits it). The wheel still zooms, but never into first person (10 units at the closest).
+;;   W / S            forward / back along the hero's facing (as in third person)
+;;   A / D            TURN the hero (and so the camera) instead of strafing; the stick's x does the same
+;;   Q / E            strafe left / right. E is the arena's ability key, so in this view the ability is the pad's (RB, LT) only.
+;;   V                swaps to the regular scheme (first person, the wheel zooms out to the old third person, A/D strafe, E the ability) and
+;;                    back. Clicks, the attack order, the menu and the bars are the same in both.
+;;
 ;; Not done, named: the crosshair is still drawn in third person;
 ;; no terrain-slope pitch, follow-style or recenter options (camera_follow_mod is not linked); touch has no zoom gesture (a mouse wheel does).
 ;;
@@ -35,19 +47,48 @@
 (defn g-svc-mark [] : I32 660)        ; ticks the destination marker shows
 (defn g-svc-atk [] : I32 662)         ; attack target: zombie slot + 1 (click a zombie), 0 none
 (defn g-svc-fire [] : I32 661)        ; 1 = the hero is turning to a zombie to shoot
+(defn g-svc-view [] : I32 663)        ; 0 = the top-down view, 1 = the regular scheme, 2 = top-down not yet set up (set up on the next command)
 
 (defn svc-max-arm-milli [] : I32 40000)
 (defn svc-start-pitch [] : F32 -35.0)
 (defn svc-step-permille [] : I32 1500)
 (defn svc-aim-range [] : F32 80.0)
 (defn svc-sniper [] : I32 4)
+(defn svc-td-arm [] : I32 24000)      ; the top-down view's arm, milli
+(defn svc-td-min-arm [] : I32 10000)  ; the wheel's closest in that view: never first person
+(defn svc-td-pitch [] : F32 -55.0)
+(defn svc-td-turn [] : F32 2.6)       ; degrees per tick at full A / D (about 160 a second)
+(defn svc-td-follow [] : F32 0.12)    ; the share of the camera's lag behind the hero's facing it makes up each tick
+(defn kc-v [] : I32 86)
 ;; click_move_mod's radii are REDGARDEN's (arrive 0.4, slow 1.5 units); this hero covers ground ~5x faster per tick in a city 5x larger,
 ;; so distances are divided by this before the mod sees them (arrive 2.0, slow 7.5) -- else the hero overshoots, circles and "gets stuck".
 (defn svc-scale [] : I32 5)
 
 (defn svc-reset! [] : Unit
-  (do (gi! (g-svc-arm) 0) (gi! (g-svc-target) 0) (gi! (g-svc-fp) 1) (gi! (g-svc-dest) 0) (gi! (g-svc-stuck) 0)
-      (gi! (g-svc-mark) 0) (gi! (g-svc-fire) 0) (gi! (g-svc-atk) 0) (gf! (g-svc-hyaw) 0.0)))
+  (do (gi! (g-svc-dest) 0) (gi! (g-svc-stuck) 0)
+      (gi! (g-svc-mark) 0) (gi! (g-svc-fire) 0) (gi! (g-svc-atk) 0) (gf! (g-svc-hyaw) 0.0)
+      ;; the view the player last chose survives a new run; the first run is top-down
+      (if (= (gi (g-svc-view)) 1)
+          (do (gi! (g-svc-arm) 0) (gi! (g-svc-target) 0) (gi! (g-svc-fp) 1))
+          (svc-top-down!))))
+
+;; into the top-down view: out to its arm at once (no zoom-out from first person), set up (pitch, facing) on the next command, after the
+;; run's own camera reset
+(defn svc-top-down! [] : Unit
+  (do (gi! (g-svc-view) 2) (gi! (g-svc-arm) (svc-td-arm)) (gi! (g-svc-target) (svc-td-arm)) (gi! (g-svc-fp) 0) (gi! (g-svc-dest) 0)))
+
+(defn svc-td? [] : Bool (!= (gi (g-svc-view)) 1))
+
+;; V: the top-down view <-> the regular scheme (first person, as before)
+(defn svc-view-key! [] : Unit
+  (when (and (mod-active?) (key-hit? (kc-v)))
+    (if (svc-td?)
+        (do (gi! (g-svc-view) 1) (gi! (g-svc-target) 0) (gi! (g-svc-dest) 0) (gi! (g-svc-atk) 0) (snd-ui! 15))
+        (do (svc-top-down!) (snd-ui! 15)))))
+
+;; the shortest signed turn from a to b, degrees in -180..180
+(defn svc-dyaw [(a : F32) (b : F32)] : F32
+  (let [(d : F32) (norm-yaw (- b a))] (if (> d 180.0) (- d 360.0) d)))
 
 (defn svc-tp? [] : Bool (and (mod-active?) (= (gi (g-svc-fp)) 0)))
 
@@ -58,7 +99,8 @@
 ;; ---- the wheel ---------------------------------------------------------------------------------------------------------------------
 (defn mod-wheel! [(dir : I32)] : Bool
   (if (mod-active?)
-      (do (gi! (g-svc-target) (zoom-cam-wheel-target-milli (gi (g-svc-target)) dir (svc-step-permille) 0 (svc-max-arm-milli)))
+      (do (gi! (g-svc-target) (zoom-cam-wheel-target-milli (gi (g-svc-target)) dir (svc-step-permille)
+                                                            (if (svc-td?) (svc-td-min-arm) 0) (svc-max-arm-milli)))
           true)
       false))
 
@@ -192,18 +234,48 @@
 (defn mod-cmd! [] : Unit
   (do
     (svu-cmd!)                                                    ; the menu, the bars (sv_ui.prn): before the steering reads WASD
+    (svc-view-key!)
+    (svc-td-cmd!)
     (svc-cmd!)
     ;; first person (the Skyrim view): a server swing swings a fist or blade where the hero looks; a gun is not fired for it
     (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
     (gi! (g-svm-swing) 0)))
 
+;; the top-down view's controls: A / D (and the stick's x, both in cmd-str) turn the hero, Q / E strafe, E is not the ability
+(defn svc-td-cmd! [] : Unit
+  (when (and (svc-td?) (svc-tp?))
+    (do
+      (when (= (gi (g-svc-view)) 2)
+        (do (gi! (g-svc-view) 0) (gf! (g-svc-hyaw) (gf (g-cam-yaw))) (gf! (g-cam-pitch) (svc-td-pitch))))
+      ;; the menu (sv_ui.prn) has A / D as back / choose: while it is up the keys are its
+      (when (= (gi (g-svu-open)) 0)
+      (let [(turn : F32) (gf (g-cmd-str))
+            (strafe : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))]
+        (when (!= turn 0.0)
+          (do (gf! (g-svc-hyaw) (norm-yaw (- (gf (g-svc-hyaw)) (* turn (svc-td-turn)))))
+              (gi! (g-svc-dest) 0) (gi! (g-svc-atk) 0)))
+        (gf! (g-cmd-str) strafe)
+        (gi! (g-cmd-ability) (b2i (or (> (any-trigger 7) 0.25) (any-pad-btn? (pb-rb))))))))))
+
+;; the top-down camera follows the hero's facing (after the steering has turned it), unless the right button is orbiting it
+;; and keeps looking down: a respawn or a placement levels the camera (pitch 0), which this view never shows; the right button may still tilt it
+;; anywhere from -80 to -25
+(defn svc-td-follow! [] : Unit
+  (when (and (= (gi (g-svc-view)) 0) (svc-tp?))
+    (do (when (> (gf (g-cam-pitch)) -25.0) (gf! (g-cam-pitch) (svc-td-pitch)))
+        (when (not (right-down?))
+          (gf! (g-cam-yaw) (norm-yaw (+ (gf (g-cam-yaw)) (* (svc-td-follow) (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw)))))))))))
+
 (defn svc-cmd! [] : Unit
+  (do (svc-cmd-steer!) (svc-td-follow!)))
+
+(defn svc-cmd-steer! [] : Unit
   (when (svc-tp?)
     (let [wasd (b2i (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))]
       (do
         (when (> (gi (g-svc-mark)) 0) (gi! (g-svc-mark) (- (gi (g-svc-mark)) 1)))
-        ;; WASD / the stick drives as before, facing the camera's forward
-        (when (= wasd 1) (gf! (g-svc-hyaw) (gf (g-cam-yaw))))
+        ;; WASD / the stick drives as before, facing the camera's forward (top-down: the hero's own facing, which A / D turn)
+        (when (and (= wasd 1) (not (svc-td?))) (gf! (g-svc-hyaw) (gf (g-cam-yaw))))
         (when (= (gi (g-svc-dest)) 1)
           (let [(dx : F32) (- (gf (g-svc-dx)) (p-x 0))
                 (dz : F32) (- (gf (g-svc-dz)) (p-z 0))

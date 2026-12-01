@@ -15,6 +15,12 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   4 + 3n, at most 5 + n alive, one zombie every 15 s, a 6 s rest, the hidden 60..130 ring, zombie 100 hp / 14 damage / 3 units /
   1.1 s, the gun loot table) and the existing `stdlib/shankpit/chest_rules.prn`.
 
+- **the top-down view** (2026-12-01, `sv_camera.prn`, founder, for Hammer World Live: *"a 2/3ds top down view as the default with the camera
+  auto follow ... V switching to the default regular control scheme ... a and d should be turn instead of strafe and q and e should be
+  strafe"*): the default. Third person, high and behind (24 units, pitch -55), the camera easing onto the hero's facing every tick (not while
+  the right button orbits). W / S forward and back along the facing, A / D turn, Q / E strafe (so E is not the ability here; the pad's RB / LT
+  still is). The wheel zooms but stops at 10 units, never first person. **V** swaps to the regular scheme (first person; the wheel out to the
+  old third person; A / D strafe) and back; the choice survives a new run. `tests/shankpit_survival_camera_test.mjs` (35).
 - **telecrystals** (2026-11-28, `sv_crystal.prn`): the WORLDMAP contract played. `survival_city.wmap` (WORLDMAP v1 `crystal` rows, shared with
   GoblinFoxDragon) -> `tools/sv_wmap_gen.py` -> `sv_crystal_data.prn`. G (or the SHANKPHONE's Teleport button) inside a ring casts; every rule is
   `stdlib/worldmap/wm_rules.prn`, which the GFD server compiles to Go (commit time, 1.5 interrupt slack, 250 ms guard, and the travel-from-combat gate:

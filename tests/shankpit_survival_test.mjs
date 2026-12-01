@@ -22,6 +22,7 @@ async function boot() {
   const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
   const x = instance.exports;
   x.sp_init();
+  x.sp_t_poke(663, 1);   // the regular scheme (V): these checks are framed for first person; the top-down default is the camera test's
   let now = 1000;
   const dv = () => new DataView(x.memory.buffer);
   return {
