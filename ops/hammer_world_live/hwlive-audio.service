@@ -1,0 +1,19 @@
+# Hammer World Live: the stream's sound card. A PulseAudio server for the hwlive user with one virtual output (null sink "hwlive")
+# and a private socket, so Chrome's game audio (zone music, effects) plays into it and hwlive-stream records its monitor.
+# No hardware, no system-wide daemon, nothing listening on the network. MIXFORGE (step 5) will mix in here later.
+[Unit]
+Description=Hammer World Live audio (PulseAudio null sink for the stream)
+After=network.target
+
+[Service]
+User=hwlive
+Environment=HOME=/var/lib/hwlive
+RuntimeDirectory=hwlive-audio
+ExecStart=/usr/bin/pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit -n --log-target=stderr \
+  --load="module-null-sink sink_name=hwlive rate=44100 channels=2 sink_properties=device.description=HammerWorldLive" \
+  --load="module-native-protocol-unix socket=/run/hwlive-audio/pulse.sock auth-anonymous=1"
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

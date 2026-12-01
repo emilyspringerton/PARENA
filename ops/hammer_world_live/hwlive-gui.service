@@ -4,13 +4,16 @@
 # about 2.5 cores for the same picture (2026-12-01, 4-core box).
 [Unit]
 Description=Hammer World Live GUI (Chrome on :99, software compositing)
-After=hwlive-display.service nginx.service
+After=hwlive-display.service hwlive-audio.service nginx.service
 Requires=hwlive-display.service
+Wants=hwlive-audio.service
 
 [Service]
 User=hwlive
 Environment=DISPLAY=:99
 Environment=HOME=/var/lib/hwlive
+# the game's sound goes to the stream's sound card (hwlive-audio)
+Environment=PULSE_SERVER=unix:/run/hwlive-audio/pulse.sock
 ExecStart=/usr/bin/google-chrome-stable \
   --user-data-dir=/var/lib/hwlive/chrome \
   --kiosk --window-position=0,0 --window-size=1280,720 \

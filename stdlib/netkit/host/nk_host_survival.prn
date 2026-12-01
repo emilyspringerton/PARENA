@@ -132,8 +132,11 @@
     (surv-say! "")
     (when surv-run (do (js/call surv-x "sp_lock" 1) (surv-start-loop!)))
     ;; stream mode: past the title screen on its own (its Play button, as a click would), once it has drawn a few frames
+    ;; and its sound on at once: nobody will ever tap the stream page, and the box's Chrome runs with
+    ;; --autoplay-policy=no-user-gesture-required, so the zone music and effects reach the stream's audio (hwlive-audio)
     (when (live-mode?)
-      (do (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400)
+      (do (surv-audio-wake!)
+          (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400)
           (js/call-fn (js/global "setInterval") (callback surv-live-watch!) 1000)
           (gfd-live-connect!)))))
 

@@ -36,6 +36,7 @@ export DEBIAN_FRONTEND=noninteractive
 need=()
 command -v Xvfb >/dev/null || need+=(xvfb)
 command -v ffmpeg >/dev/null || need+=(ffmpeg)
+command -v pulseaudio >/dev/null || need+=(pulseaudio)   # hwlive-audio: the stream's sound card
 dpkg -s fonts-dejavu-core >/dev/null 2>&1 || need+=(fonts-dejavu-core)
 if [ ${#need[@]} -gt 0 ]; then apt-get update -qq; apt-get install -y -qq --no-install-recommends "${need[@]}"; fi
 if ! command -v google-chrome-stable >/dev/null; then
@@ -59,7 +60,7 @@ chmod -R a+rX /srv/hwlive
 install -m 644 "$HERE/nginx-hwlive.conf" /etc/nginx/sites-enabled/hwlive.conf
 nginx -t -q && systemctl reload nginx
 
-install -m 644 "$HERE/hwlive-display.service" "$HERE/hwlive-gui.service" "$HERE/hwlive-relay.service" "$HERE/hwlive-stream.service" /etc/systemd/system/
+install -m 644 "$HERE/hwlive-display.service" "$HERE/hwlive-audio.service" "$HERE/hwlive-gui.service" "$HERE/hwlive-relay.service" "$HERE/hwlive-stream.service" /etc/systemd/system/
 install -d -m 755 /opt/hwlive && install -m 644 "$HERE/relay.mjs" /opt/hwlive/relay.mjs
 install -m 755 "$HERE/hwlive-shot.sh" /usr/local/bin/hwlive-shot
 install -m 755 "$HERE/hwlive-stream.sh" /usr/local/bin/hwlive-stream
@@ -67,7 +68,8 @@ install -m 750 "$HERE/hwlive-ctl.sh" /usr/local/sbin/hwlive-ctl   # step 3: Idun
 install -d -m 750 -o root -g hwlive /etc/hwlive   # twitch.env goes here: TWITCH_STREAM_KEY=..., root:hwlive 0640
 [ -f /etc/hwlive/relay.env ] || install -m 640 -o root -g hwlive /dev/null /etc/hwlive/relay.env   # HWLIVE_TWITCH_CHANNEL=, HWLIVE_HERO=
 systemctl daemon-reload
-systemctl enable -q hwlive-display hwlive-relay hwlive-gui
+systemctl enable -q hwlive-display hwlive-audio hwlive-relay hwlive-gui
+systemctl restart hwlive-audio
 systemctl restart hwlive-relay
 systemctl restart hwlive-display
 sleep 1

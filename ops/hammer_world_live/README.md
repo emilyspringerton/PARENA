@@ -15,7 +15,7 @@ server, NetKit control, the RTMP sender) come in their own steps below.
 | 2 | **Stream.** FFmpeg captures the display at 720p 24 fps, keyframe every 48 frames, and pushes to Twitch with silent audio | **built, waiting on the stream key**; a 60 s test encode on the box holds 24 fps (below) |
 | 3 | **Iduna controls.** Stream on, stream off, and the stream key in the back office (IFC-003) | **built**: IDUNA `/admin/hwlive` → SSH → `hwlive-ctl` (below) |
 | 4 | **Chat.** The Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | **built and tested, not yet on the box** (the relay, below); needs the channel name. ZZZVVIBOT not started |
-| 5 | **Audio.** MIXFORGE on the server feeds the stream's audio | not started |
+| 5 | **Audio.** MIXFORGE on the server feeds the stream's audio | **game audio live** (`hwlive-audio`, below); MIXFORGE not started |
 | 6 | **DJ from iPad.** NetKit control of MIXFORGE, with cue audio back to the iPad (IFC-001) | not started |
 | 7 | **Parena transport.** The Parena RTMP sender replaces FFmpeg's push; FFmpeg stays the encoder | not started |
 | 8 | **Iduna extras.** Health panel, restart buttons, chat pause, audio kill switch | not started |
@@ -33,6 +33,7 @@ REDGARDEN, D2, MIXFORGE's room). Nothing here listens outside the box.
 | `hwlive-display` | Xvfb `:99`, 1280×720×24 |
 | `hwlive-gui` | Chrome in kiosk mode on `:99` at `index.html#live` |
 | `hwlive-relay` | the relay (`/opt/hwlive/relay.mjs`, node 22.3+): the hero's MUD session for the page (nginx `/relay` → `127.0.0.1:8096`) and Twitch chat (`/etc/hwlive/relay.env`) |
+| `hwlive-audio` | PulseAudio for the hwlive user: one null sink (`hwlive`), socket `/run/hwlive-audio/pulse.sock`. Chrome plays the game's sound into it; `hwlive-stream` records `hwlive.monitor` (silence if it is not up, or `HWLIVE_AUDIO=silent`). Stream mode wakes the page's audio itself, since nobody taps it |
 | `hwlive-stream` | FFmpeg, `:99` → Twitch. **Not started at boot**: going live is a decision |
 | `/usr/local/bin/hwlive-shot` | one PNG of the display |
 
