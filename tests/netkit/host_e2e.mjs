@@ -167,7 +167,8 @@ await udpServer('127.0.0.6', 10137, q => {
 
 // ---- some real listeners for the scanner to find ----------------------------------------------------------------------------------------------------------------------
 const listeners = [];
-for (const [host, port] of [['127.0.0.3', 5900], ['127.0.0.4', 5901]]) {
+// 127.0.0.3:8080 is the Port check tool's open port: it passed only where something already listened on *:8080 (a dev box), never in CI
+for (const [host, port] of [['127.0.0.3', 5900], ['127.0.0.4', 5901], ['127.0.0.3', 8080]]) {
   await new Promise(res => { const s = net.createServer(c => c.destroy()); s.on('error', () => res()); s.listen(port, host, () => { listeners.push(s); res(); }); });
 }
 
@@ -249,7 +250,8 @@ const scanned = await waitFor(() => $('scan-status').textContent.startsWith('Sca
 check(scanned, `an automatic scan starts on boot and finishes (${$('scan-status').textContent})`);
 const list = () => $('device-list').innerHTML;
 check(/data-ip="127\.0\.0\.3"/.test(list()) && /VNC 5900/.test(list()), 'a host with port 5900 open appears, with its service chip');
-check(/data-ip="127\.0\.0\.4"/.test(list()) && /VNC 5901/.test(list()) && /VNC host/.test(list()), 'a host with port 5901 open is labelled "VNC host" and offers Screen');
+// "VNC host", or "Windows PC (VNC ready)" where an SMB server listens on *:445 (CI installs samba for the SMB leg, so every 127.0.0.x has 445)
+check(/data-ip="127\.0\.0\.4"/.test(list()) && /VNC 5901/.test(list()) && /VNC host|Windows PC \(VNC ready\)/.test(list()), 'a host with port 5901 open is labelled as a VNC host and offers Screen');
 check(/data-act="vnc" data-port="5900"/.test(list()) && /data-act="vnc" data-port="5901"/.test(list()), 'the Screen buttons carry the right ports (5900 and 5901)');
 check(['2', '5', '6'].every(n => new RegExp(`data-ip="127\\.0\\.0\\.${n}"`).test(list())), 'every other host that answers (even only to refuse) is listed: an RST proves it is there');
 check(!/data-ip="127\.0\.0\.1"/.test(list()), 'this tablet itself (127.0.0.1) is excluded from the sweep');
