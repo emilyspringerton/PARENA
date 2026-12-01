@@ -70,5 +70,11 @@ ok(near(px(10 + 12, 100 + 18), HASTE) && !near(px(...iconAt(0, 0)), HASTE), 'the
 x.sp_svf_place(2, 3, 20, 60); frame(2);
 ok(near(px(640 - 20 - 24 + 12, 360 - 60 - 40 + 18), PSN), 'and the debuffs frame on its own, to the bottom right');
 
+// the Druid's forms and effects (GoblinFoxDragon druid.go, kinds 100+): their own icons, not the grey "???"
+const TREE = [70, 150, 60], BRK = [130, 100, 60], GREY = [160, 160, 160];
+buffs([[1, 100, -1, 1, 'Tree Form'], [1, 103, 30, 20, 'Barkskin']]); frame(2); shot('buffs_druid');
+ok(near(px(10 + 12, 100 + 18), TREE, 25) && !near(px(10 + 12, 100 + 18), GREY, 25), `Tree Form has its own green icon (${px(10 + 12, 100 + 18)})`);
+ok(near(px(10 + 28 + 12, 100 + 18), BRK, 25), `Barkskin has its own bark icon (${px(10 + 28 + 12, 100 + 18)})`);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

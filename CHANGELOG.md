@@ -1,4 +1,9 @@
 ## 2026-12-01
+- feat(survival): **the Druid in Hamr World** (GoblinFoxDragon 4f240f6, the 24th job, DRU).
+  - **Buff bar** (`sv_buffs.prn`): icons and colours for SVBUFFS kinds 100-111, the three Shapeshift Stances and the druid's effects.
+  - **Casts** (`sv_cast.prn` svk-nature?): Nature Magic is white magic when it lifts the party (Tranquility, Wild Growth, Mark of the Wild no longer play the lyre) and black when it strikes, in leaf, moon, sun, violet and amber colours.
+  - **Macros** (`nk_host_svui.prn`): DRU's defaults are Rejuv, Moonfire, Roots and Tree.
+  - **Tests:** buffs 14 pass (+2), bard 70 (+4); every survival suite passes; native/wasm parity 8 pass.
 - fix(ci): **netkit and PARENA CI were red on every push; both pass locally now with CI's tool set.**
   - **netkit:** the workflow now checks out WOTAN's BRAWLPIT art (duck.png and sprites.png were missing from every run since 2026-11-28) and installs samba, so the SMB leg runs instead of printing SKIP. Only the production GFD smoke test may skip, and only when `GFD_SMOKE_IDENTITY` is unset.
   - **Hidden failures:** `scripts/test_netkit.sh`'s `tail -N` hid failing checks above each suite's summary, so CI's FAIL/SKIP gate never saw them. A `summary N` helper keeps every FAIL/SKIP line. That surfaced three real failures:

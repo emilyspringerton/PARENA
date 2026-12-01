@@ -82,12 +82,16 @@
   (case kind
     1 "PSN" 2 "PAR" 3 "SLW" 4 "SIL" 5 "BND"
     10 "HST" 11 "RGN" 12 "RFR" 13 "PRO" 14 "SHL" 15 "ATK" 16 "ACC" 17 "EVA" 18 "CRT"
+    ;; the Druid's (GoblinFoxDragon druid.go druBuffKinds): the three forms, then its effects
+    100 "TRE" 101 "CRW" 102 "BEA" 103 "BRK" 104 "CNP" 105 "FRL" 106 "AVT" 107 "AST" 108 "SED" 109 "MRK" 110 "THN" 111 "GRV"
     "???"))
 (defn svb-color [(kind : I32)] : I32
   (case kind
     1 (rgb 96 170 60) 2 (rgb 214 200 70) 3 (rgb 110 120 150) 4 (rgb 140 80 170) 5 (rgb 140 100 60)
     10 (rgb 236 150 60) 11 (rgb 90 200 110) 12 (rgb 80 140 236) 13 (rgb 150 170 190) 14 (rgb 90 200 210)
     15 (rgb 220 80 70) 16 (rgb 230 210 90) 17 (rgb 70 200 170) 18 (rgb 230 120 190)
+    100 (rgb 70 150 60) 101 (rgb 60 60 90) 102 (rgb 140 90 50) 103 (rgb 130 100 60) 104 (rgb 60 170 80) 105 (rgb 200 70 50)
+    106 (rgb 120 220 110) 107 (rgb 180 170 255) 108 (rgb 230 190 80) 109 (rgb 110 200 90) 110 (rgb 150 120 70) 111 (rgb 150 220 140)
     (rgb 160 160 160)))
 
 (defn svb-icon-w [] : I32 24)

@@ -95,6 +95,15 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   colour, notes rise off it, and the view sways on the beat. Enfeebles are darker, with a wisp round the lyre. It lasts as long as the
   melody (3.6 to 9.6 s). `tests/shankpit_survival_bard_test.mjs` (61 checks): every song's notes, rhythm and tempo against the doc, every
   note's pitch measured in the audio, clean buffers, names to songs, and casts.
+- **the Druid** (2026-12-01; GoblinFoxDragon `druid.go`, the 24th job). The game itself comes from the server (SVKIT lists DRU's spells and
+  abilities, SVJOBS puts DRU in the Guild House), so the client only learns how to show it:
+  - the buff bar (`sv_buffs.prn`) has icons for its forms and effects, SVBUFFS kinds 100-111: TRE / CRW / BEA (Tree, Crow, Dire Beast),
+    Barkskin, Canopy Root, Feral Frenzy, Avatar, Astral, Seed, Mark of the Wild, Thorns, Grove Stride;
+  - the cast (`sv_cast.prn` svk-nature?) treats Nature Magic as white magic when it lifts the party and black magic when it strikes.
+    A party-wide spell such as Tranquility or Mark of the Wild no longer plays the Bard's lyre. The colours are leaf green, moonlight for
+    Moonfire, sun for Solar Flare, violet for Morrigan's spells, and amber for the alchemical zones;
+  - default macros for DRU (`nk_host_svui.prn`): Rejuv, Moonfire, Roots, Tree.
+  `tests/shankpit_survival_buffs_test.mjs` (+2) and `tests/shankpit_survival_bard_test.mjs` (+4) check them.
 - **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
   the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
   screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first

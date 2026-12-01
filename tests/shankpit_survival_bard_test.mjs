@@ -152,5 +152,23 @@ const fire3 = fbHas((255 | 120 << 8 | 60 << 16) >>> 0);
 ok(x.sp_third_person() === 1 && G(722) === 1 && fire3 > 10, `black magic in third person stays in third person too, Fire's swirl showing round the hero (${fire3} px)`);
 frame(G(720) + 2);
 
+// ---- the Druid (GoblinFoxDragon druid.go): Nature Magic aimed at the whole party is white magic, not a song ----------------------
+const dru = [['Tranquility', 4], ['Moonfire', 0], ['Mark of the Wild', 4], ['Bramble Patch', 1]];
+dru.forEach(([n, tgt], i) => { const e = U + 1024 + i * 64; [0, 10, 1, 1, tgt, 0].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); cstr(e + 24, n, 40); });
+ui(4, dru.length); bump(0); frame(3);
+d = cast(0);
+ok(d === 0 && G(722) === 2, `Tranquility (the whole zone) is white magic and plays no song (school ${G(722)})`);
+frame(G(720) + 2);
+d = cast(1);
+const moonCol = G(723) >>> 0;
+ok(d === 0 && G(722) === 1 && (moonCol & 0xffffff) === (200 | 200 << 8 | 255 << 16), `Moonfire is black magic in moonlight (school ${G(722)}, colour ${moonCol.toString(16)})`);
+frame(G(720) + 2);
+d = cast(2);
+ok(d === 0 && G(722) === 2, `Mark of the Wild is white magic, no lyre (school ${G(722)})`);
+frame(G(720) + 2);
+d = cast(3);
+ok(d === 0 && G(722) === 1, `Bramble Patch (an area of foes) is black magic (school ${G(722)})`);
+frame(G(720) + 2);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

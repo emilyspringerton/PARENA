@@ -13,6 +13,8 @@
 ;;           dark (Bio, Drain, Aspir, Sleep, Poison ...) violet.
 ;;   white   the hero or an ally: the hands rise apart, palms up, and sparks of light drift upward (FFXI's white-magic lift).
 ;;   song    a bard song (sv_song.prn: by name, or anything aimed at the whole zone): the lyre, played in time with real music.
+;;           Not the Druid's party spells (Wild Growth, Tranquility, Mark of the Wild, Grove Stride): Nature Magic is white magic
+;;           when it lifts the party and black when it strikes, in leaf, moon and sun colours (svk-nature?).
 ;;   ability a job ability (not a spell): the fists pull back and punch out, an amber flash.
 ;; Drawing only; nothing here touches the server or the rules.
 
@@ -31,8 +33,20 @@
       (cond (= (load8 (+ p i)) 0) true
             (!= (svk-up (load8 (+ a i))) (load8 (+ p i))) false
             :else (recur (+ i 1))))))
+;; the Druid's Nature Magic, by name (GoblinFoxDragon druid.go)
+(defn svk-nature? [(name : I32)] : Bool
+  (or (svk-starts? name "REJUV") (or (svk-starts? name "NOURISH") (or (svk-starts? name "WILD") (or (svk-starts? name "TRANQ")
+  (or (svk-starts? name "MARK OF") (or (svk-starts? name "GROVE") (or (svk-starts? name "MOONF") (or (svk-starts? name "SOLAR")
+  (or (svk-starts? name "THORN") (or (svk-starts? name "BRAMBLE") (or (svk-starts? name "ENTANG") (or (svk-starts? name "FAERIE")
+  (or (svk-starts? name "MORRIG") (or (svk-starts? name "CYCLONE") (or (svk-starts? name "CROWS") (or (svk-starts? name "FATEW")
+  (or (svk-starts? name "ALCHEM") (or (svk-starts? name "AETHER") (or (svk-starts? name "REBIRTH") (svk-starts? name "SOOTHE")))))))))))))))))))))
 (defn svk-color [(name : I32) (school : I32)] : I32
   (cond (= school 4) (amber)
+        (svk-starts? name "MOONF") (rgb 200 200 255)
+        (svk-starts? name "SOLAR") (rgb 255 200 80)
+        (or (svk-starts? name "MORRIG") (or (svk-starts? name "CROWS") (svk-starts? name "FATEW"))) (rgb 150 80 200)
+        (or (svk-starts? name "ALCHEM") (svk-starts? name "AETHER")) (rgb 255 170 90)
+        (svk-nature? name) (rgb 120 220 110)
         (= school 3) (rgb 200 150 255)
         (svk-starts? name "FIRE") (rgb 255 120 60)
         (svk-starts? name "FLARE") (rgb 255 120 60)
@@ -57,7 +71,7 @@
   (let [e (svu-kit i)
         tgt (load32 (+ e 16))
         song (if (= (load32 e) 1) 0 (svs-song-of (+ e 24)))
-        school (cond (= (load32 e) 1) 4 (> song 0) 3 (>= tgt 4) 3 (<= tgt 1) 1 (<= tgt 3) 2 :else 3)
+        school (cond (= (load32 e) 1) 4 (> song 0) 3 (svk-nature? (+ e 24)) (if (<= tgt 1) 1 2) (>= tgt 4) 3 (<= tgt 1) 1 (<= tgt 3) 2 :else 3)
         s (if (> song 0) song 12)]
     (do (gi! (g-svk-school) school)
         (if (= school 3)
