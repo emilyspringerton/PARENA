@@ -14,7 +14,7 @@ server, NetKit control, the RTMP sender) come in their own steps below.
 | 1 | **Render.** The GUI in Chrome on a virtual display, no GPU | **done** 2026-12-01: `hwlive-shot` shows the game |
 | 2 | **Stream.** FFmpeg captures the display at 720p 24 fps, keyframe every 48 frames, and pushes to Twitch with silent audio | **built, waiting on the stream key**; a 60 s test encode on the box holds 24 fps (below) |
 | 3 | **Iduna controls.** Stream on, stream off, and the stream key in the back office (IFC-003) | **built**: IDUNA `/admin/hwlive` → SSH → `hwlive-ctl` (below) |
-| 4 | **Chat.** The Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | **built and tested, not yet on the box** (the relay, below); needs the channel name. ZZZVVIBOT not started |
+| 4 | **Chat.** The Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | **built and tested, not yet on the box** (the relay, below); on the box (`#zzzvvi`); ZZZVVIBOT posts the MUD's output to chat (the firehose); its `!` commands not started |
 | 5 | **Audio.** MIXFORGE on the server feeds the stream's audio | **game audio live** (`hwlive-audio`, below); MIXFORGE not started |
 | 6 | **DJ from iPad.** NetKit control of MIXFORGE, with cue audio back to the iPad (IFC-001) | not started |
 | 7 | **Parena transport.** The Parena RTMP sender replaces FFmpeg's push; FFmpeg stays the encoder | not started |
@@ -98,8 +98,20 @@ configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
   the first session (the page answered the MUD's name claim with `--hero`) and resumes it every time after. A fresh token per
   session. Without `HWLIVE_MUD_WS` the relay uses the guest door, which cannot work for long: the MUD saves every guest login as a
   character, and the guest name check then refuses that name forever (a GoblinFoxDragon bug, not fixed here).
-- **Limits:** a signed-in hero is a full character (it keeps its level and gear, and can use say/tell). ZZZVVIBOT is not started.
-- **Tests:** `tests/hwlive/relay_signed_in_test.mjs` (18; fake IDUNA and a fake browser door: sign-in, token first, a fresh token
+- **The MUD in chat (ZZZVVIBOT, 2026-12-01):** founder: "have it give the full firehose of mud responses into the chat". With
+  `HWLIVE_BOT_TOKEN_FILE=/etc/hwlive/twitch-bot.json` (the bot account `zzzvvi_bot`'s user token, scopes `chat:read chat:edit`,
+  hwlive 0600) the relay logs in to Twitch IRC as the bot and posts every line the MUD sends the hero: colours, telnet bytes and the
+  SURVIVAL wire lines (`SVPOS`, `SVMOBS` ...) stripped, blank lines dropped, lines joined with ` | ` into messages of at most 450
+  characters, one every `HWLIVE_BOT_INTERVAL` ms (1600 by default, under Twitch's 20 per 30 s; 350 is safe once the bot is a
+  moderator). Over 60 waiting lines, the oldest are dropped and the next message says how many. The token is checked at start and
+  refreshed before it runs out or when IRC refuses it (`HWLIVE_TWITCH_CLIENT_ID`/`_SECRET` in `relay.env`), and the file is
+  rewritten 0600. The reader ignores the bot's own lines, so posts never come back as commands. No token is ever logged.
+- **On the stream page:** the game's chat pane is shown on the left of the picture, read-only: chat's commands and the MUD's
+  answers scroll by in it (SHANKPIT `netkit.css`, `body.hwlive #sv-chat`).
+- **Limits:** a signed-in hero is a full character (it keeps its level and gear, and can use say/tell). ZZZVVIBOT's `!` commands and
+  promotion rotation are not started.
+- **Tests:** `tests/hwlive/relay_bot_test.mjs` (21; fake Twitch IRC and id.twitch.tv and a fake MUD: validate, refresh, save 0600, the
+  bot's login, cleaning, batching, the flood cap, no feedback loop, a refused login, no secrets in the log), `tests/hwlive/relay_signed_in_test.mjs` (18; fake IDUNA and a fake browser door: sign-in, token first, a fresh token
   per page, 4401 and a refused sign-in) and `tests/hwlive/relay_test.mjs` (29; fake MUD and fake Twitch IRC; in `scripts/test_netkit.sh`) and
   `tests/hwlive/live_page_browser_test.mjs` (9; the real page in headless Chromium through an nginx stand-in; needs node playwright,
   so not in CI).
@@ -122,7 +134,7 @@ configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
 - **Rule:** no malloc in Parena code; everything goes through arenas (INV-002).
 - **Answered:** the box's OS and cores (above).
 - **Open:**
-  - the Twitch channel name, and which Twitch app ZZZVVIBOT posts as (reading chat needs none);
+  - ~~the Twitch channel name and ZZZVVIBOT's app~~: `#zzzvvi`, posted to as `zzzvvi_bot` (2026-12-01);
   - ZZZVVIBOT's commands and its promotion rotation;
   - the cue audio's path and latency budget;
   - per-viewer characters through a Twitch Extension;

@@ -12,7 +12,8 @@
 ;;   twitch                       with --twitch-channel: the relay reads that channel's chat itself, over Twitch IRC (TLS, irc.chat.twitch.tv
 ;;                                6697), logged in anonymously (NICK justinfan<n>): reading chat needs no Twitch app, no bot account and
 ;;                                no token. Each PRIVMSG is a chat line, exactly as if written to the chat port. Reconnects after 5 s.
-;;                                (Answering in chat -- ZZZVVIBOT -- will need a bot account; that is not this.)
+;;                                With --bot-token-file the relay also posts the MUD's output to that chat as the bot account (ZZZVVIBOT,
+;;                                below); the reader ignores the bot's own lines.
 ;;   chat 127.0.0.1:<chat-port>   one line per chat message: "user<TAB>text" (or just "text", from "chat"). The Twitch IRC client
 ;;                                (step 4) writes here; so does a test, or `printf 'emily\tlook\n' | nc 127.0.0.1 8097`.
 ;;
@@ -163,7 +164,7 @@
 (defn on-mud-connect [] : Unit
   (do (log! (if (= mud-ws "") (str "MUD session open (" mud-host ":" mud-port ")") (str "MUD session open, signed in (" mud-ws ")")))
       (page-text! (js/obj "t" "relay" "m" "mud-open" "hero" hero))))
-(defn on-mud-data [(chunk : Any)] : Unit (page-send! 2 chunk))
+(defn on-mud-data [(chunk : Any)] : Unit (do (page-send! 2 chunk) (bot-feed! chunk)))
 (defn on-mud-close [] : Unit
   (when (not (js/null? mud))
     (do (log! "the MUD closed the session")
@@ -223,8 +224,9 @@
         (on-mud-connect))))
 
 (defn on-ws-message [(e : Any)] : Unit
-  (let [d (js/get e "data")]
-    (page-send! 2 (if (= (js/typeof d) "string") (js/call (js/global "Buffer") "from" d "utf8") (js/call (js/global "Buffer") "from" d)))))
+  (let [d (js/get e "data")
+        b (if (= (js/typeof d) "string") (js/call (js/global "Buffer") "from" d "utf8") (js/call (js/global "Buffer") "from" d))]
+    (do (page-send! 2 b) (bot-feed! b))))
 
 (defn on-ws-close [(e : Any)] : Unit
   (when (not (js/null? mud))
@@ -274,7 +276,8 @@
   (do (js/call res "writeHead" 200 (js/obj "content-type" "text/plain"))
       (js/call res "end" (str "hwlive relay: page " (if (js/null? page) "none" "connected") ", MUD " (if (js/null? mud) "none" "open")
                               ", " sessions " sessions, " chats " chat lines, Twitch "
-                              (cond (= irc-channel "") "off" irc-joined (str "#" irc-channel) :else "connecting") "\n"))))
+                              (cond (= irc-channel "") "off" irc-joined (str "#" irc-channel) :else "connecting")
+                              ", bot " (cond (= bot-file "") "off" bot-ready (str bot-nick ", " bot-sent " posted") :else "connecting") "\n"))))
 
 ;; ---- chat in -------------------------------------------------------------------------------------------------------------------------------
 (defn on-chat-line [(line : Any)] : Unit
@@ -333,7 +336,8 @@
         (if (js/null? m)
             (when (and (not irc-joined) (>= (js/call l "indexOf" (str " JOIN #" irc-channel)) 0))
               (do (set! irc-joined true) (log! (str "Twitch IRC: joined #" irc-channel))))
-            (on-chat-line (str (js/aget m 1) "\t" (js/aget m 2)))))))
+            (when (not (= (js/call (str (js/aget m 1)) "toLowerCase") bot-nick))   ; the bot's own MUD echo is never a command
+              (on-chat-line (str (js/aget m 1) "\t" (js/aget m 2))))))))
 
 (defn on-irc-close [] : Unit
   (when (not (js/null? irc))
@@ -342,6 +346,164 @@
         (set! irc null)
         (js/call-fn (js/global "setTimeout") (callback irc-connect!) 5000))))
 (defn on-irc-error [(e : Any)] : Unit (log! (str "Twitch IRC error: " (js/get e "code"))))
+
+;; ---- ZZZVVIBOT: the MUD's output, posted to Twitch chat ----------------------------------------------------------------------------------
+;; Founder 2026-12-01: "have it give the full firehose of mud responses into the chat". With --bot-token-file (the bot account's
+;; Twitch user token, JSON {access_token, refresh_token}, written by the authorization-code exchange; scopes chat:read chat:edit) the
+;; relay logs in to Twitch IRC as the bot and posts every line the MUD sends the hero: ANSI colours and telnet bytes stripped, blank
+;; lines dropped, and any line naming a SURVIVAL wire word (SVPOS, SVMOBS, the door's echo of the page's svpos ...) left out -- the
+;; page's own chat-pane rule (nk_host_gfd.prn gfd-wire-cmd?), so chat shows what the pane shows. Lines are joined with " | " into messages of at most 450 characters, one
+;; message every --bot-interval ms (default 1600: under Twitch's 20 messages / 30 s for a bot that is not a moderator; 350 is safe
+;; once it is one). A backlog over 60 lines drops the oldest and says how many. The token is checked at start (GET /oauth2/validate,
+;; which names the bot) and refreshed before it expires or when IRC refuses it (POST /oauth2/token, HWLIVE_TWITCH_CLIENT_ID/_SECRET
+;; from the environment), and the file is rewritten (0600). The anonymous reader ignores the bot's own lines, so the firehose never
+;; comes back as MUD commands. The token is never logged.
+(def bot-file "")                ; "" = no bot (nothing posted)
+(def bot-auth "https://id.twitch.tv")
+(def bot-interval 1600)
+(def bot-nick "")                ; from /oauth2/validate, lower case
+(def bot-tok null)               ; the token file's JSON
+(def bot-irc null)
+(def bot-irc-buf "")
+(def bot-ready false)            ; logged in and joined
+(def bot-busy false)             ; a check or refresh in flight
+(def bot-q null)                 ; lines waiting to be posted
+(def bot-line "")                ; a partial line from the MUD
+(def bot-skipped 0)
+(def bot-sent 0)                 ; messages posted
+(def bot-timer null)
+
+(defn fsp [] : Any (js/get (req "node:fs") "promises"))
+(defn re [(p : String) (f : String)] : Any (js/new "RegExp" p f))
+
+(defn bot-retry! [(why : String)] : Unit
+  (do (log! (str "ZZZVVIBOT: " why "; trying again in 60 s"))
+      (set! bot-busy false)
+      (js/call-fn (js/global "setTimeout") (callback bot-start!) 60000)))
+
+(defn bot-start! [] : Unit
+  (when (not bot-busy)
+    (do (set! bot-busy true)
+        (js/call (js/call (js/call (js/call (fsp) "readFile" bot-file "utf8") "then" (callback bot-on-file)) "then" (callback bot-on-validate))
+                 "catch" (callback bot-on-fail)))))
+(defn bot-on-fail [(e : Any)] : Unit (bot-retry! (str "token check failed (" (js/get e "message") ")")))
+(defn bot-on-file [(text : Any)] : Any
+  (do (set! bot-tok (js/call (js/global "JSON") "parse" text))
+      (js/call-fn (js/global "fetch") (str bot-auth "/oauth2/validate")
+                  (js/obj "headers" (js/obj "authorization" (str "OAuth " (js/get bot-tok "access_token")))))))
+(defn bot-on-validate [(r : Any)] : Unit
+  (cond
+    (= (js/get r "status") 401) (do (set! bot-busy false) (bot-refresh!))
+    (not (= (js/get r "ok") true)) (bot-retry! (str "validate answered HTTP " (js/get r "status")))
+    :else (js/call (js/call (js/call r "json") "then" (callback bot-on-valid)) "catch" (callback bot-on-fail))))
+(defn bot-on-valid [(j : Any)] : Unit
+  (let [secs (js/get j "expires_in")]
+    (do (set! bot-nick (js/call (str (js/get j "login")) "toLowerCase"))
+        (set! bot-busy false)
+        (log! (str "ZZZVVIBOT: token good for " bot-nick ", " (js/call-fn (js/get (js/global "Math") "round") (/ secs 60)) " min left"))
+        ;; refresh 10 minutes before it runs out (at least a minute from now)
+        (when (> secs 0)
+          (js/call-fn (js/global "setTimeout") (callback bot-refresh!) (* 1000 (js/call-fn (js/get (js/global "Math") "max") 60 (- secs 600)))))
+        (when (js/null? bot-irc) (bot-connect!)))))
+
+(defn bot-refresh! [] : Unit
+  (when (not bot-busy)
+    (do (set! bot-busy true)
+        (log! "ZZZVVIBOT: refreshing the token")
+        (let [form (js/new "URLSearchParams"
+                           (js/obj "grant_type" "refresh_token" "refresh_token" (str (js/get bot-tok "refresh_token"))
+                                   "client_id" (env "HWLIVE_TWITCH_CLIENT_ID") "client_secret" (env "HWLIVE_TWITCH_CLIENT_SECRET")))]
+          (js/call (js/call (js/call-fn (js/global "fetch") (str bot-auth "/oauth2/token")
+                                        (js/obj "method" "POST" "headers" (js/obj "content-type" "application/x-www-form-urlencoded")
+                                                "body" (js/call form "toString")))
+                            "then" (callback bot-on-refresh))
+                   "catch" (callback bot-on-fail))))))
+(defn bot-on-refresh [(r : Any)] : Unit
+  (if (= (js/get r "ok") true)
+      (js/call (js/call (js/call r "json") "then" (callback bot-on-new-token)) "catch" (callback bot-on-fail))
+      (bot-retry! (str "Twitch refused the refresh: HTTP " (js/get r "status")))))
+(defn bot-on-new-token [(j : Any)] : Unit
+  (do (js/set! bot-tok "access_token" (js/get j "access_token"))
+      (when (= (js/typeof (js/get j "refresh_token")) "string") (js/set! bot-tok "refresh_token" (js/get j "refresh_token")))
+      (js/call (js/call (js/call (fsp) "writeFile" bot-file (js/call (js/global "JSON") "stringify" bot-tok) (js/obj "mode" 384))
+                        "then" (callback bot-on-written))
+               "catch" (callback bot-on-fail))))
+(defn bot-on-written [(x : Any)] : Any
+  (js/call (js/call (js/call (fsp) "chmod" bot-file 384) "then" (callback bot-on-saved)) "catch" (callback bot-on-fail)))   ; 0600 even if it was not
+(defn bot-on-saved [(x : Any)] : Unit
+  (do (log! "ZZZVVIBOT: token refreshed and saved")
+      (set! bot-busy false)
+      ;; a fresh login with the new token: the old connection is dropped, and the check names the bot again
+      (when (not (js/null? bot-irc)) (do (let-go! bot-irc) (js/call bot-irc "destroy") (set! bot-irc null) (set! bot-ready false)))
+      (bot-start!)))
+
+(defn bot-connect! [] : Unit
+  (let [o (js/obj "host" irc-host "port" irc-port "servername" irc-host)
+        s (if irc-tls (js/call (req "node:tls") "connect" o) (js/call (req "node:net") "connect" o))]
+    (do (set! bot-irc s)
+        (set! bot-irc-buf "")
+        (set! bot-ready false)
+        (js/call s "setEncoding" "utf8")
+        (js/call s "on" (if irc-tls "secureConnect" "connect") (callback on-bot-connect))
+        (js/call s "on" "data" (callback on-bot-data))
+        (js/call s "on" "close" (callback on-bot-close))
+        (js/call s "on" "error" (callback on-bot-error)))))
+(defn on-bot-connect [] : Unit
+  (js/call bot-irc "write" (str "PASS oauth:" (js/get bot-tok "access_token") "\r\nNICK " bot-nick "\r\nJOIN #" irc-channel "\r\n")))
+(defn on-bot-data [(chunk : Any)] : Unit
+  (let [parts (js/call (str bot-irc-buf chunk) "split" "\r\n")
+        n (js/get parts "length")]
+    (do (set! bot-irc-buf (js/aget parts (- n 1)))
+        (dotimes [i (- n 1)] (bot-irc-line! (js/aget parts i))))))
+(defn bot-irc-line! [(l : String)] : Unit
+  (cond
+    (= (js/call l "startsWith" "PING") true) (js/call bot-irc "write" (str "PONG" (js/call l "slice" 4) "\r\n"))
+    (>= (js/call l "indexOf" "Login authentication failed") 0)
+      (do (log! "ZZZVVIBOT: Twitch IRC refused the token")
+          (let-go! bot-irc) (js/call bot-irc "destroy") (set! bot-irc null) (set! bot-ready false)
+          (bot-refresh!))
+    (and (not bot-ready) (>= (js/call l "indexOf" (str " JOIN #" irc-channel)) 0))
+      (do (set! bot-ready true) (log! (str "ZZZVVIBOT: posting the MUD to #" irc-channel " as " bot-nick)))
+    :else unit))
+(defn on-bot-close [] : Unit
+  (when (not (js/null? bot-irc))
+    (do (log! "ZZZVVIBOT: IRC closed: reconnecting in 5 s")
+        (let-go! bot-irc)
+        (set! bot-irc null)
+        (set! bot-ready false)
+        (js/call-fn (js/global "setTimeout") (callback bot-reconnect!) 5000))))
+(defn bot-reconnect! [] : Unit (when (and (js/null? bot-irc) (not bot-busy)) (bot-connect!)))
+(defn on-bot-error [(e : Any)] : Unit (log! (str "ZZZVVIBOT: IRC error: " (js/get e "code"))))
+
+;; the MUD's bytes -> clean lines on the queue
+(defn bot-clean [(l : String)] : String
+  (js/call (js/call (js/call (js/call l "replace" (re "\\u001b\\[[0-9;?]*[ -/]*[@-~]" "g") "")
+                             "replace" (re "[\\u0000-\\u0008\\u000b-\\u001f\\u007f\\ufffd]" "g") "")
+                    "replace" (re "\\s+" "g") " ")
+           "trim"))
+(defn bot-feed! [(b : Any)] : Unit
+  (when (not (= bot-file ""))
+    (let [parts (js/call (str bot-line (js/call b "toString" "utf8")) "split" (re "\r?\n|\r" ""))
+          n (js/get parts "length")]
+      (do (set! bot-line (js/call (js/aget parts (- n 1)) "slice" -2000))
+          (dotimes [i (- n 1)]
+            (let [l (bot-clean (js/aget parts i))]
+              (when (and (and (> (js/get l "length") 0) (not (= l ">"))) (not (js/call (re "\\bsv[a-z]+\\b" "i") "test" l)))   ; ">" alone: the prompt
+                (do (js/call bot-q "push" (js/call l "slice" 0 440))
+                    (when (> (js/get bot-q "length") 60)
+                      (do (js/call bot-q "shift") (set! bot-skipped (+ bot-skipped 1))))))))))))
+
+;; one message per tick: as many queued lines as fit in 450 characters
+(def bot-msg "")
+(defn bot-tick! [] : Unit
+  (when (and bot-ready (> (js/get bot-q "length") 0))
+    (do (set! bot-msg (if (> bot-skipped 0) (str "(" bot-skipped " lines skipped) " (js/call bot-q "shift")) (js/call bot-q "shift")))
+        (loop []
+          (when (and (> (js/get bot-q "length") 0) (<= (+ (+ (js/get bot-msg "length") 3) (js/get (js/aget bot-q 0) "length")) 450))
+            (do (set! bot-msg (str bot-msg " | " (js/call bot-q "shift"))) (recur))))
+        (set! bot-skipped 0)
+        (set! bot-sent (+ bot-sent 1))
+        (js/call bot-irc "write" (str "PRIVMSG #" irc-channel " :" bot-msg "\r\n")))))
 
 ;; ---- start ---------------------------------------------------------------------------------------------------------------------------------
 (defn opt [(name : String) (dflt : Any)] : Any
@@ -360,6 +522,10 @@
       (set! irc-host (str (opt "--irc-host" "irc.chat.twitch.tv")))
       (set! irc-port (js/call-fn (js/global "Number") (opt "--irc-port" "6697")))
       (set! irc-tls (not (= (str (opt "--irc-tls" "1")) "0")))
+      (set! bot-file (str (opt "--bot-token-file" "")))
+      (set! bot-auth (str (opt "--twitch-auth" "https://id.twitch.tv")))
+      (set! bot-interval (js/call-fn (js/global "Number") (opt "--bot-interval" "1600")))
+      (set! bot-q (js/array))
       (set! page-buf (buf-alloc 0))
       (let [hs (js/call (req "node:http") "createServer" (callback on-http))
             cs (js/call (req "node:net") "createServer" (callback on-chat-conn))]
@@ -368,6 +534,10 @@
             (js/call cs "listen" chat-port "127.0.0.1")
             (log! (str "hwlive relay: page ws 127.0.0.1:" ws-port ", chat 127.0.0.1:" chat-port ", MUD " (if (= mud-ws "") (str mud-host ":" mud-port " (guest)") (str mud-ws " (signed in as " (env "HWLIVE_AGENT_NAME") ")")) ", hero " hero
                        (if (= irc-channel "") ", no Twitch reader" (str ", Twitch #" irc-channel))))
-            (when (not (= irc-channel "")) (irc-connect!))))))
+            (when (not (= irc-channel "")) (irc-connect!))
+            (when (and (not (= bot-file "")) (not (= irc-channel "")))
+              (do (log! "ZZZVVIBOT: on (the MUD's output goes to Twitch chat)")
+                  (bot-start!)
+                  (set! bot-timer (js/call-fn (js/global "setInterval") (callback bot-tick!) bot-interval))))))))
 
 (start (run))
