@@ -376,6 +376,7 @@
     (svu-tick!)                                                   ; the menu, bars and frames (sv_ui.prn)
     (svk-tick!)                                                   ; the cast animation (sv_cast.prn)
     (svtn-tick!)                                                  ; New Handington: which building the hero is at (sv_town.prn)
+    (svp-tick!)                                                   ; the other heroes in the zone (sv_peers.prn)
     (if (alive? 0)
         (if (svm-on?) (svm-tick!) (do (svm-leave!) (sv-waves!)))   ; a live GFD zone: the server's mobs, not waves
         (do (gi! (g-sv-dead-t) (+ (gi (g-sv-dead-t)) 1))
@@ -405,6 +406,7 @@
     (when (not (sv-meadow?)) (svx-draw!))
     (svc-draw!)
     (svm-draw!)
+    (svp-draw!)
     (svd-draw!)
     (svtn-draw!)
     (svu-arc!)
@@ -431,6 +433,7 @@
 (defn mod-hud! [(me : I32)] : Unit
   (do
     (svm-hud!)
+    (svp-hud!)
     (sv-trees-hud!)
     (svu-hud!)
     (svmm-draw!)                                                  ; the minimap (sv_minimap.prn)

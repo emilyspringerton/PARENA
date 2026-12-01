@@ -113,6 +113,12 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   **Attune** (DRU level 10): the server cannot see the trees, so the page asks `sp_tree_near` which tree (pine, oak, birch) stands
   within 5 units of the hero and appends it to a bare `ja attune`; the server refuses Tree Form until the druid has attuned. In Tree
   Form (SVBUFFS 112-114) the engine hook `mod-draw-player!` draws the hero as that tree. `tests/shankpit_survival_druid_test.mjs` (9).
+- **The other heroes** (2026-12-01, `sv_peers.prn`; founder: *"still not seeing the other players in the world ... if im logged in on 2
+  characters you only see yourself and the mobs"*): GoblinFoxDragon's `SVPEERS` (apps2/mud/svpeers.go: the other players in the zone,
+  nearest 12, 4 times a second when it changes) is written by the page host into a table, and each peer is drawn as a hero in its job's
+  colour with a nameplate (name, job, level, HP bar). Between reports a peer eases toward its newest position (a jump over 60 units snaps),
+  faces the way it walks or its target mob, swings its legs, jabs in a fight, raises a glow when casting, lies down when knocked out.
+  Drawn only: no collision, no targeting or party actions on a peer yet, not on the minimap. `tests/shankpit_survival_peers_test.mjs` (14).
 - **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
   the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
   screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first

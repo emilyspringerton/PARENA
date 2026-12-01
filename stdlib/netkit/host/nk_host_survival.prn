@@ -796,6 +796,37 @@
         (set! surv-mob-seq (+ surv-mob-seq 1))
         (js/call dv "setInt32" t surv-mob-seq true))))
 
+;; SVPEERS <zone> name,x,z,job,level,hp%,flags,target;... (GoblinFoxDragon svpeers.go): the other heroes here -> sv_peers.prn's table
+(def surv-peer-seq 0)
+(defn surv-on-svpeers! [(text : String)] : Unit
+  (let [rest (js/call text "slice" 8)
+        sp (js/call rest "indexOf" " ")
+        body (if (< sp 0) "" (js/call rest "slice" (+ sp 1)))
+        ents (if (= body "") (js/array) (js/call body "split" ";"))
+        dv (surv-view)
+        t (js/call surv-x "sp_svp_tab")
+        n (js/call (js/global "Math") "min" (js/get ents "length") 12)]
+    (do (dotimes [i n]
+          (let [f (js/call (js/aget ents i) "split" ",")
+                e (+ t (+ 64 (* i 64)))
+                nm (js/call (str (js/aget f 0)) "slice" 0 31)
+                job (js/call (str (js/aget f 3)) "slice" 0 3)
+                tg (str (js/aget f 7))]
+            (do (js/call dv "setFloat32" e (js/call-fn (js/global "parseFloat") (js/aget f 1)) true)
+                (js/call dv "setFloat32" (+ e 4) (js/call-fn (js/global "parseFloat") (js/aget f 2)) true)
+                (js/call dv "setInt32" (+ e 8) (js/call-fn (js/global "parseInt") (js/aget f 4) 10) true)
+                (js/call dv "setInt32" (+ e 12) (js/call-fn (js/global "parseInt") (js/aget f 5) 10) true)
+                (js/call dv "setInt32" (+ e 16) (js/call-fn (js/global "parseInt") (js/aget f 6) 10) true)
+                (js/call dv "setInt32" (+ e 20) (surv-hash (str "peer:" nm)) true)
+                (js/call dv "setInt32" (+ e 24) (if (or (= tg "-") (= tg "undefined")) 0 (surv-hash (str "mob:" tg))) true)
+                (dotimes [k 4]
+                  (js/call dv "setUint8" (+ e (+ 28 k)) (if (< k (js/get job "length")) (bit-and (js/call job "charCodeAt" k) 127) 0)))
+                (dotimes [k 32]
+                  (js/call dv "setUint8" (+ e (+ 32 k)) (if (< k (js/get nm "length")) (bit-and (js/call nm "charCodeAt" k) 127) 0))))))
+        (js/call dv "setInt32" (+ t 4) n true)
+        (set! surv-peer-seq (+ surv-peer-seq 1))
+        (js/call dv "setInt32" t surv-peer-seq true))))
+
 (defn surv-on-svpos! [(text : String)] : Unit
   (let [p (js/call text "split" " ")
         dv (surv-view)
@@ -845,11 +876,12 @@
 (defn surv-on-wire! [(text : String)] : Unit
   (when (and (and (not (js/null? surv-mem)) (= surv-state 2)) (not (svu-on-wire! text)))   ; the menu / bars / frames' lines first
     (if (= (js/call text "startsWith" "SVZONE ") true) (surv-on-svzone! text)
+    (if (= (js/call text "startsWith" "SVPEERS ") true) (surv-on-svpeers! text)
     (if (= (js/call text "startsWith" "SVMOBS ") true)
         (surv-on-svmobs! text)
         (if (= (js/call text "startsWith" "SVTGT ") true)
             (surv-on-svtgt! text)
-            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text)))))))
+            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text))))))))
 
 (defn surv-mobs-relay! [(t : F64)] : Unit
   (when (surv-gfd-live?)

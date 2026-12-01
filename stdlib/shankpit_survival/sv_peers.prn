@@ -1,0 +1,157 @@
+;; stdlib/shankpit_survival/sv_peers.prn -- the other heroes in the zone (founder 2026-12-01: "still not seeing the other players in the
+;; world ... if im logged in on 2 characters you only see yourself and the mobs").
+;;
+;; The server tells every SURVIVAL client who else is in its zone (GoblinFoxDragon apps2/mud/svpeers.go, `SVPEERS`, 4 times a second when
+;; it changes); the page host writes it into the table below; this file draws each one as a hero -- the engine's own body (legs, torso,
+;; head and visor) in its job's colour, with a nameplate (name, job and level, an HP bar). Between reports a peer walks: it eases toward
+;; its newest position, faces the way it goes, swings its legs while it moves; in a fight it faces its target (the server mob's puppet)
+;; and swings at it; casting, it holds a glow over its hands; knocked out, it lies down. Peers are drawn only, never simulated: no
+;; collision, no targeting yet. Coordinates are SURVIVAL units in the zone frame, like the mobs' (sv_srvmob.prn).
+;;
+;; The table (sv-base + 65536), host-written from SVPEERS:
+;;   +0 seq (the host bumps it LAST)  +4 n  +8 zone
+;;   entries at +64 + 64 i (i < 12): 0 x(F32) 4 z(F32) 8 level 12 hp% 16 flags (1 casting 2 KO 4 a GUI player) 20 key (the name's hash,
+;;     never 0) 24 target key (a mob's key, as SVMOBS', 0 none) 28 job (4 chars) 32 name (C string, 31 max)
+;; Drawn state (HERE) at +1024 + 32 s (s < 12): 0 key (0 = free) 4 x 8 z 12 yaw 16 step phase (F32) 20 entry index 24 seen-seq
+;; State words: G 741 the seq last applied.
+
+(defn svp-tab [] : I32 (+ (sv-base) 65536))
+(defn sp-svp-tab [] : I32 (svp-tab))   ; for the page host
+(defn svp-max [] : I32 12)
+(defn svp-ent [(i : I32)] : I32 (+ (svp-tab) (+ 64 (* i 64))))
+(defn svp-slot [(s : I32)] : I32 (+ (svp-tab) (+ 1024 (* s 32))))
+(defn g-svp-seq [] : I32 741)
+
+(defn svp-n [] : I32 (clamp-i (load32 (+ (svp-tab) 4)) 0 (svp-max)))
+(defn svp-on? [] : Bool (and (sv-meadow?) (!= (load32 (+ (svx-mbox) 64)) 0)))   ; a live server and a GFD zone, as svm-on?
+
+;; the slot drawing key k, or -1
+(defn svp-find [(k : I32)] : I32
+  (let [f -1]
+    (dotimes [s (svp-max)] (when (and (< f 0) (= (load32 (svp-slot s)) k)) (set! f s)))
+    f))
+(defn svp-free-slot [] : I32 (svp-find 0))
+
+;; a new report: every peer in it keeps its slot (or takes a free one, standing where it was reported); the rest leave
+(defn svp-apply! [] : Unit
+  (let [seq (load32 (svp-tab))]
+    (when (!= seq (gi (g-svp-seq)))
+      (do (gi! (g-svp-seq) seq)
+          (dotimes [i (svp-n)]
+            (let [e (svp-ent i)
+                  k (load32 (+ e 20))
+                  have (svp-find k)
+                  s (if (>= have 0) have (svp-free-slot))]
+              (when (>= s 0)
+                (let [a (svp-slot s)]
+                  (do (when (< have 0)
+                        (do (store32! a k) (storef32! (+ a 4) (loadf32 e)) (storef32! (+ a 8) (loadf32 (+ e 4)))
+                            (storef32! (+ a 12) 0.0) (storef32! (+ a 16) 0.0)))
+                      (store32! (+ a 20) i)
+                      (store32! (+ a 24) seq))))))
+          (dotimes [s (svp-max)]
+            (let [a (svp-slot s)]
+              (when (and (!= (load32 a) 0) (!= (load32 (+ a 24)) seq)) (store32! a 0))))))))
+
+;; the engine slot of a peer's target (its mob's puppet), or -1
+(defn svp-target-slot [(e : I32)] : I32
+  (let [k (load32 (+ e 24))] (if (= k 0) -1 (svm-slot-of k))))
+
+;; every tick: walk each peer toward its report and turn it the way it goes (or at its target)
+(defn svp-tick! [] : Unit
+  (if (not (svp-on?))
+    (dotimes [s (svp-max)] (store32! (svp-slot s) 0))
+    (do (svp-apply!)
+        (dotimes [s (svp-max)]
+          (let [a (svp-slot s)]
+            (when (!= (load32 a) 0)
+              (let [e (svp-ent (load32 (+ a 20)))
+                    (x : F32) (loadf32 (+ a 4))
+                    (z : F32) (loadf32 (+ a 8))
+                    (tx : F32) (loadf32 e)
+                    (tz : F32) (loadf32 (+ e 4))
+                    (dx : F32) (- tx x)
+                    (dz : F32) (- tz z)
+                    (d : F32) (len2 dx dz)
+                    ;; far off (a teleport, a text player changing rooms): jump; else close a fifth of the gap a tick (a report every 15 ticks)
+                    (k : F32) (if (> d 60.0) 1.0 0.2)
+                    (nx : F32) (+ x (* dx k))
+                    (nz : F32) (+ z (* dz k))
+                    ts (svp-target-slot e)
+                    (yaw : F32) (cond (>= ts 0) (* (atan2f (- 0.0 (- (p-x ts) nx)) (- 0.0 (- (p-z ts) nz))) (rad2deg))
+                                      (> d 0.3) (* (atan2f (- 0.0 dx) (- 0.0 dz)) (rad2deg))
+                                      :else (loadf32 (+ a 12)))]
+                (do (storef32! (+ a 4) nx) (storef32! (+ a 8) nz) (storef32! (+ a 12) yaw)
+                    (storef32! (+ a 16) (+ (loadf32 (+ a 16)) (fmin2 0.35 (* (* d k) 0.12))))))))))))
+
+;; a job's colour: its letters picked into the engine's ten hues
+(defn svp-hue [(e : I32)] : I32
+  (player-hue (+ (+ (load8 (+ e 28)) (* 3 (load8 (+ e 29)))) (* 7 (load8 (+ e 30))))))
+
+(defn svp-draw-one! [(a : I32)] : Unit
+  (let [e (svp-ent (load32 (+ a 20)))
+        (x : F32) (loadf32 (+ a 4))
+        (z : F32) (loadf32 (+ a 8))
+        (yaw : F32) (loadf32 (+ a 12))
+        (y : F32) 0.0
+        hue (svp-hue e)
+        flags (load32 (+ e 16))
+        ko (!= (bit-and flags 2) 0)
+        casting (!= (bit-and flags 1) 0)
+        fighting (>= (svp-target-slot e) 0)
+        (swing : F32) (* (sinf (loadf32 (+ a 16))) 0.9)
+        (t : F32) (f32 (gi (g-ticker)))]
+    (when (sv-near? x z)
+      (if ko
+          ;; knocked out: lying on the ground
+          (do (part! x y z yaw 0.0 0.35 0.0 0.7 0.35 1.6 (shade hue 160))
+              (part! x y z yaw 0.0 0.4 1.9 0.45 0.4 0.45 (shade (mix hue (rgb 255 250 240) 60) 160)))
+          (do
+            (part! x y z yaw -0.55 0.55 (* swing 0.5) 0.42 0.55 0.42 (shade hue 190))
+            (part! x y z yaw 0.55 0.55 (* swing -0.5) 0.42 0.55 0.42 (shade hue 190))
+            (part! x y z yaw 0.0 1.8 0.0 1.0 0.7 0.55 hue)
+            (part! x y z yaw 0.0 3.15 0.0 0.8 0.8 0.8 (mix hue (rgb 255 250 240) 60))
+            (part! x y z yaw 0.0 3.2 0.78 0.55 0.2 0.06 (rgb 40 42 54))
+            ;; hands: a jab at the target in a fight, both raised in a cast
+            (let [(jab : F32) (if fighting (* 0.6 (fmax2 0.0 (sinf (* t 0.012)))) 0.0)
+                  (lift : F32) (if casting 0.9 0.0)]
+              (do (part! x y z yaw 0.95 (+ 2.0 lift) (+ 0.55 jab) 0.2 0.2 0.22 (skin-color))
+                  (part! x y z yaw -0.95 (+ 2.0 lift) 0.55 0.2 0.2 0.22 (skin-color))))
+            (when casting
+              (let [(pulse : F32) (+ 0.35 (* 0.12 (sinf (* t 0.03))))]
+                (part! x y z yaw 0.0 3.3 0.9 pulse pulse pulse (rgb 150 210 255)))))))))
+
+(defn svp-draw! [] : Unit
+  (when (svp-on?)
+    (dotimes [s (svp-max)]
+      (let [a (svp-slot s)] (when (!= (load32 a) 0) (svp-draw-one! a))))))
+
+;; the nameplates, after the world: "Name  JOB Lv" over an HP bar, like the engine's own tags, fading with distance
+(defn svp-hud! [] : Unit
+  (when (svp-on?)
+    (dotimes [s (svp-max)]
+      (let [a (svp-slot s)]
+        (when (!= (load32 a) 0)
+          (let [e (svp-ent (load32 (+ a 20)))
+                (x : F32) (loadf32 (+ a 4))
+                (z : F32) (loadf32 (+ a 8))
+                ko (!= (bit-and (load32 (+ e 16)) 2) 0)
+                (d : F32) (project-point x (if ko 1.6 4.3) z)]
+            (when (and (> d (near-plane)) (< d 140.0))
+              (let [sx (i32 (gf (g-sx))) sy (i32 (gf (g-sy)))
+                    al (- 255 (i32 (* (fmax2 0.0 (- d 50.0)) 2.8)))
+                    w (text-width-at (+ e 32) 1)
+                    hp (load32 (+ e 12))]
+                (when (and (> al 0) (inside? sx sy))
+                  (do (draw-text-at (+ e 32) (+ (- sx (/ w 2)) 1) (- sy 29) 1 (ink-shadow))
+                      (draw-text-at (+ e 32) (- sx (/ w 2)) (- sy 30) 1 (mix (rgb 120 120 130) (rgb 236 236 244) (max-i 0 al)))
+                      (draw-text-at (+ e 28) (- sx 14) (- sy 20) 1 (mix (rgb 120 120 130) (svp-hue e) (max-i 0 al)))
+                      (draw-int (load32 (+ e 8)) (+ sx 8) (- sy 20) 1 (mix (rgb 120 120 130) (rgb 200 200 210) (max-i 0 al)))
+                      (bar (- sx 14) (- sy 10) 28 2 (/ (f32 hp) 100.0) (health-color hp))))))))))))
+
+;; for tests and the host: how many peers are drawn
+(defn sp-svp-drawn [] : I32
+  (let [n 0] (dotimes [s (svp-max)] (when (!= (load32 (svp-slot s)) 0) (set! n (+ n 1)))) n))
+(defn sp-svp-x [(s : I32)] : F32 (loadf32 (+ (svp-slot s) 4)))
+(defn sp-svp-z [(s : I32)] : F32 (loadf32 (+ (svp-slot s) 8)))
+(defn sp-svp-key [(s : I32)] : I32 (load32 (svp-slot s)))
