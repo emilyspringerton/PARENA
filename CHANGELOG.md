@@ -1,4 +1,10 @@
 ## 2026-12-01
+- feat(hwlive): **Hammer World Live step 4, the chat bridge** (from the WIP on `wip3`). `stdlib/hwlive/relay.prn` (PARENA → JS):
+  - **The relay** holds the shared hero's guest MUD session for the stream page (WebSocket, RFC 6455 framing in PARENA). It reads Twitch chat itself, anonymously over IRC (`justinfan<n>`, TLS), so no Twitch app or token is needed to read. It answers PING and reconnects after drops. Checked against real Twitch: it joined `#twitchdev`.
+  - **The page** (`index.html#live`, `nk_host_gfd.prn` `gfd-live-connect!`, a third session kind besides guest TCP and IDUNA WSS) connects through nginx's `/relay` and names the hero. It sends each chat line to the MUD in order, unvoted, but leaves `!` lines for ZZZVVIBOT and drops lines that arrive before the hero is in the world. It reconnects every 5 s.
+  - **Ops:** `hwlive-relay.service`, nginx `/relay`, and `install.sh` installs both (node 22.3+). Not yet on the box: no SSH from this session.
+  - **Tests:** `relay_test.mjs` 29 pass (in `test_netkit.sh`); `live_page_browser_test.mjs` 9 pass (headless Chromium).
+- fix(ci): **CLEAN BUILDS FIRST.** netkit CI now checks out SHANKPIT's `ops/netkit/windows` (every run failed on the missing `setup.bat`). SHANKPIT's `tests.yml` builds serverctl with gnu99.
 - feat(survival): **the Druid's Attune and Tree Form** (GoblinFoxDragon `druid.go`).
   - `sp_tree_near` (`sv_trees.prn`) names the nearest standing tree within 5 units (1 pine, 2 oak, 3 birch). The page appends it to a bare `ja attune` (`nk_host_survival.prn` surv-attune-cmd, from `gfd-command!`).
   - **Tree Form is drawn:** a new engine hook `mod-draw-player!` (`sp_mods.prn`, a no-op in the arena build) lets Hamr World draw the hero as the attuned tree (SVBUFFS 112-114) at half a tree's size.

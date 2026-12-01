@@ -528,8 +528,12 @@ built-ins.
 `ops/hammer_world_live/` runs Hamr World on the game box with no GPU, for a Twitch Plays stream in which chat drives one shared hero.
 **Step 1 (render) is done:** Chrome draws the SHANKPHONE page's stream mode (`index.html#live`: SURVIVAL only, the 640×360
 framebuffer at 2× in a 1280×720 window) on an Xvfb display, at about half a core. **Step 2 (stream) is built** (FFmpeg, 720p24,
-a keyframe every 48 frames) and waits on the Twitch stream key. A 60 s test encode on the box held 24 fps. The chat bridge,
-MIXFORGE audio, iPad DJ control, the Parena RTMP sender and the Iduna controls are later steps. Status and numbers are in its README.
+a keyframe every 48 frames) and waits on the Twitch stream key. A 60 s test encode on the box held 24 fps. **Step 4's chat bridge
+is built, not yet on the box:** `stdlib/hwlive/relay.prn` (PARENA → JS, node 22.3+) holds the shared hero's guest session on the
+MUD for the stream page and reads Twitch chat itself, anonymously over IRC (no Twitch app or token needed to read). The page sends
+every chat line to the MUD as a command, unvoted and in order; `!` lines are left for ZZZVVIBOT. `tests/hwlive/relay_test.mjs` (29)
+and `tests/hwlive/live_page_browser_test.mjs` (9, the page in headless Chromium) pass. MIXFORGE audio, iPad DJ control, the Parena
+RTMP sender and the Iduna controls are later steps. Status and numbers are in its README.
 
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 

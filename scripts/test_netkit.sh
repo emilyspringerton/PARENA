@@ -121,3 +121,8 @@ echo "== test_browser_garage.py (garage + arcade in Chromium under the Android C
 if command -v node >/dev/null 2>&1 && [ -f "$HTML" ] && [ ! -d "$W/web" ]; then scripts/build_netkit_web.sh "$W/web" | summary 1; fi
 if [ -d "$W/web" ] && python3 -c "import playwright" 2>/dev/null; then python3 tests/netkit/test_browser_garage.py "$W/web" "$(dirname "$HTML")" | summary 4
 else echo "SKIP: needs node (to build the page), playwright and the SHANKPIT checkout"; fi
+
+# ---- Hammer World Live's relay (stdlib/hwlive/relay.prn) vs a fake MUD, a fake Twitch IRC server and node's own WebSocket client ----
+echo "== hwlive relay_test.mjs (the hero's MUD session, chat in order, anonymous Twitch IRC)"
+if command -v node >/dev/null 2>&1; then scripts/build_hwlive_relay.sh "$W/relay.mjs" >/dev/null && node tests/hwlive/relay_test.mjs "$W/relay.mjs" | summary 1
+else echo "SKIP: node not found (22+ needed)"; fi

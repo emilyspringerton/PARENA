@@ -1,0 +1,276 @@
+;; stdlib/hwlive/relay.prn -- Hammer World Live's relay: the shared hero's MUD session, carried to the stream page, and chat delivered to it.
+;; PARENA -> TypeScript -> JavaScript, run by node 22+ on the cloud box (scripts/build_hwlive_relay.sh; ops/hammer_world_live/).
+;;
+;; The stream page (index.html#live in Chrome on the box) cannot open a raw TCP socket, and the MUD's browser door (/GFD/ws) takes IDUNA
+;; tokens only. So the page opens a WebSocket to this relay on loopback, and the relay opens the hero's guest session on the MUD's TCP
+;; port and moves bytes both ways, untouched. Chat lines arrive on a second loopback port and go to the page as text frames; the page
+;; sends each one to the MUD in arrival order (INV-001: unvoted, in order), so the page stays the only writer of the hero's commands.
+;;
+;;   ws   127.0.0.1:<ws-port>     the page. One at a time: a new page replaces the old one (and its MUD session).
+;;                                binary frames, both ways: MUD bytes. text frames, relay -> page: {"t":"chat","u":user,"m":text}
+;;                                                                                                 {"t":"relay","m":note}
+;;   twitch                       with --twitch-channel: the relay reads that channel's chat itself, over Twitch IRC (TLS, irc.chat.twitch.tv
+;;                                6697), logged in anonymously (NICK justinfan<n>): reading chat needs no Twitch app, no bot account and
+;;                                no token. Each PRIVMSG is a chat line, exactly as if written to the chat port. Reconnects after 5 s.
+;;                                (Answering in chat -- ZZZVVIBOT -- will need a bot account; that is not this.)
+;;   chat 127.0.0.1:<chat-port>   one line per chat message: "user<TAB>text" (or just "text", from "chat"). The Twitch IRC client
+;;                                (step 4) writes here; so does a test, or `printf 'emily\tlook\n' | nc 127.0.0.1 8097`.
+;;
+;; The WebSocket framing (RFC 6455: masked client frames, 7/16/64-bit lengths, continuation, ping/pong/close) is this file's. The
+;; handshake's SHA-1 is node's crypto: PARENA has no SHA-1 yet, and it is the system's library, not this product's logic.
+;;
+;;   node relay.mjs [--ws-port 8096] [--chat-port 8097] [--mud-host 127.0.0.1] [--mud-port 2323] [--hero Hammer]
+;;                  [--twitch-channel <name>] [--irc-host irc.chat.twitch.tv] [--irc-port 6697] [--irc-tls 1]
+
+(defn req [(m : String)] : Any (js/call (js/global "process") "getBuiltinModule" m))
+(defn argv [] : Any (js/get (js/global "process") "argv"))
+(defn log! [(s : String)] : Unit
+  (js/call (js/get (js/global "process") "stdout") "write" (str (js/call (js/new "Date") "toISOString") " " s "\n")))
+
+(def ws-port 8096)
+(def chat-port 8097)
+(def mud-host "127.0.0.1")
+(def mud-port 2323)
+(def hero "Hammer")             ; the shared hero's guest name, told to the page with "mud-open"
+(def max-frame 1048576)          ; a page never sends more than a command line; anything this big is not ours
+
+(def page null)                  ; the page's socket (after the handshake)
+(def page-buf null)              ; bytes from the page not yet a whole frame
+(def mud null)                   ; the MUD socket for the current page
+(def sessions 0)                 ; pages served, for the log
+(def chats 0)                    ; chat lines delivered
+
+(defn buf-alloc [(n : I32)] : Any (js/call (js/global "Buffer") "alloc" n))
+(defn buf-concat [(a : Any) (b : Any)] : Any (js/call (js/global "Buffer") "concat" (js/array a b)))
+
+;; ---- frames out (server -> page: never masked) ------------------------------------------------------------------------------------------
+(defn frame [(op : I32) (payload : Any)] : Any
+  (let [n (js/get payload "length")]
+    (if (< n 126)
+        (let [h (buf-alloc 2)]
+          (do (js/aset! h 0 (bit-or 128 op)) (js/aset! h 1 n) (buf-concat h payload)))
+        (if (< n 65536)
+            (let [h (buf-alloc 4)]
+              (do (js/aset! h 0 (bit-or 128 op)) (js/aset! h 1 126)
+                  (js/aset! h 2 (bit-and (shr n 8) 255)) (js/aset! h 3 (bit-and n 255))
+                  (buf-concat h payload)))
+            (let [h (buf-alloc 10)]
+              (do (js/aset! h 0 (bit-or 128 op)) (js/aset! h 1 127)
+                  (js/call h "writeUInt32BE" 0 2) (js/call h "writeUInt32BE" n 6)
+                  (buf-concat h payload)))))))
+
+(defn page-send! [(op : I32) (payload : Any)] : Unit
+  (when (and (not (js/null? page)) (not (js/get page "destroyed")))
+    (js/call page "write" (frame op payload))))
+
+(defn page-text! [(obj : Any)] : Unit
+  (page-send! 1 (js/call (js/global "Buffer") "from" (js/call (js/global "JSON") "stringify" obj) "utf8")))
+
+;; A socket being let go first loses its listeners: its late "close"/"data" events must never touch the session that replaced it
+;; (a callback here cannot tell which socket fired). An error handler stays, so a late error is logged, not thrown.
+(defn let-go! [(s : Any)] : Unit
+  (do (js/call s "removeAllListeners")
+      (js/call s "on" "error" (callback on-quiet-error))))
+(defn on-quiet-error [(e : Any)] : Unit unit)
+
+(defn close-page! [(code : I32) (why : String)] : Unit
+  (when (not (js/null? page))
+    (let [p page b (buf-alloc 2)]
+      (do (set! page null)
+          (let-go! p)
+          (js/call b "writeUInt16BE" code 0)
+          (when (not (js/get p "destroyed"))
+            (do (js/call p "write" (frame 8 (buf-concat b (js/call (js/global "Buffer") "from" why "utf8"))))
+                (js/call p "end")))))))
+
+(defn close-mud! [] : Unit
+  (when (not (js/null? mud))
+    (let [m mud] (do (set! mud null) (let-go! m) (js/call m "destroy")))))
+
+;; ---- frames in (page -> server: always masked) -----------------------------------------------------------------------------------------
+;; One whole frame at the front of page-buf: handled and removed, true; not all here yet, false. Data frames (text, binary and their
+;; continuations) are MUD bytes: the MUD's input is a byte stream, so a fragmented message needs no reassembly.
+(defn take-frame! [] : Bool
+  (let [b page-buf n (js/get b "length")]
+    (if (< n 2) false
+        (let [b0 (js/aget b 0) b1 (js/aget b 1)
+              op (bit-and b0 15)
+              masked (!= (bit-and b1 128) 0)
+              l7 (bit-and b1 127)
+              hl (if (= l7 126) 4 (if (= l7 127) 10 2))]
+          (if (< n hl) false
+              (let [len (cond (= l7 126) (js/call b "readUInt16BE" 2)
+                              (= l7 127) (if (= (js/call b "readUInt32BE" 2) 0) (js/call b "readUInt32BE" 6) (+ max-frame 1))
+                              :else l7)
+                    ml (if masked 4 0)
+                    total (+ (+ hl ml) len)]
+                (cond
+                  (not masked) (do (log! "page sent an unmasked frame: closing") (close-page! 1002 "unmasked frame") (close-mud!) false)
+                  (> len max-frame) (do (log! "page sent a frame over 1 MB: closing") (close-page! 1009 "too big") (close-mud!) false)
+                  (< n total) false
+                  :else
+                    (let [p (js/call b "subarray" (+ hl ml) total)]
+                      (do (dotimes [i len]
+                            (js/aset! p i (bit-xor (js/aget p i) (js/aget b (+ hl (bit-and i 3))))))
+                          (set! page-buf (js/call b "subarray" total))
+                          (cond
+                            (or (= op 0) (or (= op 1) (= op 2)))
+                              (when (and (not (js/null? mud)) (> len 0)) (js/call mud "write" (js/call (js/global "Buffer") "from" p)))
+                            (= op 8) (do (log! "page closed") (close-page! 1000 "bye") (close-mud!))
+                            (= op 9) (page-send! 10 (js/call (js/global "Buffer") "from" p))
+                            :else unit)
+                          true)))))))))
+
+(defn on-page-data [(chunk : Any)] : Unit
+  (do (set! page-buf (buf-concat page-buf chunk))
+      (loop [] (when (and (not (js/null? page)) (take-frame!)) (recur)))))
+
+(defn on-page-end [] : Unit
+  (when (not (js/null? page)) (do (log! "page went away") (let-go! page) (set! page null) (close-mud!))))
+(defn on-page-error [(e : Any)] : Unit (log! (str "page socket error: " (js/get e "code"))))
+
+;; ---- the MUD -----------------------------------------------------------------------------------------------------------------------------
+(defn on-mud-connect [] : Unit
+  (do (log! (str "MUD session open (" mud-host ":" mud-port ")"))
+      (page-text! (js/obj "t" "relay" "m" "mud-open" "hero" hero))))
+(defn on-mud-data [(chunk : Any)] : Unit (page-send! 2 chunk))
+(defn on-mud-close [] : Unit
+  (when (not (js/null? mud))
+    (do (log! "the MUD closed the session")
+        (let-go! mud)
+        (set! mud null)
+        (close-page! 1000 "mud closed"))))
+(defn on-mud-error [(e : Any)] : Unit (log! (str "MUD socket error: " (js/get e "code"))))
+
+(defn open-mud! [] : Unit
+  (let [m (js/call (req "node:net") "connect" (js/obj "host" mud-host "port" mud-port))]
+    (do (set! mud m)
+        (js/call m "setNoDelay" true)
+        (js/call m "on" "connect" (callback on-mud-connect))
+        (js/call m "on" "data" (callback on-mud-data))
+        (js/call m "on" "close" (callback on-mud-close))
+        (js/call m "on" "error" (callback on-mud-error)))))
+
+;; ---- the handshake ------------------------------------------------------------------------------------------------------------------------
+(defn accept-key [(key : String)] : String
+  (js/call (js/call (js/call (req "node:crypto") "createHash" "sha1") "update" (str key "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) "digest" "base64"))
+
+(defn on-upgrade [(request : Any) (sock : Any) (head : Any)] : Unit
+  (let [h (js/get request "headers") key (js/get h "sec-websocket-key")]
+    (if (or (js/null? key) (= (js/typeof key) "undefined"))
+        (do (js/call sock "end" "HTTP/1.1 400 Bad Request\r\n\r\n"))
+        (do (close-page! 1001 "replaced by a new page")
+            (close-mud!)
+            (set! sessions (+ sessions 1))
+            (log! (str "page connected (#" sessions ")"))
+            (js/call sock "write" (str "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+                                       (accept-key key) "\r\n\r\n"))
+            (js/call sock "setNoDelay" true)
+            (set! page sock)
+            (set! page-buf (js/call (js/global "Buffer") "from" head))
+            (js/call sock "on" "data" (callback on-page-data))
+            (js/call sock "on" "end" (callback on-page-end))
+            (js/call sock "on" "close" (callback on-page-end))
+            (js/call sock "on" "error" (callback on-page-error))
+            (open-mud!)
+            (when (> (js/get page-buf "length") 0) (on-page-data (buf-alloc 0)))))))
+
+(defn on-http [(request : Any) (res : Any)] : Unit
+  (do (js/call res "writeHead" 200 (js/obj "content-type" "text/plain"))
+      (js/call res "end" (str "hwlive relay: page " (if (js/null? page) "none" "connected") ", MUD " (if (js/null? mud) "none" "open")
+                              ", " sessions " sessions, " chats " chat lines, Twitch "
+                              (cond (= irc-channel "") "off" irc-joined (str "#" irc-channel) :else "connecting") "\n"))))
+
+;; ---- chat in -------------------------------------------------------------------------------------------------------------------------------
+(defn on-chat-line [(line : Any)] : Unit
+  (let [t (js/call (str line) "replace" (js/new "RegExp" "[\\r\\n]+$") "")
+        tab (js/call t "indexOf" "\t")
+        u (if (< tab 0) "chat" (js/call t "slice" 0 tab))
+        m (if (< tab 0) t (js/call t "slice" (+ tab 1)))]
+    (when (> (js/get (js/call m "trim") "length") 0)
+      (if (js/null? page)
+          (log! (str "chat dropped (no page): " u ": " m))
+          (do (set! chats (+ chats 1))
+              (page-text! (js/obj "t" "chat" "u" (js/call u "slice" 0 25) "m" (js/call m "slice" 0 300))))))))
+
+(defn on-chat-conn [(sock : Any)] : Unit
+  (let [rl (js/call (req "node:readline") "createInterface" (js/obj "input" sock "crlfDelay" 1000000))]
+    (do (js/call sock "on" "error" (callback on-page-error))
+        (js/call rl "on" "line" (callback on-chat-line)))))
+
+;; ---- Twitch chat, read anonymously over IRC -----------------------------------------------------------------------------------------------
+(def irc-channel "")           ; "" = no Twitch reader (chat only from the chat port)
+(def irc-host "irc.chat.twitch.tv")
+(def irc-port 6697)
+(def irc-tls true)
+(def irc null)
+(def irc-buf "")
+(def irc-joined false)
+
+(defn irc-connect! [] : Unit
+  (let [o (js/obj "host" irc-host "port" irc-port "servername" irc-host)
+        s (if irc-tls (js/call (req "node:tls") "connect" o) (js/call (req "node:net") "connect" o))]
+    (do (set! irc s)
+        (set! irc-buf "")
+        (set! irc-joined false)
+        (js/call s "setEncoding" "utf8")
+        (js/call s "on" (if irc-tls "secureConnect" "connect") (callback on-irc-connect))
+        (js/call s "on" "data" (callback on-irc-data))
+        (js/call s "on" "close" (callback on-irc-close))
+        (js/call s "on" "error" (callback on-irc-error)))))
+
+(defn on-irc-connect [] : Unit
+  (let [nick (str "justinfan" (+ 10000 (js/call-fn (js/get (js/global "Math") "floor") (* (js/call-fn (js/get (js/global "Math") "random")) 80000))))]
+    (do (log! (str "Twitch IRC connected (" irc-host ":" irc-port "), reading #" irc-channel " as " nick))
+        (js/call irc "write" (str "NICK " nick "\r\nJOIN #" irc-channel "\r\n")))))
+
+(defn on-irc-data [(chunk : Any)] : Unit
+  (let [parts (js/call (str irc-buf chunk) "split" "\r\n")
+        n (js/get parts "length")]
+    (do (set! irc-buf (js/aget parts (- n 1)))
+        (dotimes [i (- n 1)] (irc-line! (js/aget parts i))))))
+
+;; ":nick!nick@nick.tmi.twitch.tv PRIVMSG #channel :text" -> a chat line from nick; PING -> PONG; "JOIN #channel" from us -> joined
+(defn irc-line! [(l : String)] : Unit
+  (if (= (js/call l "startsWith" "PING") true)
+      (js/call irc "write" (str "PONG" (js/call l "slice" 4) "\r\n"))
+      (let [m (js/call (js/new "RegExp" "^:([^!\\s]+)!\\S* PRIVMSG #\\S+ :(.*)$") "exec" l)]
+        (if (js/null? m)
+            (when (and (not irc-joined) (>= (js/call l "indexOf" (str " JOIN #" irc-channel)) 0))
+              (do (set! irc-joined true) (log! (str "Twitch IRC: joined #" irc-channel))))
+            (on-chat-line (str (js/aget m 1) "\t" (js/aget m 2)))))))
+
+(defn on-irc-close [] : Unit
+  (when (not (js/null? irc))
+    (do (log! "Twitch IRC closed: reconnecting in 5 s")
+        (let-go! irc)
+        (set! irc null)
+        (js/call-fn (js/global "setTimeout") (callback irc-connect!) 5000))))
+(defn on-irc-error [(e : Any)] : Unit (log! (str "Twitch IRC error: " (js/get e "code"))))
+
+;; ---- start ---------------------------------------------------------------------------------------------------------------------------------
+(defn opt [(name : String) (dflt : Any)] : Any
+  (let [a (argv) i (js/call a "indexOf" name)]
+    (if (and (>= i 0) (< (+ i 1) (js/get a "length"))) (js/aget a (+ i 1)) dflt)))
+
+(defn run [] : Unit
+  (do (set! ws-port (js/call-fn (js/global "Number") (opt "--ws-port" "8096")))
+      (set! chat-port (js/call-fn (js/global "Number") (opt "--chat-port" "8097")))
+      (set! mud-host (str (opt "--mud-host" "127.0.0.1")))
+      (set! mud-port (js/call-fn (js/global "Number") (opt "--mud-port" "2323")))
+      (set! hero (str (opt "--hero" "Hammer")))
+      (set! irc-channel (js/call (js/call (str (opt "--twitch-channel" "")) "replace" (js/new "RegExp" "^#") "") "toLowerCase"))
+      (set! irc-host (str (opt "--irc-host" "irc.chat.twitch.tv")))
+      (set! irc-port (js/call-fn (js/global "Number") (opt "--irc-port" "6697")))
+      (set! irc-tls (not (= (str (opt "--irc-tls" "1")) "0")))
+      (set! page-buf (buf-alloc 0))
+      (let [hs (js/call (req "node:http") "createServer" (callback on-http))
+            cs (js/call (req "node:net") "createServer" (callback on-chat-conn))]
+        (do (js/call hs "on" "upgrade" (callback on-upgrade))
+            (js/call hs "listen" ws-port "127.0.0.1")
+            (js/call cs "listen" chat-port "127.0.0.1")
+            (log! (str "hwlive relay: page ws 127.0.0.1:" ws-port ", chat 127.0.0.1:" chat-port ", MUD " mud-host ":" mud-port ", hero " hero
+                       (if (= irc-channel "") ", no Twitch reader" (str ", Twitch #" irc-channel))))
+            (when (not (= irc-channel "")) (irc-connect!))))))
+
+(start (run))

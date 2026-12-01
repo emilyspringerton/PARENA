@@ -134,7 +134,8 @@
     ;; stream mode: past the title screen on its own (its Play button, as a click would), once it has drawn a few frames
     (when (live-mode?)
       (do (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400)
-          (js/call-fn (js/global "setInterval") (callback surv-live-watch!) 1000)))))
+          (js/call-fn (js/global "setInterval") (callback surv-live-watch!) 1000)
+          (gfd-live-connect!)))))
 
 (defn surv-live-play! [] : Unit
   (do (js/call surv-x "sp_pointer" 320 204)

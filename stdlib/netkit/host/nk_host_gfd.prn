@@ -11,6 +11,8 @@
 ;;              the token comes from IDUNA's own sign-in page in the system browser (NetkitNative.ssoOpen) and back through
 ;;              wotan.okemily.com/shankphone/sso.html -> shankphone://sso, kept encrypted by the shell ("gfd_sso").
 ;; The character of a signed-in player is the IDUNA account's (the MUD's own name-claim flow on first sign-in).
+;;   relay      Hammer World Live only (index.html#live in Chrome on the cloud box): ws://<this page's host>/relay, nginx's door to
+;;              stdlib/hwlive/relay.prn, which holds the shared hero's guest session on the MUD and hands this page Twitch chat.
 
 (def gfd null)          ; {x, u8, kind: "tcp"|"ws", id, ws, guest-name}
 (def gfd-ready false)    ; the wired-up controls exist
@@ -73,7 +75,7 @@
         ;; a guest answers the name prompt with the name typed on the connect panel
         (when (and (= (js/call x "nk_gfd_state") 2) (not (js/get gfd "named")))
           (do (js/set! gfd "named" true)
-              (if (= (js/get gfd "kind") "tcp")
+              (if (not (= (js/get gfd "kind") "ws"))
                   (gfd-send-text! (js/get gfd "name"))
                   ;; a signed-in account's first visit: the name is permanent, so the player types it
                   (do (js/set! (el "gfd-input") "placeholder" "choose your permanent character name")
@@ -216,7 +218,7 @@
   (when (and (not (js/null? gfd)) (js/get gfd "up"))
     (let [b (js/call (js/new "TextEncoder") "encode" (str text "\r\n"))]
       (do (when (and gfd-debug (gfd-wire-cmd? text)) (gfd-debug-line! (str ">> " text)))
-          (if (= (js/get gfd "kind") "ws")
+          (if (not (= (js/get gfd "kind") "tcp"))
               (js/call (js/get gfd "ws") "send" b)
               (tcp-write! (js/get gfd "id")
                           (js/call-fn (js/global "btoa") (js/call (js/get (js/global "String") "fromCharCode") "apply" null b))))))))
@@ -357,12 +359,68 @@
   (do (when (not (js/null? gfd))
         (do (js/call (js/get gfd "x") "nk_gfd_closed")
             (when (= (js/get gfd "kind") "tcp") (tcp-close! (js/get gfd "id")))
-            (when (and (= (js/get gfd "kind") "ws") (not (js/null? (js/get gfd "ws")))) (js/call (js/get gfd "ws") "close"))))
+            (when (and (not (= (js/get gfd "kind") "tcp")) (not (js/null? (js/get gfd "ws")))) (js/call (js/get gfd "ws") "close"))))
       (set! gfd null)
       (surv-chat-add! "s6" why)
       (set-text! "gfd-note" why)
       (gfd-render-connect!)))
 (defn on-gfd-leave [(e : Any)] : Unit (gfd-ended! "You left the world."))
+
+;; ---- Hammer World Live: the shared hero, through the box's relay (stdlib/hwlive/relay.prn; PARENA ops/hammer_world_live/) ----------------
+;; Stream mode only. The relay opens the hero's guest session on the MUD and says the hero's name ({"t":"relay","m":"mud-open","hero":..});
+;; the page answers the MUD's name prompt with it, as a guest does. Chat arrives as {"t":"chat","u":user,"m":text}: every line is sent to the
+;; MUD as a command, unvoted and in arrival order (INV-001), except lines starting with "!", which are ZZZVVIBOT's (the decided routing).
+;; Before the hero is in the world a line is dropped: at the name prompt "look" would become the hero's name. A closed relay or MUD session
+;; is opened again after 5 s, so the stream never sits disconnected.
+(def live-chat-sent 0)
+(def live-chat-dropped 0)
+(defn live-relay-url [] : String
+  (let [loc (js/get (win) "location")]
+    (str (if (= (js/get loc "protocol") "https:") "wss://" "ws://") (js/get loc "host") "/relay")))
+
+(defn gfd-live-connect! [] : Unit
+  (when (js/null? gfd)
+    (let [g (gfd-new-session! "relay" "")
+          ws (js/new "WebSocket" (live-relay-url))]
+      (do (js/set! ws "binaryType" "arraybuffer")
+          (js/set! ws "onmessage" (callback gfd-relay-message))
+          (js/set! ws "onclose" (callback gfd-relay-close))
+          (js/set! g "ws" ws)))))
+
+;; this session's own socket only: a closed session's late events must not touch the one that replaced it
+(defn gfd-relay-mine? [(e : Any)] : Bool
+  (and (not (js/null? gfd)) (= (js/get e "target") (js/get gfd "ws"))))
+
+(defn gfd-relay-message [(e : Any)] : Unit
+  (when (gfd-relay-mine? e)
+    (let [d (js/get e "data")]
+      (if (= (js/typeof d) "string")
+          (gfd-relay-event! (js/call (js/global "JSON") "parse" d))
+          (gfd-feed-u8! (js/new "Uint8Array" d))))))
+
+(defn gfd-relay-event! [(ev : Any)] : Unit
+  (let [t (js/get ev "t")]
+    (cond
+      (and (= t "relay") (= (js/get ev "m") "mud-open"))
+        (do (js/set! gfd "name" (str (js/get ev "hero")))
+            (js/set! gfd "up" true)
+            (gfd-paint!))
+      (= t "chat") (live-chat! (str (js/get ev "u")) (str (js/get ev "m")))
+      :else unit)))
+
+(defn live-chat! [(user : String) (text : String)] : Unit
+  (let [t (js/call text "trim")]
+    (cond
+      (or (= (js/get t "length") 0) (= (js/call t "startsWith" "!") true)) unit
+      (not (= (js/call (js/get gfd "x") "nk_gfd_state") 3)) (set! live-chat-dropped (+ live-chat-dropped 1))
+      :else (do (set! live-chat-sent (+ live-chat-sent 1))
+                (surv-chat-add! "s8" (str user ": " t))
+                (gfd-command! t)))))
+
+(defn gfd-relay-close [(e : Any)] : Unit
+  (when (gfd-relay-mine? e)
+    (do (gfd-ended! "The relay closed the hero's session.")
+        (js/call-fn (js/global "setTimeout") (callback gfd-live-connect!) 5000))))
 
 ;; a hardware keyboard on the GFD screen types into the command line: the first printable key focuses the input and lands in it,
 ;; the caret at the end ("cast stone" -> c, a, s, t ... all in the box); Enter alone just focuses it, Up focuses it with the last line. Ignored while any field already has focus.

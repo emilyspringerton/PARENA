@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Hammer World Live, steps 1-2: install the virtual display, Chrome and the GUI's files on the cloud box and start them (render),
+# Hammer World Live, steps 1-2 and step 4's relay: install the virtual display, Chrome and the GUI's files on the cloud box and start them (render),
 # and install the stream service (not started: going live needs the stream key in /etc/hwlive/twitch.env and a decision).
 # Run as root on the box, from a copy of this directory:   bash install.sh
+# Build the relay into this directory first (on any machine with the PARENA checkout and node 22+):
+#   scripts/build_hwlive_relay.sh ops/hammer_world_live/relay.mjs
 # Idempotent: re-running updates the GUI's files (git pull) and restarts the two services.
 #
 #   hwlive user        runs Xvfb and Chrome (never root)
@@ -10,10 +12,15 @@
 #   hwlive-display     Xvfb :99, 1280x720x24
 #   hwlive-gui         Chrome kiosk on :99 at index.html#live, software compositing (no GPU)
 #   hwlive-shot        one PNG of the display (step 1's "done" check)
+#   hwlive-relay       the hero's MUD session for the page, and Twitch chat (/etc/hwlive/relay.env: HWLIVE_TWITCH_CHANNEL=...)
 #   hwlive-stream      the display -> Twitch (720p24, keyframe every 48); started only by hand or by Iduna (step 3)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+[ -f "$HERE/relay.mjs" ] || { echo "no relay.mjs here: scripts/build_hwlive_relay.sh ops/hammer_world_live/relay.mjs first" >&2; exit 1; }
+# the relay uses process.getBuiltinModule: node 22.3 or newer
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=3)?0:1)' 2>/dev/null ||
+  { echo "the relay needs node 22.3+ on the box (node -v: $(node -v 2>/dev/null || echo none))" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
 need=()
@@ -42,12 +49,15 @@ chmod -R a+rX /srv/hwlive
 install -m 644 "$HERE/nginx-hwlive.conf" /etc/nginx/sites-enabled/hwlive.conf
 nginx -t -q && systemctl reload nginx
 
-install -m 644 "$HERE/hwlive-display.service" "$HERE/hwlive-gui.service" "$HERE/hwlive-stream.service" /etc/systemd/system/
+install -m 644 "$HERE/hwlive-display.service" "$HERE/hwlive-gui.service" "$HERE/hwlive-relay.service" "$HERE/hwlive-stream.service" /etc/systemd/system/
+install -d -m 755 /opt/hwlive && install -m 644 "$HERE/relay.mjs" /opt/hwlive/relay.mjs
 install -m 755 "$HERE/hwlive-shot.sh" /usr/local/bin/hwlive-shot
 install -m 755 "$HERE/hwlive-stream.sh" /usr/local/bin/hwlive-stream
 install -d -m 750 -o root -g hwlive /etc/hwlive   # twitch.env goes here: TWITCH_STREAM_KEY=..., root:hwlive 0640
+[ -f /etc/hwlive/relay.env ] || install -m 640 -o root -g hwlive /dev/null /etc/hwlive/relay.env   # HWLIVE_TWITCH_CHANNEL=, HWLIVE_HERO=
 systemctl daemon-reload
-systemctl enable -q hwlive-display hwlive-gui
+systemctl enable -q hwlive-display hwlive-relay hwlive-gui
+systemctl restart hwlive-relay
 systemctl restart hwlive-display
 sleep 1
 systemctl restart hwlive-gui

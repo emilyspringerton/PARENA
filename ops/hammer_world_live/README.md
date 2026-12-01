@@ -14,7 +14,7 @@ server, NetKit control, the RTMP sender) come in their own steps below.
 | 1 | **Render.** The GUI in Chrome on a virtual display, no GPU | **done** 2026-12-01: `hwlive-shot` shows the game |
 | 2 | **Stream.** FFmpeg captures the display at 720p 24 fps, keyframe every 48 frames, and pushes to Twitch with silent audio | **built, waiting on the stream key**; a 60 s test encode on the box holds 24 fps (below) |
 | 3 | **Iduna controls.** Stream on, stream off, and the stream key in the back office (IFC-003) | not started |
-| 4 | **Chat.** A Twitch app (reuse Wotan's or a new one), then the Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | not started |
+| 4 | **Chat.** The Parena chat bridge into the hero's MUD session; `!` lines go to ZZZVVIBOT | **built and tested, not yet on the box** (the relay, below); needs the channel name. ZZZVVIBOT not started |
 | 5 | **Audio.** MIXFORGE on the server feeds the stream's audio | not started |
 | 6 | **DJ from iPad.** NetKit control of MIXFORGE, with cue audio back to the iPad (IFC-001) | not started |
 | 7 | **Parena transport.** The Parena RTMP sender replaces FFmpeg's push; FFmpeg stays the encoder | not started |
@@ -32,12 +32,19 @@ REDGARDEN, D2, MIXFORGE's room). Nothing here listens outside the box.
 | nginx `127.0.0.1:8095` | serves that page to the box's own Chrome (`nginx-hwlive.conf`) |
 | `hwlive-display` | Xvfb `:99`, 1280×720×24 |
 | `hwlive-gui` | Chrome in kiosk mode on `:99` at `index.html#live` |
+| `hwlive-relay` | the relay (`/opt/hwlive/relay.mjs`, node 22.3+): the hero's MUD session for the page (nginx `/relay` → `127.0.0.1:8096`) and Twitch chat (`/etc/hwlive/relay.env`) |
 | `hwlive-stream` | FFmpeg, `:99` → Twitch. **Not started at boot**: going live is a decision |
 | `/usr/local/bin/hwlive-shot` | one PNG of the display |
 
 ```bash
+# first, anywhere with the PARENA checkout and node 22+: build the relay into this directory
+scripts/build_hwlive_relay.sh ops/hammer_world_live/relay.mjs
 # on the box, as root, from a copy of this directory (re-run to update the page and restart the GUI)
 bash install.sh
+# chat (step 4): the channel to read; the relay restarts with it
+printf 'HWLIVE_TWITCH_CHANNEL=%s\n' '<channel>' > /etc/hwlive/relay.env; systemctl restart hwlive-relay
+curl -s http://127.0.0.1:8096/          # page connected?, MUD open?, sessions, chat lines, Twitch joined?
+printf 'emily\tlook\n' | nc -q1 127.0.0.1 8097   # a chat line by hand
 hwlive-shot /tmp/hwlive.png
 # going live (step 2): the key file, then the service
 printf 'TWITCH_STREAM_KEY=%s\n' '<key>' > /etc/hwlive/twitch.env; chown root:hwlive /etc/hwlive/twitch.env; chmod 640 /etc/hwlive/twitch.env
@@ -50,6 +57,28 @@ sudo -u hwlive env HWLIVE_OUT=/tmp/t.flv HWLIVE_LOGLEVEL=info timeout -s INT 60 
 `body.hwlive`) opens straight into SURVIVAL with only the game's picture, which fills the window. In 1280×720 that is the 640×360
 framebuffer at exactly 2×. It presses Play by itself. Until chat drives the hero (step 4) the hero plays offline, so it dies about
 every 25 s; stream mode then starts a new run after 6 s on YOU DIED.
+
+## Chat: the relay (step 4)
+
+`stdlib/hwlive/relay.prn`, compiled by PARENA to JavaScript (`scripts/build_hwlive_relay.sh`), run by node on the box.
+
+- **Why a relay:** the stream page cannot open a raw TCP socket, and the MUD's browser door (`/GFD/ws`) takes IDUNA tokens only.
+  The relay opens the hero's **guest** session on the MUD (`127.0.0.1:2323`) and carries its bytes to the page over a WebSocket.
+  nginx serves it at `/relay` beside the page, so it is the page's own origin.
+- **The page** (`index.html#live`, `nk_host_gfd.prn` `gfd-live-connect!`) connects by itself and answers the MUD's name prompt
+  with the relay's hero (`--hero`, default `Hammer`). If the relay or the MUD session closes, it tries again every 5 s.
+- **Chat, read anonymously:** with `HWLIVE_TWITCH_CHANNEL` set, the relay logs in to Twitch IRC (TLS, `irc.chat.twitch.tv:6697`) as
+  `justinfan<n>`. That needs **no Twitch app, bot account or token**, so the "Wotan's app or a new one" question only matters for
+  ZZZVVIBOT, which has to post. It answers PING and reconnects on drops. Checked against real Twitch on 2026-12-01: it joined
+  `#twitchdev` in under a second.
+- **Routing:** each chat line goes to the page in arrival order. The page sends it to the MUD as a command, unvoted (INV-001),
+  except `!` lines, which are ZZZVVIBOT's and are not sent. A line that arrives before the hero is in the world is dropped, because
+  at the name prompt it would become the hero's name. Chat with no page connected is dropped and logged, not queued.
+- **Limits:** the hero is a GFD **guest**: level 1 on every reconnect, nothing persists, and guests cannot use say/tell. A persistent
+  hero needs an IDUNA-bound character and a token for the relay (not built). ZZZVVIBOT is not started.
+- **Tests:** `tests/hwlive/relay_test.mjs` (29; fake MUD and fake Twitch IRC; in `scripts/test_netkit.sh`) and
+  `tests/hwlive/live_page_browser_test.mjs` (9; the real page in headless Chromium through an nginx stand-in; needs node playwright,
+  so not in CI).
 
 ## Measured (2026-12-01, on the box)
 
@@ -69,7 +98,7 @@ every 25 s; stream mode then starts a new run after 6 s on YOU DIED.
 - **Rule:** no malloc in Parena code; everything goes through arenas (INV-002).
 - **Answered:** the box's OS and cores (above).
 - **Open:**
-  - which Twitch app (Wotan's or a new one);
+  - the Twitch channel name, and which Twitch app ZZZVVIBOT posts as (reading chat needs none);
   - ZZZVVIBOT's commands and its promotion rotation;
   - the cue audio's path and latency budget;
   - per-viewer characters through a Twitch Extension;

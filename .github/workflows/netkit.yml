@@ -12,6 +12,9 @@ on:
     paths:
       - 'stdlib/netkit/**'
       - 'tests/netkit/**'
+      - 'stdlib/hwlive/**'
+      - 'tests/hwlive/**'
+      - 'scripts/build_hwlive_relay.sh'
       - 'scripts/build_netkit_wasm.sh'
       - 'scripts/build_netkit_term_wasm.sh'
       - 'scripts/build_netkit_web.sh'
