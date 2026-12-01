@@ -178,8 +178,16 @@ with sync_playwright() as p:
         if chips > 0:
             page.locator("#gfd-here .gc").first.click()
             check(page.locator("#gfd-here .gc.on").count() == 1, f"tapping a creature picks it as the target ({chips} here)")
-            page.click("#gb-12")
-            wait(lambda: "You target" in page.inner_text("#gfd-log") or "close the distance" in page.inner_text("#gfd-log"), 10, "the attack")
+            # the live world is shared: another player can kill the creature between the roster and the click, so a refused attack
+            # picks the next creature (at most three tries) rather than failing the run on a race with someone else
+            attacked = lambda: "You target" in page.inner_text("#gfd-log") or "close the distance" in page.inner_text("#gfd-log")
+            for attempt in range(3):
+                page.click("#gb-12")
+                try:
+                    wait(attacked, 10, "the attack"); break
+                except AssertionError:
+                    if attempt == 2 or page.locator("#gfd-here .gc").count() == 0: raise
+                    page.locator("#gfd-here .gc").nth(min(attempt + 1, page.locator("#gfd-here .gc").count() - 1)).click()
             check(page.locator("#gb-13").is_enabled(), "Attack starts a fight: Stop is enabled")
             page.click("#gb-13")
         room0 = page.inner_text("#gfd-room")
