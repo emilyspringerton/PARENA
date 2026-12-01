@@ -12,11 +12,12 @@
       (set-hidden! "view-arcade" (!= name "arcade"))
       (set-hidden! "view-survival" (!= name "survival"))
       (set-hidden! "view-gfd" (!= name "gfd"))
+      (set-hidden! "view-dj" (!= name "dj"))
       (set-hidden! "view-files" (!= name "files"))
       (set-hidden! "view-drive" (!= name "drive"))
       (let [db (el "tab-drive")] (when (not (js/null? db)) (js/call (js/get db "classList") "toggle" "on" (= name "drive"))))
       (let [fb (el "tab-files")] (when (not (js/null? fb)) (js/call (js/get fb "classList") "toggle" "on" (= name "files"))))
-      (dotimes [i 7]
+      (dotimes [i 8]
         (let [n (view-name i)
               b (el (str "tab-" n))]
           (when (not (js/null? b))
@@ -26,6 +27,7 @@
       (if (= name "arcade") (arcade-enter!) (arcade-leave!))
       (if (= name "survival") (survival-enter!) (survival-leave!))
       (when (= name "gfd") (gfd-enter!))
+      (if (= name "dj") (dj-enter!) (dj-leave!))
       (when (= name "garage") (gar-refresh!))
       (when (= name "ssh") (js/call (el "term-ime") "focus"))
       (when (= name "vnc") (vnc-fit!))
@@ -233,6 +235,7 @@
     (on! "garage-floor" "click" (callback on-garage-click))
     (on! "btn-arcade-exit" "click" (callback on-arcade-exit))
     (on! "btn-survival-exit" "click" (callback on-survival-exit))
+    (on! "btn-dj-reload" "click" (callback on-dj-reload))
     (on! "sv-pad" "pointerdown" (callback surv-pad-down))
     (on! "sv-pad" "pointerup" (callback surv-pad-up))
     (on! "sv-pad" "pointercancel" (callback surv-pad-up))

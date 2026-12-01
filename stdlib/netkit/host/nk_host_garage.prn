@@ -127,7 +127,7 @@
 (defn on-resize [(e : Any)] : Unit (gar-tick))
 
 ;; ---- taps ------------------------------------------------------------------------------------------------------------------------------------
-(defn view-name [(i : I32)] : String (js/aget (js/array "garage" "devices" "ssh" "vnc" "arcade" "survival" "gfd") i))
+(defn view-name [(i : I32)] : String (js/aget (js/array "garage" "devices" "ssh" "vnc" "arcade" "survival" "gfd" "dj") i))
 
 (defn garage-act! [(id : I32)] : Unit
   (let [action (js/call scan-x "nk_garage_action" id (gar-ssh-state) (gar-vnc-state))

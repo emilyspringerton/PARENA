@@ -11,4 +11,5 @@ stdlib/netkit/host/nk_host_svui.prn
 stdlib/netkit/host/nk_host_town.prn
 stdlib/netkit/host/nk_host_gfd.prn
 stdlib/netkit/host/nk_host_garage.prn
+stdlib/netkit/host/nk_host_dj.prn
 stdlib/netkit/host/nk_host_ui.prn

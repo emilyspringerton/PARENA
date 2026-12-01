@@ -1,0 +1,32 @@
+;; stdlib/netkit/host/nk_host_dj.prn -- the SHANKPHONE's DJ tab: the live MIXFORGE booth.
+;;
+;; Founder real-time 2026-11-30: "can we build MIXFORGE into the shank phone so we have a mobile dj booth? ... I want it to be so that i
+;; can DJ on the tablet and then it plays in the browser on my computer". The booth is MIXFORGE's own DJ room,
+;; https://mixforge.okemily.com/multiplayer.html (the game box behind WOTAN; MIXFORGE/README.md "Live"). On the tablet you take a seat
+;; and press "Go on air". On the computer you open the same page and the same room, and you hear the mix. This tab is a frame around that
+;; page, nothing more: the decks, the room and the on-air stream are all MIXFORGE's, and nothing is bundled into the APK.
+;;
+;; The frame loads the first time the tab opens, not at app start, so a phone that never DJs never touches the network for it. Leaving the
+;; tab only hides it: a set that is on air keeps playing while you look at another tab. The shell keeps the screen awake while the tab is
+;; up (NetkitNative.keepScreenOn), so the tablet doesn't sleep mid-set. The shell (MainActivity) lets exactly this one origin through,
+;; for this frame only.
+
+(def dj-url "https://mixforge.okemily.com/multiplayer.html")
+(def dj-loaded false)
+
+(defn dj-awake! [(on : Bool)] : Unit
+  (when (and (have-native?) (not (= (js/typeof (js/get nat "keepScreenOn")) "undefined")))
+    (js/call nat "keepScreenOn" (if on 1 0))))
+
+(defn dj-load! [] : Unit
+  (do (js/set! (el "dj-frame") "src" dj-url)
+      (set! dj-loaded true)))
+
+(defn dj-enter! [] : Unit
+  (do (when (not dj-loaded) (dj-load!))
+      (dj-awake! true)))
+
+(defn dj-leave! [] : Unit (dj-awake! false))
+
+;; Reload: the room page from scratch (a stuck socket, a new build on the box). It drops the seat and anything on air.
+(defn on-dj-reload [(e : Any)] : Unit (dj-load!))
