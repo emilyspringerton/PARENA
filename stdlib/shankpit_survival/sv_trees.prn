@@ -129,7 +129,7 @@
               (store32! (sv-tree-addr i 2) (tree-max-hp (tk i)))
               (sv-trunk-set! i))))))
     (when (> (gi (g-sv-build-t)) 0) (gi! (g-sv-build-t) (- (gi (g-sv-build-t)) 1)))
-    (when (and (alive? 0) (or (key-hit? 66) (any-pad-hit? (pb-y)))) (sv-build-barricade!))))
+    (when (and (and (alive? 0) (not (svm-on?))) (or (key-hit? 66) (any-pad-hit? (pb-y)))) (sv-build-barricade!))))   ; zombie mode only
 
 ;; B (or pad Y): a plank wall four units ahead, across the way you face, for barricade-cost wood
 (defn sv-build-msg! [(m : I32)] : Unit (do (gi! (g-sv-build-msg) m) (gi! (g-sv-build-t) 100)))
@@ -205,7 +205,9 @@
               true)))))
 
 (defn sv-trees-hud! [] : Unit
-  (do
+  ;; a live GFD zone has no wood or barricades (zombie mode's; founder 2026-12-01: "take off the readout of wood in the ui thats legacy from
+  ;; zombie mode")
+  (when (not (svm-on?))
     (panel 10 6 132 34)
     (fill-rect 18 15 10 14 (rgb-of-hex (barricade-color)))
     (draw-text "WOOD" 34 9 1 (ink-faint))

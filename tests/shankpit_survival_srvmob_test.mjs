@@ -141,7 +141,8 @@ ok(dv().getInt32(T + 32, true) === a2 + 1 && dv().getInt32(T + 36, true) === 0 &
 svtgt(11, 30, 1); frame(2);
 svtgt(0, 30, 1); frame(2);
 ok(dv().getInt32(G(662), true) === 0 && dv().getInt32(G(677), true) === 0, 'SVTGT - (killed, gone, stop): the chase drops');
-ok(x.mod_weapon_ok_p(0, 3) !== 0, 'in a GFD zone the whole arsenal is in the hero\'s hands');
+ok(x.mod_weapon_ok_p(0, 3) === 0 && x.mod_weapon_ok_p(0, 1) === 0 && x.mod_weapon_ok_p(0, 0) !== 0 && x.mod_weapon_ok_p(0, 4) !== 0,
+   'in a GFD zone no guns (founder 2026-12-01): only the knife (melee) and the sniper (ranged auto-attack)');
 
 // the server moved the hero (SVPOS)
 dv().setFloat32(T + 44, -50, true); dv().setFloat32(T + 48, 30, true); dv().setInt32(T + 40, 1, true);

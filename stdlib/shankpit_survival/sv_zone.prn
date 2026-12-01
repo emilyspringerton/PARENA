@@ -22,6 +22,10 @@
 
 (defn sv-zone-margin [] : F32 14.0)
 
+;; the zone's name (the GFD room's title), host-written as a C string (31 max) when it builds the zone: the arrival banner shows it
+(defn svz-name [] : I32 (+ (sv-base) 67584))
+(defn sp-zone-name-addr [] : I32 (svz-name))
+
 (defn sp-zone [(seed : I32) (side : I32) (biome : I32)] : Unit
   (do (gi! (g-sv-zseed) seed)
       (gi! (g-sv-zin) side)

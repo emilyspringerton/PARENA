@@ -18,9 +18,9 @@
 ;;                                             a bar key: press it (1-0, Shift/Ctrl/Alt + 1-0). WASD stays on movement with the menu up (founder
 ;;                                             2026-11-30: "Enter opens the menu as well as M ... only the arrow keys drive the menu. WASD stays on
 ;;                                             movement and no longer moves through the menu").
-;;   1-0                                       bar 1, the arsenal (stdlib/actionbar/action_bar_rules.prn's default: slots 1-6 = the six
-;;                                             weapons). Shift + 1-0 = bar 2 (the job: the hero's abilities, then spells), Ctrl + 1-0 = bar 3
-;;                                             (the macros), Alt + 1-0 = bar 4 (usable items). A bind (menu B, saved by the page) beats the
+;;   1-0                                       bar 1, the job's macros 1-9, 0 = FISH (2026-12-01: the arsenal is gone from GFD zones).
+;;                                             Shift + 1-0 = bar 2 (the job: the hero's abilities, then spells), Ctrl + 1-0 = bar 3
+;;                                             (macros 10 and up), Alt + 1-0 = bar 4 (usable items). A bind (menu B, saved by the page) beats the
 ;;                                             default, exactly ab-resolve's precedence.
 ;;   click a bar slot / a menu row             the same as its key (third person; a tap on a phone)
 ;;
@@ -134,11 +134,13 @@
     found))
 
 ;; ---- the bars (stdlib/actionbar/action_bar_rules.prn decides; this is its plugin and its host) --------------------------------------------
-;; the batteries: bar 2 = the job, bar 3 = the macros, bar 4 = usable items. Bar 1 is the rules' own default (the arsenal).
+;; the batteries: bar 1 = the job's macros 1-9 (founder 2026-12-01: "replace default action bar with 1 thru 9 macros for each class"; 0 stays
+;; FISH), bar 2 = the job's abilities and spells, bar 3 = the macros after the ninth, bar 4 = usable items. The arsenal is gone from bar 1.
 (defn svu-plugin [(bank : I32) (slot : I32)] : I32
   (case bank
+    1 (if (and (<= slot 9) (<= slot (svu-macro-n))) (ab-pack (ab-kind-mod) (- slot 1)) (ab-pack (ab-kind-cleared) 0))
     2 (let [i (svu-nth-kit (- slot 1))] (if (>= i 0) (ab-pack (ab-kind-ability) i) 0))
-    3 (if (<= slot (svu-macro-n)) (ab-pack (ab-kind-mod) (- slot 1)) 0)
+    3 (if (<= (+ slot 9) (svu-macro-n)) (ab-pack (ab-kind-mod) (+ slot 8)) 0)
     4 (let [i (svu-nth-usable (- slot 1))] (if (>= i 0) (ab-pack (ab-kind-item) i) 0))
     0))
 

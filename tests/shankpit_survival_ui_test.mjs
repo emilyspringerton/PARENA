@@ -101,27 +101,30 @@ ok(r.length === 1 && r[0][0] === 7 && r[0][1] === 2 * 65536 + 1 && r[0][3] === 2
 ok(G(704) === 0 && pi(0, 'weapon') !== 2, 'and binding did not switch the weapon');
 tap(8); tap(8); ok(x.sp_menu_open() === 0, 'Backspace twice closes it');
 
-// the bars: 1-0 the arsenal, Shift = the job (abilities first), Ctrl = the macros, Alt = usable items
-x.sp_key(50, 1); frame(2); x.sp_key(50, 0); frame(4);
-ok(pi(0, 'weapon') === 1, `2 picks the magnum, as before (${pi(0, 'weapon')})`);
+// the bars: 1-9 the job's macros (0 FISH), Shift = the job (abilities first), Ctrl = the macros after the ninth, Alt = usable items
+const w0 = pi(0, 'weapon');
+reqs(); tap(50); r = reqs();
+ok(r.length === 1 && r[0][0] === 4 && r[0][1] === 1 && pi(0, 'weapon') === w0, `2 runs macro 2, not a gun (founder 2026-12-01) (${JSON.stringify(r)})`);
+reqs(); tap(52); r = reqs();
+ok(r.length === 0, `4 with only three macros: an empty slot, no gun (${JSON.stringify(r)})`);
 reqs(); tap(49, [16]); r = reqs();
 ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 1, `Shift+1 = the first ability, Provoke (${JSON.stringify(r)})`);
 ok(G(720) > 0 && G(722) === 4, `a job ability plays the ability hands (sv_cast.prn: t ${G(720)}, school ${G(722)})`);
 frame(40); ok(G(720) === 0, 'and it ends');
-ok(pi(0, 'weapon') === 1, 'and does not switch to the knife');
+ok(pi(0, 'weapon') === w0, 'and does not switch weapons');
 tap(51, [16]); r = reqs();
 ok(r[0][0] === 1 && r[0][1] === 0, `Shift+3 = abilities, then spells: Fire (Sleep is Lv20, not reached) (${JSON.stringify(r)})`);
 ok(G(720) > 0 && G(722) === 1 && (G(723) >>> 0) === ((0xff000000 | 60 << 16 | 120 << 8 | 255) >>> 0), `Fire on an enemy: black magic, fire-red sparks (school ${G(722)}, colour ${G(723).toString(16)})`);
 ok(x.sp_third_person() === 0, 'the cast shows the two-hand first-person view');
 frame(70); ok(G(720) === 0, 'and the cast ends');
 tap(50, [17]); r = reqs();
-ok(r.length === 1 && r[0][0] === 4 && r[0][1] === 1, `Ctrl+2 runs macro 2 (${JSON.stringify(r)})`);
+ok(r.length === 0, `Ctrl+2 would be macro 11: with three macros, nothing (${JSON.stringify(r)})`);
 tap(49, [18]); r = reqs();
 ok(r.length === 1 && r[0][0] === 3 && r[0][1] === 0, `Alt+1 uses the first usable item, the Hi-Potion (${JSON.stringify(r)})`);
 // a bind beats the default: the host wrote bar 1 slot 4 = the Hi-Potion
 ui(16384 + 4 * 3, 3 * 65536 + 0); bump(104);
 tap(52); r = reqs();
-ok(r.length === 1 && r[0][0] === 3 && pi(0, 'weapon') === 1, `a bind on 4 uses the Hi-Potion instead of the AR (${JSON.stringify(r)})`);
+ok(r.length === 1 && r[0][0] === 3 && pi(0, 'weapon') === w0, `a bind on 4 uses the Hi-Potion (${JSON.stringify(r)})`);
 
 // recasts: Berserk came with 2 s; it counts down here
 bump(0); frame(2);

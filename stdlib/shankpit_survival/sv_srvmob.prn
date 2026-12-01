@@ -235,8 +235,10 @@
 
 ;; the arsenal is every class's ability set: in a GFD zone the hero holds all of it, loaded (the bullets do not hurt server mobs yet)
 (defn svm-arsenal! [] : Unit
-  (do (gi! (g-sv-owned) 63)
-      (dotimes [w 6] (set-ammo! 0 w (wpn-ammo-max w)))))
+  ;; no gun arsenal any more (founder 2026-12-01: "remove the guns"): the knife for melee, the sniper standing in for a bow
+  (do (gi! (g-sv-owned) (bit-or (shl 1 (w-knife)) (shl 1 (w-sniper))))
+      (set-ammo! 0 (w-sniper) (wpn-ammo-max (w-sniper)))
+      (gi! (want-weapon) (w-knife))))
 
 ;; SVTGT: the server's target, its reach and the weapon kind. The hero takes up the auto-attack weapon (fists and blades show the knife,
 ;; ranged the sniper) and sv_camera.prn chases the target to the reach.

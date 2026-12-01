@@ -382,6 +382,7 @@
               (do (set! surv-room key)
                   (set! surv-dir 0)
                   (js/call surv-x "sp_zone" (surv-hash key) side (surv-biome-of key))
+                  (surv-zone-name! (gfd-word0 "nk_gfd_room_addr"))   ; the arrival banner's name (sv_zone.prn svz-name)
                   (if surv-arr-pending                   ; the server already said where the hero lands in this zone
                       (do (js/call surv-x "sp_zone_pos" surv-arr-x surv-arr-z) (set! surv-arr-pending false))
                       (do (set! surv-zone-fresh true) (set! surv-zone-built-at t)))
@@ -826,6 +827,14 @@
         (js/call dv "setInt32" (+ t 4) n true)
         (set! surv-peer-seq (+ surv-peer-seq 1))
         (js/call dv "setInt32" t surv-peer-seq true))))
+
+;; the zone's name into the game, as a C string (31 max, ASCII), for the arrival banner
+(defn surv-zone-name! [(name : String)] : Unit
+  (let [dv (surv-view)
+        a (js/call surv-x "sp_zone_name_addr")
+        nm (js/call (js/call (str name) "trim") "slice" 0 31)]
+    (dotimes [k 32]
+      (js/call dv "setUint8" (+ a k) (if (< k (js/get nm "length")) (bit-and (js/call nm "charCodeAt" k) 127) 0)))))
 
 (defn surv-on-svpos! [(text : String)] : Unit
   (let [p (js/call text "split" " ")
