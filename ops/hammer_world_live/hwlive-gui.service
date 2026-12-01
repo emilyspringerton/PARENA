@@ -1,0 +1,30 @@
+# Hammer World Live: the Hammer World GUI (the SHANKPHONE page's SURVIVAL, index.html#live) in Chrome on the virtual display.
+# No GPU on the box (POL-001: try this first, rent a GPU only if MET-001 fails). The game draws a 2D canvas, so Chrome needs no GL:
+# its plain software compositor (--disable-gpu) costs about a third of one core here, where SwiftShader (ANGLE's CPU GL) measured
+# about 2.5 cores for the same picture (2026-12-01, 4-core box).
+[Unit]
+Description=Hammer World Live GUI (Chrome on :99, software compositing)
+After=hwlive-display.service nginx.service
+Requires=hwlive-display.service
+
+[Service]
+User=hwlive
+Environment=DISPLAY=:99
+Environment=HOME=/var/lib/hwlive
+ExecStart=/usr/bin/google-chrome-stable \
+  --user-data-dir=/var/lib/hwlive/chrome \
+  --kiosk --window-position=0,0 --window-size=1280,720 \
+  --disable-gpu --disable-gpu-compositing --disable-software-rasterizer \
+  --no-first-run --no-default-browser-check --noerrdialogs --disable-infobars --disable-session-crashed-bubble \
+  --disable-features=Translate,MediaRouter,OptimizationHints --disable-component-update --disable-sync \
+  --password-store=basic --autoplay-policy=no-user-gesture-required \
+  --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
+  http://127.0.0.1:8095/index.html#live
+Restart=always
+RestartSec=3
+# Chrome must never starve the game servers on this box
+Nice=5
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

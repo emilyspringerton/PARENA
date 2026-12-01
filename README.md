@@ -523,6 +523,14 @@ arena, a walk, New Handington, the Meadow) and the framebuffer hashes match at e
 objects build. The C emitter (`-o x.c`) cannot compile this game yet: it lacks typed `let` bindings and the memory
 built-ins.
 
+## Hammer World Live — the Twitch Plays stream, on the cloud box (2026-12-01)
+
+`ops/hammer_world_live/` runs Hamr World on the game box with no GPU, for a Twitch Plays stream in which chat drives one shared hero.
+**Step 1 (render) is done:** Chrome draws the SHANKPHONE page's stream mode (`index.html#live`: SURVIVAL only, the 640×360
+framebuffer at 2× in a 1280×720 window) on an Xvfb display, at about half a core. **Step 2 (stream) is built** (FFmpeg, 720p24,
+a keyframe every 48 frames) and waits on the Twitch stream key. A 60 s test encode on the box held 24 fps. The chat bridge,
+MIXFORGE audio, iPad DJ control, the Parena RTMP sender and the Iduna controls are later steps. Status and numbers are in its README.
+
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 
 Headless binary analysis: `Lifter.open(path)` (ELF64 / PE32+ / raw x86-64) indexes functions and gives each

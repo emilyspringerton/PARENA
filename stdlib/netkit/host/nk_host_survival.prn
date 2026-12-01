@@ -132,13 +132,28 @@
     (surv-say! "")
     (when surv-run (do (js/call surv-x "sp_lock" 1) (surv-start-loop!)))
     ;; stream mode: past the title screen on its own (its Play button, as a click would), once it has drawn a few frames
-    (when (live-mode?) (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400))))
+    (when (live-mode?)
+      (do (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400)
+          (js/call-fn (js/global "setInterval") (callback surv-live-watch!) 1000)))))
 
 (defn surv-live-play! [] : Unit
   (do (js/call surv-x "sp_pointer" 320 204)
       (js/call surv-x "sp_button" 0 1)
       (js/call surv-x "sp_button" 0 0)
       (js/call surv-x "sp_lock" 1)))
+
+;; stream mode, until chat drives the hero (Hammer World Live step 4): a run that ends (YOU DIED) or falls back to the title is
+;; started again after 6 s on that screen, with Enter, as a player would; a stream never sits on a menu
+(def surv-live-idle 0)
+(defn surv-live-watch! [] : Unit
+  (if (= (js/call surv-x "sp_phase") 1)
+      (set! surv-live-idle 0)
+      (do (set! surv-live-idle (+ surv-live-idle 1))
+          (when (>= surv-live-idle 6)
+            (do (set! surv-live-idle 0)
+                (js/call surv-x "sp_key" 13 1)
+                (js/call surv-x "sp_key" 13 0)
+                (js/call surv-x "sp_lock" 1))))))
 
 ;; ---- the GFD link: chat log + the cast mailbox (layout: stdlib/shankpit_survival/sv_crystal.prn, base = sv-base + 12288 = 536576) ----------
 (defn surv-mb [] : I32 536576)

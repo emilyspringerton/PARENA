@@ -1,0 +1,14 @@
+# Hammer World Live: the virtual display the game window lives on (1280x720, 24-bit). No GPU and no real screen.
+# Local clients only (no TCP); only the hwlive user's processes draw on it or read it.
+[Unit]
+Description=Hammer World Live virtual display (Xvfb :99)
+After=network.target
+
+[Service]
+User=hwlive
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

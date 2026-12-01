@@ -1,0 +1,15 @@
+# Hammer World Live: the stream itself (step 2). Not started at boot: going live is a decision (Iduna's stream on/off, step 3).
+#   systemctl start hwlive-stream    /    systemctl stop hwlive-stream
+[Unit]
+Description=Hammer World Live stream (display :99 -> Twitch)
+After=hwlive-gui.service network-online.target
+Requires=hwlive-display.service
+ConditionPathExists=/etc/hwlive/twitch.env
+
+[Service]
+User=hwlive
+EnvironmentFile=/etc/hwlive/twitch.env
+ExecStart=/usr/local/bin/hwlive-stream
+Restart=on-failure
+RestartSec=5
+Nice=2
