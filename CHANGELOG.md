@@ -4,7 +4,7 @@
   - **The page** (`index.html#live`, `nk_host_gfd.prn` `gfd-live-connect!`, a third session kind besides guest TCP and IDUNA WSS) connects through nginx's `/relay` and names the hero. It sends each chat line to the MUD in order, unvoted, but leaves `!` lines for ZZZVVIBOT and drops lines that arrive before the hero is in the world. It reconnects every 5 s.
   - **Ops:** `hwlive-relay.service`, nginx `/relay`, and `install.sh` installs both (node 22.3+). Not yet on the box: no SSH from this session.
   - **Tests:** `relay_test.mjs` 29 pass (in `test_netkit.sh`); `live_page_browser_test.mjs` 9 pass (headless Chromium).
-- fix(ci): **CLEAN BUILDS FIRST.** netkit CI now checks out SHANKPIT's `ops/netkit/windows` (every run failed on the missing `setup.bat`). SHANKPIT's `tests.yml` builds serverctl with gnu99.
+- fix(ci): **CLEAN BUILDS FIRST.** netkit CI now checks out SHANKPIT's `ops/netkit/windows` (every run failed on the missing `setup.bat`). SHANKPIT's `tests.yml` builds serverctl with gnu99. `host_e2e.mjs` opens its own 127.0.0.3:8080 and accepts either VNC label (CI's samba opens 445). `test_browser_garage.py` tries the next creature when the live MUD's first one is gone. netkit CI green at 49f7cac, the first green run in days.
 - feat(survival): **the Druid's Attune and Tree Form** (GoblinFoxDragon `druid.go`).
   - `sp_tree_near` (`sv_trees.prn`) names the nearest standing tree within 5 units (1 pine, 2 oak, 3 birch). The page appends it to a bare `ja attune` (`nk_host_survival.prn` surv-attune-cmd, from `gfd-command!`).
   - **Tree Form is drawn:** a new engine hook `mod-draw-player!` (`sp_mods.prn`, a no-op in the arena build) lets Hamr World draw the hero as the attuned tree (SVBUFFS 112-114) at half a tree's size.
