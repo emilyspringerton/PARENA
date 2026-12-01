@@ -39,7 +39,11 @@ jobs:
         with:
           repository: emilyspringerton/SHANKPIT
           path: shankpit
-          sparse-checkout: apps/netkit
+          # ops/netkit/windows: setup.bat, which build_netkit_web.sh copies into the bundle's kit/ (NETKIT_KIT_DIR below). Every
+          # run since the Drive screen landed failed on "../SHANKPIT/ops/netkit/windows/setup.bat not found".
+          sparse-checkout: |
+            apps/netkit
+            ops/netkit/windows
 
       # BRAWLPIT's art atlases (duck.png, sprites.png) are committed in WOTAN, not here: scripts/build_netkit_web.sh copies them
       # into the page bundle (BRAWLPIT_ART_DIR below). Every run from 2026-11-28 failed on the missing ../WOTAN/BRAWLPIT/duck.png.
@@ -72,6 +76,7 @@ jobs:
         env:
           LLVM_TOOLCHAIN_ROOT: /opt/llvm-toolchain
           BRAWLPIT_ART_DIR: wotan/BRAWLPIT
+          NETKIT_KIT_DIR: shankpit/ops/netkit/windows
           WOTAN_DIR: wotan
           # the live production smoke (tests/netkit/test_gfd_ws_live.py) runs only when this secret is set
           GFD_SMOKE_IDENTITY: ${{ secrets.GFD_SMOKE_IDENTITY }}
@@ -93,6 +98,7 @@ jobs:
         env:
           LLVM_TOOLCHAIN_ROOT: /opt/llvm-toolchain
           BRAWLPIT_ART_DIR: wotan/BRAWLPIT
+          NETKIT_KIT_DIR: shankpit/ops/netkit/windows
         run: |
           set -euo pipefail
           scripts/build_netkit_web.sh build/web
