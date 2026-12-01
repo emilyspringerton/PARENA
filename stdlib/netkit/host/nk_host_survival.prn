@@ -26,6 +26,9 @@
 ;; SOUND (2026-11-30): the bard's songs. survival.wasm renders each one itself (stdlib/shankpit_survival/sv_song.prn, 22050 Hz stereo F32
 ;; in its memory); this host only hands the new buffer to WebAudio when sp_song_seq goes up (surv-song-sync!). The AudioContext is made
 ;; and resumed on the player's own input (a key, a tap, a pad button), as browsers and WebViews require.
+;; MUSIC (2026-12-01): Kikoryu's zone tracks (stdlib/shankpit_survival/sv_music.prn). survival.wasm picks the track from the zone and
+;; renders it in 4096-frame blocks; surv-music-sync! keeps about 0.6 s of them scheduled back to back on WebAudio's clock (gapless), through
+;; one gain node that leaving the view disconnects.
 ;; NOT here (named): the engine's other sounds (its sound ring of gunshots and steps; nothing plays it in the SHANKPHONE yet).
 
 (def surv-state 0)          ; 0 not loaded, 1 loading, 2 ready, 3 could not load (nk_garage.prn's codes)
@@ -33,6 +36,8 @@
 (def surv-actx null)         ; WebAudio, made on the first input (surv-audio-wake!)
 (def surv-song-seen 0)       ; sp_song_seq last played
 (def surv-song-src null)     ; the song playing (a newer song cuts it off)
+(def surv-mus-gain null)     ; the zone music's gain node (null = not started / left)
+(def surv-mus-next 0.0)      ; the AudioContext time the next music block starts at
 (def surv-mem null)
 (def surv-canvas null)
 (def surv-ctx null)
@@ -412,6 +417,7 @@
             (surv-capture-sync!)
             (js/call surv-x "sp_frame" t)
             (surv-song-sync!)
+            (surv-music-sync!)
             (js/call surv-ctx "putImageData" surv-img 0 0)
             (surv-start-loop!)))))
 
@@ -465,6 +471,35 @@
                     (set! surv-song-seen seq)
                     (set! surv-song-wait 0))))))))
 
+;; ---- the zone music (sv_music.prn renders it in blocks; this queues them) ---------------------------------------------------------------
+(defn surv-actx-now [] : F64 (js/get surv-actx "currentTime"))
+(defn surv-music-block! [] : Unit
+  (let [n (js/call surv-x "sp_music_render" (js/call surv-x "sp_music_max"))
+        pcm (js/new "Float32Array" (js/get surv-mem "buffer") (js/call surv-x "sp_music_addr") (* n 2))
+        buf (js/call surv-actx "createBuffer" 2 n (js/call surv-x "sp_music_rate"))
+        l (js/call buf "getChannelData" 0)
+        r (js/call buf "getChannelData" 1)
+        src (js/call surv-actx "createBufferSource")]
+    (do (dotimes [i n]
+          (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
+        (js/set! src "buffer" buf)
+        (js/call src "connect" surv-mus-gain)
+        (js/call src "start" surv-mus-next)
+        (set! surv-mus-next (+ surv-mus-next (/ n (js/call surv-x "sp_music_rate")))))))
+(defn surv-music-sync! [] : Unit
+  (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
+    (do (when (js/null? surv-mus-gain)
+          (do (set! surv-mus-gain (js/call surv-actx "createGain"))
+              (js/set! (js/get surv-mus-gain "gain") "value" 0.8)
+              (js/call surv-mus-gain "connect" (js/get surv-actx "destination"))))
+        ;; fell behind (a hidden tab, a long frame): start again a little ahead of now
+        (when (< surv-mus-next (+ (surv-actx-now) 0.03)) (set! surv-mus-next (+ (surv-actx-now) 0.1)))
+        (dotimes [k 4]
+          (when (< surv-mus-next (+ (surv-actx-now) 0.6)) (surv-music-block!))))))
+(defn surv-music-stop! [] : Unit
+  (when (not (js/null? surv-mus-gain))
+    (do (js/call surv-mus-gain "disconnect") (set! surv-mus-gain null) (set! surv-mus-next 0.0))))
+
 ;; ---- entering and leaving ---------------------------------------------------------------------------------------------------------
 (defn survival-enter! [] : Unit
   (do (set! surv-run true)
@@ -478,6 +513,7 @@
     (do (set! surv-run false)
         (surv-release-all!)
         (surv-song-stop!)
+        (surv-music-stop!)
         (when (not (js/null? surv-x)) (js/call surv-x "sp_lock" 0)))))
 
 (defn surv-unpress! [(b : Any)] : Unit (js/call (js/get b "classList") "remove" "down"))

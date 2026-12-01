@@ -1,0 +1,850 @@
+;; stdlib/shankpit_survival/sv_music.prn -- Kikoryu's zone music: the six tracks of "Kikoryu Soundtrack: Zone Tracks", synthesized here,
+;; streamed to the hosts and crossfaded at phrase ends when the hero changes zone.
+;;
+;; Founder 2026-12-01: the doc "Kikoryu Soundtrack: Zone Tracks" (six original chiptune tracks, classical fantasy into cyberpunk, one key
+;; family, one eight-instrument rack, one motif D5 A4 C5 F4). This file is that doc, played:
+;;
+;;   #  track           plays in (here)                         lean   key        tempo           loop
+;;   1  Kikoryu         the title and end screens                50/50  D minor    120 4/4         8 intro (once) + 48
+;;   2  Meadow          biome 1, the meadow (the spawn zone)     80/20  F major     90 3/4         32
+;;   3  Swamp Town      biome 2, the swamp                       60/40  D Dorian    90 4/4 swung   4 intro (first visit) + 24
+;;   4  New Handington  biome 11, the town                       50/50  F major    120 4/4         40
+;;   5  Gauntlet        host override only (sp_music_track 5)    30/70  D minor    180 4/4         8 intro (each start) + 56
+;;   6  Zombie Night    every other zone (the city's street too)  15/85  D Phrygian 120 4/4         32 + a 16-bar chase stem
+;;
+;; SURVIVAL has no Battlegrounds, so Gauntlet waits for a host to ask for it (with its stingers, sp_music_sting 1 tower captured /
+;; 2 tower lost / 3 elemental king). Its title screen stands in for the doc's "title and login".
+;; The chase stem fades in over a bar when a living zombie is within 45 units and out 8 bars after the last one.
+;;
+;; The scores are the doc's own notation, as strings (svm-mel): "D5q A4q C5q F4q | G4e A4e C5q D5h" (s e q h w, d = dotted, r = rest,
+;; R = rest to the end of the section, ^ = bend up a whole step into the note). Chords likewise ("Dm Bb F C", one per bar), the drum
+;; grids are the doc's grids, and the form is a string of sections ("i8A16B16O8": lower-case i = an intro, outside the loop).
+;;
+;; THE SOUND IS PARENA'S OWN PRIMITIVES, the same as the bard's songs (sv_song.prn): stdlib/media/synth.prn (oscillators, filters, the
+;; reverb's combs and allpasses, crush, drive, noise), stdlib/mixforge/sampler.prn (12-TET pitch, ADSR) and stdlib/mixforge/mixer.prn
+;; (equal-power pan and crossfade, soft clip). The rack, as built:
+;;   Pulse A       25% pulse (50% in Meadow), PWM 0.3 Hz 15%, vibrato after 200 ms 5 Hz +-15 c, 12 dB low-pass 4 kHz; delay + hall sends
+;;   Pulse B       12.5% pulse, high-pass 200 Hz, 1/32 chord arps panned +-30 (1/16 in Meadow, plucked banjo in Swamp Town, the ticker)
+;;   Triangle Bass triangle crushed to 4 bits, 12 dB low-pass 2 kHz, mono, glide only in Swamp Town
+;;   Noise Drums   kick (sine 150 -> 45 Hz + click), snare (noise band-pass 1.8 kHz + 200 Hz tone), hats (noise high-pass 7 kHz), rim,
+;;                 shaker, the swamp's frogs, Zombie Night's static
+;;   Neon Saw      3 saws +-12 c + a square an octave down, 24 dB low-pass (two state-variable stages) with its own envelope, 60 ms
+;;                 glide, 12-bit crush and a 16 kHz sample-and-hold; ping-pong delay send. A second Neon Saw plays New Handington's stabs.
+;;   FM Growl      2-operator phase modulation 1:1, index 3 decaying to 20%, 24 dB low-pass 600 Hz, sidechained to the kick, drive 20%
+;;   Glass Pad     the chord's three tones, each a "wavetable" of sine partials 1-4 swept by a 0.1 Hz LFO, low-pass 3 kHz, slow attack
+;;   Master        Freeverb-style hall, a ping-pong delay with a low-pass in its feedback, the track's bitcrush, tape drive, soft-clip limiter
+;; Honest differences from the doc: the "shimmer" reverb is the plain hall (no octave-up pitch shift); chorus is the saws' detune;
+;; one delay per track (dotted 1/8 for the fantasy-leaning tracks, 1/4 for Gauntlet and Zombie Night) where the doc gives Pulse A and
+;; Neon Saw different ones; the hats' 4-bit "metal" mode and the frogs' short-loop noise are approximations (a crushed pitched buzz).
+;;
+;; THE HOSTS' SIDE (streaming, unlike the songs): sp_music_render(n) renders the next n frames (at most 4096), 22050 Hz stereo F32
+;; interleaved L R, at sp_music_addr(); the host queues them gaplessly and calls again before they run out. The page
+;; (nk_host_survival.prn) schedules WebAudio buffers ahead of time. sp_music_track(t) picks a track (0 silence, 1-6) and stops following
+;; the zone; sp_music_track(255) follows the zone again (the default). sp_music_volume(0-100).
+;;
+;; Memory (free above the bard's song, sv_song.prn ends at 0x56D000):
+;;   0x570000 OUT     4096 stereo F32 frames
+;;   0x578000 DECKS   2 x 1024 F64 (a deck is one track playing; two during a crossfade)
+;;   0x57C000 EVENTS  2 decks x 6 lines x 512 x 16 B {step, steps, midi, bend cents}
+;;   0x594000 CHORDS  2 decks x 64 bars x 16 B {root pitch class, third, seventh, 0}
+;;   0x594800 REVERB  4 combs x 2048 F32, 4 allpasses x 1024 F32
+;;   0x5A0800 DELAY   L and R, 32768 F32 each
+;;   0x5E0800 MASTER  512 F64, then I32 words
+(defn svm-out [] : I32 5701632)
+(defn svm-cap [] : I32 4096)
+(defn svm-deck [(d : I32)] : I32 (+ 5734400 (* d 8192)))
+(defn svm-ev [(d : I32) (line : I32)] : I32 (+ 5750784 (* (+ (* d 6) line) 8192)))
+(defn svm-chord [(d : I32) (bar : I32)] : I32 (+ (+ 5849088 (* d 1024)) (shl (bit-and bar 63) 4)))
+(defn svm-comb [(k : I32)] : I32 (+ 5851136 (* k 8192)))
+(defn svm-ap [(k : I32)] : I32 (+ 5883904 (* k 4096)))
+(defn svm-dl [] : I32 5900288)
+(defn svm-dr [] : I32 6031360)
+(defn svm-m [] : I32 6162432)          ; .. 6170624, under the 8 MB top (8388608)
+
+(defn svm-rate [] : F64 22050.0)
+(defn svm-dt [] : F64 (/ 1.0 22050.0))
+(defn svm-d [(d : I32) (k : I32)] : F64 (loadf64 (+ (svm-deck d) (shl k 3))))
+(defn svm-d! [(d : I32) (k : I32) (v : F64)] : Unit (storef64! (+ (svm-deck d) (shl k 3)) v))
+(defn svm-g [(k : I32)] : F64 (loadf64 (+ (svm-m) (shl k 3))))
+(defn svm-g! [(k : I32) (v : F64)] : Unit (storef64! (+ (svm-m) (shl k 3)) v))
+(defn svm-i [(k : I32)] : I32 (load32 (+ (svm-m) (+ 4096 (shl k 2)))))
+(defn svm-i! [(k : I32) (v : I32)] : Unit (store32! (+ (svm-m) (+ 4096 (shl k 2))) v))
+(defn svm-di [(d : I32) (k : I32)] : I32 (i32 (svm-d d k)))
+
+;; master I32 words
+(defn mi-req [] : I32 0)      ; the track asked for (0 silence, 1-6)
+(defn mi-auto [] : I32 1)     ; 1 = follow the zone
+(defn mi-a [] : I32 2)        ; the live deck (0 / 1)
+(defn mi-xf [] : I32 3)       ; crossfade: samples done (-1 none)
+(defn mi-n [] : I32 6)        ; samples rendered, ever (the rings' clock)
+(defn mi-seed [] : I32 7)     ; the noise generator
+(defn mi-sting [] : I32 8)    ; the stinger playing (0 none)
+(defn mi-st [] : I32 9)       ; samples into it
+(defn mi-seen [] : I32 10)    ; tracks heard before (bits): Swamp Town's intro is for the first visit only
+(defn mi-vol [] : I32 11)     ; 0-100
+(defn mi-hold [] : I32 12)    ; samples the chase stem stays after the last zombie
+(defn mi-init [] : I32 13)    ; 1 once set up
+;; master F64 slots: 0-3 the combs' stores, 4 the chase gain, 5-6 the delay's feedback low-pass, 8-9 the stinger's phases,
+;; 32-35 this sample's sums (left, right, reverb send, delay send)
+(defn svm-xf-len [] : I32 44100)   ; 2 s
+(defn svm-master-gain [] : F64 0.35)
+
+;; deck F64 slots
+(defn dk-track [] : I32 0) (defn dk-pos [] : I32 1) (defn dk-step [] : I32 2) (defn dk-spb [] : I32 3) (defn dk-total [] : I32 4)
+(defn dk-loop [] : I32 5) (defn dk-last [] : I32 6) (defn dk-swing [] : I32 7) (defn dk-m [] : I32 13) (defn dk-sec [] : I32 15)
+(defn dk-secstart [] : I32 16) (defn dk-secsteps [] : I32 17)
+(defn dk-bass [] : I32 24) (defn dk-arp [] : I32 25) (defn dk-saw [] : I32 26) (defn dk-fm [] : I32 27) (defn dk-padt [] : I32 28)
+(defn dk-crush [] : I32 29) (defn dk-crwet [] : I32 30) (defn dk-sawcut [] : I32 31) (defn dk-sawres [] : I32 32) (defn dk-fmcut [] : I32 33)
+(defn dk-fmgain [] : I32 34) (defn dk-pad [] : I32 35) (defn dk-padcrush [] : I32 36) (defn dk-sawgain [] : I32 37) (defn dk-chase [] : I32 38)
+(defn dk-root [] : I32 40) (defn dk-third [] : I32 41) (defn dk-sev [] : I32 42)
+(defn dk-static [] : I32 44) (defn dk-statlp [] : I32 45) (defn dk-riselp [] : I32 46) (defn dk-padr [] : I32 47)
+(defn dk-vib [] : I32 50) (defn dk-pw [] : I32 51) (defn dk-padlp [] : I32 52) (defn dk-padlp2 [] : I32 53) (defn dk-bpan [] : I32 54)
+(defn dk-bhp [] : I32 55) (defn dk-padlpr [] : I32 56) (defn dk-padlpr2 [] : I32 57) (defn dk-cur [(line : I32)] : I32 (+ 288 line))
+(defn dk-cnt [(line : I32)] : I32 (+ 296 line))
+;; voices: 0 Pulse A, 1 Pulse B, 2 Triangle Bass, 3 Neon Saw, 4 FM Growl, 5 Glass Pad, 6 the stab saw. 24 slots each from 64:
+;; +0 Hz, +1 the Hz before (glides), +2 seconds since the note began, +3 its gate (s), +4..7 phases, +8..9 low-passes, +10 velocity,
+;; +11 bend (cents), +12..15 the state-variable filters, +16 the smoothed envelope, +18 notes played, +19..20 a sample-and-hold
+(defn vb [(v : I32)] : I32 (+ 64 (* v 24)))
+(defn vs [(d : I32) (v : I32) (k : I32)] : F64 (svm-d d (+ (vb v) k)))
+(defn vs! [(d : I32) (v : I32) (k : I32) (x : F64)] : Unit (svm-d! d (+ (vb v) k) x))
+;; drums from 240, 4 slots each: +0 seconds since the hit, +1 velocity, +2 a phase / filter, +3 a filter
+;;   0 kick 1 snare 2 hat 3 open hat 4 rim 5 shaker 6 frog 7-9 the chase stem's kick, snare, hat
+(defn dr [(k : I32)] : I32 (+ 240 (* k 4)))
+
+;; ---- the scores (the doc, as written) ------------------------------------------------------------------------------------------
+(defn svm-bpm [(t : I32)] : F64 (case t 2 90.0 3 90.0 5 180.0 120.0))
+(defn svm-meter [(t : I32)] : I32 (if (= t 2) 12 16))          ; sixteenths in a bar: Meadow is 3/4
+(defn svm-form [(t : I32)] : String
+  (case t 1 "i8A16B16O8" 2 "A16B16" 3 "i4A16B8" 4 "A16B16R8" 5 "i8A16B16K8P16" "A16B16"))
+
+;; one chord per bar, cycled over the section
+(defn svm-chords [(t : I32) (s : I32)] : String
+  (case t
+    1 (case s 65 "Dm Bb F C" 66 "Gm Bb Dm A" "Dm")
+    2 (case s 65 "F C Dm Bb" "Bb C Am Dm")
+    3 (case s 65 "Dm7 Dm7 G G" 66 "F C G Dm" "Dm7")
+    4 (case s 65 "F Am Bb C" 66 "Dm Bb F C" "Bb C Dm Dm")
+    5 (case s 66 "Gm Bb C A" 80 "Dm Bb F A" 105 "Dm" "Dm Dm Bb C")
+    "Dm Dm Eb Eb"))
+
+;; the melodies, cycled over the section. line 0 Pulse A, 1 Pulse B (Swamp Town's banjo), 2 Neon Saw
+(defn svm-mel [(t : I32) (s : I32) (line : I32)] : String
+  (case t
+    ;; Kikoryu: the motif twice over the pad (intro, outro); the chip melody with a varied answer (A); Neon Saw takes it (B)
+    1 (case line
+        0 (case s 65 "D5q A4q C5q F4q | G4e A4e C5q D5h | D5q A4q C5q F4q | G4e A4e Bb4q A4h" 66 ""
+                  "rw | rw | D5q A4q C5q F4q | rw | rw | rw | D5q A4q C5q F4q | rw")
+        2 (case s 66 "F5q E5e D5e C5q A4q | Bb4e C5e D5q A4h" "")
+        "")
+    ;; Meadow: the waltz (A), the motif stretched and answered (B); in B's last 4 bars, the city on the horizon (Neon Saw, quiet)
+    2 (case line
+        0 (case s 65 "F4q A4q C5q | D5h C5q | A4q G4q F4q | G4dh" "D5h A4q | C5h F4q | A4q C5q D5q | F5dh")
+        2 (case s 66 "rdh rdh rdh rdh rdh rdh rdh rdh rdh rdh rdh rdh | D5q A4q C5q | F4dh | rdh | rdh" "")
+        "")
+    ;; Swamp Town: the banjo's riff (A); the motif as a slow call, answered by a bend up into G4 (B)
+    3 (case line
+        0 (case s 66 "D5q A4q C5q F4q | F4h G4h^" "")
+        1 (case s 65 "D4e F4e G4q A4e B4e A4q | G4e F4e D4h rq" "")
+        "")
+    ;; New Handington: the market tune (A); Neon Saw's motif, Pulse A's answer an octave up (B)
+    4 (case line
+        0 (case s 65 "F4e A4e C5e A4e D5q C5q | Bb4e A4e G4e A4e F4h" 66 "rw | F5e E5e D5e C5e D5h" "")
+        2 (case s 66 "D5q A4q C5q F4q | rw" "")
+        "")
+    ;; Gauntlet: Neon Saw with Pulse A an octave up, everywhere but the intro and the breakdown
+    5 (case line
+        0 (case s 105 "" 75 "" "D6q A5q C6q F5q | D6e F6e E6e D6e C6q A5q")
+        2 (case s 105 "" 75 "" "D5q A4q C5q F4q | D5e F5e E5e D5e C5q A4q")
+        "")
+    ;; Zombie Night: once every 16 bars a distant motif (A); the chase stem's lead bends the motif toward Eb (line 2, both sections)
+    (case line
+      0 (case s 65 "D5q A4q C5q F4q R" "")
+      2 "D5e Eb5e D5e A4e C5q F4q"
+      "")))
+
+;; the drum grids. k: 0 kick 1 snare 2 hat 3 rim 4 shaker 5 frog 6 stab; Zombie Night's chase stem is section 67 ('C')
+(defn svm-grid [(t : I32) (s : I32) (k : I32)] : String
+  (case t
+    1 (if (or (= s 105) (= s 79)) ""
+          (case k 0 "x.....x.x......." 1 "....x.......x..." 2 "x.x.x.x.x.x.x.o." ""))
+    2 (case k 0 "x..........." 4 "..x.x.x.x.x." 3 "........x..." "")
+    3 (case k 0 "x.......x..x...." 3 "....x.......x..." 2 "x.xx..x.x.xx..x." 5 "..............x." "")
+    4 (case k 0 "x.......x......." 1 "....x.......x..." 2 "xxoxxxoxxxoxxxox" 6 (if (= s 65) "" "..x...x...x...x.") "")
+    5 (cond (= s 105) ""
+            (= s 75) (case k 0 "x..............." 1 "........x......." 2 "..o...o...o...o." "")
+            :else (case k 0 "x...x...x...x..." 1 "....x.......x.xx" 2 "..o...o...o...o." ""))
+    (cond (= s 67) (case k 0 "x..x..x.x..x..x." 1 "....x.......x..." 2 "xxxxxxxxxxxxxxxx" "")
+          (= s 66) (case k 2 "...............x" "")
+          :else "")))
+
+
+;; what each section's rack does. bass: 0 off, 1 octave eighths on the root, 2 beat 1 only (root / fifth by bar), 3 walking quarters,
+;; 4 quarters, 5 the heartbeat on D1. arp (Pulse B): 0 its melody line, 1 1/32 arps, 2 1/16 at half volume, 3 the banjo's 1/8 plucks,
+;; 4 the ticker, 5 the riser. saw: 0 off, 1 its melody line. fm: 0 off, 1 root quarters, 2 doubling the walk, 3 root eighths, 4 the chase.
+;; pad: its level. crush: the master bitcrush's levels (2048 = 12 bit, 512 = 10 bit, 0 off) and how wet (-1 = rising across the section).
+(defn svm-rack! [(d : I32) (bass : I32) (arp : I32) (saw : I32) (fm : I32) (pad : F64) (crush : F64) (wet : F64)] : Unit
+  (do (svm-d! d (dk-bass) (f64 bass)) (svm-d! d (dk-arp) (f64 arp)) (svm-d! d (dk-saw) (f64 saw)) (svm-d! d (dk-fm) (f64 fm))
+      (svm-d! d (dk-padt) pad) (svm-d! d (dk-crush) crush) (svm-d! d (dk-crwet) wet)))
+
+(defn svm-section! [(d : I32) (t : I32) (s : I32)] : Unit
+  (case t
+    1 (case s
+        65 (do (svm-rack! d 1 1 0 0 0.25 0.0 0.0) (svm-d! d (dk-vib) 15.0))
+        66 (do (svm-rack! d 1 1 1 1 0.25 2048.0 -1.0) (svm-d! d (dk-vib) 15.0))
+        (do (svm-rack! d 0 0 0 0 1.0 0.0 0.0) (svm-d! d (dk-vib) 20.0)))
+    2 (case s
+        65 (svm-rack! d 2 2 0 0 0.3 0.0 0.0)
+        (svm-rack! d 2 2 1 0 0.3 0.0 0.0))
+    3 (case s
+        66 (svm-rack! d 3 3 0 2 0.2 0.0 0.0)
+        (svm-rack! d 3 0 0 2 0.2 0.0 0.0))
+    4 (case s
+        65 (svm-rack! d 1 1 0 0 0.0 0.0 0.0)
+        66 (svm-rack! d 4 0 1 0 0.0 2048.0 1.0)
+        (svm-rack! d 4 4 0 0 0.2 2048.0 1.0))
+    5 (case s
+        105 (svm-rack! d 0 5 0 0 0.4 2048.0 1.0)
+        65 (svm-rack! d 0 0 1 3 0.15 2048.0 1.0)
+        75 (svm-rack! d 0 0 1 3 0.4 2048.0 1.0)
+        80 (svm-rack! d 0 1 1 3 0.15 512.0 1.0)
+        (svm-rack! d 0 1 1 3 0.15 2048.0 1.0))
+    (svm-rack! d 5 0 1 4 1.0 2048.0 1.0)))
+
+;; the track's own voicing (the doc's "synth changes" that hold for the whole track)
+(defn svm-voicing! [(d : I32) (t : I32)] : Unit
+  (do (svm-d! d (dk-pw) (if (= t 2) 0.5 0.25))
+      (svm-d! d (dk-vib) (if (= t 6) 0.0 15.0))
+      (svm-d! d (dk-sawcut) (if (= t 2) 900.0 1800.0))
+      (svm-d! d (dk-sawres) (case t 5 0.5 6 0.6 0.35))
+      (svm-d! d (dk-sawgain) (if (= t 2) 0.35 1.0))
+      (svm-d! d (dk-fmcut) (if (= t 3) 400.0 600.0))
+      (svm-d! d (dk-fmgain) (if (= t 3) 0.25 1.0))
+      (svm-d! d (dk-padcrush) (if (= t 2) 0.15 0.0))
+      (svm-d! d (dk-swing) (if (= t 3) 0.2 0.0))))
+
+;; ---- reading the notation ------------------------------------------------------------------------------------------------------
+(defn svm-ch [(p : I32) (i : I32)] : I32 (load8 (+ p i)))
+(defn svm-skip [(p : I32) (i : I32)] : I32
+  (loop [k i] (if (or (= (svm-ch p k) 32) (= (svm-ch p k) 124)) (recur (+ k 1)) k)))
+(defn svm-pc [(c : I32)] : I32 (case c 67 0 68 2 69 4 70 5 71 7 65 9 11))     ; C D E F G A B
+(defn svm-acc [(p : I32) (i : I32)] : I32 (case (svm-ch p (+ i 1)) 98 -1 35 1 0))   ; b flat, # sharp
+(defn svm-durj [(p : I32) (i : I32)] : I32 (if (= (svm-ch p i) 114) (+ i 1) (+ i (if (= (svm-acc p i) 0) 2 3))))
+(defn svm-dur1 [(c : I32)] : I32 (case c 115 1 101 2 113 4 104 8 119 16 4))     ; s e q h w, in sixteenths
+(defn svm-dur [(p : I32) (j : I32)] : I32
+  (if (= (svm-ch p j) 100) (/ (* 3 (svm-dur1 (svm-ch p (+ j 1)))) 2) (svm-dur1 (svm-ch p j))))
+(defn svm-durend [(p : I32) (j : I32)] : I32 (if (= (svm-ch p j) 100) (+ j 2) (+ j 1)))
+(defn svm-midi [(p : I32) (i : I32)] : I32
+  (let [a (svm-acc p i)
+        o (- (svm-ch p (+ i (if (= a 0) 1 2))) 48)]
+    (+ (* 12 (+ o 1)) (+ (svm-pc (svm-ch p i)) a))))
+(defn svm-num [(p : I32) (i : I32)] : I32
+  (loop [k i v 0] (if (and (>= (svm-ch p k) 48) (<= (svm-ch p k) 57)) (recur (+ k 1) (+ (* v 10) (- (svm-ch p k) 48))) v)))
+(defn svm-numend [(p : I32) (i : I32)] : I32
+  (loop [k i] (if (and (>= (svm-ch p k) 48) (<= (svm-ch p k) 57)) (recur (+ k 1)) k)))
+
+(defn svm-ev-addr [(d : I32) (line : I32) (e : I32)] : I32 (+ (svm-ev d line) (shl e 4)))
+(defn svm-ev-step [(d : I32) (line : I32) (e : I32)] : I32 (load32 (svm-ev-addr d line e)))
+
+;; one section of one line: the melody cycled from step st for ns steps; returns the events written so far
+(defn svm-fill-sec! [(d : I32) (t : I32) (line : I32) (p : I32) (st : I32) (ns : I32) (n0 : I32)] : I32
+  (loop [at 0 j 0 n n0 pd 0]
+    (let [i (svm-skip p j)
+          c (svm-ch p i)]
+      (cond (>= at ns) n
+            (= c 82) n                                             ; R: rest to the end of the section
+            (= c 0) (if (= pd 0) n (recur at 0 n 0))               ; the end of the melody: again from the top
+            :else
+            (let [dj (svm-durj p i)
+                  len (svm-dur p dj)
+                  e (svm-durend p dj)
+                  up (= (svm-ch p e) 94)
+                  next (if up (+ e 1) e)]
+              (if (or (= c 114) (>= n 512))
+                (recur (+ at len) next n (+ pd len))
+                (let [a (svm-ev-addr d line n)
+                      ;; Swamp Town: Pulse A starts its long notes 100 cents flat; ^ bends a whole step
+                      bend (cond up 200 (and (= t 3) (and (= line 0) (>= len 8))) 100 :else 0)]
+                  (do (store32! a (+ st at)) (store32! (+ a 4) (min-i len (- ns at))) (store32! (+ a 8) (svm-midi p i))
+                      (store32! (+ a 12) bend)
+                      (recur (+ at len) next (+ n 1) (+ pd len))))))))))
+
+(defn svm-fill-line! [(d : I32) (t : I32) (line : I32)] : Unit
+  (let [f (str-addr (svm-form t))
+        spb (svm-meter t)]
+    (loop [i 0 st 0 n 0]
+      (if (= (svm-ch f i) 0)
+        (svm-d! d (dk-cnt line) (f64 n))
+        (let [s (svm-ch f i)
+              ns (* spb (svm-num f (+ i 1)))
+              m (str-addr (svm-mel t s line))]
+          (recur (svm-numend f (+ i 1)) (+ st ns) (if (= (svm-ch m 0) 0) n (svm-fill-sec! d t line m st ns n))))))))
+
+;; the chords, one per bar: {root pitch class, third (3 minor / 4 major), seventh}
+(defn svm-tok-next [(p : I32) (i : I32)] : I32
+  (let [k (loop [k i] (if (or (= (svm-ch p k) 0) (= (svm-ch p k) 32)) k (recur (+ k 1))))
+        k2 (svm-skip p k)]
+    (if (= (svm-ch p k2) 0) 0 k2)))
+(defn svm-fill-chords! [(d : I32) (t : I32)] : Unit
+  (let [f (str-addr (svm-form t))]
+    (loop [i 0 bar 0]
+      (when (!= (svm-ch f i) 0)
+        (let [s (svm-ch f i)
+              nb (svm-num f (+ i 1))
+              p (str-addr (svm-chords t s))]
+          (do
+            (loop [b 0 j 0]
+              (when (< b nb)
+                (let [a (svm-chord d (+ bar b))
+                      acc (svm-acc p j)
+                      k (+ j (if (= acc 0) 1 2))
+                      minor (= (svm-ch p k) 109)
+                      k2 (if minor (+ k 1) k)]
+                  (do (store32! a (mod (+ 12 (+ (svm-pc (svm-ch p j)) acc)) 12))
+                      (store32! (+ a 4) (if minor 3 4))
+                      (store32! (+ a 8) (if (= (svm-ch p k2) 55) 1 0))
+                      (recur (+ b 1) (svm-tok-next p j))))))
+            (recur (svm-numend f (+ i 1)) (+ bar nb))))))))
+
+;; which section bar b is in: sets dk-sec, dk-secstart, dk-secsteps (in steps)
+(defn svm-locate! [(d : I32) (t : I32) (b : I32)] : Unit
+  (let [f (str-addr (svm-form t))
+        spb (svm-meter t)]
+    (loop [i 0 at 0]
+      (when (!= (svm-ch f i) 0)
+        (let [nb (svm-num f (+ i 1))]
+          (if (< b (+ at nb))
+            (do (svm-d! d (dk-sec) (f64 (svm-ch f i))) (svm-d! d (dk-secstart) (f64 (* at spb))) (svm-d! d (dk-secsteps) (f64 (* nb spb))))
+            (recur (svm-numend f (+ i 1)) (+ at nb))))))))
+
+(defn svm-bars [(t : I32) (intro : Bool)] : I32
+  (let [f (str-addr (svm-form t))]
+    (loop [i 0 n 0]
+      (if (= (svm-ch f i) 0) n
+          (recur (svm-numend f (+ i 1)) (if (or (not intro) (= (svm-ch f i) 105)) (+ n (svm-num f (+ i 1))) n))))))
+
+;; ---- a deck: one track playing -------------------------------------------------------------------------------------------------
+(defn svm-deck-start! [(d : I32) (t : I32)] : Unit
+  (do
+    (dotimes [k 1024] (svm-d! d k 0.0))
+    (when (> t 0)
+      (let [spb (svm-meter t)
+            (step : F64) (/ (* (svm-rate) 60.0) (* (svm-bpm t) 4.0))
+            lp (* spb (svm-bars t true))
+            seen (!= (bit-and (svm-i (mi-seen)) (shl 1 t)) 0)]
+        (do
+          (svm-d! d (dk-track) (f64 t))
+          (svm-d! d (dk-step) step)
+          (svm-d! d (dk-spb) (f64 spb))
+          (svm-d! d (dk-total) (f64 (* spb (svm-bars t false))))
+          (svm-d! d (dk-loop) (f64 lp))
+          (svm-d! d (dk-last) -1.0)
+          (svm-voicing! d t)
+          ;; Swamp Town's intro is for the first visit only (Kikoryu's and Gauntlet's play every time)
+          (svm-d! d (dk-pos) (if (and seen (= t 3)) (* step (f64 lp)) 0.0))
+          (svm-i! (mi-seen) (bit-or (svm-i (mi-seen)) (shl 1 t)))
+          (dotimes [v 7] (vs! d v 2 100.0))
+          (dotimes [k 10] (svm-d! d (dr k) 100.0))
+          (svm-fill-line! d t 0) (svm-fill-line! d t 1) (svm-fill-line! d t 2)
+          (svm-fill-chords! d t))))))
+
+(defn svm-noise! [] : F64
+  (let [r (syn-noise-next (svm-i (mi-seed)))]
+    (do (svm-i! (mi-seed) r) (syn-noise-unit (f64 (syn-noise-bits r))))))
+
+;; a note on: the Hz it glides from, the new Hz, the clock, the gate (92% of its length), velocity, bend
+(defn svm-on! [(d : I32) (v : I32) (midi : I32) (steps : I32) (vel : F64) (bend : I32)] : Unit
+  (do (vs! d v 1 (if (> (vs d v 0) 0.0) (vs d v 0) (syn-midi-hz midi)))
+      (vs! d v 0 (syn-midi-hz midi))
+      (vs! d v 2 0.0)
+      (vs! d v 3 (* 0.92 (/ (* (f64 steps) (svm-d d (dk-step))) (svm-rate))))
+      (vs! d v 10 vel)
+      (vs! d v 11 (f64 bend))
+      (vs! d v 18 (+ (vs d v 18) 1.0))))
+(defn svm-hit! [(d : I32) (k : I32) (vel : F64)] : Unit (do (svm-d! d (dr k) 0.0) (svm-d! d (+ (dr k) 1) vel)))
+
+;; the line's events at step m
+(defn svm-play-line! [(d : I32) (t : I32) (line : I32) (m : I32)] : Unit
+  (let [v (case line 0 0 1 1 3)
+        cnt (svm-di d (dk-cnt line))]
+    (loop [c (svm-di d (dk-cur line))]
+      (if (and (< c cnt) (<= (svm-ev-step d line c) m))
+        (let [a (svm-ev-addr d line c)]
+          (do (when (= (load32 a) m)
+                (when (or (!= line 1) (= (svm-di d (dk-arp)) 0))
+                  (svm-on! d v (load32 (+ a 8)) (load32 (+ a 4)) 1.0 (load32 (+ a 12)))))
+              (recur (+ c 1))))
+        (svm-d! d (dk-cur line) (f64 c))))))
+(defn svm-rewind! [(d : I32) (line : I32) (m : I32)] : Unit
+  (let [cnt (svm-di d (dk-cnt line))]
+    (svm-d! d (dk-cur line) (f64 (loop [c 0] (if (and (< c cnt) (< (svm-ev-step d line c) m)) (recur (+ c 1)) c))))))
+
+;; the grids at step sib of the bar
+(defn svm-grid-hit? [(t : I32) (s : I32) (k : I32) (sib : I32)] : I32
+  (let [p (str-addr (svm-grid t s k))]
+    (if (= (svm-ch p 0) 0) 0
+        (case (svm-ch p sib) 120 1 111 2 0))))
+
+(defn svm-root [(d : I32)] : I32 (svm-di d (dk-root)))
+(defn svm-third [(d : I32)] : I32 (svm-di d (dk-third)))
+
+;; one step: section and chord changes, the lines, the bass and FM patterns, the drums. 1 = a phrase begins here
+(defn svm-step! [(d : I32) (eff : I32)] : I32
+  (let [t (svm-di d (dk-track))
+        T (svm-di d (dk-total))
+        S (svm-di d (dk-loop))
+        m (if (< eff T) eff (+ S (mod (- eff S) (max-i 1 (- T S)))))
+        spb (svm-di d (dk-spb))
+        bar (/ m spb)
+        sib (mod m spb)
+        root (svm-root d)]
+    (do
+      (svm-d! d (dk-m) (f64 m))
+      (when (= sib 0)
+        (let [a (svm-chord d bar)]
+          (do (svm-locate! d t bar)
+              (when (= (svm-di d (dk-secstart)) m) (svm-section! d t (svm-di d (dk-sec))))
+              (svm-d! d (dk-root) (f64 (load32 a))) (svm-d! d (dk-third) (f64 (load32 (+ a 4)))) (svm-d! d (dk-sev) (f64 (load32 (+ a 8)))))))
+      (when (or (= m 0) (= m S))
+        (do (svm-rewind! d 0 m) (svm-rewind! d 1 m) (svm-rewind! d 2 m)))
+      (let [s (svm-di d (dk-sec))
+            r (svm-root d)
+            th (svm-third d)
+            bass (svm-di d (dk-bass))
+            fm (svm-di d (dk-fm))
+            secbar (/ (- m (svm-di d (dk-secstart))) spb)]
+        (do
+          (svm-play-line! d t 0 m)
+          (svm-play-line! d t 1 m)
+          (when (or (> (svm-di d (dk-saw)) 0) (= t 6)) (svm-play-line! d t 2 m))
+          ;; the bass
+          (case bass
+            1 (when (= (mod sib 2) 0) (svm-on! d 2 (+ (+ 38 (mod (+ r 10) 12)) (if (= (mod sib 4) 0) 0 12)) 2 1.0 0))
+            2 (when (= sib 0) (svm-on! d 2 (+ (+ 38 (mod (+ r 10) 12)) (if (= (mod bar 2) 0) 0 7)) 12 1.0 0))
+            3 (when (= (mod sib 4) 0) (svm-on! d 2 (+ (+ 38 (mod (+ r 10) 12)) (case (/ sib 4) 0 0 1 th 2 5 7)) 4 1.0 0))
+            4 (when (= (mod sib 4) 0) (svm-on! d 2 (+ 38 (mod (+ r 10) 12)) 3 1.0 0))
+            5 (when (< sib 2) (svm-on! d 2 26 1 1.0 0))
+            (do))
+          ;; FM Growl
+          (case fm
+            1 (when (= (mod sib 4) 0) (svm-on! d 4 (+ 38 (mod (+ r 10) 12)) 3 1.0 0))
+            2 (when (= (mod sib 4) 0) (svm-on! d 4 (+ (+ 38 (mod (+ r 10) 12)) (case (/ sib 4) 0 0 1 th 2 5 7)) 4 1.0 0))
+            3 (when (= (mod sib 2) 0) (svm-on! d 4 (+ 38 (mod (+ r 10) 12)) 2 1.0 0))
+            4 (svm-on! d 4 (if (>= sib 14) 39 38) 1 1.0 0)
+            (do))
+          ;; the drums (Gauntlet's snare roll: only on the last bar of each 8-bar phrase)
+          (dotimes [k 6]
+            (let [h (svm-grid-hit? t s k sib)
+                  roll-off (and (and (= t 5) (= k 1)) (and (>= sib 14) (!= (mod secbar 8) 7)))]
+              (when (and (> h 0) (not roll-off))
+                (case k
+                  0 (svm-hit! d 0 1.0)
+                  1 (svm-hit! d 1 1.0)
+                  2 (if (= h 2) (svm-hit! d 3 0.9) (svm-hit! d 2 0.8))
+                  3 (svm-hit! d 4 0.9)
+                  4 (svm-hit! d 5 0.7)
+                  ;; frogs: some bars, not all
+                  (when (> (svm-noise!) 0.0) (svm-hit! d 6 1.0))))))
+          ;; New Handington's stabs (B and the bridge)
+          (when (> (svm-grid-hit? t s 6 sib) 0) (svm-on! d 6 (+ 60 r) 1 1.0 0))
+          ;; Zombie Night: the chase stem's drums, and the static's random gate (20% of the sixteenths)
+          (when (= t 6)
+            (do (dotimes [k 3]
+                  (let [h (svm-grid-hit? t 67 k sib)]
+                    (when (> h 0) (svm-hit! d (+ 7 k) (if (= k 2) 0.6 1.0)))))
+                (svm-d! d (dk-static) (if (< (svm-noise!) -0.6) 1.0 0.0))))
+          (if (or (= m 0) (and (>= m S) (= (mod (- m S) (* 8 spb)) 0))) 1 0))))))
+
+;; the clock: the next sample's step (swing delays the odd sixteenths), stepping when it changes
+(defn svm-clock! [(d : I32)] : I32
+  (let [(pos : F64) (svm-d d (dk-pos))
+        (L : F64) (svm-d d (dk-step))
+        (q : F64) (/ pos L)
+        b (i32 (floor q))
+        (fr : F64) (- q (f64 b))
+        eff (if (and (= (bit-and b 1) 1) (< fr (svm-d d (dk-swing)))) (- b 1) b)]
+    (if (!= eff (svm-di d (dk-last)))
+      (do (svm-d! d (dk-last) (f64 eff)) (svm-step! d eff))
+      0)))
+
+;; ---- the rack ------------------------------------------------------------------------------------------------------------------
+(defn svm-adv! [(d : I32) (v : I32) (k : I32) (f : F64)] : F64
+  (let [(q : F64) (syn-phase-next (vs d v k) f (svm-rate))] (do (vs! d v k q) q)))
+(defn svm-env [(t : F64) (gate : F64) (a : F64) (dd : F64) (s : F64) (r : F64)] : F64
+  (if (< t gate) (env-held t a dd s) (env-release (- t gate) r (env-held gate a dd s))))
+(defn svm-idle? [(d : I32) (v : I32) (tail : F64)] : Bool (> (vs d v 2) (+ (vs d v 3) tail)))
+(defn svmu-tick! [(d : I32) (v : I32)] : Unit (vs! d v 2 (+ (vs d v 2) (svm-dt))))
+;; two one-poles in series (12 dB), state in slots k, k + 1 of voice v
+(defn svm-lp2! [(d : I32) (v : I32) (k : I32) (x : F64) (a : F64)] : F64
+  (let [(y1 : F64) (syn-onepole-next (vs d v k) x a)
+        (y2 : F64) (syn-onepole-next (vs d v (+ k 1)) y1 a)]
+    (do (vs! d v k y1) (vs! d v (+ k 1) y2) y2)))
+;; two state-variable low-passes in series (24 dB, resonant), state in slots 12-15
+(defn svm-svf2! [(d : I32) (v : I32) (x : F64) (cut : F64) (res : F64)] : F64
+  (let [(F : F64) (syn-svf-f (if (> cut 3600.0) 3600.0 (if (< cut 40.0) 40.0 cut)) (svm-rate))
+        (q : F64) (- 1.4 (* 1.2 res))
+        (l1 : F64) (syn-svf-low-next (vs d v 12) (vs d v 13) F)
+        (b1 : F64) (syn-svf-band-next x l1 (vs d v 13) F q)
+        (l2 : F64) (syn-svf-low-next (vs d v 14) (vs d v 15) F)
+        (b2 : F64) (syn-svf-band-next l1 l2 (vs d v 15) F q)]
+    (do (vs! d v 12 l1) (vs! d v 13 b1) (vs! d v 14 l2) (vs! d v 15 b2) l2)))
+(defn svm-env-s! [(d : I32) (v : I32) (e : F64)] : F64
+  (let [(es : F64) (syn-smooth (vs d v 16) e 0.02)] (do (vs! d v 16 es) es)))
+
+;; Pulse A: the fantasy lead
+(defn svm-pulse-a! [(d : I32) (T : F64)] : F64
+  (if (svm-idle? d 0 0.3) (do (vs! d 0 16 0.0) 0.0)
+    (let [(t : F64) (vs d 0 2)
+          (vib : F64) (if (> t 0.2) (* (svm-d d (dk-vib)) (syn-sine (* 5.0 t))) 0.0)
+          (bend : F64) (* -1.0 (* (vs d 0 11) (- 1.0 (clamp01 (/ t 0.08)))))
+          (f : F64) (* (vs d 0 0) (syn-cents (+ vib bend)))
+          (pw : F64) (* (svm-d d (dk-pw)) (+ 1.0 (* 0.15 (syn-sine (* 0.3 T)))))
+          (o : F64) (syn-pulse (svm-adv! d 0 4 f) pw)
+          (y : F64) (svm-lp2! d 0 8 o (syn-onepole-alpha 4000.0 (svm-rate)))
+          (e : F64) (svm-env-s! d 0 (svm-env t (vs d 0 3) 0.005 0.12 0.7 0.15))]
+      (do (svmu-tick! d 0) (* y (* e (vs d 0 10)))))))
+
+;; Pulse B: arps over the chord (1/32, 1/16, the banjo's 1/8), the ticker, the riser, or its own line (the banjo's riff)
+(defn svm-pulse-b! [(d : I32) (t : I32) (prog : F64)] : F64
+  (let [mode (svm-di d (dk-arp))
+        (pos : F64) (svm-d d (dk-pos))
+        (L : F64) (* (svm-d d (dk-step)) (case mode 1 0.5 3 2.0 1.0))
+        k (i32 (floor (/ pos L)))
+        (tn : F64) (if (= mode 0) (vs d 1 2) (/ (- pos (* (f64 k) L)) (svm-rate)))
+        (gate : F64) (if (= mode 0) (vs d 1 3) (/ (* 0.75 L) (svm-rate)))
+        r (svm-root d)
+        semi (case (mod k 4) 0 0 1 (svm-third d) 2 7 12)
+        (f : F64) (case mode
+                    0 (vs d 1 0)
+                    4 (syn-midi-hz 72)
+                    5 (* (syn-midi-hz 62) (+ 1.0 prog))
+                    (syn-midi-hz (+ (+ 60 r) semi)))
+        banjo (or (= mode 0) (= mode 3))]
+    (if (or (> tn (+ gate 0.1)) (and (= mode 0) (= (svm-di d (dk-track)) 0))) (do (when (= mode 0) (svmu-tick! d 1)) 0.0)
+      (let [(o : F64) (syn-pulse (svm-adv! d 1 4 f) 0.125)
+            (e : F64) (if banjo (svm-env tn gate 0.0 0.06 0.0 0.03) (svm-env tn gate 0.0 0.08 0.4 0.06))
+            ;; the banjo: a low-pass that opens 2 kHz on each pluck; else the high-pass at 200 Hz
+            (x : F64) (if banjo
+                        (svm-lp2! d 1 8 o (syn-onepole-alpha (+ 900.0 (* 2000.0 (syn-decay tn 0.03))) (svm-rate)))
+                        (let [(l : F64) (syn-onepole-next (vs d 1 8) o (syn-onepole-alpha 200.0 (svm-rate)))] (do (vs! d 1 8 l) (- o l))))
+            ;; the ticker: its sample rate falls from 22 kHz to 6 kHz across the bridge (a sample-and-hold)
+            (rate : F64) (if (= mode 4) (- 22050.0 (* 16050.0 prog)) 22050.0)
+            (ph : F64) (+ (vs d 1 19) (/ rate 22050.0))
+            (held : F64) (if (>= ph 1.0) x (vs d 1 20))
+            (g : F64) (case mode 0 0.55 1 0.3 2 0.16 3 0.4 4 0.25 0.22)]
+        (do (vs! d 1 19 (if (>= ph 1.0) (- ph 1.0) ph)) (vs! d 1 20 held)
+            (svm-d! d (dk-bpan) (if (= (mod k 2) 0) -0.3 0.3))
+            (when (= mode 0) (svmu-tick! d 1))
+            (* g (* e held)))))))
+
+;; Triangle Bass: 4-bit stepped triangle, low-pass 2 kHz, glide only in Swamp Town
+(defn svm-tri! [(d : I32) (t : I32)] : F64
+  (if (svm-idle? d 2 0.1) 0.0
+    (let [(tt : F64) (vs d 2 2)
+          (f : F64) (syn-glide (vs d 2 1) (vs d 2 0) tt (if (= t 3) 0.04 0.0))
+          (o : F64) (syn-crush (syn-tri (svm-adv! d 2 4 f)) 8.0)
+          (y : F64) (svm-lp2! d 2 8 o (syn-onepole-alpha 2000.0 (svm-rate)))
+          (e : F64) (svm-env-s! d 2 (svm-env tt (vs d 2 3) 0.002 0.01 1.0 0.04))]
+      (do (svmu-tick! d 2) (* 0.55 (* y (* e (vs d 2 10))))))))
+
+;; Neon Saw: the cyber lead. cb = the cutoff before its envelope
+(defn svm-saw! [(d : I32) (cb : F64)] : F64
+  (if (svm-idle? d 3 0.3) 0.0
+    (let [(t : F64) (vs d 3 2)
+          (f : F64) (syn-glide (vs d 3 1) (vs d 3 0) t 0.06)
+          (o : F64) (+ (* 0.27 (+ (syn-saw (svm-adv! d 3 4 f))
+                                  (+ (syn-saw (svm-adv! d 3 5 (* f (syn-cents 12.0)))) (syn-saw (svm-adv! d 3 6 (* f (syn-cents -12.0)))))))
+                       (* 0.2 (syn-pulse (svm-adv! d 3 7 (* f 0.5)) 0.5)))
+          (fe : F64) (env-held t 0.0 0.25 0.2)
+          (y : F64) (svm-svf2! d 3 o (+ cb (* 1600.0 fe)) (svm-d d (dk-sawres)))
+          (e : F64) (svm-env-s! d 3 (svm-env t (vs d 3 3) 0.003 0.01 1.0 0.18))
+          ;; 12-bit, sampled at 16 kHz
+          (ph : F64) (+ (vs d 3 19) (/ 16000.0 22050.0))
+          (held : F64) (if (>= ph 1.0) (syn-crush (* y e) 2048.0) (vs d 3 20))]
+      (do (vs! d 3 19 (if (>= ph 1.0) (- ph 1.0) ph)) (vs! d 3 20 held) (svmu-tick! d 3)
+          (* 0.5 (* held (* (vs d 3 10) (svm-d d (dk-sawgain)))))))))
+
+;; the stab saw: the chord, three saws, a 90 ms filter snap
+(defn svm-stab! [(d : I32) (duck : F64)] : F64
+  (if (svm-idle? d 6 0.12) 0.0
+    (let [(t : F64) (vs d 6 2)
+          r (svm-root d)
+          (o : F64) (* 0.33 (+ (syn-saw (svm-adv! d 6 4 (syn-midi-hz (+ 60 r))))
+                               (+ (syn-saw (svm-adv! d 6 5 (syn-midi-hz (+ (+ 60 r) (svm-third d)))))
+                                  (syn-saw (svm-adv! d 6 6 (syn-midi-hz (+ 67 r)))))))
+          (y : F64) (svm-svf2! d 6 o (+ 700.0 (* 2400.0 (syn-decay t 0.03))) 0.3)
+          (e : F64) (svm-env-s! d 6 (svm-env t (vs d 6 3) 0.003 0.05 0.8 0.08))]
+      (do (svmu-tick! d 6) (* 0.45 (* y (* e (- 1.0 (* 0.6 duck)))))))))
+
+;; FM Growl: 1:1 phase modulation, index 3 falling to 20%, 24 dB low-pass, ducked by the kick, driven
+(defn svm-fm! [(d : I32) (cut : F64) (duck : F64)] : F64
+  (if (svm-idle? d 4 0.1) 0.0
+    (let [(t : F64) (vs d 4 2)
+          (f : F64) (vs d 4 0)
+          (md : F64) (syn-sine (svm-adv! d 4 5 f))
+          (idx : F64) (* 0.477 (+ 0.2 (* 0.8 (syn-decay t 0.06))))
+          (o : F64) (syn-pm (svm-adv! d 4 4 f) md idx)
+          (y : F64) (svm-svf2! d 4 o (* cut (+ 1.0 (* 1.5 (syn-decay t 0.06)))) 0.25)
+          (e : F64) (svm-env-s! d 4 (svm-env t (vs d 4 3) 0.002 0.01 1.0 0.06))]
+      (do (svmu-tick! d 4) (* 0.7 (* (syn-drive (* y e) 0.2) (* (vs d 4 10) (* (svm-d d (dk-fmgain)) (- 1.0 (* 0.6 duck))))))))))
+
+;; Glass Pad: the chord's tones, each sine partials 1-4 with the "wavetable position" swept by a 0.1 Hz LFO; left returned, right in dk-padr
+(defn svm-glass [(p : F64) (w : F64)] : F64
+  (+ (syn-sine p) (+ (* (* 0.5 w) (syn-sine (* 2.0 p))) (+ (* (* 0.3 (- 1.0 w)) (syn-sine (* 3.0 p))) (* 0.12 (syn-sine (* 4.0 p)))))))
+(defn svm-pad! [(d : I32) (t : I32) (T : F64)] : F64
+  (let [(tgt : F64) (svm-d d (dk-padt))
+        (lv0 : F64) (svm-d d (dk-pad))
+        (lv : F64) (syn-smooth lv0 tgt (if (> tgt lv0) (/ 1.0 (* 0.6 (svm-rate))) (/ 1.0 (* 1.5 (svm-rate)))))]
+    (do (svm-d! d (dk-pad) lv)
+      (if (< lv 0.0005) (do (svm-d! d (dk-padr) 0.0) 0.0)
+        (let [r (svm-root d)
+              (w : F64) (+ 0.5 (* 0.5 (syn-sine (* 0.1 T))))
+              (a : F64) (svm-glass (svm-adv! d 5 4 (syn-midi-hz (+ 60 r))) w)
+              (b : F64) (svm-glass (svm-adv! d 5 5 (syn-midi-hz (+ (+ 60 r) (svm-third d)))) w)
+              (c : F64) (svm-glass (svm-adv! d 5 6 (syn-midi-hz (+ 67 r))) w)
+              ;; Zombie Night: the cutoff down at 1 kHz, a 0.05 Hz LFO opening and closing it
+              (al : F64) (syn-onepole-alpha (if (= t 6) (* 1000.0 (+ 0.55 (* 0.45 (syn-sine (* 0.05 T))))) 3000.0) (svm-rate))
+              (l1 : F64) (syn-onepole-next (svm-d d (dk-padlp)) (+ (* 0.6 a) b) al)
+              (l2 : F64) (syn-onepole-next (svm-d d (dk-padlp2)) l1 al)
+              (r1 : F64) (syn-onepole-next (svm-d d (dk-padlpr)) (+ (* 0.6 a) c) al)
+              (r2 : F64) (syn-onepole-next (svm-d d (dk-padlpr2)) r1 al)
+              ;; Meadow: 15% of it through a heavy crush
+              (cw : F64) (svm-d d (dk-padcrush))
+              (g : F64) (* 0.1 lv)]
+          (do (svm-d! d (dk-padlp) l1) (svm-d! d (dk-padlp2) l2) (svm-d! d (dk-padlpr) r1) (svm-d! d (dk-padlpr2) r2)
+              (svm-d! d (dk-padr) (* g (+ (* (- 1.0 cw) r2) (* cw (syn-crush r2 6.0)))))
+              (* g (+ (* (- 1.0 cw) l2) (* cw (syn-crush l2 6.0))))))))))
+
+;; the noise drums (k as dr); 7-9 the chase stem's kick, snare, hat
+(defn svm-drum! [(d : I32) (k : I32)] : F64
+  (let [b (dr k)
+        (t : F64) (svm-d d b)]
+    (if (> t 0.6) 0.0
+      (let [ty (case k 7 0 8 1 9 2 k)
+            (n : F64) (svm-noise!)
+            (out : F64)
+            (case ty
+              0 (let [(f : F64) (+ 45.0 (* 105.0 (syn-decay t 0.02)))
+                      (p : F64) (syn-phase-next (svm-d d (+ b 2)) f (svm-rate))]
+                  (do (svm-d! d (+ b 2) p) (+ (* (syn-sine p) (syn-decay t 0.09)) (* 0.3 (* n (syn-decay t 0.003))))))
+              1 (let [(F : F64) (syn-svf-f 1800.0 (svm-rate))
+                      (l : F64) (syn-svf-low-next (svm-d d (+ b 2)) (svm-d d (+ b 3)) F)
+                      (bb : F64) (syn-svf-band-next n l (svm-d d (+ b 3)) F 0.83)]
+                  (do (svm-d! d (+ b 2) l) (svm-d! d (+ b 3) bb)
+                      (+ (* 0.9 (* bb (syn-decay t 0.04))) (* 0.35 (* (syn-sine (* 200.0 t)) (syn-decay t 0.03))))))
+              4 (* 0.35 (* (+ (syn-sine (* 1700.0 t)) (* 0.4 n)) (syn-decay t 0.01)))
+              6 (let [(p : F64) (syn-phase-next (svm-d d (+ b 2)) (- 380.0 (* 140.0 (clamp01 (/ t 0.09)))) (svm-rate))]
+                  (do (svm-d! d (+ b 2) p) (* 0.25 (* (syn-crush (syn-sine p) 2.0) (syn-decay t 0.03)))))
+              ;; hats (closed 30 ms, open 180 ms) and the shaker: noise high-passed at 7 kHz
+              (let [(l : F64) (syn-onepole-next (svm-d d (+ b 3)) n (syn-onepole-alpha 7000.0 (svm-rate)))]
+                (do (svm-d! d (+ b 3) l)
+                    (* (case ty 5 0.14 0.3) (* (- n l) (syn-decay t (case ty 3 0.06 5 0.02 0.01)))))))]
+        (do (svm-d! d b (+ t (svm-dt))) (* (svm-d d (+ b 1)) out))))))
+
+;; ---- a deck's sample: everything mixed, sends out; adds g x it to the master sums. Returns 1 when a phrase begins
+(defn svm-deck! [(d : I32) (g : F64)] : I32
+  (let [t (svm-di d (dk-track))]
+    (if (= t 0) 0
+      (let [ph (svm-clock! d)
+            s (svm-di d (dk-sec))
+            (pos : F64) (svm-d d (dk-pos))
+            (T : F64) (/ pos (svm-rate))
+            (L : F64) (svm-d d (dk-step))
+            (ss : F64) (svm-d d (dk-secstart))
+            (prog : F64) (clamp01 (/ (- (/ pos L) ss) (if (> (svm-d d (dk-secsteps)) 0.0) (svm-d d (dk-secsteps)) 1.0)))
+            (chase : F64) (if (= t 6) (svm-g 4) 1.0)
+            (duck : F64) (* (svm-d d (+ (dr 0) 1)) (syn-decay (svm-d d (dr 0)) 0.04))
+            ;; Neon Saw's cutoff: Kikoryu B sweeps 800 Hz -> 2.5 kHz; Gauntlet's breakdown drops to 300 Hz and sweeps back up in its
+            ;; last 2 bars; Zombie Night's wobbles on a 1/8 LFO
+            (cb : F64) (cond (and (= t 1) (= s 66)) (+ 800.0 (* 1700.0 prog))
+                             (and (= t 5) (= s 75)) (if (> prog 0.75) (+ 300.0 (* 1500.0 (/ (- prog 0.75) 0.25))) 300.0)
+                             (= t 6) (* (svm-d d (dk-sawcut)) (+ 1.0 (* 0.4 (syn-sine (/ pos (* 2.0 L))))))
+                             :else (svm-d d (dk-sawcut)))
+            (fc : F64) (if (and (= t 5) (= s 75)) (if (> prog 0.75) (+ 300.0 (* 300.0 (/ (- prog 0.75) 0.25))) 300.0) (svm-d d (dk-fmcut)))
+            (a : F64) (* (svm-pulse-a! d T) (if (= t 6) 0.5 1.0))
+            (b : F64) (svm-pulse-b! d t prog)
+            (tri : F64) (svm-tri! d t)
+            (saw : F64) (* (svm-saw! d cb) chase)
+            (st : F64) (svm-stab! d duck)
+            (fm : F64) (* (svm-fm! d fc duck) chase)
+            (pl : F64) (svm-pad! d t T)
+            (pr : F64) (svm-d d (dk-padr))
+            (sn : F64) (+ (svm-drum! d 1) (* chase (svm-drum! d 8)))
+            (dm : F64) (+ (+ (+ (svm-drum! d 0) (svm-drum! d 2)) (+ (svm-drum! d 3) (svm-drum! d 4)))
+                          (+ (+ (svm-drum! d 5) (svm-drum! d 6)) (* chase (+ (svm-drum! d 7) (svm-drum! d 9)))))
+            ;; Zombie Night's dead radio: noise high-passed at 3 kHz, gated at random in sixteenths, at -24 dB
+            (nz : F64) (if (= t 6) (svm-noise!) 0.0)
+            (sl : F64) (if (= t 6) (syn-onepole-next (svm-d d (dk-statlp)) nz (syn-onepole-alpha 3000.0 (svm-rate))) 0.0)
+            (stat : F64) (* 0.063 (* (svm-d d (dk-static)) (- nz sl)))
+            ;; Gauntlet's intro riser: noise through a high-pass swept 200 Hz -> 10 kHz over the 8 bars
+            (rz : F64) (if (and (= t 5) (= s 105)) (svm-noise!) 0.0)
+            (rl : F64) (if (and (= t 5) (= s 105))
+                         (syn-onepole-next (svm-d d (dk-riselp)) rz (syn-onepole-alpha (+ 200.0 (* 9800.0 (* prog prog))) (svm-rate))) 0.0)
+            (rise : F64) (* 0.3 (* prog (- rz rl)))
+            (bp : F64) (svm-d d (dk-bpan))
+            (c : F64) (+ (+ (* 0.8 a) tri) (+ (+ saw fm) (+ (* 0.9 dm) (+ stat rise))))
+            (l0 : F64) (+ (+ c (* 0.9 sn)) (+ (* (pan-left bp) b) (+ pl (* (pan-left -0.25) st))))
+            (r0 : F64) (+ (+ c (* 0.9 sn)) (+ (* (pan-right bp) b) (+ pr (* (pan-right 0.25) st))))
+            ;; the track's master bitcrush (Kikoryu's B fades it in; Zombie Night drops to 10 bit with the chase)
+            (lev : F64) (if (and (= t 6) (> chase 0.5)) 512.0 (svm-d d (dk-crush)))
+            (wet : F64) (if (< (svm-d d (dk-crwet)) 0.0) prog (svm-d d (dk-crwet)))
+            (l : F64) (if (> lev 0.0) (+ (* (- 1.0 wet) l0) (* wet (syn-crush l0 lev))) l0)
+            (r : F64) (if (> lev 0.0) (+ (* (- 1.0 wet) r0) (* wet (syn-crush r0 lev))) r0)
+            (rv : F64) (+ (* (if (= t 6) 0.8 0.2) a) (+ (* 0.15 saw) (+ (* 0.4 (+ pl pr)) (+ (* 0.25 sn) (* 0.1 b)))))
+            (dl : F64) (+ (* 0.25 a) (+ (* 0.3 saw) (* (if (= t 3) 0.35 0.12) b)))]
+        (do (svm-g! 32 (+ (svm-g 32) (* g l)))
+            (svm-g! 33 (+ (svm-g 33) (* g r)))
+            (svm-g! 34 (+ (svm-g 34) (* g rv)))
+            (svm-g! 35 (+ (svm-g 35) (* g dl)))
+            (svm-d! d (dk-pos) (+ pos 1.0))
+            ph)))))
+
+;; ---- the master ----------------------------------------------------------------------------------------------------------------
+(defn svm-comb! [(k : I32) (len : I32) (x : F64) (fb : F64)] : F64
+  (let [a (+ (svm-comb k) (shl (mod (svm-i (mi-n)) len) 2))
+        (y : F64) (f64 (loadf32 a))
+        (st : F64) (syn-comb-store-next y (svm-g k) 0.3)]
+    (do (svm-g! k st) (storef32! a (f32 (syn-comb-write x st fb))) y)))
+(defn svm-allpass! [(k : I32) (len : I32) (x : F64)] : F64
+  (let [a (+ (svm-ap k) (shl (mod (svm-i (mi-n)) len) 2))
+        (b : F64) (f64 (loadf32 a))]
+    (do (storef32! a (f32 (syn-allpass-write x b 0.5))) (syn-allpass-out b x))))
+(defn svm-ring [(base : I32) (i : I32)] : I32 (+ base (shl (bit-and i 32767) 2)))
+
+;; the stingers (Gauntlet): 1 tower captured D5 F5 A5 D6, 2 tower lost D5 C5 A4 D4 (e e q h at 180 bpm, Pulse A + Neon Saw, a noise
+;; crash), 3 the elemental king: a 2-bar rising (reversed) noise swell into an FM Growl hit on D1
+(defn svm-e8 [] : I32 3675)
+(defn svm-sting! [] : F64
+  (let [k (svm-i (mi-sting))
+        n (svm-i (mi-st))]
+    (if (= k 0) 0.0
+      (let [(nz : F64) (svm-noise!)
+            swell 58800
+            end (if (= k 3) (+ swell 55125) 44100)
+            (out : F64)
+            (if (= k 3)
+              (if (< n swell)
+                (* 0.35 (* nz (* (/ (f64 n) (f64 swell)) (/ (f64 n) (f64 swell)))))
+                (let [(tt : F64) (/ (f64 (- n swell)) (svm-rate))
+                      (hz : F64) (syn-midi-hz 26)
+                      (p1 : F64) (syn-phase-next (svm-g 8) hz (svm-rate))
+                      (p2 : F64) (syn-phase-next (svm-g 9) hz (svm-rate))]
+                  (do (svm-g! 8 p1) (svm-g! 9 p2)
+                      (* 0.9 (* (syn-pm p1 (syn-sine p2) (* 0.9 (syn-decay tt 0.3))) (syn-decay tt 0.5))))))
+              (let [e8 (/ n (svm-e8))
+                    i (cond (< e8 1) 0 (< e8 2) 1 (< e8 4) 2 (< e8 8) 3 :else 4)
+                    st (case i 0 0 1 1 2 2 4)
+                    len (case i 0 1 1 1 2 2 4)
+                    midi (if (= k 1) (case i 0 74 1 77 2 81 86) (case i 0 74 1 72 2 69 62))
+                    (tn : F64) (/ (f64 (- n (* st (svm-e8)))) (svm-rate))
+                    (hz : F64) (syn-midi-hz midi)
+                    (p1 : F64) (syn-phase-next (svm-g 8) hz (svm-rate))
+                    (p2 : F64) (syn-phase-next (svm-g 9) hz (svm-rate))
+                    (e : F64) (if (< i 4) (svm-env tn (/ (* 0.9 (f64 (* len (svm-e8)))) (svm-rate)) 0.005 0.1 0.7 0.15) 0.0)]
+                (do (svm-g! 8 p1) (svm-g! 9 p2)
+                    (+ (* 0.35 (* e (+ (syn-pulse p1 0.25) (syn-saw p2))))
+                       (* 0.3 (* nz (syn-decay (/ (f64 n) (svm-rate)) 0.35)))))))]
+        (do (if (>= (+ n 1) end) (svm-i! (mi-sting) 0) (svm-i! (mi-st) (+ n 1))) out)))))
+
+;; the title and end screens play Kikoryu; in a run, the zone's biome (sp_zone) picks: meadow 2 Meadow, swamp 3 Swamp Town, the town
+;; 4 New Handington, everything else (the city's zombie street included) 6 Zombie Night
+(defn svm-zone-track [] : I32 (if (= (gi (g-phase)) 1) (case (gi (g-sv-biome)) 1 2 2 3 11 4 6) 1))
+(defn svm-zombie-near? [] : Bool
+  (loop [p 1]
+    (cond (> p (sv-pool)) false
+          (and (alive? p) (< (len2 (- (p-x p) (p-x 0)) (- (p-z p) (p-z 0))) 45.0)) true
+          :else (recur (+ p 1)))))
+
+(defn svm-init! [] : Unit
+  (when (= (svm-i (mi-init)) 0)
+    (do (svm-i! (mi-init) 1) (svm-i! (mi-auto) 1) (svm-i! (mi-vol) 70) (svm-i! (mi-xf) -1) (svm-i! (mi-seed) 4242)
+        (svm-deck-start! 0 0) (svm-deck-start! 1 0))))
+
+(defn sp-music-render [(n0 : I32)] : I32
+  (do
+    (svm-init!)
+    (when (= (svm-i (mi-auto)) 1) (svm-i! (mi-req) (svm-zone-track)))
+    (let [n (min-i (max-i n0 0) (svm-cap))
+          live (svm-i (mi-a))
+          (bar : F64) (if (> (svm-d live (dk-step)) 0.0) (* 16.0 (svm-d live (dk-step))) 22050.0)]
+      (do
+        ;; the chase stem: in while a zombie is near, out 8 bars after the last one
+        (if (and (= (svm-di live (dk-track)) 6) (svm-zombie-near?))
+          (svm-i! (mi-hold) (i32 (* 8.0 bar)))
+          (svm-i! (mi-hold) (max-i 0 (- (svm-i (mi-hold)) n))))
+        (dotimes [i n]
+          (let [A (svm-i (mi-a))
+                B (- 1 A)
+                xf (svm-i (mi-xf))
+                (u : F64) (if (>= xf 0) (- (* 2.0 (/ (f64 xf) (f64 (svm-xf-len)))) 1.0) -1.0)]
+            (do
+              (svm-g! 32 0.0) (svm-g! 33 0.0) (svm-g! 34 0.0) (svm-g! 35 0.0)
+              (let [ph (svm-deck! A (if (>= xf 0) (pan-left u) 1.0))]
+                (do
+                  (when (>= xf 0) (svm-deck! B (pan-right u)))
+                  (cond
+                    (>= xf 0)
+                    (if (>= (+ xf 1) (svm-xf-len))
+                      (do (svm-i! (mi-a) B) (svm-deck-start! A 0) (svm-i! (mi-xf) -1))
+                      (svm-i! (mi-xf) (+ xf 1)))
+                    ;; a new track starts at the next phrase end of this one (at once from silence): a 2 s equal-power crossfade
+                    (and (!= (svm-i (mi-req)) (svm-di A (dk-track))) (or (= ph 1) (= (svm-di A (dk-track)) 0)))
+                    (do (svm-deck-start! B (svm-i (mi-req))) (svm-i! (mi-xf) 0))
+                    :else (do))))
+              ;; the chase gain follows over a bar
+              (svm-g! 4 (clamp01 (+ (svm-g 4) (if (> (svm-i (mi-hold)) 0) (/ 1.0 bar) (/ -1.0 bar)))))
+              (let [live2 (svm-i (mi-a))
+                    lt (svm-di live2 (dk-track))
+                    (sting : F64) (svm-sting!)
+                    (L : F64) (svm-d live2 (dk-step))
+                    ;; the delay: dotted 1/8 for the fantasy-leaning tracks, 1/4 for Gauntlet and Zombie Night; Swamp Town's is the dub one
+                    D (i32 (* L (if (>= lt 5) 4.0 3.0)))
+                    (fb : F64) (if (= lt 3) 0.45 0.3)
+                    (da : F64) (syn-onepole-alpha (if (= lt 3) 1500.0 4500.0) (svm-rate))
+                    k (svm-i (mi-n))
+                    (yl : F64) (if (> D 0) (f64 (loadf32 (svm-ring (svm-dl) (- k D)))) 0.0)
+                    (yr : F64) (if (> D 0) (f64 (loadf32 (svm-ring (svm-dr) (- k D)))) 0.0)
+                    (fl : F64) (syn-onepole-next (svm-g 5) yr da)
+                    (fr : F64) (syn-onepole-next (svm-g 6) yl da)
+                    ;; the hall: synth.prn's combs and allpasses
+                    (rin : F64) (* 0.1 (+ (svm-g 34) (* 0.3 sting)))
+                    (rfb : F64) (if (= lt 6) 0.88 0.84)
+                    (c0 : F64) (svm-comb! 0 1116 rin rfb)
+                    (c1 : F64) (svm-comb! 1 1188 rin rfb)
+                    (c2 : F64) (svm-comb! 2 1277 rin rfb)
+                    (c3 : F64) (svm-comb! 3 1356 rin rfb)
+                    (wl : F64) (svm-allpass! 1 441 (svm-allpass! 0 556 (+ (+ c0 c1) (+ c2 c3))))
+                    (wr : F64) (svm-allpass! 3 479 (svm-allpass! 2 589 (- (+ c0 c2) (+ c1 c3))))
+                    ;; tape and the limiter: mixer.prn's soft clip under synth.prn's drive
+                    (vol : F64) (/ (f64 (svm-i (mi-vol))) 100.0)
+                    (ol : F64) (* vol (syn-drive (* (svm-master-gain) (+ (+ (svm-g 32) sting) (+ yl wl))) 0.3))
+                    (or : F64) (* vol (syn-drive (* (svm-master-gain) (+ (+ (svm-g 33) sting) (+ yr wr))) 0.3))
+                    a (+ (svm-out) (shl i 3))]
+                (do (svm-g! 5 fl) (svm-g! 6 fr)
+                    (storef32! (svm-ring (svm-dl) k) (f32 (+ (svm-g 35) (* fb fl))))
+                    (storef32! (svm-ring (svm-dr) k) (f32 (* fb fr)))
+                    (storef32! a (f32 ol)) (storef32! (+ a 4) (f32 or))
+                    (svm-i! (mi-n) (+ k 1)))))))
+        n))))
+
+;; ---- for the hosts -------------------------------------------------------------------------------------------------------------
+(defn sp-music-addr [] : I32 (svm-out))
+(defn sp-music-rate [] : I32 22050)
+(defn sp-music-max [] : I32 (svm-cap))
+;; 0 silence, 1-6 a track (and stop following the zone); 255 follow the zone again
+(defn sp-music-track [(t : I32)] : Unit
+  (do (svm-init!)
+      (if (= t 255) (svm-i! (mi-auto) 1) (do (svm-i! (mi-auto) 0) (svm-i! (mi-req) (if (and (>= t 0) (<= t 6)) t 0))))))
+(defn sp-music-volume [(v : I32)] : Unit (do (svm-init!) (svm-i! (mi-vol) (min-i 100 (max-i 0 v)))))
+(defn sp-music-sting [(k : I32)] : Unit
+  (when (and (>= k 1) (<= k 3)) (do (svm-i! (mi-sting) k) (svm-i! (mi-st) 0) (svm-g! 8 0.0) (svm-g! 9 0.0))))
+;; for tests and HUDs: the track playing, its section (a letter), its step, the chase gain in %, a line's events (of the track fading in,
+;; during a crossfade)
+(defn svm-shown [] : I32 (if (>= (svm-i (mi-xf)) 0) (- 1 (svm-i (mi-a))) (svm-i (mi-a))))
+(defn sp-music-now [] : I32 (svm-di (svm-i (mi-a)) (dk-track)))
+(defn sp-music-section [] : I32 (svm-di (svm-i (mi-a)) (dk-sec)))
+(defn sp-music-step [] : I32 (svm-di (svm-i (mi-a)) (dk-m)))
+(defn sp-music-fading [] : I32 (if (>= (svm-i (mi-xf)) 0) 1 0))
+(defn sp-music-chase [] : I32 (i32 (* 100.0 (svm-g 4))))
+(defn sp-music-events [(line : I32)] : I32 (svm-di (svm-shown) (dk-cnt line)))
+(defn sp-music-event-addr [(line : I32)] : I32 (svm-ev (svm-shown) line))
+(defn sp-music-chord-addr [] : I32 (svm-chord (svm-shown) 0))

@@ -95,6 +95,19 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   colour, notes rise off it, and the view sways on the beat. Enfeebles are darker, with a wisp round the lyre. It lasts as long as the
   melody (3.6 to 9.6 s). `tests/shankpit_survival_bard_test.mjs` (61 checks): every song's notes, rhythm and tempo against the doc, every
   note's pitch measured in the audio, clean buffers, names to songs, and casts.
+- **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
+  the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
+  screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first
+  visit only), the town **New Handington**, every other zone (the city's street too) **Zombie Night**, whose chase stem fades in over a bar
+  when a zombie comes within 45 units and out 8 bars after. **Gauntlet** (with its three stingers) is there for a host that asks
+  (`sp_music_track 5`, `sp_music_sting 1-3`): SURVIVAL has no Battlegrounds. A zone change waits for the playing track's phrase end and
+  crossfades over 2 s (two "decks", equal-power). The scores are the doc's notation as strings (`"D5q A4q C5q F4q | G4e A4e C5q D5h"`, chords
+  `"Dm Bb F C"`, its drum grids verbatim); the eight-instrument rack is built as the doc gives it, with the differences named at the top of
+  `sv_music.prn` (no octave shimmer on the hall, one delay per track, approximate hat "metal" and frogs). About 1% of one desktop core
+  in the wasm; not measured on a phone. `tests/shankpit_survival_music_test.mjs` (32 checks: the scores against the doc, clean 30 s streams
+  of every track, the motif's pitch in the audio, the screen and zone choosing, phrase-end crossfades, the chase stem against real
+  zombies, the stingers); `tests/netkit/survival_music_browser_test.mjs` (8 checks, headless Chromium with the Android CSP: gapless blocks
+  on WebAudio's clock, kept ahead, stopped on leaving).
 
 ## Honest limits
 
@@ -102,7 +115,7 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   walker) with a plain chase brain (the bots' steering) instead of witness_ai's moods, hunger and infighting; 9 zombie slots, not 16
   (a capped wave waits, it is never skipped); the missile launcher (weapon 6) comes out of chests as the sniper; no flashlight; katana
   slashes do not hit chests (knife and guns do); no day/night.
-- Sound is only the bard's songs. The engine's sound ring (shots, steps) is still not played in the SHANKPHONE. A song is heard only by the
+- Sound is the bard's songs and the zone music. The engine's sound ring (shots, steps) is still not played in the SHANKPHONE. A song is heard only by the
   bard who casts it, not by party members, and is rendered in one go at cast time (4-22 ms on a desktop; not measured on a phone).
 - Server mobs: positions arrive at 1 Hz (the MUD's tick) and puppets glide between them; the hero's position is client-reported
   (speed-clamped, WoW-style); only the nearest 9 mobs of a zone are on the street; server swings land on the MUD's 1 Hz tick; the reach table and the 5-unit
