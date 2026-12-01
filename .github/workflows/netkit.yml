@@ -41,6 +41,14 @@ jobs:
           path: shankpit
           sparse-checkout: apps/netkit
 
+      # BRAWLPIT's art atlases (duck.png, sprites.png) are committed in WOTAN, not here: scripts/build_netkit_web.sh copies them
+      # into the page bundle (BRAWLPIT_ART_DIR below). Every run from 2026-11-28 failed on the missing ../WOTAN/BRAWLPIT/duck.png.
+      - uses: actions/checkout@v4
+        with:
+          repository: emilyspringerton/WOTAN
+          path: wotan
+          sparse-checkout: BRAWLPIT
+
       # the three failed runs before 2026-11-24 ran seconds before SHANKPIT's apps/netkit landed: say so instead of a bare exit 1
       - name: The page markup must exist on SHANKPIT master
         run: |
@@ -54,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq llvm-18 lld-18 libvncserver-dev openssh-server libnss-wrapper
+          sudo apt-get install -y -qq llvm-18 lld-18 libvncserver-dev openssh-server libnss-wrapper samba
           sudo mkdir -p /opt/llvm-toolchain/usr/lib/llvm-18
           sudo ln -sfn /usr/lib/llvm-18/bin /opt/llvm-toolchain/usr/lib/llvm-18/bin
           python3 -m pip install --user wasmtime pycryptodome cryptography asyncssh pyte playwright aiohttp
@@ -63,22 +71,28 @@ jobs:
       - name: Build and test (DES, RFB scripted, RFB vs a real VNC server)
         env:
           LLVM_TOOLCHAIN_ROOT: /opt/llvm-toolchain
+          BRAWLPIT_ART_DIR: wotan/BRAWLPIT
+          WOTAN_DIR: wotan
+          # the live production smoke (tests/netkit/test_gfd_ws_live.py) runs only when this secret is set
+          GFD_SMOKE_IDENTITY: ${{ secrets.GFD_SMOKE_IDENTITY }}
         run: |
           set -euo pipefail
           make .parena-bootstrap
           NETKIT_SHOTS=build/screenshots NETKIT_INDEX_HTML=shankpit/apps/netkit/index.html scripts/test_netkit.sh 2>&1 | tee netkit-test.log
-          ! grep -E '^FAIL|SKIP' netkit-test.log
+          # any FAIL, and any SKIP except the production smoke without its secret, fails the run
+          if grep -E '^FAIL|SKIP' netkit-test.log | grep -v 'SKIP: GFD_SMOKE_IDENTITY not set'; then exit 1; fi
 
       # annotations are readable without a login (the raw log is not), so a red run says what failed
       - name: Surface failures as annotations
         if: failure()
         run: |
           [ -f netkit-test.log ] || exit 0
-          grep -E '^FAIL|Traceback|Error:' netkit-test.log | head -20 | while IFS= read -r l; do echo "::error::${l:0:300}"; done
+          grep -E '^FAIL|SKIP|Traceback|Error:' netkit-test.log | grep -v 'SKIP: GFD_SMOKE_IDENTITY not set' | head -20 | while IFS= read -r l; do echo "::error::${l:0:300}"; done
 
       - name: Build the page bundle (wasm modules + generated JS)
         env:
           LLVM_TOOLCHAIN_ROOT: /opt/llvm-toolchain
+          BRAWLPIT_ART_DIR: wotan/BRAWLPIT
         run: |
           set -euo pipefail
           scripts/build_netkit_web.sh build/web

@@ -301,6 +301,12 @@
     (js/call (win) "addEventListener" "keydown" (callback on-keydown))
     (js/call (doc) "addEventListener" "paste" (callback on-paste-event))))
 
+;; ---- stream mode (Hammer World Live, PARENA ops/hammer_world_live): index.html#live opens straight into SURVIVAL with only the game's
+;; picture on screen, for a capture of a 1280x720 window (the 640x360 framebuffer at exactly 2x); netkit.css's body.hwlive does the layout
+(defn live-mode? [] : Bool
+  (let [loc (js/get (win) "location")]
+    (and (= (js/typeof loc) "object") (= (js/get loc "hash") "#live"))))
+
 (defn on-modules [(mods : Any)] : Unit
   (do
     (set! mod-full (js/aget mods 0))
@@ -319,6 +325,9 @@
     (render-saved!)
     (render-devices!)
     (show-view! "garage")
+    (when (live-mode?)
+      (do (js/call (js/get (js/get (doc) "body") "classList") "add" "hwlive")
+          (show-view! "survival")))
     (set! ready true)
     (status! (net-label (pick-cidr (local-info))))
     (js/call (js/call (js/call (js/call-fn (js/global "fetch") "oui.bin") "then" (callback fetch-bytes)) "then" (callback load-oui!))

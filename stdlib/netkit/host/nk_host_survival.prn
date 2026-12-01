@@ -130,7 +130,15 @@
     (js/call surv-x "sp_zone" (surv-hash "meadow") 0 1)   ; offline: a meadow; a GFD room replaces this seed and biome once connected
     (set! surv-state 2)
     (surv-say! "")
-    (when surv-run (do (js/call surv-x "sp_lock" 1) (surv-start-loop!)))))
+    (when surv-run (do (js/call surv-x "sp_lock" 1) (surv-start-loop!)))
+    ;; stream mode: past the title screen on its own (its Play button, as a click would), once it has drawn a few frames
+    (when (live-mode?) (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400))))
+
+(defn surv-live-play! [] : Unit
+  (do (js/call surv-x "sp_pointer" 320 204)
+      (js/call surv-x "sp_button" 0 1)
+      (js/call surv-x "sp_button" 0 0)
+      (js/call surv-x "sp_lock" 1)))
 
 ;; ---- the GFD link: chat log + the cast mailbox (layout: stdlib/shankpit_survival/sv_crystal.prn, base = sv-base + 12288 = 536576) ----------
 (defn surv-mb [] : I32 536576)
@@ -280,8 +288,10 @@
   (and surv-run (and (= surv-state 2) (and surv-mouse-seen (and (not surv-cap-off)
        (and (= (js/call surv-x "sp_phase") 1) (and (= (js/call surv-x "sp_third_person") 0)
        (and (= (js/call surv-x "sp_menu_open") 0) (not (arc-typing?))))))))))   ; the game's menu frees the cursor (FFXI)
+;; an Android shell from before mouseCapture (or any other host object) has no such method: the cursor then stays free, as in a browser
+(defn surv-can-capture? [] : Bool (and (have-native?) (= (js/typeof (js/get nat "mouseCapture")) "function")))
 (defn surv-capture-sync! [] : Unit
-  (when (have-native?)
+  (when (surv-can-capture?)
     (let [want (surv-want-capture?)]
       (when (!= want surv-cap)
         (do (set! surv-cap want)
@@ -527,7 +537,7 @@
           (js/call (js/call (doc) "querySelectorAll" "#sv-pad .down, #sv-zoom .down") "forEach" (callback surv-unpress!))
           (set! surv-stick-id -1) (set! surv-lx 0.0) (set! surv-ly 0.0) (surv-knob! 0.0 0.0)
           (set! surv-look-id -1)
-          (when (and surv-cap (have-native?)) (js/call nat "mouseCapture" 0))
+          (when (and surv-cap (surv-can-capture?)) (js/call nat "mouseCapture" 0))
           (set! surv-cap false) (set! surv-mbtn 0)
           (when (not (js/null? surv-x))
             (do (when surv-menu-down (js/call surv-x "sp_button" 0 0))

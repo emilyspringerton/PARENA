@@ -304,13 +304,18 @@ os.remove(events)
 local r1 = assert(R.read_file({ sv_path = work .. "/emily.lua", var = "CollectionJournalDB", events_path = events, classify = I.collectionAddonOf }))
 local r2 = assert(R.read_file({ sv_path = work .. "/brokkr.lua", var = "CollectionJournalDB", events_path = events, classify = I.collectionAddonOf }))
 eq(r1.appended > 0 and r2.appended > 0, true, "both characters' journals become events")
-local n, src = 0, 0
+-- Since the tips API (stdlib/collection/tips.prn) each character's journal also holds one "tips published" row (3060,
+-- Fafnir's Bed publishing its tips): RefluxCore's own type, outside the Collection's 2000-2999 block by design
+-- (BOARD.md extra ranges), so the reader leaves it as plain "reflux" rather than guessing an addon.
+local n, src, tips = 0, 0, 0
 for line in io.lines(events) do
     n = n + 1
-    if line:find('"source":"collection/addon-2"', 1, true) then src = src + 1 end
+    if line:find('"source":"collection/addon-2"', 1, true) then src = src + 1
+    elseif line:find('"type":"reflux.3060"', 1, true) and line:find('"source":"reflux"', 1, true) then tips = tips + 1 end
 end
 eq(n, r1.appended + r2.appended, "one line per journal row")
-eq(src, n, "every event is attributed to addon 2 (Fafnir's Bed)")
+eq(tips, 2, "each character's journal has one tips-published row (3060), left unattributed")
+eq(src, n - tips, "every other event is attributed to addon 2 (Fafnir's Bed)")
 
 print(string.format("%d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

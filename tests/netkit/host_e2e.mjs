@@ -192,8 +192,16 @@ $('garage-floor').dispatch('click', { target: { closest: sel => sel === '[data-i
 check(visible('view-devices') && !visible('view-garage') && /SSH/.test($('devices-hint').textContent) && visible('devices-hint'), 'tapping the terminal with no session opens the device list with a hint to start SSH');
 $('tabs').dispatch('click', { target: { closest: sel => sel === 'button' ? { dataset: { tab: 'garage' } } : null } });
 check(visible('view-garage') && !visible('view-devices'), 'the Garage tab returns to the garage');
-$('garage-floor').dispatch('click', { clientX: 300, clientY: 272, target: { closest: () => null } });
-check(visible('view-devices') && /SSH/.test($('devices-hint').textContent), 'a tap on the floor near the terminal (not on its button) is resolved by the wasm hit test');
+// the tap lands in the terminal's cell margin, halfway between the cell's edge and the button (the button fills the middle 80% of
+// its cell, so the margin is an eighth of its width), read from the layout the wasm gave it rather than a fixed pixel: the garage
+// grows (six objects now, one row on a tablet), and a fixed point drifts onto a neighbour
+{
+  const st = $('obj-2').style, fl = $('garage-floor').getBoundingClientRect();
+  const l = parseFloat(st.left), t = parseFloat(st.top), w = parseFloat(st.width), h = parseFloat(st.height);
+  const tx = fl.left + fl.width * (l - w / 16) / 100, ty = fl.top + fl.height * (t + h / 2) / 100;
+  $('garage-floor').dispatch('click', { clientX: tx, clientY: ty, target: { closest: () => null } });
+  check(visible('view-devices') && /SSH/.test($('devices-hint').textContent), `a tap on the floor near the terminal (not on its button) is resolved by the wasm hit test (tap at ${tx.toFixed(0)},${ty.toFixed(0)})`);
+}
 check(globalThis.netkitBack() === true && visible('view-garage'), 'back from the device list returns to the garage');
 $('garage-floor').dispatch('click', { target: { closest: sel => sel === '[data-id]' ? { dataset: { id: '1' } } : null } });
 check(visible('view-devices') && !visible('devices-hint') && $('devices-hint').hidden, 'tapping the scanner bench opens the device list (no hint)');
