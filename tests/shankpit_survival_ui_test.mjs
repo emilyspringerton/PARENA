@@ -42,12 +42,12 @@ snap(); frame(3);
 ok(G(700) === 0 && x.sp_menu_open() === 0, 'no frame from the server yet: no interface, no menu');
 tap(77); ok(x.sp_menu_open() === 0, 'M does nothing before the server\'s first SVSTAT');
 
-// the host's half: SVSTAT, SVKIT (2 abilities, 2 spells), SVBAG, SVSHEET, the macros
+// the host's half: SVSTAT, SVKIT (2 abilities, 3 spells: Sleep not reached at Lv12), SVBAG, SVSHEET, the macros
 const stat = (hp, hpmax, mp, mpmax, tp, combat) => {
   [hp, hpmax, mp, mpmax, tp, combat, 12].forEach((v, i) => ui(28 + i * 4, v));
   cstr(U + 56, 'WAR', 8); cstr(U + 64, '-', 8); cstr(U + 72, 'Hero', 24); bump(24);
 };
-const kit = [[0, 'Fire', 30, 1, 1, 0, 0], [1, 'Provoke', 0, 1, 1, 0, 0], [0, 'Sleep', 40, 20, 0, 0, 0], [1, 'Berserk', 0, 5, 1, 2, 2]];
+const kit = [[0, 'Fire', 30, 1, 1, 0, 0], [1, 'Provoke', 0, 1, 1, 0, 0], [0, 'Sleep', 40, 20, 0, 0, 0], [1, 'Berserk', 0, 5, 1, 2, 2], [0, 'Blizzard', 35, 8, 1, 0, 0]];
 kit.forEach(([k, n, mp, lvl, ready, tgt, rc], i) => {
   const e = U + 1024 + i * 64; [k, mp, lvl, ready, tgt, rc].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); cstr(e + 24, n, 40);
 });
@@ -88,9 +88,10 @@ reqs(); tap(13); { const q = reqs(); ok(q.length === 1 && q[0][0] === 10 && q[0]
 tap(8); ok(G(701) === 0 && G(702) === 6, 'Backspace: back to the main menu, on System');
 tap(40); tap(40); ok(G(702) === 1, 'Down twice: Magic');
 tap(13); ok(G(701) === 2, 'Enter: the MAGIC list');
-tap(40); ok(G(702) === 1, 'Down: Sleep');
+ok(x.svu_row_n() === 2, `MAGIC lists only the spells the job casts at its level: Fire and Blizzard, not Sleep (Lv20) (${x.svu_row_n()} rows)`);
+tap(40); ok(G(702) === 1, 'Down: Blizzard');
 reqs(); tap(13); r = reqs();
-ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 2, `Enter on Sleep asks the host to use kit entry 2 (${JSON.stringify(r)})`);
+ok(r.length === 1 && r[0][0] === 1 && r[0][1] === 4, `Enter on Blizzard asks the host to use kit entry 4 (${JSON.stringify(r)})`);
 tap(8); ok(G(701) === 0 && G(702) === 1, 'Backspace: back to the main menu, on Magic');
 tap(40); tap(13); ok(G(701) === 3, 'Abilities');
 tap(66); ok(G(704) === 1, 'B: bind mode, waiting for a bar key');

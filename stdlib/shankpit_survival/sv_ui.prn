@@ -188,7 +188,7 @@
   (case (gi (g-svu-screen))
     0 7
     1 (svu-sheet-n)
-    2 (let [n 0] (dotimes [i (svu-kit-n)] (when (not (svu-kit-ability? i)) (set! n (+ n 1)))) n)
+    2 (let [n 0] (dotimes [i (svu-kit-n)] (when (svu-kit-listed? i false) (set! n (+ n 1)))) n)
     3 (let [n 0] (dotimes [i (svu-kit-n)] (when (svu-kit-ability? i) (set! n (+ n 1)))) n)
     4 (svu-bag-n)
     5 (svu-macro-n)
@@ -196,11 +196,16 @@
     7 (svu-system-n)
     0))
 
+;; which kit entries a kit screen lists: ABILITIES every one of the jobs' (out of reach dim, with its level, as `recasts`); MAGIC only
+;; the spells the job casts at its level (founder 2026-12-01: "magics should list the magic spells that the player has access too at
+;; that level with the job"; the MUD's `magic` command lists the same)
+(defn svu-kit-listed? [(i : I32) (abil : Bool)] : Bool
+  (and (= (svu-kit-ability? i) abil) (or abil (!= (load32 (+ (svu-kit i) 12)) 0))))
 ;; row r of a kit screen -> kit index
 (defn svu-kit-row [(r : I32) (abil : Bool)] : I32
   (let [found -1 seen 0]
     (dotimes [i (svu-kit-n)]
-      (when (and (< found 0) (= (svu-kit-ability? i) abil))
+      (when (and (< found 0) (svu-kit-listed? i abil))
         (if (= seen r) (set! found i) (set! seen (+ seen 1)))))
     found))
 
