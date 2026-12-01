@@ -82,7 +82,7 @@ configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
   The relay opens the hero's **guest** session on the MUD (`127.0.0.1:2323`) and carries its bytes to the page over a WebSocket.
   nginx serves it at `/relay` beside the page, so it is the page's own origin.
 - **The page** (`index.html#live`, `nk_host_gfd.prn` `gfd-live-connect!`) connects by itself and answers the MUD's name prompt
-  with the relay's hero (`--hero`, default `Hammer`). If the relay or the MUD session closes, it tries again every 5 s.
+  with the relay's hero (`--hero`, default `Hamr`; `Hammer` is a claimed permanent name). If the relay or the MUD session closes, it tries again every 5 s.
 - **Chat, read anonymously:** with `HWLIVE_TWITCH_CHANNEL` set, the relay logs in to Twitch IRC (TLS, `irc.chat.twitch.tv:6697`) as
   `justinfan<n>`. That needs **no Twitch app, bot account or token**, so the "Wotan's app or a new one" question only matters for
   ZZZVVIBOT, which has to post. It answers PING and reconnects on drops. Checked against real Twitch on 2026-12-01: it joined
@@ -90,6 +90,10 @@ configured). By hand on the box: `SSH_ORIGINAL_COMMAND=status hwlive-ctl`.
 - **Routing:** each chat line goes to the page in arrival order. The page sends it to the MUD as a command, unvoted (INV-001),
   except `!` lines, which are ZZZVVIBOT's and are not sent. A line that arrives before the hero is in the world is dropped, because
   at the name prompt it would become the hero's name. Chat with no page connected is dropped and logged, not queued.
+- **Blocked (2026-12-01):** the MUD saves every guest login as a character in IDUNA (`apps2/mud/main.go` `CreateCharacter` on the
+  guest path), and the guest name check then refuses that name as "claimed by a permanent character". So a guest name works once:
+  the relay's hero cannot reconnect. Needs a GoblinFoxDragon fix (guests not persisted, or the relay's hero made a real bound
+  character). The relay is installed on the box and joined `#zzzvvi`; it is stopped until then.
 - **Limits:** the hero is a GFD **guest**: level 1 on every reconnect, nothing persists, and guests cannot use say/tell. A persistent
   hero needs an IDUNA-bound character and a token for the relay (not built). ZZZVVIBOT is not started.
 - **Tests:** `tests/hwlive/relay_test.mjs` (29; fake MUD and fake Twitch IRC; in `scripts/test_netkit.sh`) and

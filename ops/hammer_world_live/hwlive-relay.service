@@ -8,8 +8,10 @@ Wants=network-online.target
 
 [Service]
 User=hwlive
+# the relay's own node 22 (install.sh); the system node stays whatever else on the box needs
+Environment=PATH=/opt/hwlive/node/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-/etc/hwlive/relay.env
-ExecStart=/bin/sh -c 'exec node /opt/hwlive/relay.mjs --ws-port 8096 --chat-port 8097 --mud-host 127.0.0.1 --mud-port 2323 --hero "${HWLIVE_HERO:-Hammer}" --twitch-channel "${HWLIVE_TWITCH_CHANNEL:-}"'
+ExecStart=/bin/sh -c 'exec node /opt/hwlive/relay.mjs --ws-port 8096 --chat-port 8097 --mud-host 127.0.0.1 --mud-port 2323 --hero "${HWLIVE_HERO:-Hamr}" --twitch-channel "${HWLIVE_TWITCH_CHANNEL:-}"'
 Restart=always
 RestartSec=3
 Nice=5

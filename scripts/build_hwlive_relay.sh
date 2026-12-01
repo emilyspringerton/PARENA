@@ -8,5 +8,5 @@ PARENA="${PARENA_BIN:-./.parena-bootstrap}"
 [ -x "$PARENA" ] || make .parena-bootstrap >/dev/null
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 "$PARENA" build stdlib/hwlive/relay.prn -o "$W/relay.ts" >/dev/null
-node scripts/ts_strip.mjs "$W/relay.ts" "$out" 2>/dev/null
+node scripts/ts_strip.mjs "$W/relay.ts" "$out"   # node 22.13+ (module.stripTypeScriptTypes); errors are shown, not swallowed
 echo "built $out ($(wc -c < "$out") bytes of JS, from PARENA)"

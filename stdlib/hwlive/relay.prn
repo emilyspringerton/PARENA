@@ -31,7 +31,7 @@
 (def chat-port 8097)
 (def mud-host "127.0.0.1")
 (def mud-port 2323)
-(def hero "Hammer")             ; the shared hero's guest name, told to the page with "mud-open"
+(def hero "Hamr")               ; the shared hero's guest name, told to the page with "mud-open"
 (def max-frame 1048576)          ; a page never sends more than a command line; anything this big is not ours
 
 (def page null)                  ; the page's socket (after the handshake)

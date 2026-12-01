@@ -19,9 +19,18 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 [ -f "$HERE/relay.mjs" ] || { echo "no relay.mjs here: scripts/build_hwlive_relay.sh ops/hammer_world_live/relay.mjs first" >&2; exit 1; }
-# the relay uses process.getBuiltinModule: node 22.3 or newer
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=3)?0:1)' 2>/dev/null ||
-  { echo "the relay needs node 22.3+ on the box (node -v: $(node -v 2>/dev/null || echo none))" >&2; exit 1; }
+# The relay uses process.getBuiltinModule: node 22.3 or newer. The box's system node is left alone (MIXFORGE's room runs on it);
+# the relay gets its own pinned, checksum-verified node in /opt/hwlive/node, and hwlive-relay.service puts it first on PATH.
+NODE_V=v22.14.0
+if [ "$(/opt/hwlive/node/bin/node -v 2>/dev/null)" != "$NODE_V" ]; then
+  d="$(mktemp -d)"; f="node-$NODE_V-linux-x64.tar.xz"
+  curl -fsSL -o "$d/$f" "https://nodejs.org/dist/$NODE_V/$f"
+  curl -fsSL "https://nodejs.org/dist/$NODE_V/SHASUMS256.txt" | grep " $f\$" | (cd "$d" && sha256sum -c --quiet -)
+  install -d -m 755 /opt/hwlive && rm -rf /opt/hwlive/node && mkdir /opt/hwlive/node
+  tar -xJf "$d/$f" -C /opt/hwlive/node --strip-components=1
+  rm -rf "$d"
+fi
+/opt/hwlive/node/bin/node -v
 
 export DEBIAN_FRONTEND=noninteractive
 need=()
