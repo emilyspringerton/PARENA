@@ -1,7 +1,7 @@
 // tests/shankpit_survival_music_test.mjs -- Kikoryu's zone music (stdlib/shankpit_survival/sv_music.prn), against the doc "Kikoryu Soundtrack:
 // Zone Tracks": the scores are laid out as written (the motif, the keys, the meters, the intros), each track streams clean audio at the
 // doc's pitches, the zone picks the track, a zone change waits for the phrase end and crossfades, the chase stem answers zombies, the
-// stingers sound.
+// stingers sound, and the DJ remixes the loop live (layers in and out, breakdowns, fills, filter, the lead's moves) on a 1/f walk.
 //   node tests/shankpit_survival_music_test.mjs <survival.wasm> [wav-dir]
 import fs from 'node:fs';
 let pass = 0, fail = 0;
@@ -137,5 +137,50 @@ const zone = (y, seed, biome) => { y.sp_zone(seed, 0, biome); frames(y, 2); };
   const s1 = render(y, 0.8), s0 = Math.round(0.333 * RATE) + 300;
   ok(power(s1, s0, 2048, hz(81)) > 4 * power(s1, s0, 2048, hz(80)), 'tower captured: D5 F5 then A5 on the quarter');
 }
+// ---- the DJ (founder 2026-12-01: "its so repetitive ... more like a DJ who drops out certain parts") ---------------------------------------
+// New Handington loops 40 bars at 120 bpm (2 s a bar): five minutes is 150 bars, 37 blocks of 4. Sample the plan once a bar.
+{
+  const y = await fresh(); y.sp_music_track(4);
+  const plans = [], energies = [], knobs = [];
+  let firstLoopAsWritten = true;
+  for (let bar = 0; bar < 150; bar++) {
+    render(y, 2.0);
+    const p = y.sp_music_dj(); plans.push(p); energies.push(y.sp_music_dj_energy()); knobs.push(y.sp_music_dj_knob());
+    if (bar < 7 && (p & 256)) firstLoopAsWritten = false;
+  }
+  const mixed = plans.filter((p) => p & 256);
+  const masks = new Set(mixed.map((p) => p & 255));
+  ok(firstLoopAsWritten, 'the DJ: the first 8 bars of the loop play as written, every layer in');
+  ok(mixed.length > 100, `the DJ mixes the rest (${mixed.length} of 150 bars)`);
+  ok(masks.size >= 6, `the DJ: at least 6 different line-ups of layers over five minutes (${masks.size})`);
+  for (const [bit, name] of [[1, 'kick'], [4, 'hats'], [8, 'bass'], [16, 'the lead']]) {
+    const out = mixed.filter((p) => !(p & bit)).length;
+    ok(out > 0 && out < mixed.length, `the DJ drops ${name} out some of the time, not all of it (${out} of ${mixed.length} bars out)`);
+  }
+  ok(mixed.some((p) => p & 512), 'the DJ: at least one breakdown (kick, snare and bass out)');
+  ok(mixed.filter((p) => p & 512).every((p) => !(p & 1) && !(p & 8)), 'a breakdown has no kick or bass (its snare only rolls into the drop)');
+  ok(knobs.some((k) => k < -20), `a breakdown low-passes the deck (knob down to ${Math.min(...knobs)}%)`);
+  ok(mixed.some((p) => p & 1024) && mixed.some((p) => p & 2048) && mixed.some((p) => p & (4096 | 8192)), 'the DJ: half time, fills and the lead\'s octave or Neon Saw swap all happen');
+  ok(mixed.every((p) => p & (16 | 32 | 64)), 'there is always a tune (the lead, the arp or Neon Saw)');
+  ok(mixed.every((p) => (p & 512) || (p & (1 | 4 | 8))), 'outside a breakdown there is always a groove (kick, hats or bass)');
+  // 1/f: the energy changes often but also wanders slowly (its long-range average moves)
+  const blocks = energies.filter((_, i) => i % 4 === 3 && plans[i] & 256);
+  const steps = blocks.slice(1).filter((e, i) => e !== blocks[i]).length;
+  const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+  const halves = [mean(blocks.slice(0, blocks.length >> 1)), mean(blocks.slice(blocks.length >> 1))];
+  ok(steps > blocks.length / 2 && Math.max(...blocks) - Math.min(...blocks) > 30, `the energy walk moves (${steps} changes, ${Math.min(...blocks)}-${Math.max(...blocks)}%)`);
+  // and the sound itself changes: the same bar of the score, a loop later, is mixed differently (the score alone repeats exactly)
+  const z = await fresh(); z.sp_music_track(4);
+  const lv = []; for (let bar = 0; bar < 128; bar++) { const f = render(z, 2.0); let ss = 0; for (const v of f) ss += v * v; lv.push(Math.sqrt(ss / f.length)); }
+  const LOOP = 40; let differ = 0;
+  for (let b = 8; b < LOOP; b++) if (Math.abs(lv[b + LOOP] - lv[b + 2 * LOOP]) > 0.15 * Math.max(lv[b + LOOP], lv[b + 2 * LOOP])) differ++;
+  ok(differ >= 8, `the same bar a loop later sounds different (${differ} of 32 bars differ in level by over 15%)`);
+  ok(Math.max(...lv) < 0.5, 'and stays in level');
+  // two plays of the track are mixed differently
+  const w = await fresh(); w.sp_music_track(4); render(w, 0.1); w.sp_music_track(0); render(w, 20); w.sp_music_track(4); render(w, 20);
+  const p2 = []; for (let bar = 0; bar < 60; bar++) { render(w, 2.0); p2.push(w.sp_music_dj() & 255); }
+  ok(JSON.stringify(p2.slice(20)) !== JSON.stringify(plans.slice(20, 60).map((p) => p & 255)), 'a second play of the track gets a different set');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

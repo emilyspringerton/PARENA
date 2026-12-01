@@ -84,6 +84,7 @@
 (defn mi-vol [] : I32 11)     ; 0-100
 (defn mi-hold [] : I32 12)    ; samples the chase stem stays after the last zombie
 (defn mi-init [] : I32 13)    ; 1 once set up
+(defn mi-decks [] : I32 14)   ; decks started, ever: each play of a track gets its own DJ set
 ;; master F64 slots: 0-3 the combs' stores, 4 the chase gain, 5-6 the delay's feedback low-pass, 8-9 the stinger's phases,
 ;; 32-35 this sample's sums (left, right, reverb send, delay send)
 (defn svm-xf-len [] : I32 44100)   ; 2 s
@@ -322,6 +323,105 @@
       (if (= (svm-ch f i) 0) n
           (recur (svm-numend f (+ i 1)) (if (or (not intro) (= (svm-ch f i) 105)) (+ n (svm-num f (+ i 1))) n))))))
 
+;; ---- THE DJ (founder 2026-12-01: "its so repetitive ... give it a pass with fractals ... more like a DJ who drops out certain parts")
+;; The scores above stay as the doc wrote them; the DJ only mixes them live. The intro and the first 8 bars of the loop play as written,
+;; so the theme is heard whole; after that, every 4-bar block gets a plan:
+;;   energy   a 1/f ("fractal") walk: the Voss-McCartney sum of four hashed dice, die k re-rolled every 2^k blocks, so the set has
+;;            slow arcs, medium swells and quick changes all at once (self-similar), plus a gentle 12-block (48-bar) tide. The seed is
+;;            the track and how many decks have played, so no two plays of a track are mixed the same way.
+;;   faders   kick, snare, hats, bass, lead, arp, Neon Saw, FM Growl: each in or out by the energy and its own hashed die against its
+;;            threshold (busy layers drop first); the pad rises as the rest thins. Never no groove and no tune at once.
+;;   breakdown (energy under 0.34): kick, snare and bass out, the deck low-passed (mixforge's DJ filter knob, two poles), the pad up.
+;;            The block before the drop opens the filter across its last bar under a snare roll; the drop brings every layer back.
+;;   moves    a snare (or rim) fill at the end of some 8-bar phrases; half-time blocks (the kick in the first half of the bar, one snare
+;;            on beat 3); a high-pass "thin" block; the lead up an octave, played on Neon Saw instead of Pulse A, or thinned (notes left
+;;            out by a hash, more when the energy is low); the arp's order changes (up, down, and two weaves); and when the lead is
+;;            about to drop out its last beat is thrown into the delay.
+;; Faders move over ~25 ms and the filter over ~30 ms, so nothing clicks. Deck F64 slots 320-356.
+(defn dj-on [] : I32 320) (defn dj-e [] : I32 321) (defn dj-tg [(k : I32)] : I32 (+ 322 k)) (defn dj-g [(k : I32)] : I32 (+ 331 k))
+(defn dj-oct [] : I32 340) (defn dj-thin [] : I32 341) (defn dj-swap [] : I32 342) (defn dj-arp [] : I32 343) (defn dj-half [] : I32 344)
+(defn dj-fill [] : I32 345) (defn dj-knob [] : I32 346) (defn dj-kcur [] : I32 347) (defn dj-lp [(k : I32)] : I32 (+ 348 k))
+(defn dj-throw [] : I32 352) (defn dj-sweep [] : I32 353) (defn dj-blk [] : I32 354) (defn dj-seed [] : I32 355)
+;; the layers (dj-tg / dj-g): 0 kick 1 snare 2 hats 3 bass 4 lead (Pulse A) 5 arp (Pulse B) 6 Neon Saw 7 FM Growl 8 the pad (a level)
+
+;; a die in [0, 1) from two integers
+(defn svj-hash [(a : I32) (b : I32)] : F64
+  (let [h0 (bit-xor (* a 374761393) (* (+ b 1013) 668265263))
+        h1 (* (bit-xor h0 (shr h0 13)) 1274126177)
+        h2 (bit-xor h1 (shr h1 16))]
+    (/ (f64 (bit-and h2 65535)) 65536.0)))
+
+;; the 1/f walk over blocks
+(defn svj-energy [(sd : I32) (b : I32)] : F64
+  (let [(p : F64) (/ (+ (+ (svj-hash sd b) (svj-hash (+ sd 1) (shr b 1))) (+ (svj-hash (+ sd 2) (shr b 2)) (svj-hash (+ sd 3) (shr b 3)))) 4.0)]
+    (clamp01 (+ 0.46 (+ (* 1.4 (- p 0.5)) (* 0.2 (syn-sine (/ (f64 b) 12.0))))))))
+(defn svj-thr [(k : I32)] : F64 (case k 0 0.3 1 0.38 2 0.24 3 0.22 4 0.3 5 0.42 6 0.34 7 0.4 0.0))
+(defn svj-in? [(sd : I32) (b : I32) (k : I32) (e : F64)] : Bool
+  (> (+ e (* 0.5 (- (svj-hash (+ sd (* 17 (+ k 5))) b) 0.5))) (svj-thr k)))
+(defn svj-tg-on? [(d : I32) (k : I32)] : Bool (> (svm-d d (dj-tg k)) 0.5))
+
+;; as written: every fader up, the filter flat, no moves
+(defn svj-plain! [(d : I32)] : Unit
+  (do (svm-d! d (dj-on) 0.0)
+      (dotimes [k 9] (svm-d! d (dj-tg k) 1.0))
+      (svm-d! d (dj-oct) 0.0) (svm-d! d (dj-thin) 0.0) (svm-d! d (dj-swap) 0.0) (svm-d! d (dj-arp) 0.0) (svm-d! d (dj-half) 0.0)
+      (svm-d! d (dj-fill) 0.0) (svm-d! d (dj-knob) 0.0) (svm-d! d (dj-throw) 0.0) (svm-d! d (dj-sweep) 0.0)))
+
+(defn svj-plan! [(d : I32) (t : I32) (b : I32)] : Unit
+  (let [sd (svm-di d (dj-seed))
+        (e : F64) (svj-energy sd b)
+        (en : F64) (svj-energy sd (+ b 1))
+        brk (< e 0.34)
+        drp (and (not brk) (< (svj-energy sd (- b 1)) 0.34))
+        nbrk (< en 0.34)]
+    (do (svm-d! d (dj-on) 1.0) (svm-d! d (dj-blk) (f64 b)) (svm-d! d (dj-e) e)
+        (dotimes [k 8] (svm-d! d (dj-tg k) (if (or drp (svj-in? sd b k e)) 1.0 0.0)))
+        (when brk (do (svm-d! d (dj-tg 0) 0.0) (svm-d! d (dj-tg 1) 0.0) (svm-d! d (dj-tg 3) 0.0)))
+        ;; never no tune: with the lead, the arp and Neon Saw all out, the arp and Neon Saw come back (the lead's block off is the point),
+        ;; or the lead itself in a breakdown; never no groove outside a breakdown (bass and hats come back)
+        (when (and (not (svj-tg-on? d 4)) (and (not (svj-tg-on? d 5)) (not (svj-tg-on? d 6))))
+          (if brk (svm-d! d (dj-tg 4) 1.0) (do (svm-d! d (dj-tg 5) 1.0) (svm-d! d (dj-tg 6) 1.0))))
+        (when (and (not brk) (and (not (svj-tg-on? d 0)) (and (not (svj-tg-on? d 2)) (not (svj-tg-on? d 3)))))
+          (do (svm-d! d (dj-tg 2) 1.0) (svm-d! d (dj-tg 3) 1.0)))
+        (svm-d! d (dj-tg 8) (if brk 1.7 (- 1.35 (* 0.5 e))))
+        (svm-d! d (dj-oct) (if (and (> e 0.55) (< (svj-hash (+ sd 50) b) 0.3)) 12.0 0.0))
+        (svm-d! d (dj-thin) (if drp 0.0 (* 0.45 (- 1.0 e))))
+        ;; Zombie Night's Neon Saw rides the chase gain: its lead stays on Pulse A
+        (svm-d! d (dj-swap) (if (and (!= t 6) (< (svj-hash (+ sd 60) b) 0.22)) 1.0 0.0))
+        (svm-d! d (dj-arp) (f64 (i32 (floor (* 4.0 (svj-hash (+ sd 70) b))))))
+        (svm-d! d (dj-half) (if (and (not drp) (< (svj-hash (+ sd 80) b) (* 0.4 (- 1.0 e)))) 1.0 0.0))
+        (svm-d! d (dj-fill) (if (and (= (mod b 2) 1) (or (and brk (not nbrk)) (< (svj-hash (+ sd 90) b) 0.45))) 1.0 0.0))
+        (svm-d! d (dj-knob) (cond brk -0.38 (and (> e 0.45) (< (svj-hash (+ sd 100) b) 0.15)) 0.45 :else 0.0))
+        (svm-d! d (dj-sweep) (if (and brk (not nbrk)) 1.0 0.0))
+        (svm-d! d (dj-throw) (if (and (svj-tg-on? d 4) (not (svj-in? sd (+ b 1) 4 en))) 1.0 0.0)))))
+
+;; where the deck is in its block: steps into the 4-bar block (-1 before the loop)
+(defn svj-inblk [(d : I32)] : I32
+  (let [eff (svm-di d (dk-last)) S (svm-di d (dk-loop)) spb (svm-di d (dk-spb))]
+    (if (< eff S) -1 (mod (- eff S) (* 4 spb)))))
+
+;; per sample: the faders and the filter knob ease toward the plan
+(defn svj-ease! [(d : I32) (frac : F64)] : F64
+  (do (dotimes [k 9] (svm-d! d (dj-g k) (syn-smooth (svm-d d (dj-g k)) (svm-d d (dj-tg k)) 0.002)))
+      (let [spb (svm-di d (dk-spb))
+            ib (svj-inblk d)
+            ;; the build: across the block's last bar the low-pass opens back to flat
+            (u : F64) (clamp01 (/ (- (+ (f64 ib) frac) (f64 (* 3 spb))) (f64 spb)))
+            (tgt : F64) (if (and (> (svm-d d (dj-sweep)) 0.5) (> u 0.0)) (* (svm-d d (dj-knob)) (- 1.0 u)) (svm-d d (dj-knob)))]
+        (do (svm-d! d (dj-kcur) (syn-smooth (svm-d d (dj-kcur)) tgt 0.0015)) 0.0))))
+(defn svj-g [(d : I32) (k : I32)] : F64 (svm-d d (dj-g k)))
+
+;; the DJ filter on one side (two of mixforge's one-pole stages); flat knob = straight through, the stages kept on the signal
+(defn svj-filter! [(d : I32) (side : I32) (x : F64)] : F64
+  (let [(k : F64) (svm-d d (dj-kcur))]
+    (if (< (fabs k) 0.01)
+      (do (svm-d! d (dj-lp (* 2 side)) x) (svm-d! d (dj-lp (+ 1 (* 2 side))) x) x)
+      (let [(l1 : F64) (filter-lp-next x (svm-d d (dj-lp (* 2 side))) k)
+            (y1 : F64) (filter-output x l1 k)
+            (l2 : F64) (filter-lp-next y1 (svm-d d (dj-lp (+ 1 (* 2 side)))) k)
+            (y2 : F64) (filter-output y1 l2 k)]
+        (do (svm-d! d (dj-lp (* 2 side)) l1) (svm-d! d (dj-lp (+ 1 (* 2 side))) l2) y2)))))
+
 ;; ---- a deck: one track playing -------------------------------------------------------------------------------------------------
 (defn svm-deck-start! [(d : I32) (t : I32)] : Unit
   (do
@@ -343,6 +443,10 @@
           (svm-d! d (dk-pos) (if (and seen (= t 3)) (* step (f64 lp)) 0.0))
           (svm-i! (mi-seen) (bit-or (svm-i (mi-seen)) (shl 1 t)))
           (dotimes [v 7] (vs! d v 2 100.0))
+          (svj-plain! d)
+          (dotimes [k 9] (svm-d! d (dj-g k) 1.0))
+          (svm-i! (mi-decks) (+ (svm-i (mi-decks)) 1))
+          (svm-d! d (dj-seed) (f64 (+ (* t 7919) (* 131 (svm-i (mi-decks))))))
           (dotimes [k 10] (svm-d! d (dr k) 100.0))
           (svm-fill-line! d t 0) (svm-fill-line! d t 1) (svm-fill-line! d t 2)
           (svm-fill-chords! d t))))))
@@ -364,14 +468,18 @@
 
 ;; the line's events at step m
 (defn svm-play-line! [(d : I32) (t : I32) (line : I32) (m : I32)] : Unit
-  (let [v (case line 0 0 1 1 3)
+  (let [lead (and (= line 0) (> (svm-d d (dj-on)) 0.5))
+        v (if (and lead (> (svm-d d (dj-swap)) 0.5)) 3 (case line 0 0 1 1 3))
         cnt (svm-di d (dk-cnt line))]
     (loop [c (svm-di d (dk-cur line))]
       (if (and (< c cnt) (<= (svm-ev-step d line c) m))
-        (let [a (svm-ev-addr d line c)]
-          (do (when (= (load32 a) m)
+        (let [a (svm-ev-addr d line c)
+              ;; the DJ's lead: some notes left out, some blocks an octave up
+              skip (and lead (< (svj-hash (+ (svm-di d (dj-seed)) (+ 200 c)) (svm-di d (dj-blk))) (svm-d d (dj-thin))))
+              up (if lead (svm-di d (dj-oct)) 0)]
+          (do (when (and (= (load32 a) m) (not skip))
                 (when (or (!= line 1) (= (svm-di d (dk-arp)) 0))
-                  (svm-on! d v (load32 (+ a 8)) (load32 (+ a 4)) 1.0 (load32 (+ a 12)))))
+                  (svm-on! d v (+ up (load32 (+ a 8))) (load32 (+ a 4)) 1.0 (load32 (+ a 12)))))
               (recur (+ c 1))))
         (svm-d! d (dk-cur line) (f64 c))))))
 (defn svm-rewind! [(d : I32) (line : I32) (m : I32)] : Unit
@@ -406,12 +514,21 @@
               (svm-d! d (dk-root) (f64 (load32 a))) (svm-d! d (dk-third) (f64 (load32 (+ a 4)))) (svm-d! d (dk-sev) (f64 (load32 (+ a 8)))))))
       (when (or (= m 0) (= m S))
         (do (svm-rewind! d 0 m) (svm-rewind! d 1 m) (svm-rewind! d 2 m)))
+      ;; the DJ: a plan at each 4-bar block of the loop (the first two blocks of every pass as written)
+      (when (and (>= eff S) (= (mod (- eff S) (* 4 spb)) 0))
+        (let [blk (/ (- eff S) (* 4 spb))]
+          (if (or (< blk 2) (< (- m S) (* 8 spb))) (svj-plain! d) (svj-plan! d t blk))))
       (let [s (svm-di d (dk-sec))
             r (svm-root d)
             th (svm-third d)
             bass (svm-di d (dk-bass))
             fm (svm-di d (dk-fm))
-            secbar (/ (- m (svm-di d (dk-secstart))) spb)]
+            secbar (/ (- m (svm-di d (dk-secstart))) spb)
+            dj (> (svm-d d (dj-on)) 0.5)
+            half (and dj (> (svm-d d (dj-half)) 0.5))
+            ib (if (< eff S) -1 (mod (- eff S) (* 4 spb)))
+            fillbar (and (and dj (> (svm-d d (dj-fill)) 0.5)) (>= ib (* 3 spb)))
+            snares (!= (svm-ch (str-addr (svm-grid t s 1)) 0) 0)]
         (do
           (svm-play-line! d t 0 m)
           (svm-play-line! d t 1 m)
@@ -435,7 +552,9 @@
           (dotimes [k 6]
             (let [h (svm-grid-hit? t s k sib)
                   roll-off (and (and (= t 5) (= k 1)) (and (>= sib 14) (!= (mod secbar 8) 7)))]
-              (when (and (> h 0) (not roll-off))
+              (when (and (and (> h 0) (not roll-off))
+                         ;; half time: the kick in the bar's first half, the snare once on beat 3 (below); a fill bar: no kick in its second half
+                         (not (or (and (= k 0) (or half fillbar) (>= sib (/ spb 2))) (and (= k 1) half))))
                 (case k
                   0 (svm-hit! d 0 1.0)
                   1 (svm-hit! d 1 1.0)
@@ -444,6 +563,11 @@
                   4 (svm-hit! d 5 0.7)
                   ;; frogs: some bars, not all
                   (when (> (svm-noise!) 0.0) (svm-hit! d 6 1.0))))))
+          (when (and half (and snares (= sib (/ spb 2)))) (svm-hit! d 1 1.0))
+          ;; the DJ's fill: the bar's last beat in sixteenths, rising (the rim where the section has no snare); the snare fader up for it
+          (when (and fillbar (>= sib (- spb 4)))
+            (do (svm-d! d (dj-tg 1) 1.0)
+                (svm-hit! d (if snares 1 4) (+ 0.45 (* 0.15 (f64 (- sib (- spb 4))))))))
           ;; New Handington's stabs (B and the bridge)
           (when (> (svm-grid-hit? t s 6 sib) 0) (svm-on! d 6 (+ 60 r) 1 1.0 0))
           ;; Zombie Night: the chase stem's drums, and the static's random gate (20% of the sixteenths)
@@ -512,7 +636,10 @@
         (tn : F64) (if (= mode 0) (vs d 1 2) (/ (- pos (* (f64 k) L)) (svm-rate)))
         (gate : F64) (if (= mode 0) (vs d 1 3) (/ (* 0.75 L) (svm-rate)))
         r (svm-root d)
-        semi (case (mod k 4) 0 0 1 (svm-third d) 2 7 12)
+        i4 (mod k 4)
+        ;; the DJ's arp order: up, down, or one of two weaves
+        j4 (case (svm-di d (dj-arp)) 1 (- 3 i4) 2 (case i4 1 2 2 1 i4) 3 (case i4 1 3 3 1 i4) i4)
+        semi (case j4 0 0 1 (svm-third d) 2 7 12)
         (f : F64) (case mode
                     0 (vs d 1 0)
                     4 (syn-midi-hz 72)
@@ -660,16 +787,19 @@
                              (= t 6) (* (svm-d d (dk-sawcut)) (+ 1.0 (* 0.4 (syn-sine (/ pos (* 2.0 L))))))
                              :else (svm-d d (dk-sawcut)))
             (fc : F64) (if (and (= t 5) (= s 75)) (if (> prog 0.75) (+ 300.0 (* 300.0 (/ (- prog 0.75) 0.25))) 300.0) (svm-d d (dk-fmcut)))
-            (a : F64) (* (svm-pulse-a! d T) (if (= t 6) 0.5 1.0))
-            (b : F64) (svm-pulse-b! d t prog)
-            (tri : F64) (svm-tri! d t)
-            (saw : F64) (* (svm-saw! d cb) chase)
+            (q : F64) (/ pos L)
+            (ez : F64) (svj-ease! d (- q (floor q)))
+            (a : F64) (* (svm-pulse-a! d T) (* (svj-g d 4) (if (= t 6) 0.5 1.0)))
+            (b : F64) (* (svm-pulse-b! d t prog) (svj-g d 5))
+            (tri : F64) (* (svm-tri! d t) (svj-g d 3))
+            ;; the lead on Neon Saw (the DJ's swap) rides the lead's fader too
+            (saw : F64) (* (* (svm-saw! d cb) chase) (if (> (svm-d d (dj-swap)) 0.5) (svj-g d 4) (svj-g d 6)))
             (st : F64) (svm-stab! d duck)
-            (fm : F64) (* (svm-fm! d fc duck) chase)
-            (pl : F64) (svm-pad! d t T)
-            (pr : F64) (svm-d d (dk-padr))
-            (sn : F64) (+ (svm-drum! d 1) (* chase (svm-drum! d 8)))
-            (dm : F64) (+ (+ (+ (svm-drum! d 0) (svm-drum! d 2)) (+ (svm-drum! d 3) (svm-drum! d 4)))
+            (fm : F64) (* (* (svm-fm! d fc duck) chase) (svj-g d 7))
+            (pl : F64) (* (svm-pad! d t T) (svj-g d 8))
+            (pr : F64) (* (svm-d d (dk-padr)) (svj-g d 8))
+            (sn : F64) (+ (* (svm-drum! d 1) (svj-g d 1)) (* chase (svm-drum! d 8)))
+            (dm : F64) (+ (+ (+ (* (svm-drum! d 0) (svj-g d 0)) (* (+ (svm-drum! d 2) (svm-drum! d 3)) (svj-g d 2))) (svm-drum! d 4))
                           (+ (+ (svm-drum! d 5) (svm-drum! d 6)) (* chase (+ (svm-drum! d 7) (svm-drum! d 9)))))
             ;; Zombie Night's dead radio: noise high-passed at 3 kHz, gated at random in sixteenths, at -24 dB
             (nz : F64) (if (= t 6) (svm-noise!) 0.0)
@@ -687,10 +817,13 @@
             ;; the track's master bitcrush (Kikoryu's B fades it in; Zombie Night drops to 10 bit with the chase)
             (lev : F64) (if (and (= t 6) (> chase 0.5)) 512.0 (svm-d d (dk-crush)))
             (wet : F64) (if (< (svm-d d (dk-crwet)) 0.0) prog (svm-d d (dk-crwet)))
-            (l : F64) (if (> lev 0.0) (+ (* (- 1.0 wet) l0) (* wet (syn-crush l0 lev))) l0)
-            (r : F64) (if (> lev 0.0) (+ (* (- 1.0 wet) r0) (* wet (syn-crush r0 lev))) r0)
+            (l : F64) (svj-filter! d 0 (if (> lev 0.0) (+ (* (- 1.0 wet) l0) (* wet (syn-crush l0 lev))) l0))
+            (r : F64) (svj-filter! d 1 (if (> lev 0.0) (+ (* (- 1.0 wet) r0) (* wet (syn-crush r0 lev))) r0))
+            ;; the throw: the lead's last beat before it drops out goes into the delay, hard
+            (ibk : I32) (svj-inblk d)
+            (thr : F64) (if (and (> (svm-d d (dj-throw)) 0.5) (>= ibk (- (* 4 (svm-di d (dk-spb))) 4))) 4.0 1.0)
             (rv : F64) (+ (* (if (= t 6) 0.8 0.2) a) (+ (* 0.15 saw) (+ (* 0.4 (+ pl pr)) (+ (* 0.25 sn) (* 0.1 b)))))
-            (dl : F64) (+ (* 0.25 a) (+ (* 0.3 saw) (* (if (= t 3) 0.35 0.12) b)))]
+            (dl : F64) (+ (* (* 0.25 thr) a) (+ (* 0.3 saw) (* (if (= t 3) 0.35 0.12) b)))]
         (do (svm-g! 32 (+ (svm-g 32) (* g l)))
             (svm-g! 33 (+ (svm-g 33) (* g r)))
             (svm-g! 34 (+ (svm-g 34) (* g rv)))
@@ -848,3 +981,16 @@
 (defn sp-music-events [(line : I32)] : I32 (svm-di (svm-shown) (dk-cnt line)))
 (defn sp-music-event-addr [(line : I32)] : I32 (svm-ev (svm-shown) line))
 (defn sp-music-chord-addr [] : I32 (svm-chord (svm-shown) 0))
+;; the DJ, for tests and HUDs: bits 0-7 the layers in (0 kick .. 7 FM Growl), bit 8 the DJ mixing (not as written), bit 9 a breakdown,
+;; bit 10 half time, bit 11 a fill, bit 12 the lead on Neon Saw, bit 13 the lead an octave up; the energy and filter knob in %; the block
+(defn sp-music-dj [] : I32
+  (let [d (svm-i (mi-a))
+        (e : F64) (svm-d d (dj-e))
+        on (> (svm-d d (dj-on)) 0.5)]
+    (loop [k 0 bits (+ (if on 256 0) (+ (if (and on (< e 0.34)) 512 0)
+                       (+ (if (> (svm-d d (dj-half)) 0.5) 1024 0) (+ (if (> (svm-d d (dj-fill)) 0.5) 2048 0)
+                       (+ (if (> (svm-d d (dj-swap)) 0.5) 4096 0) (if (> (svm-d d (dj-oct)) 0.5) 8192 0))))))]
+      (if (= k 8) bits (recur (+ k 1) (if (svj-tg-on? d k) (bit-or bits (shl 1 k)) bits))))))
+(defn sp-music-dj-energy [] : I32 (i32 (* 100.0 (svm-d (svm-i (mi-a)) (dj-e)))))
+(defn sp-music-dj-knob [] : I32 (i32 (* 100.0 (svm-d (svm-i (mi-a)) (dj-kcur)))))
+(defn sp-music-dj-block [] : I32 (svm-di (svm-i (mi-a)) (dj-blk)))

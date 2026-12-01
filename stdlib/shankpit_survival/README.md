@@ -122,9 +122,19 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   crossfades over 2 s (two "decks", equal-power). The scores are the doc's notation as strings (`"D5q A4q C5q F4q | G4e A4e C5q D5h"`, chords
   `"Dm Bb F C"`, its drum grids verbatim); the eight-instrument rack is built as the doc gives it, with the differences named at the top of
   `sv_music.prn` (no octave shimmer on the hall, one delay per track, approximate hat "metal" and frogs). About 1% of one desktop core
-  in the wasm; not measured on a phone. `tests/shankpit_survival_music_test.mjs` (32 checks: the scores against the doc, clean 30 s streams
-  of every track, the motif's pitch in the audio, the screen and zone choosing, phrase-end crossfades, the chase stem against real
-  zombies, the stingers); `tests/netkit/survival_music_browser_test.mjs` (8 checks, headless Chromium with the Android CSP: gapless blocks
+  in the wasm; not measured on a phone.
+  **The DJ** (2026-12-01; founder: *"its so repetitive ... give it a pass with fractals ... more like a DJ who drops out certain parts"*):
+  the scores stay as written, and a live mix rides on top. The intro and the first 8 bars of each loop play as written; then every 4-bar
+  block gets a plan from a 1/f ("fractal") energy walk (Voss-McCartney: four hashed dice, die k re-rolled every 2^k blocks, plus a slow
+  48-bar tide), seeded per play so no two plays are mixed alike. The plan brings layers in and out (kick, snare, hats, bass, lead, arp,
+  Neon Saw, FM Growl; the pad rises as they thin), calls breakdowns (no kick, snare or bass, the deck low-passed with mixforge's DJ filter
+  knob) that open back up under a snare roll into a drop with everything in, adds fills at phrase ends, half-time blocks and high-pass
+  "thin" blocks, and moves the lead (up an octave, onto Neon Saw, or thinned), reorders the arp, and throws the lead's last beat into the
+  delay before it drops out. Faders and filter glide, so nothing clicks. `sp_music_dj` (bits), `sp_music_dj_energy`, `sp_music_dj_knob`
+  and `sp_music_dj_block` show the plan. Over five minutes of New Handington: 14 line-ups, the same bar a loop later differs in level in
+  14 of 32 bars, twice as many distinct bar levels as the score alone. `tests/shankpit_survival_music_test.mjs` (49 checks: the scores
+  against the doc, clean 30 s streams of every track, the motif's pitch in the audio, the screen and zone choosing, phrase-end crossfades,
+  the chase stem against real zombies, the stingers, and 17 on the DJ); `tests/netkit/survival_music_browser_test.mjs` (8 checks, headless Chromium with the Android CSP: gapless blocks
   on WebAudio's clock, kept ahead, stopped on leaving).
 
 ## Honest limits
