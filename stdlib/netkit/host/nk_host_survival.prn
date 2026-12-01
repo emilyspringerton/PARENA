@@ -878,3 +878,14 @@
                     (if (= key 0)
                         (gfd-command! "stop")                                   ; a move order
                         (when (= (js/typeof id) "string") (gfd-command! (str "attack " id))))))))))))
+
+;; ---- the Druid's Attune (GoblinFoxDragon druid.go) ------------------------------------------------------------------------------------------
+;; Founder 2026-12-01: "stand next to a tree and it absorbs the energy so you turn into that specific type of tree in tree form". While
+;; Hamr World runs, `ja attune` (a bar slot, the menu, a macro or typed) goes out as `ja attune pine|oak|birch`: the standing tree within
+;; touching distance of the hero (sv_trees.prn sp_tree_near). No tree near: it goes out bare and the server says to stand at one.
+(defn surv-tree-name [(k : I32)] : String (cond (= k 1) "pine" (= k 2) "oak" (= k 3) "birch" :else ""))
+(defn surv-attune-cmd [(text : String)] : String
+  (if (and surv-run (and (not (js/null? surv-x)) (js/call (js/new "RegExp" "^\\s*/?ja\\s+attune\\s*$" "i") "test" text)))
+      (let [k (js/call surv-x "sp_tree_near")]
+        (if (> k 0) (str (js/call text "trim") " " (surv-tree-name k)) text))
+      text))

@@ -104,6 +104,9 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
     Moonfire, sun for Solar Flare, violet for Morrigan's spells, and amber for the alchemical zones;
   - default macros for DRU (`nk_host_svui.prn`): Rejuv, Moonfire, Roots, Tree.
   `tests/shankpit_survival_buffs_test.mjs` (+2) and `tests/shankpit_survival_bard_test.mjs` (+4) check them.
+  **Attune** (DRU level 10): the server cannot see the trees, so the page asks `sp_tree_near` which tree (pine, oak, birch) stands
+  within 5 units of the hero and appends it to a bare `ja attune`; the server refuses Tree Form until the druid has attuned. In Tree
+  Form (SVBUFFS 112-114) the engine hook `mod-draw-player!` draws the hero as that tree. `tests/shankpit_survival_druid_test.mjs` (9).
 - **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
   the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
   screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first

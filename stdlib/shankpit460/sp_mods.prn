@@ -29,6 +29,7 @@
 ;;   mod-weapon-strip? -> Bool  draw-ammo!                  false = the mode draws its own action bars instead of the six-slot strip
 ;;   mod-camera! -> Bool    game-camera!                    true = the mode placed the camera (third person)
 ;;   mod-third-person? -> Bool  draw-players!, render-play! true = the hero's own body is drawn and the view model hidden
+;;   mod-draw-player! -> Bool  draw-players!, per body      true = the mode drew player p's body itself (SURVIVAL: a Druid in Tree Form)
 ;;   mod-cmd-yaw! / -pitch! -> F32  apply-local-cmd!        the yaw / pitch the hero's command carries (default: the camera's)
 ;;   mod-cmd!               gather-cmd!, last               the mode may overwrite the command (click-to-move steering)
 ;;   mod-end! -> Bool       render-end!                     true = the mode drew its own end screen
@@ -60,6 +61,7 @@
 (defn mod-weapon-strip? [] : Bool true)
 (defn mod-camera! [(alpha : F32)] : Bool false)
 (defn mod-third-person? [] : Bool false)
+(defn mod-draw-player! [(p : I32) (alpha : F32)] : Bool false)
 (defn mod-cmd-yaw! [] : F32 (gf (g-cam-yaw)))
 (defn mod-cmd-pitch! [] : F32 (gf (g-cam-pitch)))
 (defn mod-cmd! [] : Unit unit)

@@ -84,6 +84,8 @@
     10 "HST" 11 "RGN" 12 "RFR" 13 "PRO" 14 "SHL" 15 "ATK" 16 "ACC" 17 "EVA" 18 "CRT"
     ;; the Druid's (GoblinFoxDragon druid.go druBuffKinds): the three forms, then its effects
     100 "TRE" 101 "CRW" 102 "BEA" 103 "BRK" 104 "CNP" 105 "FRL" 106 "AVT" 107 "AST" 108 "SED" 109 "MRK" 110 "THN" 111 "GRV"
+    ;; Tree Form as the tree the druid attuned to, then the attunement itself (out of Tree Form)
+    112 "PIN" 113 "OAK" 114 "BIR" 115 "ATN" 116 "ATN" 117 "ATN"
     "???"))
 (defn svb-color [(kind : I32)] : I32
   (case kind
@@ -92,7 +94,16 @@
     15 (rgb 220 80 70) 16 (rgb 230 210 90) 17 (rgb 70 200 170) 18 (rgb 230 120 190)
     100 (rgb 70 150 60) 101 (rgb 60 60 90) 102 (rgb 140 90 50) 103 (rgb 130 100 60) 104 (rgb 60 170 80) 105 (rgb 200 70 50)
     106 (rgb 120 220 110) 107 (rgb 180 170 255) 108 (rgb 230 190 80) 109 (rgb 110 200 90) 110 (rgb 150 120 70) 111 (rgb 150 220 140)
+    112 (rgb 47 111 62) 113 (rgb 105 166 80) 114 (rgb 214 211 200) 115 (rgb 47 111 62) 116 (rgb 105 166 80) 117 (rgb 214 211 200)
     (rgb 160 160 160)))
+
+;; the tree the hero is in Tree Form as (1 pine, 2 oak, 3 birch; 0 = not in Tree Form): SVBUFFS kinds 112-114 (sv_trees.prn draws it)
+(defn svb-tree-form [] : I32
+  (loop [i 0 found 0]
+    (if (or (>= i (svb-n)) (> found 0))
+        found
+        (let [k (svb-kind i)]
+          (recur (+ i 1) (if (and (>= k 112) (<= k 114)) (- k 111) 0))))))
 
 (defn svb-icon-w [] : I32 24)
 (defn svb-step [] : I32 28)      ; icon + gap

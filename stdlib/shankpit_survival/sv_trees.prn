@@ -169,6 +169,41 @@
               (recur (+ p 1))))
           (draw-aabb! (tx i) 0.25 (tz i) (tpart i 0 3) 0.5 (tpart i 0 5) (shade (rgb-of-hex (tree-part-color (tk i) 0)) 200) 1)))))
 
+;; ---- the Druid (GoblinFoxDragon druid.go): Attune and Tree Form ------------------------------------------------------------------------
+;; Founder 2026-12-01: "an ability at level 10 called atune where you stand next to a tree and it absorbs the energy so you turn into that
+;; specific type of tree in tree form". The trees are this file's (the server has no map of them), so the page asks here which tree the
+;; hero stands at when it sends `ja attune` and names it (nk_host_gfd.prn gfd-command!): `ja attune oak`.
+
+(defn sv-attune-reach [] : F32 5.0)   ; trunk centre to hero, in SURVIVAL units: touching distance for the biggest oak
+
+;; the kind (1 pine, 2 oak, 3 birch) of the nearest standing tree within reach of the hero, 0 = none
+(defn sv-tree-near [(reach : F32)] : I32
+  (let [best 0
+        (bd : F32) reach]
+    (dotimes [i (gi (g-sv-trees-n))]
+      (when (and (!= (talive i) 0) (> (tk i) 0))
+        (let [(d : F32) (len2 (- (p-x 0) (tx i)) (- (p-z 0) (tz i)))]
+          (when (<= d bd) (set! bd d) (set! best (tk i))))))
+    best))
+(defn sp-tree-near [] : I32 (if (alive? 0) (sv-tree-near (sv-attune-reach)) 0))
+
+;; In Tree Form the hero is its tree: the server's SVBUFFS says which (kinds 112 pine, 113 oak, 114 birch -- sv_buffs.prn). Half the
+;; size of a grown one, so the third-person camera still sees past it; the bark and canopy of that kind, in this zone's tint.
+(defn sv-hero-tree-scale [] : F32 0.5)
+(defn sv-hero-tree-draw! [(p : I32) (alpha : F32)] : Bool
+  (let [kind (if (= p 0) (svb-tree-form) 0)]
+    (if (= kind 0)
+        false
+        (let [(x : F32) (lerp-pos p 0 alpha)
+              (y : F32) (lerp-pos p 1 alpha)
+              (z : F32) (lerp-pos p 2 alpha)
+              (s : F32) (sv-hero-tree-scale)]
+          (do (dotimes [q (tree-parts kind)]
+                (draw-aabb! (+ x (* (milli (tree-part kind q 0)) s)) (+ y (* (milli (tree-part kind q 1)) s)) (+ z (* (milli (tree-part kind q 2)) s))
+                            (* (milli (tree-part kind q 3)) s) (* (milli (tree-part kind q 4)) s) (* (milli (tree-part kind q 5)) s)
+                            (if (= q 0) (rgb-of-hex (tree-part-color kind 0)) (rgb-of-hex (sv-tree-hex kind q))) 1))
+              true)))))
+
 (defn sv-trees-hud! [] : Unit
   (do
     (panel 10 6 132 34)

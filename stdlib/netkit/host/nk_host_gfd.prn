@@ -222,10 +222,13 @@
                           (js/call-fn (js/global "btoa") (js/call (js/get (js/global "String") "fromCharCode") "apply" null b))))))))
 
 ;; a leading "/" is optional: "/cast fire" is "cast fire" (founder 2026-11-30); /p (party chat) keeps it, the server spells it so
-(defn gfd-command! [(text : String)] : Unit
-  (when (> (js/get text "length") 0)
-    (do (gfd-echo! text)
-        (gfd-send-text! (js/call text "replace" (js/new "RegExp" "^\\s*/(?!p(?:\\s|$))(?=\\S)") "")))))
+;; a Druid's `ja attune` from Hamr World names the tree the hero stands at (surv-attune-cmd, nk_host_survival.prn): the server has no map of
+;; the trees, the game does (sv_trees.prn sp_tree_near)
+(defn gfd-command! [(raw : String)] : Unit
+  (let [text (surv-attune-cmd raw)]
+    (when (> (js/get text "length") 0)
+      (do (gfd-echo! text)
+          (gfd-send-text! (js/call text "replace" (js/new "RegExp" "^\\s*/(?!p(?:\\s|$))(?=\\S)") ""))))))
 
 ;; a button: the wasm writes the command, the host sends it
 (defn on-gfd-button [(e : Any)] : Unit

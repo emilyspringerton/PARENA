@@ -1,4 +1,9 @@
 ## 2026-12-01
+- feat(survival): **the Druid's Attune and Tree Form** (GoblinFoxDragon `druid.go`).
+  - `sp_tree_near` (`sv_trees.prn`) names the nearest standing tree within 5 units (1 pine, 2 oak, 3 birch). The page appends it to a bare `ja attune` (`nk_host_survival.prn` surv-attune-cmd, from `gfd-command!`).
+  - **Tree Form is drawn:** a new engine hook `mod-draw-player!` (`sp_mods.prn`, a no-op in the arena build) lets Hamr World draw the hero as the attuned tree (SVBUFFS 112-114) at half a tree's size.
+  - **Buff bar:** PIN, OAK, BIR and ATN icons in each tree's colours.
+  - **Tests:** `tests/shankpit_survival_druid_test.mjs` 9 pass; survival 73 pass.
 - feat(survival): **the Druid in Hamr World** (GoblinFoxDragon 4f240f6, the 24th job, DRU).
   - **Buff bar** (`sv_buffs.prn`): icons and colours for SVBUFFS kinds 100-111, the three Shapeshift Stances and the druid's effects.
   - **Casts** (`sv_cast.prn` svk-nature?): Nature Magic is white magic when it lifts the party (Tranquility, Wild Growth, Mark of the Wild no longer play the lyre) and black when it strikes, in leaf, moon, sun, violet and amber colours.
