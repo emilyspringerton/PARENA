@@ -124,6 +124,12 @@
 (defn svc-dyaw [(a : F32) (b : F32)] : F32
   (let [(d : F32) (norm-yaw (- b a))] (if (> d 180.0) (- d 360.0) d)))
 
+(defn svc-pitch-min [] : F32 -85.0)
+(defn svc-pitch-max [] : F32 40.0)
+(defn g-svc-plast [] : I32 767)        ; F32: the pitch the camera was last set to
+;; the engine levelled the camera (respawn, placement: pitch = 0 exactly), not a drag (a drag moves it a little a tick)
+(defn svc-pitch-reset? [] : Bool
+  (and (= (gf (g-cam-pitch)) 0.0) (or (> (gf (g-svc-plast)) 8.0) (< (gf (g-svc-plast)) -8.0))))
 (defn svc-tp? [] : Bool (and (mod-active?) (= (gi (g-svc-fp)) 0)))
 
 ;; click to move is on unless the wanted weapon has a right-click ability (the sniper's scope) -- but not when the sniper is the server's
@@ -172,17 +178,24 @@
                       (hx : F32) (lerp-pos me 0 alpha)
                       (hy : F32) (+ (lerp-pos me 1 alpha) 2.6)
                       (hz : F32) (lerp-pos me 2 alpha)
-                      (pitch : F32) (clamp-f (gf (g-cam-pitch)) -80.0 -10.0)
+                      ;; founder 2026-12-02: the camera goes all the way round, from straight down to low behind the hero looking up
+                      ;; (it used to stop at -10 and the top-down view snapped it back past -25)
+                      (pitch : F32) (clamp-f (gf (g-cam-pitch)) (svc-pitch-min) (svc-pitch-max))
                       (yaw : F32) (gf (g-cam-yaw))
-                      (arm : F32) (/ (f32 (gi (g-svc-arm))) 1000.0)
+                      (arm0 : F32) (/ (f32 (gi (g-svc-arm))) 1000.0)
                       (r : F32) (* (- 0.0 yaw) 0.0174533)
                       (p : F32) (* pitch 0.0174533)
                       ;; the aim vector (sp_3d set-camera!): the eye sits `arm` behind the focus along it
                       (fx : F32) (* (sinf r) (cosf p))
                       (fy : F32) (sinf p)
                       (fz : F32) (* (- 0.0 (cosf r)) (cosf p))
-                      (ey : F32) (fmax2 1.0 (- hy (* arm fy)))]
+                      ;; never under the floor: looking up, the eye would sink below the hero's feet, so the arm shortens instead and
+                      ;; the camera slides in along the ground (WoW's camera against the floor), the angle kept
+                      (floor : F32) (+ (lerp-pos me 1 alpha) 0.5)
+                      (arm : F32) (if (> (- hy (* arm0 fy)) floor) arm0 (fmax2 1.2 (/ (- hy floor) (fmax2 0.01 fy))))
+                      (ey : F32) (fmax2 floor (- hy (* arm fy)))]
                   (gf! (g-cam-pitch) pitch)
+                  (gf! (g-svc-plast) pitch)
                   (gf! (g-fov) 75.0)
                   (set-camera! (- hx (* arm fx)) ey (- hz (* arm fz)) yaw pitch 75.0)
                   true)))))))
@@ -299,11 +312,11 @@
 
 ;; the top-down camera follows the hero's facing (after the steering has turned it), unless a drag holds it (the WoW grab) or the
 ;; SYSTEM page's follow style says not now (WHILE MOVING: only while the hero moves; NEVER: not at all)
-;; and keeps looking down: a respawn or a placement levels the camera (pitch 0), which this view never shows; the right button may still tilt it
-;; anywhere from -80 to -25
+;; and keeps looking down after a respawn or a placement, which level the camera (pitch set to exactly 0, a jump from where it was); a
+;; drag may tilt it anywhere from straight down to looking up from the ground (svc-pitch-min .. svc-pitch-max)
 (defn svc-td-follow! [] : Unit
   (when (and (= (gi (g-svc-view)) 0) (svc-tp?))
-    (do (when (> (gf (g-cam-pitch)) -25.0) (gf! (g-cam-pitch) (svc-td-pitch)))
+    (do (when (svc-pitch-reset?) (gf! (g-cam-pitch) (svc-td-pitch)))
         (when (and (not (svc-held?))
                    (case (gi (g-svc-follow)) 1 true 2 false
                      (or (!= (gi (g-svc-moved)) 0) (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))))

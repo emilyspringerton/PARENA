@@ -319,19 +319,58 @@
 (defn gfd-ws-message [(e : Any)] : Unit
   (let [d (js/get e "data")]
     (gfd-feed-u8! (if (= (js/typeof d) "string") (js/call (js/new "TextEncoder") "encode" d) (js/new "Uint8Array" d)))))
+;; AUTO-RECONNECT (founder 2026-12-02: "whenever i navigate it always drops me back into zombie mode cant we auto reconnect please?").
+;; A signed-in session that drops (the server restarting, the network, the same account opening another page, a sleeping tab) is opened
+;; again by itself: after 1 s, then 2, 4, 8, 16, then every 30 s, and at once when the tab is shown again or the network comes back.
+;; Until it is back the game is the offline Meadow, as before. It stops for good on Leave, on Sign out, and when IDUNA refuses the token.
+(def gfd-auto false)          ; keep the signed-in session open
+(def gfd-retry-n 0)           ; drops since the last session that got going
+(def gfd-retry-t 0)           ; the pending retry's timer (0 none)
+(def gfd-retry-wired false)   ; the visibility / online listeners are in
+(defn gfd-retry-cancel! [] : Unit
+  (when (!= gfd-retry-t 0) (do (js/call-fn (js/global "clearTimeout") gfd-retry-t) (set! gfd-retry-t 0))))
+(defn gfd-retry-now [] : Unit
+  (do (set! gfd-retry-t 0)
+      (when (and gfd-auto (and (js/null? gfd) (not (js/null? (gfd-sso)))))
+        (do (surv-chat-add! "s8" "Reconnecting to the world...") (on-gfd-resume null)))))
+(defn gfd-retry-later! [] : Unit
+  (let [secs (if (>= gfd-retry-n 5) 30 (shl 1 gfd-retry-n))]
+    (do (gfd-retry-cancel!)
+        (set! gfd-retry-n (+ gfd-retry-n 1))
+        (surv-chat-add! "s6" (str "Lost the world. Reconnecting in " secs " s (offline until then)."))
+        (set! gfd-retry-t (js/call-fn (js/global "setTimeout") (callback gfd-retry-now) (* secs 1000))))))
+;; the tab shown again, or the network back: no waiting
+(defn gfd-retry-poke [(e : Any)] : Unit
+  (when (and gfd-auto (and (js/null? gfd) (not (js/get (doc) "hidden"))))
+    (do (gfd-retry-cancel!) (gfd-retry-now))))
+(defn gfd-retry-wire! [] : Unit
+  (when (not gfd-retry-wired)
+    (do (set! gfd-retry-wired true)
+        (js/call (doc) "addEventListener" "visibilitychange" (callback gfd-retry-poke))
+        (js/call (win) "addEventListener" "online" (callback gfd-retry-poke))
+        (js/call (win) "addEventListener" "pageshow" (callback gfd-retry-poke)))))
+
+;; only the session's own socket: a replaced socket closing late must not end the session that replaced it
 (defn gfd-ws-close [(e : Any)] : Unit
-  (when (not (js/null? gfd))
+  (when (and (not (js/null? gfd)) (or (js/null? (js/get e "target")) (= (js/get e "target") (js/get gfd "ws"))))
     (if (= (js/get e "code") 4401)
-        (do (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
+        (do (set! gfd-auto false)
+            (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
             (gfd-ended! "Your IDUNA sign-in was refused or has expired. Sign in again."))
-        (gfd-ended! "The MUD closed the connection."))))
+        (let [was-up (js/get gfd "up")]
+          (do (gfd-ended! "The MUD closed the connection.")
+              (when was-up (set! gfd-retry-n 0))
+              (when gfd-auto (gfd-retry-later!)))))))
 
 (defn on-gfd-resume [(e : Any)] : Unit
   (let [s (gfd-sso)]
     (when (not (js/null? s))
       (let [g (gfd-new-session! "ws" "")
             ws (js/new "WebSocket" "wss://wotan.okemily.com/GFD/ws")]
-        (do (js/set! ws "binaryType" "arraybuffer")
+        (do (set! gfd-auto true)
+            (gfd-retry-cancel!)
+            (gfd-retry-wire!)
+            (js/set! ws "binaryType" "arraybuffer")
             (js/set! ws "onopen" (callback gfd-ws-open))
             (js/set! ws "onmessage" (callback gfd-ws-message))
             (js/set! ws "onclose" (callback gfd-ws-close))
@@ -343,7 +382,8 @@
           (js/call nat "ssoOpen"))
       (when (not (wotan-sso-open!)) (set-text! "gfd-note" "Sign-in needs the SHANKPHONE app."))))
 (defn on-gfd-signout [(e : Any)] : Unit
-  (do (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
+  (do (set! gfd-auto false) (gfd-retry-cancel!)
+      (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
       (gfd-render-connect!)))
 
 ;; the shell's {t:"sso"} event: the sign-in came back (or could not start)
@@ -365,7 +405,7 @@
       (surv-chat-add! "s6" why)
       (set-text! "gfd-note" why)
       (gfd-render-connect!)))
-(defn on-gfd-leave [(e : Any)] : Unit (gfd-ended! "You left the world."))
+(defn on-gfd-leave [(e : Any)] : Unit (do (set! gfd-auto false) (gfd-retry-cancel!) (gfd-ended! "You left the world.")))
 
 ;; ---- Hammer World Live: the shared hero, through the box's relay (stdlib/hwlive/relay.prn; PARENA ops/hammer_world_live/) ----------------
 ;; Stream mode only. The relay opens the hero's guest session on the MUD and says the hero's name ({"t":"relay","m":"mud-open","hero":..});

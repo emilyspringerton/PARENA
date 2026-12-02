@@ -130,6 +130,7 @@
           :else -1)))
 
 (defn sfx-tick! [] : Unit
+  (do (sfx-status-tick!)
   (dotimes [i (sfx-max)]
     (let [e (sfx-e i) t (load32 (+ e 4))]
       (when (> t 0)
@@ -137,12 +138,13 @@
               age (- (load32 (+ e 8)) t)]
           (do (when (>= s 0) (do (storef32! (+ e 16) (p-x s)) (storef32! (+ e 20) (p-z s))))
               (when (and (= age (sfx-travel (load32 e))) (> age 0)) (sfx-play! (+ 10 (load32 e))))
-              (store32! (+ e 4) (- t 1))))))))
+              (store32! (+ e 4) (- t 1)))))))))
 
 ;; every particle is drawn 1.7x the size it is written at: the effects must read from the top-down camera, 24+ units away
 (defn sfx-box! [(x : F32) (y : F32) (z : F32) (s : F32) (col : I32)] : Unit (draw-aabb! x y z (* s 1.7) (* s 1.7) (* s 1.7) col 2))
 
 (defn sfx-draw! [] : Unit
+  (do (sfx-status-draw!)
   (dotimes [i (sfx-max)]
     (let [e (sfx-e i) t (load32 (+ e 4))]
       (when (> t 0)
@@ -164,12 +166,16 @@
                 (do (sfx-box! bx by bz 0.9 col)
                     (sfx-box! (- bx (* 0.12 (- x (p-x 0)))) by (- bz (* 0.12 (- z (p-z 0)))) 0.55 col)
                     (sfx-box! (- bx (* 0.22 (- x (p-x 0)))) by (- bz (* 0.22 (- z (p-z 0)))) 0.3 col)))
-              (sfx-effect! kind (- age tr) (sfx-len kind) x y z col)))))))
+              (sfx-effect! kind (- age tr) (sfx-len kind) x y z col))))))))
 
 (defn sfx-effect! [(kind : I32) (a : I32) (d : I32) (x : F32) (y : F32) (z : F32) (col : I32)] : Unit
-  (let [(u : F32) (/ (f32 a) (f32 d))
-        (fa : F32) (f32 a)
-        (fade : F32) (fmin2 1.0 (* (- 1.0 u) 4.0))]
+  (let [(u : F32) (/ (f32 a) (f32 d))]
+    (sfx-fx! kind a (f32 a) u (fmin2 1.0 (* (- 1.0 u) 4.0)) x y z col)))
+
+;; one frame of an effect: a = ticks since it landed, fa the same as a float (a status's loop passes the clock instead, so it never
+;; jumps), u its progress 0..1, fade its brightness
+(defn sfx-fx! [(kind : I32) (a : I32) (fa : F32) (u : F32) (fade : F32) (x : F32) (y : F32) (z : F32) (col : I32)] : Unit
+  (do
     (case kind
       ;; fire: flames climbing the body, yellow at the base, orange, red at the tips
       1 (dotimes [k 14]
@@ -278,6 +284,47 @@
       (dotimes [k 10]
         (let [(ang : F32) (* (f32 k) 0.628) (rr : F32) (* 2.6 u)]
           (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 2.0 (* 1.5 (sinf (* ang 3.0))))) (+ z (* rr (sinf ang))) (* 0.45 (- 1.0 u)) col))))))
+
+;; ---- statuses: an effect that loops for as long as it lasts ------------------------------------------------------------------------
+;; Founder 2026-12-02: "can we unify the system ... when something is poisoned it should have some kind of animation for example for now
+;; reuse the poison magic animation so when the player is poisoned by a worm or any mob it gets the target is poisoned animation".
+;; One table says which spell effect a status wears; whoever knows a status is on someone calls sfx-status-on! for it each frame, and the
+;; effect loops on them (on the clock, so it never jumps) with no fade. When one starts, its landing sound plays once. Today the hero's
+;; own debuffs come in (SVBUFFS, sv_buffs.prn); a mob's statuses would come the same way once the server's mob snapshot carries them (it
+;; sends "id,x,z,hp,hpmax,state,name": no effects yet).
+;;   GFD status.Kind   1 Poison: green bubbles (Poison's own)     2 Paralyze, 3 Slow, 4 Silence, 5 Bind: stars circling the head
+(defn sfx-status-fx [(gk : I32)] : I32
+  (case gk 1 (fxk-poison) 2 (fxk-enfeeble) 3 (fxk-enfeeble) 4 (fxk-enfeeble) 5 (fxk-enfeeble) 0))
+(defn sfx-status-col [(gk : I32)] : I32
+  (case gk 1 (rgb 120 220 70) 2 (rgb 255 236 90) 3 (rgb 150 150 255) 4 (rgb 235 235 245) (rgb 170 130 85)))
+(defn g-sfx-hst [] : I32 768)      ; the hero's statuses with an effect, last tick (bit = GFD kind), for the starting sound
+
+(defn sfx-status-on! [(slot : I32) (gk : I32)] : Unit
+  (let [kind (sfx-status-fx gk)]
+    (when (> kind 0)
+      (let [(fa : F32) (/ (f32 (gi (g-ticker))) 16.0)
+            (a : F32) (gf (g-svk-alpha))]
+        (sfx-fx! kind 0 fa (svk-frac (/ fa (f32 (sfx-len kind)))) 1.0
+                 (lerp-pos slot 0 a) (lerp-pos slot 1 a) (lerp-pos slot 2 a) (sfx-status-col gk))))))
+
+;; the hero's debuffs (the buff bar's list): which have an effect
+(defn sfx-hero-mask [] : I32
+  (let [m 0]
+    (dotimes [i (svb-n)]
+      (when (and (= (svb-cat i) 2) (and (> (sfx-status-fx (svb-kind i)) 0) (< (svb-kind i) 31)))
+        (set! m (bit-or m (shl 1 (svb-kind i))))))
+    m))
+(defn sfx-status-tick! [] : Unit
+  (let [m (if (alive? 0) (sfx-hero-mask) 0)
+        fresh (bit-and m (bit-xor (gi (g-sfx-hst)) -1))]
+    (do (when (!= fresh 0)
+          (let [k (loop [b 1] (if (or (>= b 31) (!= (bit-and fresh (shl 1 b)) 0)) b (recur (+ b 1))))]
+            (sfx-play! (+ 10 (sfx-status-fx k)))))
+        (gi! (g-sfx-hst) m))))
+(defn sfx-status-draw! [] : Unit
+  (when (and (alive? 0) (svc-tp?))         ; not in first person: it would be all over the lens
+    (dotimes [i (svb-n)]
+      (when (= (svb-cat i) 2) (sfx-status-on! 0 (svb-kind i))))))
 
 ;; ---- the sounds --------------------------------------------------------------------------------------------------------------------
 (defn sfx-noise! [] : F64
