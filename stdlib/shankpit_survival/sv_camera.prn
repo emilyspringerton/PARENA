@@ -29,10 +29,20 @@
 ;;   V                swaps to the regular scheme (first person, the wheel zooms out to the old third person, A/D strafe, E the ability) and
 ;;                    back. Clicks, the attack order, the menu and the bars are the same in both.
 ;;
-;; Not done, named: the crosshair is still drawn in third person;
-;; no terrain-slope pitch, follow-style or recenter options (camera_follow_mod is not linked); touch has no zoom gesture (a mouse wheel does).
+;; THE WOW CAMERA (founder 2026-12-02: "the camera gets forced behind the player when they are moving it needs to be more like wow so that
+;; i can grab the camera with right click and check behind myself while running ... several options for how the camera follows if its
+;; only when running, always, never via the system menu"):
+;;   grab             while the right (or left) button drags the picture, the camera is the player's: the follow lets go of it, the hero keeps
+;;                    running the way it faces, and the player can look behind. The page reports the drag (sp_cam_hold); the engine's own
+;;                    right button (first person, the sniper) counts as well.
+;;   follow           SYSTEM > Camera follow: WHILE MOVING (the default, WoW's "smart": the camera swings back behind the hero only while
+;;                    it walks, turns or chases; standing still, it stays where it was put), ALWAYS (eases back even standing still),
+;;                    NEVER (only the player turns it). The page keeps the choice (sp_cam_follow / sp_cam_follow_get).
 ;;
-;; State words: G 650..669 (F32 where noted).
+;; Not done, named: the crosshair is still drawn in third person;
+;; no terrain-slope pitch or recenter key; touch has no zoom gesture (a mouse wheel does).
+;;
+;; State words: G 650..669 (F32 where noted), 742..744.
 
 (defn g-svc-arm [] : I32 650)         ; the displayed arm, milli
 (defn g-svc-target [] : I32 651)      ; the wheel's target arm, milli
@@ -48,6 +58,17 @@
 (defn g-svc-atk [] : I32 662)         ; attack target: zombie slot + 1 (click a zombie), 0 none
 (defn g-svc-fire [] : I32 661)        ; 1 = the hero is turning to a zombie to shoot
 (defn g-svc-view [] : I32 663)        ; 0 = the top-down view, 1 = the regular scheme, 2 = top-down not yet set up (set up on the next command)
+
+(defn g-svc-hold [] : I32 742)        ; 1 = the page says a drag holds the camera
+(defn g-svc-follow [] : I32 743)      ; 0 while moving  1 always  2 never
+(defn g-svc-moved [] : I32 744)       ; 1 = the hero walked, turned or chased this tick
+
+(defn svc-follow-label [(m : I32)] : String (case m 1 "ALWAYS" 2 "NEVER" "WHILE MOVING"))
+(defn sp-cam-hold [(on : I32)] : Unit (gi! (g-svc-hold) (if (= on 0) 0 1)))
+(defn sp-cam-follow [(m : I32)] : Unit (gi! (g-svc-follow) (clamp-i m 0 2)))
+(defn sp-cam-follow-get [] : I32 (gi (g-svc-follow)))
+(defn svc-follow-cycle! [] : Unit (gi! (g-svc-follow) (if (>= (gi (g-svc-follow)) 2) 0 (+ (gi (g-svc-follow)) 1))))
+(defn svc-held? [] : Bool (or (right-down?) (!= (gi (g-svc-hold)) 0)))
 
 (defn svc-max-arm-milli [] : I32 40000)
 (defn svc-start-pitch [] : F32 -35.0)
@@ -251,19 +272,23 @@
       (when (= (gi (g-svu-open)) 0)
       (let [(turn : F32) (gf (g-cmd-str))
             (strafe : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))]
+        (gi! (g-svc-moved) (b2i (!= turn 0.0)))
         (when (!= turn 0.0)
           (do (gf! (g-svc-hyaw) (norm-yaw (- (gf (g-svc-hyaw)) (* turn (svc-td-turn)))))
               (gi! (g-svc-dest) 0) (gi! (g-svc-atk) 0)))
         (gf! (g-cmd-str) strafe)
         (gi! (g-cmd-ability) (b2i (or (> (any-trigger 7) 0.25) (any-pad-btn? (pb-rb))))))))))
 
-;; the top-down camera follows the hero's facing (after the steering has turned it), unless the right button is orbiting it
+;; the top-down camera follows the hero's facing (after the steering has turned it), unless a drag holds it (the WoW grab) or the
+;; SYSTEM page's follow style says not now (WHILE MOVING: only while the hero moves; NEVER: not at all)
 ;; and keeps looking down: a respawn or a placement levels the camera (pitch 0), which this view never shows; the right button may still tilt it
 ;; anywhere from -80 to -25
 (defn svc-td-follow! [] : Unit
   (when (and (= (gi (g-svc-view)) 0) (svc-tp?))
     (do (when (> (gf (g-cam-pitch)) -25.0) (gf! (g-cam-pitch) (svc-td-pitch)))
-        (when (not (right-down?))
+        (when (and (not (svc-held?))
+                   (case (gi (g-svc-follow)) 1 true 2 false
+                     (or (!= (gi (g-svc-moved)) 0) (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))))
           (gf! (g-cam-yaw) (norm-yaw (+ (gf (g-cam-yaw)) (* (svc-td-follow) (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw)))))))))))
 
 (defn svc-cmd! [] : Unit

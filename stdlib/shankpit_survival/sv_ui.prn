@@ -39,7 +39,7 @@
 ;;        once the server has sent one
 ;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
 ;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot  8 fish (sv_terrain.prn)
-;;        9 gear row arg (wear it / take it off)  10 a SYSTEM row arg (0: toggle debug logging)
+;;        9 gear row arg (wear it / take it off)  10 a SYSTEM row arg (0: toggle debug logging, 1: camera follow changed: save it)
 ;;        11 claim ground drop arg (sv_drops.prn)
 ;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
 ;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
@@ -178,7 +178,7 @@
 (defn svu-title [(s : I32)] : String (case s 1 "STATUS" 2 "MAGIC" 3 "ABILITIES" 4 "ITEMS" 5 "MACROS" 6 "GEAR" 7 "SYSTEM" "MENU"))
 ;; the SYSTEM page's rows (founder 2026-11-30: svpos and the other wire lines "behind a debug-logging toggle in the system menu, off by
 ;; default")
-(defn svu-system-n [] : I32 1)
+(defn svu-system-n [] : I32 2)   ; 0 debug logging  1 camera follow (sv_camera.prn)
 (defn svu-debug-on? [] : Bool (!= (svu-w 124) 0))
 ;; a gear row does something: a worn item (take it off) or a bag item this job and level can wear
 (defn svu-gear-act? [(r : I32)] : Bool
@@ -242,7 +242,8 @@
       (if (= (gi (g-svu-screen)) 6)
           (when (svu-gear-act? (gi (g-svu-sel))) (svu-req! 9 (gi (g-svu-sel)) 0) (snd-ui! 15))
       (if (= (gi (g-svu-screen)) 7)
-          (do (svu-req! 10 (gi (g-svu-sel)) 0) (snd-ui! 15))
+          (do (when (= (gi (g-svu-sel)) 1) (svc-follow-cycle!))      ; the engine's own word; the page saves it on the request
+              (svu-req! 10 (gi (g-svu-sel)) 0) (snd-ui! 15))
           (let [a (svu-row-action (gi (g-svu-sel)))]
             (when (!= a 0) (svu-run! a) (snd-ui! 15)))))))
 
@@ -474,8 +475,11 @@
       4 (do (draw-text-at (svu-abbr (+ (svu-bag r) 8) 18) (+ x 6) y 1 (if (!= (load32 (+ (svu-bag r) 4)) 0) c (ink-faint)))
             (draw-int-r (load32 (svu-bag r)) (+ (svu-mx) (- (svu-mw) 8)) y 1 (ink-faint)))
       5 (do (draw-int (+ r 1) x y 1 (ink-faint)) (draw-text-at (svu-macro r) (+ x 16) y 1 c))
-      7 (do (draw-text "Debug logging" (+ x 6) y 1 c)
-            (draw-text-r (if (svu-debug-on?) "ON" "OFF") (+ (svu-mx) (- (svu-mw) 8)) y 1 (if (svu-debug-on?) (amber) (ink-faint))))
+      7 (if (= r 1)
+            (do (draw-text "Camera follow" (+ x 6) y 1 c)
+                (draw-text-r (svc-follow-label (gi (g-svc-follow))) (+ (svu-mx) (- (svu-mw) 8)) y 1 (amber)))
+            (do (draw-text "Debug logging" (+ x 6) y 1 c)
+                (draw-text-r (if (svu-debug-on?) "ON" "OFF") (+ (svu-mx) (- (svu-mw) 8)) y 1 (if (svu-debug-on?) (amber) (ink-faint)))))
       ;; gear: worn rows "slot  item" (IL on the right), then the bag's wearables "+ item" with the slot they would go in
       6 (let [g (svu-gear r)
               bag (!= (load32 g) 0)]

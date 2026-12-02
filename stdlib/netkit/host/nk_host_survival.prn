@@ -127,6 +127,7 @@
                           (* (* (js/call surv-x "sp_fb_w") (js/call surv-x "sp_fb_h")) 4))
                   (js/call surv-x "sp_fb_w") (js/call surv-x "sp_fb_h")))
     (surv-install!)
+    (js/call surv-x "sp_cam_follow" (svu-get "cam_follow" 0))   ; SYSTEM > Camera follow, as the player last left it
     (js/call surv-x "sp_zone" (surv-hash "meadow") 0 1)   ; offline: a meadow; a GFD room replaces this seed and biome once connected
     (set! surv-state 2)
     (surv-say! "")
@@ -562,6 +563,7 @@
           (js/call (js/call (doc) "querySelectorAll" "#sv-pad .down, #sv-zoom .down") "forEach" (callback surv-unpress!))
           (set! surv-stick-id -1) (set! surv-lx 0.0) (set! surv-ly 0.0) (surv-knob! 0.0 0.0)
           (set! surv-look-id -1)
+          (when (not (js/null? surv-x)) (js/call surv-x "sp_cam_hold" 0))
           (when (and surv-cap (surv-can-capture?)) (js/call nat "mouseCapture" 0))
           (set! surv-cap false) (set! surv-mbtn 0)
           (when (not (js/null? surv-x))
@@ -664,6 +666,7 @@
                       (set! surv-down-x (js/get e "clientX"))
                       (set! surv-down-y (js/get e "clientY"))
                       (set! surv-down-tp (= (js/call surv-x "sp_third_person") 1))
+                      (js/call surv-x "sp_cam_hold" 1)     ; the WoW grab: the follow lets go while the drag lasts (sv_camera.prn)
                       (js/call surv-canvas "setPointerCapture" surv-look-id))))
             (do (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e))
                 (set! surv-menu-down true)
@@ -696,6 +699,7 @@
   (when (= surv-state 2)
     (do (when (= (js/get e "pointerId") surv-look-id)
           (do (set! surv-look-id -1)
+              (js/call surv-x "sp_cam_hold" 0)
               ;; a press that barely moved, in third person, is a click: left = click to move / attack, right = the RTS order (attack a
               ;; mob, move on the ground); a drag with either button orbits
               ;; (with the game's menu up, any tap is a click: its rows and the bars are in the picture)

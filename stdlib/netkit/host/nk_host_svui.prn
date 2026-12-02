@@ -417,7 +417,8 @@
                     (= kind 5) (gfd-send-text! "svkit")
                     (= kind 7) (svu-bind! arg extra)
                     (= kind 8) (do (gfd-command! "fish") (set! svu-refresh-at (+ svu-now 3500.0)))   ; the pond (sv_terrain.prn): the server's fishing (a 3 s cast, the catch in the chat log); the bag refreshes after the bite
-                    (= kind 10) (when (= arg 0) (gfd-debug-set! (not gfd-debug)))                          ; SYSTEM: debug logging
+                    (= kind 10) (cond (= arg 0) (gfd-debug-set! (not gfd-debug))                           ; SYSTEM: debug logging
+                                      (= arg 1) (svu-put! "cam_follow" (js/call surv-x "sp_cam_follow_get")))   ; SYSTEM: camera follow (sv_camera.prn)
                     (= kind 11) (let [id (js/aget svd-ids arg)]                                             ; run over a ground drop
                                   (when (= (js/typeof id) "string") (gfd-send-text! (str "svpickup " id))))
                     (= kind 9) (let [c (js/aget svu-gear-cmds arg)]                                    ; the GEAR page: wear / take off, then a fresh page
