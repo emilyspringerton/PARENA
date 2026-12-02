@@ -110,6 +110,30 @@
 (defn have-native? [] : Bool (not (js/null? nat)))
 (defn new-id! [] : I32 (do (set! next-id (+ next-id 1)) next-id))
 
+;; ---- WOTAN: Hamr World served by wotan.okemily.com (/GFD/hamr/), a plain browser with no app around the page ----------------------------------
+;; (founder 2026-12-02: "get Hamr world the gui for GFD lets post it to WOTAN"). The WOTAN page marks its body data-site="wotan" and
+;; loads WOTAN's js/iduna-sso.js first; the sign-in is then WOTAN's own shared IDUNA session (localStorage), the one /GFD/ and the
+;; hat store use, and IDUNA's sign-in page is reached by navigating there (js/wotan-nav.js takes the token back on return).
+(defn wotan-mode? [] : Bool
+  (let [b (js/get (doc) "body")]
+    (and (not (js/null? b)) (= (js/get (js/get b "dataset") "site") "wotan"))))
+(defn wotan-ls-get [(key : String)] : String
+  (let [ls (js/get (win) "localStorage")]
+    (if (js/null? ls) ""
+        (let [v (js/call ls "getItem" key)] (if (js/null? v) "" v)))))
+;; {token, player} like the app's gfd_sso, or null when this browser is not signed in to IDUNA on WOTAN
+(defn wotan-sso [] : Any
+  (let [t (wotan-ls-get "wotan_iduna_token")
+        p (wotan-ls-get "wotan_iduna_player_id")]
+    (if (or (= t "") (= p "")) null (js/obj "token" t "player" p))))
+;; off to IDUNA's sign-in page, back to this page; false when the page has no WOTAN sign-in script
+(defn wotan-sso-open! [] : Bool
+  (if (js/defined? "buildSsoURL")
+      (do (js/set! (js/get (win) "location") "href" (js/call-fn (js/global "buildSsoURL"))) true)
+      false))
+(defn wotan-sso-forget! [] : Unit
+  (when (js/defined? "clearIdunaSession") (js/call-fn (js/global "clearIdunaSession"))))
+
 (defn store-get [(key : String)] : String
   (if (have-native?) (js/call nat "storeGet" key) ""))
 (defn store-set! [(key : String) (v : String)] : Unit

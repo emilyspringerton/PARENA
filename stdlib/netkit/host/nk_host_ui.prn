@@ -328,6 +328,7 @@
     (when (live-mode?)
       (do (js/call (js/get (js/get (doc) "body") "classList") "add" "hwlive")
           (show-view! "survival")))
+    (when (wotan-mode?) (show-view! "survival"))
     (set! ready true)
     (status! (net-label (pick-cidr (local-info))))
     (js/call (js/call (js/call (js/call-fn (js/global "fetch") "oui.bin") "then" (callback fetch-bytes)) "then" (callback load-oui!))

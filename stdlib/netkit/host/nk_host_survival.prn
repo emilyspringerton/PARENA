@@ -138,7 +138,10 @@
       (do (surv-audio-wake!)
           (js/call-fn (js/global "setTimeout") (callback surv-live-play!) 400)
           (js/call-fn (js/global "setInterval") (callback surv-live-watch!) 1000)
-          (gfd-live-connect!)))))
+          (gfd-live-connect!)))
+    ;; WOTAN: already signed in to IDUNA on this site -> straight into the GoblinFoxDragon world; otherwise the Meadow, offline
+    (when (and (wotan-mode?) (and (not (js/null? (gfd-sso))) (js/null? gfd)))
+      (on-gfd-resume null))))
 
 (defn surv-live-play! [] : Unit
   (do (js/call surv-x "sp_pointer" 320 204)
@@ -204,7 +207,9 @@
       (do (set! surv-from-sso true)
           (surv-chat-add! "s8" "IDUNA's sign-in page is open in your browser. Come back here when it is done.")
           (js/call nat "ssoOpen"))
-      (surv-chat-add! "s8" "Sign-in needs the SHANKPHONE app.")))
+      (if (wotan-sso-open!)
+          (surv-chat-add! "s8" "Off to IDUNA's sign-in page...")
+          (surv-chat-add! "s8" "Sign-in needs the SHANKPHONE app."))))
 (defn on-sv-connect [(e : Any)] : Unit
   (when (js/null? gfd) (on-gfd-resume null)))
 

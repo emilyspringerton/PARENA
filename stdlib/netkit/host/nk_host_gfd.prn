@@ -44,7 +44,7 @@
         :else 1))
 
 ;; ---- the signed-in identity the shell kept -------------------------------------------------------------------------------------------
-(defn gfd-sso [] : Any (store-json "gfd_sso" null))
+(defn gfd-sso [] : Any (if (have-native?) (store-json "gfd_sso" null) (if (wotan-mode?) (wotan-sso) null)))
 (defn gfd-sso-player [] : String
   (let [s (gfd-sso)] (if (js/null? s) "" (str (js/get s "player")))))
 
@@ -322,7 +322,7 @@
 (defn gfd-ws-close [(e : Any)] : Unit
   (when (not (js/null? gfd))
     (if (= (js/get e "code") 4401)
-        (do (when (have-native?) (js/call nat "ssoForget"))
+        (do (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
             (gfd-ended! "Your IDUNA sign-in was refused or has expired. Sign in again."))
         (gfd-ended! "The MUD closed the connection."))))
 
@@ -341,9 +341,9 @@
   (if (have-native?)
       (do (set-text! "gfd-note" "IDUNA's sign-in page is open in your browser. Come back here when it is done.")
           (js/call nat "ssoOpen"))
-      (set-text! "gfd-note" "Sign-in needs the SHANKPHONE app.")))
+      (when (not (wotan-sso-open!)) (set-text! "gfd-note" "Sign-in needs the SHANKPHONE app."))))
 (defn on-gfd-signout [(e : Any)] : Unit
-  (do (when (have-native?) (js/call nat "ssoForget"))
+  (do (if (have-native?) (js/call nat "ssoForget") (wotan-sso-forget!))
       (gfd-render-connect!)))
 
 ;; the shell's {t:"sso"} event: the sign-in came back (or could not start)
