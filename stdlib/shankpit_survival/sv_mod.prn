@@ -410,6 +410,7 @@
     (when (not (sv-meadow?)) (svx-draw!))
     (svc-draw!)
     (svm-draw!)
+    (svc-sel-draw!)
     (svp-draw!)
     (svd-draw!)
     (svtn-draw!)

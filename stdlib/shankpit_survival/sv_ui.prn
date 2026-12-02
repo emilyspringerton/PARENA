@@ -91,9 +91,11 @@
 
 ;; ---- requests to the host ---------------------------------------------------------------------------------------------------------------
 (defn svu-target-key [] : I32
+  (if (and (>= (svc-sel-slot) 1) (svm-puppet? (svc-sel-slot)))
+      (svm-key (svc-sel-slot))                                    ; the Tab selection (sv_camera.prn) first
   (if (!= (gi (g-svm-tgt)) 0)
       (gi (g-svm-tgt))
-      (let [z (- (gi (g-svc-atk)) 1)] (if (svm-puppet? z) (svm-key z) 0))))
+      (let [z (- (gi (g-svc-atk)) 1)] (if (svm-puppet? z) (svm-key z) 0)))))
 
 (defn svu-req! [(kind : I32) (arg : I32) (extra : I32)] : Unit
   (let [t (svu-tab)

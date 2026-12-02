@@ -56,6 +56,7 @@
 (def surv-down-x 0.0)       ; where the picture was pressed (CSS px), for the click-vs-drag test
 (def surv-down-y 0.0)
 (def surv-down-tp false)    ; third person when it was pressed
+(def surv-chord false)      ; both mouse buttons came down during this press (WoW run): its release is no click
 (def surv-rmb false)        ; the right mouse button is held as the engine's right button (the sniper's scope)
 (def surv-from-sso false)    ; the sign-in was started from SURVIVAL: come back here when it returns
 (def surv-link-code -1)
@@ -563,7 +564,7 @@
           (js/call (js/call (doc) "querySelectorAll" "#sv-pad .down, #sv-zoom .down") "forEach" (callback surv-unpress!))
           (set! surv-stick-id -1) (set! surv-lx 0.0) (set! surv-ly 0.0) (surv-knob! 0.0 0.0)
           (set! surv-look-id -1)
-          (when (not (js/null? surv-x)) (js/call surv-x "sp_cam_hold" 0))
+          (when (not (js/null? surv-x)) (do (js/call surv-x "sp_cam_hold" 0) (js/call surv-x "sp_cam_run" 0)))
           (when (and surv-cap (surv-can-capture?)) (js/call nat "mouseCapture" 0))
           (set! surv-cap false) (set! surv-mbtn 0)
           (when (not (js/null? surv-x))
@@ -666,6 +667,7 @@
                       (set! surv-down-x (js/get e "clientX"))
                       (set! surv-down-y (js/get e "clientY"))
                       (set! surv-down-tp (= (js/call surv-x "sp_third_person") 1))
+                      (set! surv-chord false)
                       (js/call surv-x "sp_cam_hold" 1)     ; the WoW grab: the follow lets go while the drag lasts (sv_camera.prn)
                       (js/call surv-canvas "setPointerCapture" surv-look-id))))
             (do (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e))
@@ -675,6 +677,8 @@
 (defn surv-canvas-move [(e : Any)] : Unit
   (when (= surv-state 2)
     (when (= (js/get e "pointerType") "mouse") (set! surv-mouse-seen true))
+    (when (and (= (js/get e "pointerId") surv-look-id) (= (js/get e "pointerType") "mouse"))
+      (surv-chord! (= (bit-and (js/get e "buttons") 3) 3)))
     (if (= (js/get e "pointerId") surv-look-id)
         ;; the engine turns by 0.15 degrees per mouse unit (sp_input look-sens); the wasm says how many degrees a 100 px drag is
         (let [per (/ (js/call scan-x "nk_survival_look_per_100px") 15.0)
@@ -685,6 +689,10 @@
               (js/call surv-x "sp_mouse" dx dy)))
         (do (set! surv-tip-x (surv-fb-x e)) (set! surv-tip-y (surv-fb-y e))
             (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e))))))
+;; both buttons held on the picture = run (sv_camera.prn sp_cam_run); a second button arrives as a pointermove, not a pointerdown
+(defn surv-chord! [(on : Bool)] : Unit
+  (do (when on (set! surv-chord true))
+      (js/call surv-x "sp_cam_run" (if on 1 0))))
 (defn surv-canvas-leave [(e : Any)] : Unit (do (set! surv-tip-x -1) (set! surv-tip-y -1)))
 
 (defn surv-abs [(v : F64)] : F64 (if (< v 0.0) (- 0.0 v) v))
@@ -700,10 +708,11 @@
     (do (when (= (js/get e "pointerId") surv-look-id)
           (do (set! surv-look-id -1)
               (js/call surv-x "sp_cam_hold" 0)
+              (js/call surv-x "sp_cam_run" 0)
               ;; a press that barely moved, in third person, is a click: left = click to move / attack, right = the RTS order (attack a
               ;; mob, move on the ground); a drag with either button orbits
               ;; (with the game's menu up, any tap is a click: its rows and the bars are in the picture)
-              (when (and (or surv-down-tp (= (js/call surv-x "sp_menu_open") 1)) (= (js/get e "type") "pointerup"))
+              (when (and (and (or surv-down-tp (= (js/call surv-x "sp_menu_open") 1)) (= (js/get e "type") "pointerup")) (not surv-chord))
                 (when (< (+ (surv-abs (- (js/get e "clientX") surv-down-x)) (surv-abs (- (js/get e "clientY") surv-down-y))) 8.0)
                   (if (= (js/get e "button") 2)
                       (js/call surv-x "sp_rclick" (surv-fb-x e) (surv-fb-y e))

@@ -39,10 +39,18 @@
 ;;                    it walks, turns or chases; standing still, it stays where it was put), ALWAYS (eases back even standing still),
 ;;                    NEVER (only the player turns it). The page keeps the choice (sp_cam_follow / sp_cam_follow_get).
 ;;
+;;   both buttons     (founder 2026-12-02: "holding left and right mouse click down should run like world of warcraft") the hero runs forward
+;;                    the way the camera looks while the drag steers both; let go of either and it stops. The page reports the chord (sp_cam_run).
+;;   Tab              (founder 2026-12-02: "add tab targeting") selects the nearest living enemy, those in front of the camera first; again
+;;                    selects the next one out, Shift+Tab the one before; a gold ring marks it. The selection is the spells' and macros' <t>
+;;                    (sv_ui.prn svu-target-key) until it dies; clicking a mob selects it too. Selecting does not attack: a click does.
+;;                    Tab no longer opens the shooter's scoreboard here.
+;;   the wheel        zooms out to 90 units (was 40).
+;;
 ;; Not done, named: the crosshair is still drawn in third person;
 ;; no terrain-slope pitch or recenter key; touch has no zoom gesture (a mouse wheel does).
 ;;
-;; State words: G 650..669 (F32 where noted), 742..744.
+;; State words: G 650..669 (F32 where noted), 742..747.
 
 (defn g-svc-arm [] : I32 650)         ; the displayed arm, milli
 (defn g-svc-target [] : I32 651)      ; the wheel's target arm, milli
@@ -70,7 +78,12 @@
 (defn svc-follow-cycle! [] : Unit (gi! (g-svc-follow) (if (>= (gi (g-svc-follow)) 2) 0 (+ (gi (g-svc-follow)) 1))))
 (defn svc-held? [] : Bool (or (right-down?) (!= (gi (g-svc-hold)) 0)))
 
-(defn svc-max-arm-milli [] : I32 40000)
+(defn g-svc-run [] : I32 745)         ; 1 = both mouse buttons are down: run the way the camera looks
+(defn g-svc-sel [] : I32 746)         ; the Tab selection: engine slot + 1, 0 none
+(defn g-svc-selk [] : I32 747)        ; its puppet key (0 = an offline zombie): a puppet is found by key, its slot may change
+(defn sp-cam-run [(on : I32)] : Unit (gi! (g-svc-run) (if (= on 0) 0 1)))
+
+(defn svc-max-arm-milli [] : I32 90000)
 (defn svc-start-pitch [] : F32 -35.0)
 (defn svc-step-permille [] : I32 1500)
 (defn svc-aim-range [] : F32 80.0)
@@ -193,7 +206,7 @@
   (when (and (not (svu-click! px py)) (and (svc-tp?) (and (alive? 0) (= (svc-click-enabled) 1))))   ; the bars and the menu first (sv_ui.prn)
     (let [zk (svc-zombie-at px py)]
       (if (>= zk 0)
-          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
+          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (svc-select! zk) (snd-ui! 15)
               (when (svm-puppet? zk) (svm-attack! (svm-key zk))))   ; a server mob: the MUD fights it
           (svc-click-ground! px py)))))
 
@@ -202,7 +215,7 @@
   (when (and (not (svu-click! px py)) (and (svc-tp?) (alive? 0)))
     (let [zk (svc-zombie-at px py)]
       (if (>= zk 0)
-          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (snd-ui! 15)
+          (do (gi! (g-svc-atk) (+ zk 1)) (gi! (g-svc-dest) 0) (svc-select! zk) (snd-ui! 15)
               (when (svm-puppet? zk) (svm-attack! (svm-key zk))))
           (svc-click-ground! px py)))))
 
@@ -292,7 +305,61 @@
           (gf! (g-cam-yaw) (norm-yaw (+ (gf (g-cam-yaw)) (* (svc-td-follow) (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw)))))))))))
 
 (defn svc-cmd! [] : Unit
-  (do (svc-cmd-steer!) (svc-td-follow!)))
+  (do (svc-tab!) (svc-run-cmd!) (svc-cmd-steer!) (svc-td-follow!)))
+
+;; both mouse buttons: forward, facing where the camera looks (the drag turns the camera, so it steers); WASD still adds strafing
+(defn svc-run-cmd! [] : Unit
+  (when (and (!= (gi (g-svc-run)) 0) (and (svc-tp?) (= (gi (g-svu-open)) 0)))
+    (do (when (= (gf (g-cmd-fwd)) 0.0) (gf! (g-cmd-fwd) 1.0))
+        (gf! (g-svc-hyaw) (gf (g-cam-yaw)))
+        (gi! (g-svc-moved) 1))))
+
+;; ---- Tab targeting ----------------------------------------------------------------------------------------------------------------------
+(defn svc-tab-range [] : F32 160.0)
+;; the selection's slot now, or -1 (gone, dead, or the puppet left)
+(defn svc-sel-slot [] : I32
+  (if (= (gi (g-svc-sel)) 0) -1
+      (let [s (if (!= (gi (g-svc-selk)) 0) (svm-slot-of (gi (g-svc-selk))) (- (gi (g-svc-sel)) 1))]
+        (if (and (>= s 1) (alive? s)) s -1))))
+(defn svc-select! [(s : I32)] : Unit
+  (do (gi! (g-svc-sel) (+ s 1)) (gi! (g-svc-selk) (if (svm-puppet? s) (svm-key s) 0))))
+;; distance to slot p, but anything behind the camera counts as farther than everything in front
+(defn svc-tab-rank [(p : I32)] : F32
+  (let [(dx : F32) (- (p-x p) (p-x 0))
+        (dz : F32) (- (p-z p) (p-z 0))
+        (d : F32) (len2 dx dz)
+        (r : F32) (* (- 0.0 (gf (g-cam-yaw))) 0.0174533)
+        (front : F32) (+ (* dx (sinf r)) (* dz (- 0.0 (cosf r))))]   ; the camera's forward (sv-camera's aim vector)
+    (if (>= front 0.0) d (+ d 100000.0))))
+(defn svc-tab! [] : Unit
+  (do
+    (gi! (g-score-open) 0)                                        ; Tab is targeting here, not the shooter's scoreboard
+    (when (and (!= (gi (g-svc-sel)) 0) (< (svc-sel-slot) 0)) (gi! (g-svc-sel) 0))
+    (when (and (mod-active?) (and (key-hit? (kc-tab)) (= (gi (g-svu-open)) 0)))
+      (let [cur (svc-sel-slot)
+            back (and (key-down? (kc-shift)) (>= cur 1))
+            (cr : F32) (if (>= cur 1) (svc-tab-rank cur) -1.0)
+            next -1 (nr : F32) 0.0      ; the first one past the current (by rank, in the chosen direction)
+            wrap -1 (wr : F32) 0.0]     ; or, past the end, the first / last of all
+        (do
+          (loop [p 1]
+            (when (<= p (sv-pool))
+              (when (and (alive? p) (and (!= p cur) (<= (len2 (- (p-x p) (p-x 0)) (- (p-z p) (p-z 0))) (svc-tab-range))))
+                (let [(k : F32) (svc-tab-rank p)]
+                  (do (when (and (if back (< k cr) (> k cr)) (or (< next 0) (if back (> k nr) (< k nr))))
+                        (do (set! next p) (set! nr k)))
+                      (when (or (< wrap 0) (if back (> k wr) (< k wr)))
+                        (do (set! wrap p) (set! wr k))))))
+              (recur (+ p 1))))
+          (let [pick (if (>= next 0) next wrap)]
+            (when (>= pick 1) (do (svc-select! pick) (snd-ui! 15)))))))))
+
+;; the gold ring under the Tab selection (the server's attack target keeps its red one)
+(defn svc-sel-draw! [] : Unit
+  (let [s (svc-sel-slot)]
+    (when (and (>= s 1) (svc-tp?))
+      (let [(pulse : F32) (+ 1.7 (* 0.2 (sinf (* (f32 (gi (g-ticker))) 0.03))))]
+        (draw-aabb! (p-x s) 0.05 (p-z s) (* pulse 1.6) 0.08 (* pulse 1.6) (amber) 1)))))
 
 (defn svc-cmd-steer! [] : Unit
   (when (svc-tp?)
