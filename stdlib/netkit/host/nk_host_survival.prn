@@ -29,6 +29,7 @@
 ;; MUSIC (2026-12-01): Kikoryu's zone tracks (stdlib/shankpit_survival/sv_music.prn). survival.wasm picks the track from the zone and
 ;; renders it in 4096-frame blocks; surv-music-sync! keeps about 0.6 s of them scheduled back to back on WebAudio's clock (gapless), through
 ;; one gain node that leaving the view disconnects.
+;; SPELLS (2026-12-02): each cast's sound and its landing sound (stdlib/shankpit_survival/sv_spellfx.prn), one buffer each, surv-sfx-sync!.
 ;; NOT here (named): the engine's other sounds (its sound ring of gunshots and steps; nothing plays it in the SHANKPHONE yet).
 
 (def surv-state 0)          ; 0 not loaded, 1 loading, 2 ready, 3 could not load (nk_garage.prn's codes)
@@ -454,6 +455,7 @@
             (surv-capture-sync!)
             (js/call surv-x "sp_frame" t)
             (surv-song-sync!)
+            (surv-sfx-sync!)
             (surv-music-sync!)
             (js/call surv-ctx "putImageData" surv-img 0 0)
             (surv-start-loop!)))))
@@ -507,6 +509,31 @@
                 (do (js/call (js/global "console") "warn" "SURVIVAL: no running AudioContext; the bard's song is skipped")
                     (set! surv-song-seen seq)
                     (set! surv-song-wait 0))))))))
+
+;; ---- the spells' sounds (sv_spellfx.prn renders each one; this plays it over everything else) -----------------------------------------
+;; A new sound (sp_sfx_seq went up) -> one WebAudio buffer, started now. Unlike a song it cuts nothing off; with no running AudioContext
+;; (no input yet) it is skipped, since a cast's sound is only worth hearing as it happens.
+(def surv-sfx-seen 0)
+(defn surv-sfx-sync! [] : Unit
+  (let [seq (js/call surv-x "sp_sfx_seq")]
+    (when (!= seq surv-sfx-seen)
+      (do (set! surv-sfx-seen seq)
+          (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
+            (let [n (js/call surv-x "sp_sfx_frames")]
+              (when (> n 0)
+                (let [pcm (js/new "Float32Array" (js/get surv-mem "buffer") (js/call surv-x "sp_sfx_addr") (* n 2))
+                      buf (js/call surv-actx "createBuffer" 2 n (js/call surv-x "sp_sfx_rate"))
+                      l (js/call buf "getChannelData" 0)
+                      r (js/call buf "getChannelData" 1)
+                      src (js/call surv-actx "createBufferSource")
+                      g (js/call surv-actx "createGain")]
+                  (do (dotimes [i n]
+                        (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
+                      (js/set! src "buffer" buf)
+                      (js/set! (js/get g "gain") "value" 0.7)
+                      (js/call src "connect" g)
+                      (js/call g "connect" (js/get surv-actx "destination"))
+                      (js/call src "start" 0))))))))))
 
 ;; ---- the zone music (sv_music.prn renders it in blocks; this queues them) ---------------------------------------------------------------
 (defn surv-actx-now [] : F64 (js/get surv-actx "currentTime"))

@@ -416,6 +416,7 @@
     (svtn-draw!)
     (svu-arc!)
     (when (and (svk-casting?) (svc-tp?)) (svk-draw-3p!))           ; a cast seen from third person (sv_cast.prn)
+    (sfx-draw!)                                                   ; spells landing on their targets (sv_spellfx.prn)
     (let [(bob : F32) (* 0.25 (sinf (* (f32 (gi (g-ticker))) 0.004)))]
       (dotimes [i (sv-max-guns)]
         (let [a (sv-gun-addr i)]

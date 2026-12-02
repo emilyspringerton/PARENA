@@ -1,0 +1,373 @@
+;; stdlib/shankpit_survival/sv_spellfx.prn -- what a spell does to its target, and the casts' sounds.
+;;
+;; Founder 2026-12-02: "there needs to be basic animations for cast targets like cure should show some blue particles or whatever and
+;; fire should show the target getting lit on fire or hit with stone or being poisoned etc and add some basic sounds keep it really
+;; simple from the synth".
+;;
+;; THE TARGET: when a cast's animation ends (sv_cast.prn svk-tick!) an effect starts on whatever it was aimed at: the Tab selection, else
+;; the attack target, else (nothing aimed) a spot ahead of the hero; white magic and self abilities land on the hero. Black magic first
+;; flies there as a bolt of its colour (Thunder, Stone and Dia come down from the sky instead). The effect follows the target as it moves:
+;;   fire      flames climbing the body, yellow to red           ice       shards growing up round it, flakes falling
+;;   thunder   a zigzag bolt from the sky, flickering             stone     rocks falling on it, debris
+;;   water     a splash ring and arcing drops                    aero      a green whirlwind
+;;   dark      violet smoke (Bio, Drain, Sleep ...)               poison    green bubbles rising off it
+;;   heal      blue sparkles spiralling up, a ring (Cure, Regen)  buff      a ring of the spell's colour rising (Protect, Haste ...)
+;;   holy      a pillar of light (Dia, Banish)                    hit       an amber starburst (job abilities)
+;;   enfeeble  stars circling the head (Distract, Frazzle ...)    strike    a burst of the spell's colour (anything else aimed at a foe)
+;; Client-side drawing from the moment the hero casts, like the cast itself: the server's rules decide what really happened.
+;;
+;; THE SOUND: each cast starts with a sound for its school (a rising hum for black magic, a chime for white, a whoosh for an ability)
+;; and each effect lands with its own (a crackle for fire, glassy pings for ice, a crack and rumble for thunder ...). Every sound is a
+;; layer or two of stdlib/media/synth.prn (an oscillator gliding between two pitches, noise through the state-variable filter, a decay
+;; envelope), rendered here into SFX, 22050 Hz stereo F32, at most 1.5 s. sp_sfx_seq() goes up for each new one; the page
+;; (nk_host_survival.prn surv-sfx-sync!) plays it over whatever else is playing. Two sounds in one frame are mixed into one.
+;;
+;; Memory (free above the zone music, sv_music.prn ends at 0x5E2800):
+;;   0x5E5000 FX     8 x 32 B {kind, ticks left, ticks in all, target key, F32 x, F32 z, colour, target slot}
+;;   0x5E5400 SYN    F64 scratch: the oscillator's phase, the filter's low and band
+;;   0x600000 SFX    33075 stereo F32 frames (1.5 s)
+
+(defn sfx-tab [] : I32 6180864)
+(defn sfx-e [(i : I32)] : I32 (+ (sfx-tab) (* i 32)))
+(defn sfx-max [] : I32 8)
+(defn sfx-syn [(k : I32)] : I32 (+ 6181888 (shl k 3)))
+(defn sfx-out [] : I32 6291456)
+(defn sfx-cap [] : I32 33075)
+
+(defn g-sfx-seq [] : I32 760)      ; sounds rendered (the page plays on a change)
+(defn g-sfx-frames [] : I32 761)   ; frames in SFX
+(defn g-sfx-frame [] : I32 762)    ; g-frame when SFX was last rendered (a second sound that frame is mixed in)
+(defn g-sfx-seed [] : I32 763)     ; the noise
+(defn g-sfx-kind [] : I32 764)     ; the cast in progress: what it will do (kinds below)
+(defn g-sfx-key [] : I32 765)      ;   its target's puppet key (0 none)
+(defn g-sfx-slot [] : I32 766)     ;   its target's engine slot (0 = the hero, -1 = nothing aimed)
+
+;; kinds
+(defn fxk-fire [] : I32 1) (defn fxk-ice [] : I32 2) (defn fxk-thunder [] : I32 3) (defn fxk-stone [] : I32 4)
+(defn fxk-water [] : I32 5) (defn fxk-aero [] : I32 6) (defn fxk-dark [] : I32 7) (defn fxk-poison [] : I32 8)
+(defn fxk-heal [] : I32 9) (defn fxk-buff [] : I32 10) (defn fxk-holy [] : I32 11) (defn fxk-hit [] : I32 12)
+(defn fxk-enfeeble [] : I32 13) (defn fxk-strike [] : I32 14)
+
+(defn sfx-kind [(name : I32) (school : I32) (tgt : I32)] : I32
+  (cond (= school 3) 0
+        (= school 4) (fxk-hit)
+        (= school 2) (if (or (svk-starts? name "CUR") (or (svk-starts? name "REGEN") (or (svk-starts? name "REJUV")
+                         (or (svk-starts? name "NOURISH") (or (svk-starts? name "WILD") (or (svk-starts? name "TRANQ")
+                         (or (svk-starts? name "REBIRTH") (svk-starts? name "RAISE"))))))))
+                         (fxk-heal) (fxk-buff))
+        (or (svk-starts? name "FIRE") (svk-starts? name "FLARE")) (fxk-fire)
+        (or (svk-starts? name "BLIZ") (svk-starts? name "FREEZE")) (fxk-ice)
+        (or (svk-starts? name "THUN") (svk-starts? name "BURST")) (fxk-thunder)
+        (or (svk-starts? name "STONE") (svk-starts? name "QUAKE")) (fxk-stone)
+        (or (svk-starts? name "WATER") (svk-starts? name "FLOOD")) (fxk-water)
+        (or (svk-starts? name "AERO") (svk-starts? name "TORNADO")) (fxk-aero)
+        (svk-starts? name "POISON") (fxk-poison)
+        (or (svk-starts? name "BIO") (or (svk-starts? name "DRAIN") (or (svk-starts? name "ASPIR")
+            (or (svk-starts? name "SLEEP") (svk-starts? name "BIND"))))) (fxk-dark)
+        (or (svk-starts? name "DIA") (or (svk-starts? name "BANISH") (svk-starts? name "HOLY"))) (fxk-holy)
+        (or (svk-starts? name "DISTRACT") (or (svk-starts? name "FRAZZLE") (or (svk-starts? name "SLOW")
+            (or (svk-starts? name "PARALY") (or (svk-starts? name "BLIND") (svk-starts? name "SILENCE")))))) (fxk-enfeeble)
+        :else (fxk-strike)))
+
+;; the colour the effect is drawn in (heal is always blue: founder "cure should show some blue particles")
+(defn sfx-color [(kind : I32) (col : I32)] : I32
+  (cond (= kind (fxk-heal)) (rgb 110 180 255)
+        (= kind (fxk-poison)) (rgb 120 220 70)
+        (= kind (fxk-holy)) (rgb 255 244 200)
+        (= kind (fxk-hit)) (amber)
+        :else col))
+
+;; what is aimed at: the Tab selection, the attack target, the server's target
+(defn sfx-aim-slot [] : I32
+  (let [s (svc-sel-slot)]
+    (if (>= s 1) s
+        (let [z (- (gi (g-svc-atk)) 1)]
+          (if (and (>= z 1) (alive? z)) z
+              (let [k (gi (g-svm-tgt))] (if (!= k 0) (svm-slot-of k) -1)))))))
+
+;; a cast started (sv_cast.prn svk-start!): remember what it will do and to whom, and sound its school
+(defn sfx-cast! [(name : I32) (school : I32) (tgt : I32)] : Unit
+  (let [kind (sfx-kind name school tgt)
+        foe (or (= school 1) (and (= school 4) (<= tgt 1)))
+        s (if foe (sfx-aim-slot) 0)]
+    (do (gi! (g-sfx-kind) kind)
+        (gi! (g-sfx-slot) s)
+        (gi! (g-sfx-key) (if (svm-puppet? s) (svm-key s) 0))
+        (when (or (= school 1) (or (= school 2) (= school 4)))
+          (sfx-play! (if (= school 4) 3 school))))))
+
+;; ---- the effects -------------------------------------------------------------------------------------------------------------------
+(defn sfx-travel [(kind : I32)] : I32
+  (if (or (= kind (fxk-thunder)) (or (= kind (fxk-stone)) (or (= kind (fxk-holy)) (or (= kind (fxk-heal))
+      (or (= kind (fxk-buff)) (= kind (fxk-hit))))))) 0 14))
+(defn sfx-len [(kind : I32)] : I32
+  (case kind 1 80 2 64 3 44 4 54 5 50 6 64 7 80 8 80 9 64 10 50 11 54 12 22 13 90 34))
+
+;; the cast's animation ended (svk-tick!): start its effect
+(defn sfx-land! [] : Unit
+  (let [kind (gi (g-sfx-kind))
+        s (gi (g-sfx-slot))]
+    (when (> kind 0)
+      (let [e (sfx-e (loop [i 0] (cond (>= i (sfx-max)) 0 (<= (load32 (+ (sfx-e i) 4)) 0) i :else (recur (+ i 1)))))
+            n (+ (sfx-travel kind) (sfx-len kind))
+            (r : F32) (* (- 0.0 (p-yaw 0)) 0.0174533)]
+        (do (store32! e kind) (store32! (+ e 4) n) (store32! (+ e 8) n)
+            (store32! (+ e 12) (gi (g-sfx-key)))
+            (store32! (+ e 28) s)
+            ;; nothing aimed: 9 units ahead of the hero
+            (storef32! (+ e 16) (if (>= s 0) (p-x (max-i s 0)) (+ (p-x 0) (* 9.0 (sinf r)))))
+            (storef32! (+ e 20) (if (>= s 0) (p-z (max-i s 0)) (- (p-z 0) (* 9.0 (cosf r)))))
+            (store32! (+ e 24) (sfx-color kind (gi (g-svk-col))))
+            (gi! (g-sfx-kind) 0)
+            (when (= (sfx-travel kind) 0) (sfx-play! (+ 10 kind))))))))
+
+;; the target's slot now (-1: none to follow, the effect stays where it was)
+(defn sfx-follow [(e : I32)] : I32
+  (let [k (load32 (+ e 12)) s (load32 (+ e 28))]
+    (cond (!= k 0) (svm-slot-of k)
+          (= s 0) 0
+          (and (>= s 1) (alive? s)) s
+          :else -1)))
+
+(defn sfx-tick! [] : Unit
+  (dotimes [i (sfx-max)]
+    (let [e (sfx-e i) t (load32 (+ e 4))]
+      (when (> t 0)
+        (let [s (sfx-follow e)
+              age (- (load32 (+ e 8)) t)]
+          (do (when (>= s 0) (do (storef32! (+ e 16) (p-x s)) (storef32! (+ e 20) (p-z s))))
+              (when (and (= age (sfx-travel (load32 e))) (> age 0)) (sfx-play! (+ 10 (load32 e))))
+              (store32! (+ e 4) (- t 1))))))))
+
+;; every particle is drawn 1.7x the size it is written at: the effects must read from the top-down camera, 24+ units away
+(defn sfx-box! [(x : F32) (y : F32) (z : F32) (s : F32) (col : I32)] : Unit (draw-aabb! x y z (* s 1.7) (* s 1.7) (* s 1.7) col 2))
+
+(defn sfx-draw! [] : Unit
+  (dotimes [i (sfx-max)]
+    (let [e (sfx-e i) t (load32 (+ e 4))]
+      (when (> t 0)
+        (let [kind (load32 e)
+              n (load32 (+ e 8))
+              tr (sfx-travel kind)
+              age (- n t)
+              s (sfx-follow e)
+              (x : F32) (loadf32 (+ e 16))
+              (z : F32) (loadf32 (+ e 20))
+              (y : F32) (if (>= s 0) (p-y s) (p-y 0))
+              col (load32 (+ e 24))]
+          (if (< age tr)
+              ;; the bolt, from the hero's hands to the target
+              (let [(f : F32) (/ (f32 age) (f32 tr))
+                    (bx : F32) (+ (p-x 0) (* f (- x (p-x 0))))
+                    (bz : F32) (+ (p-z 0) (* f (- z (p-z 0))))
+                    (by : F32) (+ (+ (p-y 0) 2.4) (* 1.2 (sinf (* f 3.14159))))]
+                (do (sfx-box! bx by bz 0.9 col)
+                    (sfx-box! (- bx (* 0.12 (- x (p-x 0)))) by (- bz (* 0.12 (- z (p-z 0)))) 0.55 col)
+                    (sfx-box! (- bx (* 0.22 (- x (p-x 0)))) by (- bz (* 0.22 (- z (p-z 0)))) 0.3 col)))
+              (sfx-effect! kind (- age tr) (sfx-len kind) x y z col)))))))
+
+(defn sfx-effect! [(kind : I32) (a : I32) (d : I32) (x : F32) (y : F32) (z : F32) (col : I32)] : Unit
+  (let [(u : F32) (/ (f32 a) (f32 d))
+        (fa : F32) (f32 a)
+        (fade : F32) (fmin2 1.0 (* (- 1.0 u) 4.0))]
+    (case kind
+      ;; fire: flames climbing the body, yellow at the base, orange, red at the tips
+      1 (dotimes [k 14]
+          (let [(ph : F32) (svk-frac (+ (* fa 0.035) (* (f32 k) 0.071)))
+                (ang : F32) (* (f32 k) 2.1)
+                (rr : F32) (* 1.0 (- 1.0 (* ph 0.6)))
+                (sz : F32) (* fade (+ 0.2 (* 0.55 (- 1.0 ph))))]
+            (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 0.3 (* ph 4.2))) (+ z (* rr (sinf ang))) sz
+                      (cond (< ph 0.3) (rgb 255 232 100) (< ph 0.65) (rgb 255 140 40) :else (rgb 220 50 24)))))
+      ;; ice: shards growing up round it, then shattering; flakes falling
+      2 (do (dotimes [k 8]
+              (let [(ang : F32) (* (f32 k) 0.785)
+                    (h : F32) (* fade (* 2.6 (fmin2 1.0 (* u 5.0))))]
+                (draw-aabb! (+ x (* 1.3 (cosf ang))) (+ y (* h 0.5)) (+ z (* 1.3 (sinf ang))) 0.75 h 0.75
+                            (if (= (mod k 2) 0) (rgb 170 230 255) (rgb 230 250 255)) 2)))
+            (dotimes [k 10]
+              (let [(ph : F32) (svk-frac (+ (* fa 0.02) (* (f32 k) 0.1)))
+                    (ang : F32) (* (f32 k) 1.7)]
+                (sfx-box! (+ x (* 1.8 (cosf ang))) (+ y (* 5.0 (- 1.0 ph))) (+ z (* 1.8 (sinf ang))) (* fade 0.2) (rgb 240 250 255)))))
+      ;; thunder: a zigzag bolt from the sky, flickering, then sparks at the feet
+      3 (do (when (and (< a 26) (< (mod a 6) 4))
+              (dotimes [k 10]
+                (let [(jx : F32) (* 0.9 (sinf (* (f32 (+ k a)) 2.7)))
+                      (jz : F32) (* 0.9 (cosf (* (f32 (+ k (* a 3))) 1.9)))]
+                  (draw-aabb! (+ x jx) (+ y (+ 1.0 (* (f32 k) 2.0))) (+ z jz) 0.6 2.2 0.6
+                              (if (= (mod k 2) 0) (rgb 255 244 140) (rgb 255 255 255)) 2))))
+            (dotimes [k 8]
+              (let [(ang : F32) (+ (* (f32 k) 0.785) (* fa 0.2))
+                    (rr : F32) (* 2.4 u)]
+                (sfx-box! (+ x (* rr (cosf ang))) (+ y 0.3) (+ z (* rr (sinf ang))) (* fade 0.3) (rgb 255 236 90)))))
+      ;; stone: rocks falling on it, one after another, then debris thrown out
+      4 (dotimes [k 5]
+          (let [start (* k 5)
+                fall (- a start)]
+            (when (>= fall 0)
+              (if (< fall 12)
+                  (let [(ff : F32) (/ (f32 fall) 12.0)]
+                    (sfx-box! (+ x (* 0.5 (sinf (f32 (* k 3))))) (+ y (+ 1.6 (* 10.0 (- 1.0 (* ff ff))))) (+ z (* 0.5 (cosf (f32 (* k 3)))))
+                              0.8 (if (= (mod k 2) 0) (rgb 150 110 70) (rgb 120 90 60))))
+                  (let [(g : F32) (/ (f32 (- fall 12)) 30.0)]
+                    (when (< g 1.0)
+                      (dotimes [j 3]
+                        (let [(ang : F32) (+ (* (f32 j) 2.1) (f32 k))]
+                          (sfx-box! (+ x (* (* 2.4 g) (cosf ang))) (+ y (+ 0.3 (* 2.0 (* g (- 1.0 g))))) (+ z (* (* 2.4 g) (sinf ang)))
+                                    (* 0.3 (- 1.0 g)) (rgb 170 130 85))))))))))
+      ;; water: a splash ring and drops arcing out
+      5 (do (dotimes [k 14]
+              (let [(ang : F32) (* (f32 k) 0.449) (rr : F32) (* 3.2 u)]
+                (sfx-box! (+ x (* rr (cosf ang))) (+ y 0.15) (+ z (* rr (sinf ang))) (* fade 0.35) (rgb 80 150 255))))
+            (dotimes [k 10]
+              (let [(ang : F32) (* (f32 k) 0.628) (rr : F32) (* 2.6 u)]
+                (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 1.0 (* 9.0 (* u (- 0.7 u))))) (+ z (* rr (sinf ang))) (* fade 0.28)
+                          (if (= (mod k 2) 0) (rgb 120 190 255) (rgb 200 230 255))))))
+      ;; aero: a whirlwind
+      6 (dotimes [k 16]
+          (let [(h : F32) (svk-frac (+ (* u 1.5) (* (f32 k) 0.0625)))
+                (ang : F32) (+ (* fa 0.3) (* (f32 k) 0.9))
+                (rr : F32) (+ 0.5 (* h 1.6))]
+            (sfx-box! (+ x (* rr (cosf ang))) (+ y (* h 4.5)) (+ z (* rr (sinf ang))) (* fade 0.3)
+                      (if (= (mod k 3) 0) (rgb 230 255 230) col))))
+      ;; dark: violet smoke rising slowly, swirling
+      7 (dotimes [k 10]
+          (let [(ph : F32) (svk-frac (+ (* fa 0.012) (* (f32 k) 0.1)))
+                (ang : F32) (+ (* (f32 k) 2.4) (* fa 0.03))]
+            (sfx-box! (+ x (* 1.1 (cosf ang))) (+ y (+ 0.5 (* ph 3.8))) (+ z (* 1.1 (sinf ang))) (* fade (+ 0.25 (* 0.5 ph)))
+                      (if (= (mod k 2) 0) col (rgb 70 30 100)))))
+      ;; poison: green bubbles rising off it and swaying, a purple one now and then
+      8 (dotimes [k 12]
+          (let [(ph : F32) (svk-frac (+ (* fa 0.018) (* (f32 k) 0.0833)))
+                (ang : F32) (* (f32 k) 2.4)
+                (sway : F32) (* 0.3 (sinf (+ (* fa 0.1) (f32 k))))]
+            (sfx-box! (+ x (+ sway (* 0.9 (cosf ang)))) (+ y (+ 0.6 (* ph 3.6))) (+ z (* 0.9 (sinf ang))) (* fade (+ 0.18 (* 0.25 ph)))
+                      (if (= (mod k 4) 0) (rgb 160 80 200) col))))
+      ;; heal: blue sparkles spiralling up round the body, a ring at the feet
+      9 (do (dotimes [k 16]
+              (let [(h : F32) (svk-frac (+ (* u 1.2) (* (f32 k) 0.0625)))
+                    (ang : F32) (+ (* (f32 k) 0.393) (* u 9.0))
+                    (tw : F32) (+ 0.16 (* 0.1 (sinf (+ (* fa 0.5) (f32 k)))))]
+                (sfx-box! (+ x (* 1.4 (cosf ang))) (+ y (* h 4.2)) (+ z (* 1.4 (sinf ang))) (* fade tw)
+                          (if (= (mod k 3) 0) (rgb 225 240 255) col))))
+            (dotimes [k 12]
+              (let [(ang : F32) (* (f32 k) 0.524) (rr : F32) (+ 1.0 (* 1.0 u))]
+                (sfx-box! (+ x (* rr (cosf ang))) (+ y 0.1) (+ z (* rr (sinf ang))) (* fade 0.25) col))))
+      ;; buff: a ring of the spell's colour rising from the feet over the head, sparks off it
+      10 (dotimes [k 14]
+           (let [(ang : F32) (+ (* (f32 k) 0.449) (* u 3.0))
+                 (h : F32) (* u 4.4)]
+             (sfx-box! (+ x (* 1.5 (cosf ang))) (+ y h) (+ z (* 1.5 (sinf ang))) (* fade 0.28) (if (= (mod k 4) 0) (amber) col))))
+      ;; holy: a pillar of light, then sparkles
+      11 (do (when (< u 0.6)
+               (draw-aabb! x (+ y 7.0) z (* 1.4 (- 1.0 (/ u 0.6))) 14.0 (* 1.4 (- 1.0 (/ u 0.6))) col 2))
+             (dotimes [k 10]
+               (let [(ang : F32) (* (f32 k) 0.628) (rr : F32) (* 2.0 u)]
+                 (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 0.5 (* 3.0 u))) (+ z (* rr (sinf ang))) (* fade 0.25) (rgb 255 220 120)))))
+      ;; hit: an amber starburst from the chest
+      12 (dotimes [k 8]
+           (let [(ang : F32) (* (f32 k) 0.785) (rr : F32) (* 2.4 u)]
+             (do (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 2.2 (* rr (sinf (* ang 2.0))))) (+ z (* rr (sinf ang))) (* 0.4 (- 1.0 u)) col)
+                 (when (< u 0.3) (sfx-box! x (+ y 2.2) z (* 1.6 (- 0.3 u)) (rgb 255 250 220))))))
+      ;; enfeeble: stars circling the head
+      13 (dotimes [k 4]
+           (let [(ang : F32) (+ (* fa 0.12) (* (f32 k) 1.571))]
+             (sfx-box! (+ x (* 1.0 (cosf ang))) (+ y (+ 3.9 (* 0.2 (sinf (* fa 0.2))))) (+ z (* 1.0 (sinf ang))) (* fade 0.3)
+                       (if (= (mod k 2) 0) col (rgb 255 236 120)))))
+      ;; strike: a burst of the spell's colour
+      (dotimes [k 10]
+        (let [(ang : F32) (* (f32 k) 0.628) (rr : F32) (* 2.6 u)]
+          (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 2.0 (* 1.5 (sinf (* ang 3.0))))) (+ z (* rr (sinf ang))) (* 0.45 (- 1.0 u)) col))))))
+
+;; ---- the sounds --------------------------------------------------------------------------------------------------------------------
+(defn sfx-noise! [] : F64
+  (let [r (syn-noise-next (gi (g-sfx-seed)))]
+    (do (gi! (g-sfx-seed) r) (syn-noise-unit (f64 (syn-noise-bits r))))))
+
+(defn sfx-wave [(w : I32) (p : F64)] : F64
+  (case w 0 (syn-sine p) 1 (syn-tri p) 2 (syn-saw p) (syn-pulse p 0.5)))
+;; an arpeggio's steps: root, major third, fifth, octave
+(defn sfx-arp [(k : I32)] : F64 (case (bit-and k 3) 0 1.0 1 1.2599 2 1.4983 2.0))
+
+;; one layer, added into SFX from its start: an oscillator gliding f0 -> f1 (wave 0 sine 1 triangle 2 saw 3 square; arp > 0 steps it
+;; up a major arpeggio every `arp` ms) at `tone`, plus noise through the state-variable filter (cut-off fc0 -> fc1; low 1 = low-pass,
+;; 0 = band-pass) at `noise`, plus crackle (a random spike that often, 0..1). Envelope: `att` ms up, then decays by `tau` ms.
+(defn sfx-layer! [(ms : I32) (w : I32) (f0 : F64) (f1 : F64) (tone : F64) (arp : F64)
+                  (noise : F64) (fc0 : F64) (fc1 : F64) (q : F64) (low : I32) (crack : F64) (att : F64) (tau : F64)] : Unit
+  (let [n (min-i (sfx-cap) (i32 (* (f64 ms) 22.05)))]
+    (do (storef64! (sfx-syn 0) 0.0) (storef64! (sfx-syn 1) 0.0) (storef64! (sfx-syn 2) 0.0)
+        (gi! (g-sfx-frames) (max-i (gi (g-sfx-frames)) n))
+        (dotimes [i n]
+          (let [(fr : F64) (/ (f64 i) (f64 n))
+                (tm : F64) (/ (f64 i) 22.05)
+                (env : F64) (if (< tm att) (/ tm att) (syn-decay (- tm att) tau))
+                (hz : F64) (* (+ f0 (* fr (- f1 f0))) (if (> arp 0.0) (sfx-arp (i32 (/ tm arp))) 1.0))
+                (p : F64) (syn-phase-next (loadf64 (sfx-syn 0)) hz 22050.0)
+                (osc : F64) (if (> tone 0.0) (* tone (sfx-wave w p)) 0.0)
+                (nz : F64) (if (or (> noise 0.0) (> crack 0.0)) (sfx-noise!) 0.0)
+                (f : F64) (syn-svf-f (+ fc0 (* fr (- fc1 fc0))) 22050.0)
+                (lo : F64) (syn-svf-low-next (loadf64 (sfx-syn 1)) (loadf64 (sfx-syn 2)) f)
+                (bd : F64) (syn-svf-band-next nz lo (loadf64 (sfx-syn 2)) f q)
+                (filt : F64) (if (> noise 0.0) (* noise (if (= low 1) lo bd)) 0.0)
+                (ck : F64) (if (and (> crack 0.0) (> (fabs nz) (- 1.0 (* crack 0.02)))) (* 0.7 nz) 0.0)
+                (v : F64) (* env (+ (+ osc filt) ck))
+                a (+ (sfx-out) (shl i 3))]
+            (do (storef64! (sfx-syn 0) p) (storef64! (sfx-syn 1) lo) (storef64! (sfx-syn 2) bd)
+                (storef32! a (f32 (+ (f64 (loadf32 a)) v)))
+                (storef32! (+ a 4) (f32 (+ (f64 (loadf32 (+ a 4))) v)))))))))
+
+;;  id  sound                      id  sound
+;;   1  black magic: a rising hum   11  fire: a roar of noise with crackle       17  dark: a low saw growl
+;;   2  white magic: a chime        12  ice: glassy pings and a hiss             18  poison: bubbling blips
+;;   3  ability: a whoosh           13  thunder: a crack and a rumble            19  heal: a rising sparkle arpeggio
+;;                                  14  stone: a thud and grit                   20  buff: a two-step chime
+;;                                  15  water: a splash                          21  holy: a bright bell and air
+;;                                  16  aero: a gust                             22  hit: a punch   23 enfeeble: a sagging warble
+;;                                                                               24  strike: a zap
+(defn sfx-play! [(id : I32)] : Unit
+  (do
+    ;; a new sound: clear SFX first; the second in one frame mixes into it
+    (when (!= (gi (g-sfx-frame)) (gi (g-frame)))
+      (do (dotimes [i (* 2 (sfx-cap))] (storef32! (+ (sfx-out) (shl i 2)) 0.0))
+          (gi! (g-sfx-frames) 0)
+          (gi! (g-sfx-frame) (gi (g-frame)))
+          (gi! (g-sfx-seq) (+ (gi (g-sfx-seq)) 1))))
+    (case id
+      1 (do (sfx-layer! 900 0 180.0 520.0 0.25 0.0  0.25 300.0 1800.0 0.6 0 0.0 350.0 200.0)
+            (sfx-layer! 900 1 360.0 1040.0 0.08 0.0  0.0 1.0 1.0 1.0 0 0.0 350.0 200.0))
+      2 (do (sfx-layer! 900 0 880.0 880.0 0.22 70.0  0.0 1.0 1.0 1.0 0 0.0 5.0 260.0)
+            (sfx-layer! 900 1 1760.0 1760.0 0.06 70.0  0.03 6000.0 6000.0 0.3 0 0.0 5.0 260.0))
+      3 (do (sfx-layer! 260 0 150.0 60.0 0.35 0.0  0.45 400.0 1600.0 0.5 0 0.0 15.0 70.0))
+      11 (do (sfx-layer! 1100 0 90.0 45.0 0.3 0.0  0.6 1400.0 400.0 0.7 0 1.0 8.0 260.0))
+      12 (do (sfx-layer! 800 1 2093.0 1975.0 0.2 45.0  0.2 5500.0 3500.0 0.3 0 0.0 2.0 160.0))
+      13 (do (sfx-layer! 1400 0 60.0 35.0 0.2 0.0  0.9 3200.0 150.0 1.0 0 0.5 1.0 70.0)
+             (sfx-layer! 1400 0 50.0 30.0 0.0 0.0  0.8 220.0 80.0 1.0 1 0.0 30.0 380.0))
+      14 (do (sfx-layer! 700 0 120.0 40.0 0.7 0.0  0.4 700.0 200.0 0.8 0 0.6 3.0 110.0))
+      15 (do (sfx-layer! 800 0 620.0 260.0 0.1 0.0  0.6 2600.0 500.0 0.4 0 0.3 10.0 200.0))
+      16 (do (sfx-layer! 1000 0 1.0 1.0 0.0 0.0  0.8 300.0 2200.0 0.3 0 0.0 300.0 300.0))
+      17 (do (sfx-layer! 1000 2 110.0 70.0 0.25 0.0  0.3 500.0 250.0 0.8 1 0.0 40.0 400.0))
+      18 (do (sfx-layer! 900 0 320.0 760.0 0.25 85.0  0.15 900.0 900.0 0.6 0 0.0 5.0 400.0))
+      19 (do (sfx-layer! 1100 0 660.0 660.0 0.22 80.0  0.0 1.0 1.0 1.0 0 0.0 5.0 420.0)
+             (sfx-layer! 1100 1 1320.0 1320.0 0.07 80.0  0.04 7000.0 7000.0 0.3 0 0.0 5.0 420.0))
+      20 (do (sfx-layer! 800 0 523.0 523.0 0.25 130.0  0.0 1.0 1.0 1.0 0 0.0 5.0 300.0))
+      21 (do (sfx-layer! 1200 0 1046.0 1046.0 0.22 0.0  0.15 6500.0 6500.0 0.3 0 0.0 4.0 500.0)
+             (sfx-layer! 1200 1 1568.0 1568.0 0.08 0.0  0.0 1.0 1.0 1.0 0 0.0 4.0 500.0))
+      22 (do (sfx-layer! 300 0 170.0 60.0 0.5 0.0  0.5 1000.0 250.0 0.6 1 0.0 2.0 60.0))
+      23 (do (sfx-layer! 900 1 620.0 300.0 0.25 0.0  0.0 1.0 1.0 1.0 0 0.0 10.0 350.0))
+      (sfx-layer! 500 2 900.0 220.0 0.18 0.0  0.3 2500.0 800.0 0.5 0 0.0 2.0 120.0))
+    ;; a gentle limit: the peak at most 0.7, a 10 ms fade at the end
+    (let [n (gi (g-sfx-frames))
+          (peak : F64) (loop [i 0 (m : F64) 0.0001]
+                         (if (< i (* 2 n)) (recur (+ i 1) (if (> (fabs (f64 (loadf32 (+ (sfx-out) (shl i 2))))) m)
+                                                               (fabs (f64 (loadf32 (+ (sfx-out) (shl i 2))))) m)) m))
+          (g : F64) (if (> peak 0.7) (/ 0.7 peak) 1.0)]
+      (dotimes [i n]
+        (let [a (+ (sfx-out) (shl i 3))
+              (k : F64) (* g (clamp01 (/ (f64 (- n i)) 220.0)))]
+          (do (storef32! a (f32 (* (f64 (loadf32 a)) k))) (storef32! (+ a 4) (f32 (* (f64 (loadf32 (+ a 4))) k)))))))))
+
+;; for the hosts
+(defn sp-sfx-seq [] : I32 (gi (g-sfx-seq)))
+(defn sp-sfx-addr [] : I32 (sfx-out))
+(defn sp-sfx-frames [] : I32 (gi (g-sfx-frames)))
+(defn sp-sfx-rate [] : I32 22050)

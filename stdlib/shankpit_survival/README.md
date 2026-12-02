@@ -101,6 +101,17 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   colour, notes rise off it, and the view sways on the beat. Enfeebles are darker, with a wisp round the lyre. It lasts as long as the
   melody (3.6 to 9.6 s). `tests/shankpit_survival_bard_test.mjs` (61 checks): every song's notes, rhythm and tempo against the doc, every
   note's pitch measured in the audio, clean buffers, names to songs, and casts.
+- **spells on their targets, and their sounds** (2026-12-02, `sv_spellfx.prn`; founder: *"cure should show some blue particles ... fire
+  should show the target getting lit on fire or hit with stone or being poisoned etc and add some basic sounds keep it really simple from the
+  synth"*). When a cast's animation ends, an effect plays on what it was aimed at (the Tab selection, else the attack target, else a spot
+  ahead; white magic on the hero) and follows it as it moves: flames for Fire, ice shards for Blizzard, a sky bolt for Thunder, falling
+  rocks for Stone, a splash for Water, a whirlwind for Aero, violet smoke for Bio/Drain/Sleep, green bubbles for Poison, blue sparkles for
+  Cure/Regen, a rising ring for Protect/Shell/Haste, a pillar of light for Dia, circling stars for Distract/Frazzle, an amber burst for job
+  abilities. Black magic flies there as a bolt first. Each cast starts with a sound for its school and lands with one for its element: one or
+  two layers of `stdlib/media/synth.prn` (a gliding oscillator, filtered noise, a decay), rendered in the wasm (1.5 s max, about 2 ms) and
+  played by the page (`surv-sfx-sync!`) over everything else. The third-person cast (`sv_cast.prn` svk-draw-3p!) was redrawn at a size that
+  reads from the top-down camera (a magic circle on the ground, the hands, the element): it had been drawn in two-pixel sparks. Client-side
+  only, like the cast: the server decides what really happened. The OG app (`hamr_world_host.c`) does not play these sounds yet.
 - **the Druid** (2026-12-01; GoblinFoxDragon `druid.go`, the 24th job). The game itself comes from the server (SVKIT lists DRU's spells and
   abilities, SVJOBS puts DRU in the Guild House), so the client only learns how to show it:
   - the buff bar (`sv_buffs.prn`) has icons for its forms and effects, SVBUFFS kinds 100-111: TRE / CRW / BEA (Tree, Crow, Dire Beast),
