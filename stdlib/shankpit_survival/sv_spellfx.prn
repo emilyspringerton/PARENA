@@ -51,15 +51,16 @@
 (defn fxk-fire [] : I32 1) (defn fxk-ice [] : I32 2) (defn fxk-thunder [] : I32 3) (defn fxk-stone [] : I32 4)
 (defn fxk-water [] : I32 5) (defn fxk-aero [] : I32 6) (defn fxk-dark [] : I32 7) (defn fxk-poison [] : I32 8)
 (defn fxk-heal [] : I32 9) (defn fxk-buff [] : I32 10) (defn fxk-holy [] : I32 11) (defn fxk-hit [] : I32 12)
-(defn fxk-enfeeble [] : I32 13) (defn fxk-strike [] : I32 14)
+(defn fxk-enfeeble [] : I32 13) (defn fxk-strike [] : I32 14) (defn fxk-refresh [] : I32 15)
 
 (defn sfx-kind [(name : I32) (school : I32) (tgt : I32)] : I32
   (cond (= school 3) 0
         (= school 4) (fxk-hit)
-        (= school 2) (if (or (svk-starts? name "CUR") (or (svk-starts? name "REGEN") (or (svk-starts? name "REJUV")
-                         (or (svk-starts? name "NOURISH") (or (svk-starts? name "WILD") (or (svk-starts? name "TRANQ")
-                         (or (svk-starts? name "REBIRTH") (svk-starts? name "RAISE"))))))))
-                         (fxk-heal) (fxk-buff))
+        (= school 2) (cond (svk-starts? name "REFRESH") (fxk-refresh)
+                           (or (svk-starts? name "CUR") (or (svk-starts? name "REGEN") (or (svk-starts? name "REJUV")
+                           (or (svk-starts? name "NOURISH") (or (svk-starts? name "WILD") (or (svk-starts? name "TRANQ")
+                           (or (svk-starts? name "REBIRTH") (svk-starts? name "RAISE")))))))) (fxk-heal)
+                           :else (fxk-buff))
         (or (svk-starts? name "FIRE") (svk-starts? name "FLARE")) (fxk-fire)
         (or (svk-starts? name "BLIZ") (svk-starts? name "FREEZE")) (fxk-ice)
         (or (svk-starts? name "THUN") (svk-starts? name "BURST")) (fxk-thunder)
@@ -77,6 +78,7 @@
 ;; the colour the effect is drawn in (heal is always blue: founder "cure should show some blue particles")
 (defn sfx-color [(kind : I32) (col : I32)] : I32
   (cond (= kind (fxk-heal)) (rgb 110 180 255)
+        (= kind (fxk-refresh)) (rgb 80 185 255)
         (= kind (fxk-poison)) (rgb 120 220 70)
         (= kind (fxk-holy)) (rgb 255 244 200)
         (= kind (fxk-hit)) (amber)
@@ -99,15 +101,18 @@
         (gi! (g-sfx-slot) s)
         (gi! (g-sfx-key) (if (svm-puppet? s) (svm-key s) 0))
         (when (or (= school 1) (or (= school 2) (= school 4)))
-          ;; school 4: the ability's own id (sv_abilityfx.prn abi-sound-id), not the shared whoosh 3
-          (sfx-play! (if (= school 4) (abi-sound-id name) school))))))
+          ;; school 4: the ability's own id (sv_abilityfx.prn abi-sound-id), not the shared whoosh 3;
+          ;; Refresh: id 4, its own low-key mana breath instead of white magic's bright chime 2
+          (sfx-play! (cond (= school 4) (abi-sound-id name)
+                           (= kind (fxk-refresh)) 4
+                           :else school))))))
 
 ;; ---- the effects -------------------------------------------------------------------------------------------------------------------
 (defn sfx-travel [(kind : I32)] : I32
   (if (or (= kind (fxk-thunder)) (or (= kind (fxk-stone)) (or (= kind (fxk-holy)) (or (= kind (fxk-heal))
-      (or (= kind (fxk-buff)) (= kind (fxk-hit))))))) 0 14))
+      (or (= kind (fxk-buff)) (or (= kind (fxk-hit)) (= kind (fxk-refresh)))))))) 0 14))
 (defn sfx-len [(kind : I32)] : I32
-  (case kind 1 80 2 64 3 44 4 54 5 50 6 64 7 80 8 80 9 64 10 50 11 54 12 22 13 90 34))
+  (case kind 1 80 2 64 3 44 4 54 5 50 6 64 7 80 8 80 9 64 10 50 11 54 12 22 13 90 15 64 34))
 
 ;; the cast's animation ended (svk-tick!): start its effect
 (defn sfx-land! [] : Unit
@@ -286,6 +291,18 @@
            (let [(ang : F32) (+ (* fa 0.12) (* (f32 k) 1.571))]
              (sfx-box! (+ x (* 1.0 (cosf ang))) (+ y (+ 3.9 (* 0.2 (sinf (* fa 0.2))))) (+ z (* 1.0 (sinf ang))) (* fade 0.3)
                        (if (= (mod k 2) 0) col (rgb 255 236 120)))))
+      ;; refresh: twin cerulean & deep-sapphire mana spirals and a settling crown ring
+      15 (do (dotimes [k 14]
+               (let [(h : F32) (svk-frac (+ (* u 1.15) (* (f32 k) 0.0714)))
+                     (ang : F32) (+ (* (f32 k) 0.449) (* u 7.5))
+                     (rr : F32) (+ 0.9 (* 0.55 (- 1.0 u)))]
+                 (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 0.4 (* h 4.0))) (+ z (* rr (sinf ang))) (* fade 0.24)
+                           (cond (= (mod k 3) 0) (rgb 210 245 255) (= (mod k 3) 1) col :else (rgb 45 95 215)))))
+             (dotimes [k 8]
+               (let [(ang : F32) (+ (* (f32 k) 0.7854) (* u 2.5))
+                     (rr : F32) (* 1.8 (- 1.0 (* 0.4 u)))]
+                 (sfx-box! (+ x (* rr (cosf ang))) (+ y (+ 3.6 (* 0.6 u))) (+ z (* rr (sinf ang))) (* fade 0.22)
+                           (if (= (mod k 2) 0) (rgb 210 245 255) (rgb 45 95 215))))))
       ;; strike: a burst of the spell's colour
       (dotimes [k 10]
         (let [(ang : F32) (* (f32 k) 0.628) (rr : F32) (* 2.6 u)]
@@ -387,10 +404,10 @@
 ;;   1  black magic: a rising hum   11  fire: a roar of noise with crackle       17  dark: a low saw growl
 ;;   2  white magic: a chime        12  ice: glassy pings and a hiss             18  poison: bubbling blips
 ;;   3  ability: a whoosh           13  thunder: a crack and a rumble            19  heal: a rising sparkle arpeggio
-;;                                  14  stone: a thud and grit                   20  buff: a two-step chime
+;;   4  refresh: low-key mana breath 14 stone: a thud and grit                   20  buff: a two-step chime
 ;;                                  15  water: a splash                          21  holy: a bright bell and air
 ;;                                  16  aero: a gust                             22  hit: a punch   23 enfeeble: a sagging warble
-;;                                                                               24  strike: a zap
+;;                                                                               24  strike: a zap  25 refresh: soft mana settle
 (defn sfx-play! [(id : I32)] : Unit
   (do
     ;; a new sound: clear SFX first; the second in one frame mixes into it
@@ -407,6 +424,8 @@
       2 (do (sfx-layer! 900 0 880.0 880.0 0.22 70.0  0.0 1.0 1.0 1.0 0 0.0 5.0 260.0)
             (sfx-layer! 900 1 1760.0 1760.0 0.06 70.0  0.03 6000.0 6000.0 0.3 0 0.0 5.0 260.0))
       3 (do (sfx-layer! 260 0 150.0 60.0 0.35 0.0  0.45 400.0 1600.0 0.5 0 0.0 15.0 70.0))
+      4 (do (sfx-layer! 620 0 220.0 293.66 0.14 0.0  0.0 1.0 1.0 1.0 0 0.0 45.0 220.0)
+            (sfx-layer! 620 1 329.63 440.0 0.05 0.0  0.12 420.0 960.0 0.45 0 0.0 50.0 180.0))
       11 (do (sfx-layer! 1100 0 90.0 45.0 0.3 0.0  0.6 1400.0 400.0 0.7 0 1.0 8.0 260.0))
       12 (do (sfx-layer! 800 1 2093.0 1975.0 0.2 45.0  0.2 5500.0 3500.0 0.3 0 0.0 2.0 160.0))
       13 (do (sfx-layer! 1400 0 60.0 35.0 0.2 0.0  0.9 3200.0 150.0 1.0 0 0.5 1.0 70.0)
@@ -423,6 +442,8 @@
              (sfx-layer! 1200 1 1568.0 1568.0 0.08 0.0  0.0 1.0 1.0 1.0 0 0.0 4.0 500.0))
       22 (do (sfx-layer! 300 0 170.0 60.0 0.5 0.0  0.5 1000.0 250.0 0.6 1 0.0 2.0 60.0))
       23 (do (sfx-layer! 900 1 620.0 300.0 0.25 0.0  0.0 1.0 1.0 1.0 0 0.0 10.0 350.0))
+      25 (do (sfx-layer! 750 0 220.0 220.0 0.13 160.0  0.0 1.0 1.0 1.0 0 0.0 30.0 240.0)
+             (sfx-layer! 750 0 146.83 196.0 0.08 0.0  0.05 500.0 300.0 0.5 1 0.0 35.0 260.0))
       (sfx-layer! 500 2 900.0 220.0 0.18 0.0  0.3 2500.0 800.0 0.5 0 0.0 2.0 120.0))
     ;; a gentle limit: the peak at most 0.7, a 10 ms fade at the end
     (let [n (gi (g-sfx-frames))
