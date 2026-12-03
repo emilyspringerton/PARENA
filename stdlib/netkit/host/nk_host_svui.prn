@@ -369,6 +369,13 @@
 ;; ---- the game's requests ----------------------------------------------------------------------------------------------------------------
 (defn svu-target-id [(key : I32)] : String
   (let [id (js/aget surv-mob-ids (str key))] (if (= (js/typeof id) "string") id "")))
+;; another player, by the SVPEERS key the Tab ring now hands over (founder 2026-12-03: other players tab targetable, so a spell
+;; can be cast on them from the GUI). The server wants the NAME (`cast <spell> <player>`, resolveSpellTarget).
+(defn svu-target-name [(key : I32)] : String
+  (let [nm (js/aget surv-peer-names (str key))] (if (= (js/typeof nm) "string") nm "")))
+;; what <t> means for a macro: the mob's id, else the other hero's name, else ""
+(defn svu-target-label [(key : I32)] : String
+  (let [id (svu-target-id key)] (if (> (js/get id "length") 0) id (svu-target-name key))))
 
 ;; one macro line, ready to send (or "" to skip): / dropped (not /p's: party chat), <t> filled in (dropped with no target), <me> dropped
 (defn svu-line [(raw : String) (tid : String)] : String
@@ -377,7 +384,7 @@
 
 (defn svu-run-macro! [(i : I32) (key : I32)] : Unit
   (let [m (js/aget (svu-macros) i)
-        tid (svu-target-id key)
+        tid (svu-target-label key)   ; <t>: a mob's id, or another hero's name (svu-target-label)
         (at : F64) svu-now]
     (when (not (js/null? m))
       (let [lines (js/call (str (js/aget m 1)) "split" (js/new "RegExp" "[\\n;]"))]
@@ -394,11 +401,16 @@
             verb (if (= (js/aget f 0) "a") "ja" "cast")
             id (js/aget f 1)
             tgt (svu-int (js/aget f 2))
-            tid (svu-target-id key)]
+            tid (svu-target-id key)
+            pnm (svu-target-name key)]
         (do ;; an enemy spell / ability on the mob the hero picked: make it the server's target first (attack is the exact-id command)
             (when (and (<= tgt 1) (and (> (js/get tid "length") 0) (!= key svu-srv-tgt)))
               (gfd-command! (str "attack " tid)))
-            (gfd-command! (str verb " " id)))))))
+            ;; an ALLY entry (target 3: Cure, Protect, Refresh ...) on another hero the Tab ring picked: the server resolves the
+            ;; name (`cast <spell> <player>` / `ja <ability> <player>`). No hero picked = the old self/auto target, unchanged.
+            (if (and (= tgt 3) (> (js/get pnm "length") 0))
+                (gfd-command! (str verb " " id " " pnm))
+                (gfd-command! (str verb " " id))))))))
 
 (defn svu-requests! [] : Unit
   (let [head (svu-iget 108)]

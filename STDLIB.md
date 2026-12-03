@@ -4973,6 +4973,20 @@ Real, verified: `parena build stdlib/reflux/reflux.prn` still succeeds on the C 
 succeeds on the LLVM target (`-o reflux.ll`), and the resulting IR was lowered via real `llc` and
 linked into EDGE.GAME's own live, tested `build/edge_relay` binary.
 
+**`reflux/reflux_local.prn` -- REFLUX with no host (2026-12-03, SURVIVAL)** -- founder real-time:
+"have it work via reflux" then "parena first mods based dev" (making other players Tab targetable in
+Hamr World, so a spell can be cast on them from the GUI). The shipped backend above is a call into the
+host's log, and SURVIVAL's `survival.wasm` asserts it imports **nothing** (`build_shankpit460_wasm.sh`),
+so that backend does not link there at all. Rather than hand-write the wiring in the page's JavaScript,
+the core dependency was written in PARENA: the same six-function ABI
+(`reflux-dispatch`, `reflux-log-size`, `reflux-action-{type,a,b,c}-at`) with the 64-entry ring buffer in
+the module's own linear memory at `0xA0000` (free in the shankpit460 map: the game's tables end near
+`0x90600`, the framebuffer starts at `0x100000`). A consumer picks a backend by choosing which file it
+compiles and changes nothing else. First real pair: `sv_camera.prn` dispatches TARGET SET (type 40:
+a = 1 a mob / 2 another hero / 0 none, b = id, c = engine slot) and `sv_ui.prn` polls it for what a
+kit press, a macro's `<t>` and the host's named cast target -- the two mods never import each other.
+`tests/shankpit_survival_target_test.mjs` (9).
+
 ## net/tcp-llvm -- raw listen/accept/close for the LLVM target (2026-09-29, EDGE.GAME S584 cont.)
 
 Same real thread as reflux.prn's `:llvm` key above. `net/tcp.prn`'s own higher-level

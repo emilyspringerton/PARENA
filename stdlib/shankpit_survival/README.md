@@ -129,7 +129,16 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   nearest 12, 4 times a second when it changes) is written by the page host into a table, and each peer is drawn as a hero in its job's
   colour with a nameplate (name, job, level, HP bar). Between reports a peer eases toward its newest position (a jump over 60 units snaps),
   faces the way it walks or its target mob, swings its legs, jabs in a fight, raises a glow when casting, lies down when knocked out.
-  Drawn only: no collision, no targeting or party actions on a peer yet, not on the minimap. `tests/shankpit_survival_peers_test.mjs` (14).
+  Drawn only: no collision or party actions on a peer, not on the minimap, but a peer can be **Tab** targeted (next bullet).
+  `tests/shankpit_survival_peers_test.mjs` (14).
+- **Tab targets the other heroes too** (2026-12-03, `sv_camera.prn` + `sv_ui.prn` + `stdlib/reflux/reflux_local.prn`; founder: *"can we make it so
+  that other players are tab targetable? currently you cant cast spells on other characters via the gui only via the chat"*): Tab's ring is the
+  mobs in front, then the drawn peers (KO'd ones skipped), nearest first, Shift+Tab back, wrapping; the selection is a gold ring and is
+  published on REFLUX as TARGET SET (type 40), which `sv_ui.prn` polls for the kit buttons, the macros' `<t>` and the host: an ally spell
+  (target 3: Cure, Protect, Refresh ...) on a selected hero sends `cast <spell> <name>` (or `ja <ability> <name>`), which the server resolves
+  by name in the zone, so the GUI casts on other characters exactly as chat does. The REFLUX log lives in the module's own memory
+  (`reflux_local.prn`, no host imports, same API as the shipped backend), so no wiring is hand-written in JavaScript.
+  `tests/shankpit_survival_target_test.mjs` (9).
 - **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
   the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
   screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first

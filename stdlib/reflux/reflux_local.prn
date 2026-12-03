@@ -1,0 +1,54 @@
+;; stdlib/reflux/reflux_local.prn — REFLUX, self-hosted: the same pub/sub log as stdlib/reflux/reflux.prn,
+;; with the ring buffer in the MODULE's own linear memory instead of behind host functions.
+;;
+;; Why this exists (founder real-time 2026-12-03: "have it work via reflux" -> "parena first mods based dev"):
+;; the shipped REFLUX is a thin inline-c/inline-llvm call into the host's action log
+;; (reflux_host_dispatch / reflux_host_log_size / reflux_host_action_*_at). A no-import module like
+;; SURVIVAL's survival.wasm cannot call any host function at all (scripts/build_shankpit460_wasm.sh asserts
+;; the module imports NOTHING), so the host-bound backend simply does not link there. This is the PARENA
+;; answer to that real gap -- the core dependency (REFLUX) implemented in PARENA itself, with the identical
+;; six-function API, so a consumer switches backends by choosing which file it compiles and changes nothing
+;; else. Same "core deps are PARENA-first" rule, same "the host holds persistent state only where it must"
+;; split every other mod here already follows: the log lives in the module, so both the dispatch and the
+;; poll are the game's own decisions.
+;;
+;; ABI (identical to reflux/reflux.prn):
+;;   reflux-dispatch(action-type, a, b, c)  append one real action (the caller documents its own action types;
+;;                                          REFLUX has no exported constants -- PARENA's (export ...) covers
+;;                                          functions, not values, so both sides cross-reference a literal)
+;;   reflux-log-size()                      total actions ever dispatched (monotonic)
+;;   reflux-action-{type,a,b,c}-at(index)   that action's fields; an index that has fallen out of the 64-slot
+;;                                          ring reads the newest action in that slot, so a POLLER must keep its
+;;                                          cursor within the last reflux-local-max() entries (the standard
+;;                                          poll loop in sv_ui.prn does exactly that)
+;;
+;; Memory: fixed, no allocator (survival.wasm has none). 0xA0000..0xA0500 (655360), which is free in the
+;; shankpit460 map -- sp_mem.prn's own map ends at 0x32000-0x33000, SURVIVAL's tables run to about 0x90600,
+;; and the framebuffer starts at 0x100000. A build with a different memory map changes reflux-local-base()
+;; (one number) or ships its own copy of these six functions.
+
+(module reflux/local)
+
+(export reflux-dispatch reflux-log-size reflux-action-type-at reflux-action-a-at reflux-action-b-at reflux-action-c-at)
+
+;; where the ring lives: header (+0 total dispatched) + 64 x 16-byte entries from +64
+(defn reflux-local-base [] : I32 655360)
+(defn reflux-local-max [] : I32 64)
+(defn reflux-local-ent [(i : I32)] : I32 (+ (reflux-local-base) (+ 64 (* (mod i (reflux-local-max)) 16))))
+
+(defn reflux-dispatch [(action-type : I32) (a : I32) (b : I32) (c : I32)] : Unit
+  (let [base (reflux-local-base)
+        n (load32 base)
+        e (reflux-local-ent n)]
+    (do (store32! e action-type)
+        (store32! (+ e 4) a)
+        (store32! (+ e 8) b)
+        (store32! (+ e 12) c)
+        (store32! base (+ n 1)))))
+
+(defn reflux-log-size [] : I32 (load32 (reflux-local-base)))
+
+(defn reflux-action-type-at [(index : I32)] : I32 (if (< index 0) 0 (load32 (reflux-local-ent index))))
+(defn reflux-action-a-at [(index : I32)] : I32 (if (< index 0) 0 (load32 (+ (reflux-local-ent index) 4))))
+(defn reflux-action-b-at [(index : I32)] : I32 (if (< index 0) 0 (load32 (+ (reflux-local-ent index) 8))))
+(defn reflux-action-c-at [(index : I32)] : I32 (if (< index 0) 0 (load32 (+ (reflux-local-ent index) 12))))

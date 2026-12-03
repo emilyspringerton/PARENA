@@ -847,6 +847,8 @@
 
 ;; SVPEERS <zone> name,x,z,job,level,hp%,flags,target;... (GoblinFoxDragon svpeers.go): the other heroes here -> sv_peers.prn's table
 (def surv-peer-seq 0)
+(def surv-peer-names (js/obj))   ; peer key -> the hero's name (the same key SVPEERS lands in the table): a cast on another
+                                 ; player is a NAME the server resolves (GoblinFoxDragon resolveSpellTarget), not a key
 (defn surv-on-svpeers! [(text : String)] : Unit
   (let [rest (js/call text "slice" 8)
         sp (js/call rest "indexOf" " ")
@@ -855,18 +857,21 @@
         dv (surv-view)
         t (js/call surv-x "sp_svp_tab")
         n (js/call (js/global "Math") "min" (js/get ents "length") 12)]
-    (do (dotimes [i n]
+    (do (set! surv-peer-names (js/obj))
+        (dotimes [i n]
           (let [f (js/call (js/aget ents i) "split" ",")
                 e (+ t (+ 64 (* i 64)))
                 nm (js/call (str (js/aget f 0)) "slice" 0 31)
                 job (js/call (str (js/aget f 3)) "slice" 0 3)
-                tg (str (js/aget f 7))]
-            (do (js/call dv "setFloat32" e (js/call-fn (js/global "parseFloat") (js/aget f 1)) true)
+                tg (str (js/aget f 7))
+                key (surv-hash (str "peer:" nm))]
+            (do (when (> (js/get nm "length") 0) (js/aset! surv-peer-names (str key) nm))
+                (js/call dv "setFloat32" e (js/call-fn (js/global "parseFloat") (js/aget f 1)) true)
                 (js/call dv "setFloat32" (+ e 4) (js/call-fn (js/global "parseFloat") (js/aget f 2)) true)
                 (js/call dv "setInt32" (+ e 8) (js/call-fn (js/global "parseInt") (js/aget f 4) 10) true)
                 (js/call dv "setInt32" (+ e 12) (js/call-fn (js/global "parseInt") (js/aget f 5) 10) true)
                 (js/call dv "setInt32" (+ e 16) (js/call-fn (js/global "parseInt") (js/aget f 6) 10) true)
-                (js/call dv "setInt32" (+ e 20) (surv-hash (str "peer:" nm)) true)
+                (js/call dv "setInt32" (+ e 20) key true)
                 (js/call dv "setInt32" (+ e 24) (if (or (= tg "-") (= tg "undefined")) 0 (surv-hash (str "mob:" tg))) true)
                 (dotimes [k 4]
                   (js/call dv "setUint8" (+ e (+ 28 k)) (if (< k (js/get job "length")) (bit-and (js/call job "charCodeAt" k) 127) 0)))

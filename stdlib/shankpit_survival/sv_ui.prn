@@ -86,13 +86,33 @@
 (defn g-svu-note-t [] : I32 712)
 (defn g-svu-note [] : I32 713)     ; 1 bound  2 nothing on that key  3 no target
 (defn g-svu-msel [] : I32 714)     ; the main menu row to come back to
+(defn g-svu-tkind [] : I32 715)    ; REFLUX: the Tab target (1 a mob, 2 another hero, 0 nothing) -- see svu-target-poll!
+(defn g-svu-tkey [] : I32 716)     ; its key (a mob's puppet key, or a hero's SVPEERS key)
+(defn g-svu-rseq [] : I32 717)     ; the REFLUX log size already read
 
 (defn svu-rows [] : I32 16)        ; rows a list shows
 
 ;; ---- requests to the host ---------------------------------------------------------------------------------------------------------------
+;; REFLUX: sv_camera.prn PUBLISHES its Tab selection (action 40, TARGET SET: kind, key, slot) and this is the one subscriber.
+;; The mods stay decoupled -- the targeter knows nothing about the menu or the kit, the menu reads whatever the newest TARGET SET
+;; says -- and the same log is what a hero-targeted cast is built from (kind 2: another player, its SVPEERS key). Bounded to the
+;; last reflux-local-max() entries, so a frame's worth of lag can never make this read a stale or overwritten slot.
+(defn svu-target-poll! [] : Unit
+  (let [n (reflux-log-size)
+        cur (gi (g-svu-rseq))]
+    (when (> n cur)
+      (do
+        (loop [i (if (> (- n cur) 64) (- n 64) cur)]
+          (when (< i n)
+            (when (= (reflux-action-type-at i) 40)
+              (do (gi! (g-svu-tkind) (reflux-action-a-at i))
+                  (gi! (g-svu-tkey) (reflux-action-b-at i))))
+            (recur (+ i 1))))
+        (gi! (g-svu-rseq) n)))))
+
 (defn svu-target-key [] : I32
-  (if (and (>= (svc-sel-slot) 1) (svm-puppet? (svc-sel-slot)))
-      (svm-key (svc-sel-slot))                                    ; the Tab selection (sv_camera.prn) first
+  (if (!= (gi (g-svu-tkind)) 0)
+      (gi (g-svu-tkey))                                           ; the Tab selection: a mob's key, or a hero's (sv_camera.prn -> REFLUX)
   (if (!= (gi (g-svm-tgt)) 0)
       (gi (g-svm-tgt))
       (let [z (- (gi (g-svc-atk)) 1)] (if (svm-puppet? z) (svm-key z) 0)))))
@@ -309,6 +329,7 @@
     (gi! (g-svu-want) (gi (want-weapon)))
     (store32! (+ (svu-tab) 112) (gi (g-svu-open)))
     (when (not (svu-live?)) (gi! (g-svu-open) 0))
+    (svu-target-poll!)
     (svu-recasts!)
     (when (> (gi (g-svu-flash-t)) 0) (gi! (g-svu-flash-t) (- (gi (g-svu-flash-t)) 1)))
     (when (> (gi (g-svu-note-t)) 0) (gi! (g-svu-note-t) (- (gi (g-svu-note-t)) 1)))
