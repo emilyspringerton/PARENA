@@ -63,9 +63,9 @@ frame(300);
 console.log('info: hero', hero().map((v) => v.toFixed(1)).join(','), 'dest', gi(G.dest));
 ok(Math.hypot(target[0] - hero()[0], target[1] - hero()[1]) < 1.5 && gi(G.dest) === 0, 'it arrives and the destination clears');
 
-// sky: no ground under the pixel
+// sky: like WoW, it still walks that way (founder 2026-12-03: "you can click on a wall or the sky it still works")
 x.sp_click(320, 4); frame(1);
-ok(gi(G.dest) === 0, 'a click on the sky is not somewhere to walk');
+ok(gi(G.dest) === 1, 'a click on the sky walks that way');
 
 // WASD cancels
 { const [a, b] = hero(); x.sp_click(...pixelOf(a - 8, b + 6).slice(0, 2)); frame(1); }
@@ -155,7 +155,7 @@ const angd = (a, b) => { const d = ((b - a) % 360 + 540) % 360 - 180; return d; 
 }
 for (let i = 0; i < 12; i++) { x.sp_zoom(1); frame(2); }
 frame(120);
-ok(gi(G.fp) === 0 && gi(G.arm) >= 9500, `the wheel zooms in but never into first person in this view (arm ${(gi(G.arm) / 1000).toFixed(1)})`);
+ok(gi(G.fp) === 1, `the wheel zooms all the way in to first person, like WoW (arm ${(gi(G.arm) / 1000).toFixed(1)})`);
 tap(86); frame(60);
 ok(gi(G.view) === 1 && gi(G.fp) === 1, 'V switches to the regular scheme: first person');
 tap(86); frame(30);

@@ -100,7 +100,7 @@
 (defn svc-aim-range [] : F32 80.0)
 (defn svc-sniper [] : I32 4)
 (defn svc-td-arm [] : I32 24000)      ; the top-down view's arm, milli
-(defn svc-td-min-arm [] : I32 10000)  ; the wheel's closest in that view: never first person
+(defn svc-td-min-arm [] : I32 10000)  ; unused since 2026-12-03: zooming all the way in is first person in every view, like WoW
 (defn svc-td-pitch [] : F32 -55.0)
 (defn svc-td-turn [] : F32 2.6)       ; degrees per tick at full A / D (about 160 a second)
 (defn svc-td-follow [] : F32 0.12)    ; the share of the camera's lag behind the hero's facing it makes up each tick
@@ -151,7 +151,7 @@
 (defn mod-wheel! [(dir : I32)] : Bool
   (if (mod-active?)
       (do (gi! (g-svc-target) (zoom-cam-wheel-target-milli (gi (g-svc-target)) dir (svc-step-permille)
-                                                            (if (svc-td?) (svc-td-min-arm) 0) (svc-max-arm-milli)))
+                                                            0 (svc-max-arm-milli)))
           true)
       false))
 
@@ -256,11 +256,17 @@
           (dz : F32) (+ (+ (* (- 0.0 cy) cp) (* a sy)) (* b (* cy sp)))
           (ox : F32) (gf (g-cam-x)) (oy : F32) (gf (g-cam-y)) (oz : F32) (gf (g-cam-z))
           (t : F32) (ray-world ox oy oz dx dy dz 100000.0)
-          (hx : F32) (+ ox (* dx t))
-          (hy : F32) (+ oy (* dy t))
-          (hz : F32) (+ oz (* dz t))
-          ;; ground = the ray's first solid is the floor plane (y ~ 0), inside the city's edge
-          ground (and (< (fabs hy) 0.2) (and (< (fabs hx) (sv-city-edge)) (< (fabs hz) (sv-city-edge))))]
+          ;; founder 2026-12-03: "click to move should work for as far as you click into the distance ... in wow you can click on a
+          ;; wall or the sky it still works". The ground where the ray lands; a wall or a tree: its foot, where the ray met it; the sky
+          ;; (nothing hit): 600 units out the way the click points. Then kept inside the zone's edge.
+          hit (< t 99000.0)
+          (hl : F32) (fmax2 0.0001 (len2 dx dz))
+          (rx : F32) (if hit (+ ox (* dx t)) (+ ox (* 600.0 (/ dx hl))))
+          (rz : F32) (if hit (+ oz (* dz t)) (+ oz (* 600.0 (/ dz hl))))
+          (e : F32) (- (sv-city-edge) 3.0)
+          (hx : F32) (clamp-f rx (- 0.0 e) e)
+          (hz : F32) (clamp-f rz (- 0.0 e) e)
+          ground (> hl 0.001)]
       (when (= (click-move-accept (svc-click-enabled) 0 0 (if ground 1 0) 1000) 1)
         (gf! (g-svc-dx) hx)
         (gf! (g-svc-dz) hz)
