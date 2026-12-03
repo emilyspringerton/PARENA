@@ -16,7 +16,7 @@ const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(n
 const G = 135168, AB = 656640;
 const g = (k) => dv().getInt32(G + k * 4, true);
 const atmo = (o, v) => dv().setInt32(AB + o, v, true);
-const SUN = 641, COVER = 642, RAIN = 643, STORM = 644, VIS = 646, PHASE = 640;
+const SUN = 779, COVER = 780, RAIN = 781, STORM = 782, VIS = 784, PHASE = 778;
 // REFLUX's self-hosted ring (stdlib/reflux/reflux_local.prn): +0 total, entries from +64, 64 x 16 bytes
 const RX = 655360, RXMAX = 64;
 const rxTotal = () => dv().getInt32(RX, true);
@@ -53,7 +53,7 @@ ok(g(STORM) === 900, `a storm's deck is 900 (${g(STORM)})`);
 atmo(4, 4); atmo(0, 3); atmo(16, clockAt(720)); frame(2);   // FOG
 ok(g(VIS) === 300, `fog at noon is 300 world units (${g(VIS)}, sky_parity.txt 720 4 53)`);
 ok(x.sp_gf(157) === 300 && x.sp_gf(156) === 50, `the distance fog closes to it (${x.sp_gf(156)}..${x.sp_gf(157)})`);
-atmo(0, 4); frame(2);                                       // Clear (seq 4)
+atmo(4, 0); atmo(0, 4); frame(2);                           // Clear (seq 4)
 ok(g(VIS) === 0, `a clear sky has no fog to draw (${g(VIS)})`);
 ok(x.sp_gf(157) === 560 && x.sp_gf(156) === 90, `and the engine's own fog comes back (${x.sp_gf(156)}..${x.sp_gf(157)})`);
 

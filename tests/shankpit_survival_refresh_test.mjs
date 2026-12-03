@@ -9,6 +9,12 @@ const x = instance.exports; x.sp_init(); x.sp_t_poke(663, 1);   // regular schem
 let now = 1000;
 const dv = () => new DataView(x.memory.buffer);
 const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };
+// the atmosphere (sv_sky.prn) grades the whole picture, so pin what the page would tell it: a clear noon. The cast's own
+// colours are what this test asserts; the sky is not.
+const AB = 656640;
+const pin = (o, v) => dv().setInt32(AB + o, v, true);
+pin(16, (Math.floor(Date.now() / 1000 / 1440) * 1440) + 720);   // the clock: 12:00
+pin(4, 0); pin(0, 1);                                          // the weather: Clear (the snapshot counter last)
 const G = (k) => dv().getInt32(135168 + k * 4, true);
 const U = x.sp_svu_tab(), MB = 524288 + 12288;
 const ui = (off, v) => dv().setInt32(U + off, v, true);

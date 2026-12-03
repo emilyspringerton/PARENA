@@ -29,12 +29,12 @@
 ;;
 ;; REFLUX: a weather change is dispatched as REFLUX_ACTION_WEATHER_CHANGED (102, reflux_runtime.h) with
 ;; a = the old phase, b = the new one, c = 0 -- the notification a menu, an ambience track or a particle mod
-;; subscribes to. The renderer never learns the weather FROM the event: it reads the state words (g-svk-*)
+;; subscribes to. The renderer never learns the weather FROM the event: it reads the state words (g-svsky-*)
 ;; every frame, so a missed dispatch can only cost a listener, never the sky.
 ;;
 ;; Memory: the mailbox at 0xA0500 (656640) -- free in the shankpit460 map: the SV tables end near 0x90600,
 ;; reflux_local's ring is 0xA0000..0xA0500, and the framebuffer starts at 0x100000. The derived state words
-;; live in G at 640..649 (the survival mods own 600..639).
+;; live in G at 778..787 (the survival mods own 600..639, sv_terrain the fishing words at 640..647).
 
 ;; ---- the page's mailbox (0xA0500) -------------------------------------------------------------------------
 ;;   +0  seq      the snapshot counter, written LAST (0 = no server has ever spoken)
@@ -42,57 +42,60 @@
 ;;   +8  element  the zone's elemental sky, 0 fire .. 7 dark, -1 none
 ;;   +12 power    0, 1 or 2 (a single sky or its strong variety)
 ;;   +16 clock    unix seconds, refreshed every frame
-(defn svk-box [] : I32 656640)
-(defn svk-seq [] : I32 (load32 (svk-box)))
-(defn svk-phase-in [] : I32 (clamp-i (load32 (+ (svk-box) 4)) 0 4))
-(defn svk-elem-in [] : I32 (clamp-i (load32 (+ (svk-box) 8)) -1 7))
-(defn svk-power-in [] : I32 (clamp-i (load32 (+ (svk-box) 12)) 0 2))
-(defn svk-live? [] : Bool (> (svk-seq) 0))
-(defn svk-clock [] : I32
-  (let [c (load32 (+ (svk-box) 16))]
-    (if (> c 0) c (/ (gi (g-ticker)) 1000))))
+(defn svsky-box [] : I32 656640)
+(defn svsky-seq [] : I32 (load32 (svsky-box)))
+(defn svsky-phase-in [] : I32 (clamp-i (load32 (+ (svsky-box) 4)) 0 4))
+(defn svsky-elem-in [] : I32 (clamp-i (load32 (+ (svsky-box) 8)) -1 7))
+(defn svsky-power-in [] : I32 (clamp-i (load32 (+ (svsky-box) 12)) 0 2))
+(defn svsky-live? [] : Bool (> (svsky-seq) 0))
+;; With no page writing a clock (a headless capture, the C lobby until it writes the mailbox) the engine's own frame
+;; clock stands in, starting at 08:00: a scene opened at night with no host to tell it otherwise would be wrong, and
+;; every existing screenshot/test expects daylight.
+(defn svsky-clock [] : I32
+  (let [c (load32 (+ (svsky-box) 16))]
+    (if (> c 0) c (+ (* 8 60) (/ (gi (g-ticker)) 1000)))))
 
-;; ---- derived state (G 640..649) ----------------------------------------------------------------------------
-(defn g-svk-phase [] : I32 640)
-(defn g-svk-sun [] : I32 641)      ; permille of full daylight
-(defn g-svk-cover [] : I32 642)    ; permille of cloud deck
-(defn g-svk-rain [] : I32 643)
-(defn g-svk-storm [] : I32 644)
-(defn g-svk-wash [] : I32 645)     ; how much the sky itself is swallowed
-(defn g-svk-vis [] : I32 646)      ; world units of visibility, 0 = this weather draws no fog
-(defn g-svk-flash [] : I32 647)    ; permille of a lightning bolt
-(defn g-svk-elem [] : I32 648)
-(defn g-svk-pow [] : I32 649)
+;; ---- derived state (G 778..787) ----------------------------------------------------------------------------
+(defn g-svsky-phase [] : I32 778)
+(defn g-svsky-sun [] : I32 779)      ; permille of full daylight
+(defn g-svsky-cover [] : I32 780)    ; permille of cloud deck
+(defn g-svsky-rain [] : I32 781)
+(defn g-svsky-storm [] : I32 782)
+(defn g-svsky-wash [] : I32 783)     ; how much the sky itself is swallowed
+(defn g-svsky-vis [] : I32 784)      ; world units of visibility, 0 = this weather draws no fog
+(defn g-svsky-flash [] : I32 785)    ; permille of a lightning bolt
+(defn g-svsky-elem [] : I32 786)
+(defn g-svsky-pow [] : I32 787)
 
 ;; ---- the weather -------------------------------------------------------------------------------------------
 ;; A live GFD zone follows the server. Offline there is no server to ask, so the same clock rolls it: one weather
 ;; per two game hours (120 real seconds), from a plain hash of that slot -- deterministic, no per-frame
 ;; randomness, and the same slots on every client that starts at the same time.
-(defn svk-slot [] : I32 (/ (svk-clock) 120))
-(defn svk-offline-phase [] : I32
-  (let [h (mod (+ (* (mod (svk-slot) 1000) 37) 11) 100)]
+(defn svsky-slot [] : I32 (/ (svsky-clock) 120))
+(defn svsky-offline-phase [] : I32
+  (let [h (mod (+ (* (mod (svsky-slot) 1000) 37) 11) 100)]
     (cond (< h 40) 0 (< h 62) 1 (< h 80) 2 (< h 90) 3 :else 4)))
-(defn svk-phase [] : I32 (if (svk-live?) (svk-phase-in) (svk-offline-phase)))
-(defn svk-elem [] : I32 (if (svk-live?) (svk-elem-in) -1))
-(defn svk-power [] : I32 (if (svk-live?) (svk-power-in) 0))
-(defn svk-minute [] : I32 (mod (svk-clock) 1440))
+(defn svsky-phase [] : I32 (if (svsky-live?) (svsky-phase-in) (svsky-offline-phase)))
+(defn svsky-elem [] : I32 (if (svsky-live?) (svsky-elem-in) -1))
+(defn svsky-power [] : I32 (if (svsky-live?) (svsky-power-in) 0))
+(defn svsky-minute [] : I32 (mod (svsky-clock) 1440))
 
 ;; ---- once per frame (sp_main.prn, before anything is drawn) -------------------------------------------------
-(defn svk-tick! [] : Unit
-  (let [ph (svk-phase)
-        old (gi (g-svk-phase))
-        m (svk-minute)]
+(defn svsky-tick! [] : Unit
+  (let [ph (svsky-phase)
+        old (gi (g-svsky-phase))
+        m (svsky-minute)]
     (do
-      (gi! (g-svk-phase) ph)
-      (gi! (g-svk-elem) (svk-elem))
-      (gi! (g-svk-pow) (svk-power))
-      (gi! (g-svk-sun) (sky-sun-permille m))
-      (gi! (g-svk-cover) (sky-cover ph))
-      (gi! (g-svk-rain) (sky-rain ph))
-      (gi! (g-svk-storm) (sky-storm ph))
-      (gi! (g-svk-wash) (sky-fog-wash ph))
-      (gi! (g-svk-vis) (sky-visibility ph (gi (g-svk-sun))))
-      (gi! (g-svk-flash) (sky-flash-permille ph (shr (gi (g-ticker)) 4)))
+      (gi! (g-svsky-phase) ph)
+      (gi! (g-svsky-elem) (svsky-elem))
+      (gi! (g-svsky-pow) (svsky-power))
+      (gi! (g-svsky-sun) (sky-sun-permille m))
+      (gi! (g-svsky-cover) (sky-cover ph))
+      (gi! (g-svsky-rain) (sky-rain ph))
+      (gi! (g-svsky-storm) (sky-storm ph))
+      (gi! (g-svsky-wash) (sky-fog-wash ph))
+      (gi! (g-svsky-vis) (sky-visibility ph (gi (g-svsky-sun))))
+      (gi! (g-svsky-flash) (sky-flash-permille ph (shr (gi (g-ticker)) 4)))
       ;; the notification, not the state: a listener (menu, ambience, particles) polls the log like every other
       ;; REFLUX consumer; the sky above has already reacted. The first frame of a run is not a change.
       (when (and (> (gi (g-frame)) 1) (!= old ph)) (reflux-dispatch 102 old ph 0)))))
@@ -100,19 +103,19 @@
 ;; ---- colour grading ----------------------------------------------------------------------------------------
 ;; What the weather does to a surface's own colour: a cloud deck greys it and takes its light, a bolt lights it.
 ;; `bright` is 0..256 (how far toward grey), `dim` is permille taken off the brightness.
-(defn svk-grade [(c : I32) (grey : I32) (bright : I32) (dim : I32)] : I32
+(defn svsky-grade [(c : I32) (grey : I32) (bright : I32) (dim : I32)] : I32
   (shade (mix c grey bright) (- 256 (/ (* dim 60) 1000))))
 
-(defn svk-night-fade [(c : I32)] : I32
-  (mix c (rgb 24 28 46) (/ (* (- 1000 (gi (g-svk-sun))) 3) 4)))
+(defn svsky-night-fade [(c : I32)] : I32
+  (mix c (rgb 24 28 46) (/ (* (- 1000 (gi (g-svsky-sun))) 3) 4)))
 
-(defn svk-flash-fade [(c : I32)] : I32
-  (let [f (gi (g-svk-flash))]
+(defn svsky-flash-fade [(c : I32)] : I32
+  (let [f (gi (g-svsky-flash))]
     (if (> f 0) (mix c (rgb 255 252 240) (/ f 4)) c)))
 
 ;; the zone's elemental sky: an accent on the horizon only (the name stays the server's -- "Heat Wave", "Blizzards")
-(defn svk-elem-hue [] : I32
-  (case (gi (g-svk-elem))
+(defn svsky-elem-hue [] : I32
+  (case (gi (g-svsky-elem))
     0 (rgb 236 168 118)   ; fire
     1 (rgb 214 192 142)   ; earth
     2 (rgb 128 168 210)   ; water
@@ -124,23 +127,23 @@
     (rgb 168 174 184)))
 
 ;; a biome sky colour, graded: the weather first, then night, then a bolt
-(defn svk-sky [(c : I32)] : I32
-  (svk-flash-fade (svk-night-fade (svk-grade c (rgb 168 174 184)
-                                            (/ (* (gi (g-svk-cover)) 250) 1000)
-                                            (gi (g-svk-cover))))))
+(defn svsky-sky [(c : I32)] : I32
+  (svsky-flash-fade (svsky-night-fade (svsky-grade c (rgb 168 174 184)
+                                            (/ (* (gi (g-svsky-cover)) 250) 1000)
+                                            (gi (g-svsky-cover))))))
 
 ;; the horizon carries the elemental sky's own lean, so Rain and Blizzards are not the same grey
-(defn svk-horizon [(c : I32)] : I32
-  (let [e (svk-elem-hue)
-        p (gi (g-svk-pow))]
-    (svk-sky (if (= p 0) c (mix c e (/ (* p 30) 2))))))
+(defn svsky-horizon [(c : I32)] : I32
+  (let [e (svsky-elem-hue)
+        p (gi (g-svsky-pow))]
+    (svsky-sky (if (= p 0) c (mix c e (/ (* p 30) 2))))))
 
 ;; ---- fog ---------------------------------------------------------------------------------------------------
 ;; sky_rules' visibility is a real distance (0 = this weather has no fog at all). The engine's own fog runs
 ;; 90..560, so fog is only ever pulled IN: clear/overcast/rain at noon keep the engine's look, heavy fog at
 ;; midnight closes to a couple of hundred units. The colour is the graded horizon, so fog matches the sky.
-(defn svk-fog! [] : Unit
-  (let [vis (gi (g-svk-vis))]
+(defn svsky-fog! [] : Unit
+  (let [vis (gi (g-svsky-vis))]
     (when (> vis 0)
       (let [far (min-i 560 (max-i 140 vis))
             near (/ far 6)]
@@ -151,8 +154,8 @@
 
 ;; ---- the frame grade (after the world, before the nameplates and the HUD) ------------------------------------
 ;; a horizontal haze band across the horizon: the flat stand-in for SHANKPIT's pooled ground fog
-(defn svk-wash! [] : Unit
-  (let [w (gi (g-svk-wash))]
+(defn svsky-wash! [] : Unit
+  (let [w (gi (g-svsky-wash))]
     (when (> w 100)
       (let [c (sky-horizon)   ; already graded (mod-sky-horizon)
             a0 (/ (* w 120) 1000)]
@@ -162,8 +165,8 @@
             (fill-rect-a 0 y 640 18 c a)))))))
 
 ;; rain and storm are the only phases that fall; a streak's place comes from its index and the frame clock
-(defn svk-rain! [] : Unit
-  (let [i (max-i (gi (g-svk-rain)) (gi (g-svk-storm)))]
+(defn svsky-rain! [] : Unit
+  (let [i (max-i (gi (g-svsky-rain)) (gi (g-svsky-storm)))]
     (when (> i 200)
       (let [t (/ (gi (g-ticker)) 2)
             fall (max-i 4 (/ (* i 14) 1000))
@@ -173,13 +176,13 @@
                 y (- (mod (+ (* k 53) (/ t 2)) 420) 40)]
             (line-a x y (+ x 3) (+ y (+ 9 fall)) (rgb 198 212 228) 88)))))))
 
-(defn svk-atmo! [] : Unit
+(defn svsky-atmo! [] : Unit
   (do
-    (svk-wash!)
-    (svk-rain!)
+    (svsky-wash!)
+    (svsky-rain!)
     ;; night over the whole picture (the sky above is already dark; this is the ground, the bodies, the props)
-    (let [a (/ (* (- 1000 (gi (g-svk-sun))) 120) 1000)]
+    (let [a (/ (* (- 1000 (gi (g-svsky-sun))) 120) 1000)]
       (when (> a 0) (fill-rect-a 0 0 640 360 (rgb 12 16 32) a)))
     ;; a bolt lights the whole frame for the few ticks sky_flash_permille says
-    (let [f (gi (g-svk-flash))]
+    (let [f (gi (g-svsky-flash))]
       (when (> f 0) (fill-rect-a 0 0 640 360 (rgb 255 250 236) (/ (* f 190) 1000))))))

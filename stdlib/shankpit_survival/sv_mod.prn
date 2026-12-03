@@ -362,16 +362,16 @@
 (defn mod-box-color [(i : I32)] : I32 (if (= (gi (g-map-id)) 3) (sv-box-color i) -1))
 (defn mod-floor-color [] : I32 (if (= (gi (g-map-id)) 3) (sv-biome-floor) -1))
 ;; the biome's sky, graded by the atmosphere (sv_sky.prn): the weather greys it, night takes it down, a bolt lights it
-(defn svk-sky-c [(c : I32)] : I32 (if (= c -1) -1 (svk-sky c)))
-(defn svk-hor-c [(c : I32)] : I32 (if (= c -1) -1 (svk-horizon c)))
-(defn mod-sky-top [] : I32 (if (= (gi (g-map-id)) 3) (svk-sky-c (sv-biome-sky-top)) -1))
-(defn mod-sky-mid [] : I32 (if (= (gi (g-map-id)) 3) (svk-sky-c (sv-biome-sky-mid)) -1))
-(defn mod-sky-horizon [] : I32 (if (= (gi (g-map-id)) 3) (svk-hor-c (sv-biome-sky-horizon)) -1))
+(defn svsky-sky-c [(c : I32)] : I32 (if (= c -1) -1 (svsky-sky c)))
+(defn svsky-hor-c [(c : I32)] : I32 (if (= c -1) -1 (svsky-horizon c)))
+(defn mod-sky-top [] : I32 (if (= (gi (g-map-id)) 3) (svsky-sky-c (sv-biome-sky-top)) -1))
+(defn mod-sky-mid [] : I32 (if (= (gi (g-map-id)) 3) (svsky-sky-c (sv-biome-sky-mid)) -1))
+(defn mod-sky-horizon [] : I32 (if (= (gi (g-map-id)) 3) (svsky-hor-c (sv-biome-sky-horizon)) -1))
 
 ;; ---- atmosphere (sv_sky.prn) ------------------------------------------------------------------------------------------------------------
-(defn mod-atmo-tick! [] : Unit (svk-tick!))
-(defn mod-atmo-fog! [] : Unit (svk-fog!))
-(defn mod-atmo! [] : Unit (svk-atmo!))
+(defn mod-atmo-tick! [] : Unit (svsky-tick!))
+(defn mod-atmo-fog! [] : Unit (svsky-fog!))
+(defn mod-atmo! [] : Unit (svsky-atmo!))
 
 (defn mod-tick! [] : Unit
   (when (mod-active?)
