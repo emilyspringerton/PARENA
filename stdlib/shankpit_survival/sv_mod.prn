@@ -420,6 +420,7 @@
     (svm-draw!)
     (svc-sel-draw!)
     (svp-draw!)
+    (sva-draw!)                                                    ; the rest of the server's actor view (sv_actors.prn)
     (svd-draw!)
     (svtn-draw!)
     (svu-arc!)
@@ -448,6 +449,7 @@
   (do
     (svm-hud!)
     (svp-hud!)
+    (sva-hud!)
     (sv-trees-hud!)
     (svu-hud!)
     (svmm-draw!)                                                  ; the minimap (sv_minimap.prn)

@@ -39,6 +39,7 @@ stdlib/shankpit_survival/sv_zone.prn
 stdlib/shankpit_survival/sv_camera.prn
 stdlib/shankpit_survival/sv_srvmob.prn
 stdlib/shankpit_survival/sv_peers.prn
+stdlib/shankpit_survival/sv_actors.prn
 stdlib/actionbar/action_bar_rules.prn
 stdlib/shankpit_survival/sv_ui.prn
 stdlib/shankpit_survival/sv_buffs.prn

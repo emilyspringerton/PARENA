@@ -403,6 +403,7 @@
                   (surv-near-from-exits!)                ; walls where the room has no exit, until SVNEAR names the rooms behind the rest
                   (gfd-send-text! "svnear")
                   (surv-mobs-reset!)                     ; the table holds the old zone's mobs until this zone's SVMOBS lands
+                  (surv-actors-reset!)                   ; and the actor view until this zone's SVACTORS lands
                   (set! surv-exit-at -1.0)
                   (surv-chat-add! "s5" (str "Zone: " (gfd-word0 "nk_gfd_room_addr")))
                   (js/set! (el "sv-room") "title" key))))))
@@ -820,6 +821,107 @@
   (when (not (js/null? surv-mem))
     (js/call (surv-view) "setInt32" (+ (surv-tab) 8) 0 true)))
 
+;; SVACTORS <zone> <i>/<n> <entries> (GoblinFoxDragon actor_view.go): the whole zone's actor view, one
+;; snapshot per zone split over n lines. The chunks arrive in order and are joined with ";" (a boundary is
+;; always between entries), then written into sv_actors.prn's table. Additive: SVMOBS still owns the
+;; puppets and SVPEERS the other heroes; this table only supplies the actors those two do not stand in.
+(def surv-actor-tab-at 0)
+(def surv-actor-seq 0)
+(def surv-actor-zone -1)     ; the zone of the snapshot being assembled
+(def surv-actor-total 0)     ; its chunk count
+(def surv-actor-next 0)      ; the next chunk index expected
+(def surv-actor-body "")     ; the chunks' entries joined so far
+
+(defn surv-actor-tab [] : I32 (js/call surv-x "sp_sva_tab"))
+
+(defn surv-actors-reset! [] : Unit
+  (do (set! surv-actor-zone -1) (set! surv-actor-total 0) (set! surv-actor-next 0) (set! surv-actor-body "")
+      (when (not (js/null? surv-mem))
+        (js/call (surv-view) "setInt32" (+ (surv-actor-tab) 4) 0 true))))
+
+;; the percent-escaped wire strings (server/actor/wire.go): '+' is a space, %XX is the byte
+(defn surv-unescape [(s : Any)] : String
+  (let [t (str s)]
+    (if (= t "undefined")
+        ""
+        (js/call-fn (js/global "decodeURIComponent")
+                    (js/call t "replace" (js/new "RegExp" "\\+" "g") "%20")))))
+
+(defn surv-actor-kind [(s : String)] : I32 (if (= s "mob") 2 1))
+
+(defn surv-actor-state [(s : String)] : I32
+  (cond (= s "dead") 2 (= s "burrowed") 3 (= s "casting") 4 (= s "pursuing") 1 (= s "returning") 5 :else 0))
+
+;; the same key SVMOBS uses: the display id (nm- / hnm- stripped by the MUD's displayMobID) hashed as "mob:<id>"
+(defn surv-actor-key [(kind : I32) (id : String) (nm : String)] : I32
+  (if (= kind 2)
+      (surv-hash (str "mob:" (js/call id "replace" (js/new "RegExp" "^mob:(nm-|hnm-)?") "")))
+      (surv-hash (str "peer:" nm))))
+
+;; one reassembled view -> the table. Coordinates are GFD units; ms-to-sv is one GFD unit = 10 SURVIVAL units.
+(defn surv-actors-write! [(body : String) (zone : I32)] : Unit
+  (let [ents (if (= body "") (js/array) (js/call body "split" ";"))
+        dv (surv-view)
+        t (surv-actor-tab)
+        n (js/call (js/global "Math") "min" (js/get ents "length") (js/call surv-x "sp_sva_max"))]
+    (do
+      (dotimes [i n]
+        (let [f (js/call (js/aget ents i) "split" ",")]
+          (when (= (js/get f "length") 12)
+            (let [e (+ t (+ 64 (* i 96)))
+                  kind (surv-actor-kind (surv-unescape (js/aget f 1)))
+                  nm (js/call (surv-unescape (js/aget f 2)) "slice" 0 31)
+                  mk (js/call (surv-unescape (js/aget f 3)) "slice" 0 15)
+                  ax (* 10.0 (js/call-fn (js/global "parseFloat") (js/aget f 4)))
+                  ay (* 10.0 (js/call-fn (js/global "parseFloat") (js/aget f 5)))
+                  az (* 10.0 (js/call-fn (js/global "parseFloat") (js/aget f 6)))
+                  hp (js/call-fn (js/global "parseInt") (js/aget f 7) 10)
+                  hm (js/call-fn (js/global "parseInt") (js/aget f 8) 10)]
+              (do
+                (js/call dv "setInt32" e kind true)
+                (js/call dv "setInt32" (+ e 4) (surv-actor-state (surv-unescape (js/aget f 9))) true)
+                (js/call dv "setFloat32" (+ e 8) ax true)
+                (js/call dv "setFloat32" (+ e 12) ay true)
+                (js/call dv "setFloat32" (+ e 16) az true)
+                (js/call dv "setInt32" (+ e 20) (if (js/call-fn (js/global "isNaN") hp) 0 hp) true)
+                (js/call dv "setInt32" (+ e 24) (if (js/call-fn (js/global "isNaN") hm) 1 (if (< hm 1) 1 hm)) true)
+                (js/call dv "setInt32" (+ e 28) (surv-actor-key kind (surv-unescape (js/aget f 0)) nm) true)
+                (dotimes [k 32]
+                  (js/call dv "setUint8" (+ e (+ 32 k)) (if (< k (js/get nm "length")) (bit-and (js/call nm "charCodeAt" k) 127) 0)))
+                (dotimes [k 16]
+                  (js/call dv "setUint8" (+ e (+ 64 k)) (if (< k (js/get mk "length")) (bit-and (js/call mk "charCodeAt" k) 127) 0))))))))
+      (js/call dv "setInt32" (+ t 4) n true)
+      (js/call dv "setInt32" (+ t 8) zone true)
+      (set! surv-actor-seq (+ surv-actor-seq 1))
+      (js/call dv "setInt32" t surv-actor-seq true))))
+
+(defn surv-on-svactors! [(text : String)] : Unit
+  (let [rest (js/call text "slice" 9)
+        sp (js/call rest "indexOf" " ")
+        zs (if (< sp 0) rest (js/call rest "slice" 0 sp))
+        after (if (< sp 0) "" (js/call rest "slice" (+ sp 1)))
+        sp2 (js/call after "indexOf" " ")
+        cs (if (< sp2 0) after (js/call after "slice" 0 sp2))
+        body (if (< sp2 0) "" (js/call after "slice" (+ sp2 1)))
+        cf (js/call cs "split" "/")
+        ci (js/call-fn (js/global "parseInt") (js/aget cf 0) 10)
+        cn (js/call-fn (js/global "parseInt") (js/aget cf 1) 10)
+        zone (js/call-fn (js/global "parseInt") zs 10)]
+    (when (and (not (js/call-fn (js/global "isNaN") ci))
+               (and (not (js/call-fn (js/global "isNaN") cn)) (> cn 0)))
+      (do
+        ;; chunk 0 starts a snapshot; a line from another zone or with another chunk count is refused
+        (when (or (= ci 0) (!= zone surv-actor-zone) (!= cn surv-actor-total))
+          (do (set! surv-actor-zone zone) (set! surv-actor-total cn)
+              (set! surv-actor-next 0) (set! surv-actor-body "")))
+        (when (and (>= ci 0) (< ci surv-actor-total) (= ci surv-actor-next))
+          (do (set! surv-actor-body (if (= surv-actor-body "") body (if (= body "") surv-actor-body (str surv-actor-body ";" body))))
+              (set! surv-actor-next (+ ci 1))
+              (when (= surv-actor-next surv-actor-total)
+                (do (surv-actors-write! surv-actor-body zone)
+                    (set! surv-actor-zone -1) (set! surv-actor-total 0)
+                    (set! surv-actor-next 0) (set! surv-actor-body "")))))))))
+
 (defn surv-on-svmobs! [(text : String)] : Unit
   (let [rest (js/call text "slice" 7)
         sp (js/call rest "indexOf" " ")
@@ -956,12 +1058,13 @@
   (when (and (and (not (js/null? surv-mem)) (= surv-state 2)) (not (svu-on-wire! text)))   ; the menu / bars / frames' lines first
     (if (= (js/call text "startsWith" "SVZONE ") true) (surv-on-svzone! text)
     (if (= (js/call text "startsWith" "SVPEERS ") true) (surv-on-svpeers! text)
+    (if (= (js/call text "startsWith" "SVACTORS ") true) (surv-on-svactors! text)
     (if (= (js/call text "startsWith" "SVMOBS ") true)
         (surv-on-svmobs! text)
         (if (= (js/call text "startsWith" "SVTGT ") true)
             (surv-on-svtgt! text)
             (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text)
-                (if (= (js/call text "startsWith" "SVWEATHER ") true) (surv-on-svweather! text) (surv-on-svpos! text)))))))))
+                (if (= (js/call text "startsWith" "SVWEATHER ") true) (surv-on-svweather! text) (surv-on-svpos! text))))))))))
 
 (defn surv-mobs-relay! [(t : F64)] : Unit
   (when (surv-gfd-live?)

@@ -1,0 +1,165 @@
+;; stdlib/shankpit_survival/sv_actors.prn -- the server's whole actor view, read-only (founder 2026-12-03).
+;;
+;; GoblinFoxDragon sends one `SVACTORS` view of the zone every tick it changes (server/actor/wire.go,
+;; apps2/mud/actor_view.go): every hero and every mob, alive or dead, with its own position, HP and state.
+;; SVMOBS only carries the nearest nine live mobs and SVPEERS only the other heroes, so without this file a
+;; client could not see the rest of the zone -- the mob past the nearest nine, the corpse of the one that
+;; just died, the burrow a worm left behind. This file draws exactly those missing actors.
+;;
+;; It is additive, not a second scene. SVMOBS still owns its puppets (bodies, collision, auto-attack) and
+;; SVPEERS still owns the other heroes; an actor already standing on the street is not drawn twice. An
+;; actor the live paths do not stand in is drawn here from the server's facts, and never simulated: no
+;; collision, no targeting, no AI. Coordinates arrive in GFD units and the host scales them by the shared
+;; ms-to-sv rule (stdlib/worldmap/wm_mobsync.prn: one GFD unit = 10 SURVIVAL units).
+;;
+;; The table (sv-base + 98304), host-written from `SVACTORS` (nk_host_survival.prn):
+;;   +0 seq (the host bumps it LAST)  +4 n  +8 zone
+;;   entries at +64 + 96 i (i < 128): 0 kind (1 hero, 2 mob)  4 state (0 idle 1 pursuing 2 dead 3 burrowed
+;;     4 casting 5 returning)  8 x(F32)  12 y(F32)  16 z(F32, SURVIVAL units)  20 hp  24 hpmax
+;;     28 key (the same hash SVMOBS uses for `mob:<id>`, or `peer:<name>` for a hero)  32 name (C string, 31 max)
+;;     64 mobkind (C string, 15 max)
+;; The table is read live (there is no state word to apply): the host bumps +0 only so a reader can see a
+;; whole view land, and the draw never needs to know which snapshot it is looking at.
+
+(defn sva-tab [] : I32 (+ (sv-base) 98304))
+(defn sva-max [] : I32 128)
+(defn sva-ent [(i : I32)] : I32 (+ (sva-tab) (+ 64 (* i 96))))
+
+(defn sva-n [] : I32 (clamp-i (load32 (+ (sva-tab) 4)) 0 (sva-max)))
+(defn sva-zone [] : I32 (load32 (+ (sva-tab) 8)))
+
+;; live in a GFD zone, once the zone's own SVMOBS snapshot is in the table (without it there is no way to
+;; tell which actors the puppet path already stands in, so nothing is added yet)
+(defn sva-on? [] : Bool
+  (and (sv-meadow?) (and (!= (load32 (+ (svx-mbox) 64)) 0) (svm-table-live?))))
+
+(defn sva-kind [(e : I32)] : I32 (load32 e))
+(defn sva-state [(e : I32)] : I32 (load32 (+ e 4)))
+(defn sva-x [(e : I32)] : F32 (loadf32 (+ e 8)))
+(defn sva-y [(e : I32)] : F32 (loadf32 (+ e 12)))
+(defn sva-z [(e : I32)] : F32 (loadf32 (+ e 16)))
+(defn sva-hp [(e : I32)] : I32 (load32 (+ e 20)))
+(defn sva-hpmax [(e : I32)] : I32 (max-i 1 (load32 (+ e 24))))
+(defn sva-key [(e : I32)] : I32 (load32 (+ e 28)))
+(defn sva-name [(e : I32)] : I32 (+ e 32))
+(defn sva-mobkind [(e : I32)] : I32 (+ e 64))
+
+(defn sva-mob? [(e : I32)] : Bool (= (sva-kind e) 2))
+(defn sva-dead? [(e : I32)] : Bool (= (sva-state e) 2))
+(defn sva-burrowed? [(e : I32)] : Bool (= (sva-state e) 3))
+(defn sva-chasing? [(e : I32)] : Bool (= (sva-state e) 1))
+
+;; an actor's key is already in the live SVMOBS snapshot: its puppet (and the engine's nameplate) is the
+;; one place it is drawn, so this layer leaves it alone
+(defn sva-covered? [(key : I32)] : Bool
+  (and (svm-table-live?) (svm-in-table? key)))
+
+;; the puppet the actor is covered by, or -1
+(defn sva-slot-of [(key : I32)] : I32 (if (sva-covered? key) (svm-slot-of key) -1))
+
+;; does this actor get drawn here?
+(defn sva-drawn? [(e : I32)] : Bool
+  (and (sva-mob? e) (not (sva-covered? (sva-key e)))))
+
+;; the green zombie placeholder the puppet path uses, with the server's state on top of it
+(defn sva-hue [] : I32 (player-hue 2))
+
+;; the hero (or the camera, when idle) an actor faces: a chasing mob looks at the hero, everything else keeps its yaw
+(defn sva-yaw [(e : I32)] : F32
+  (if (sva-chasing? e)
+      (yaw-to (- (p-x 0) (sva-x e)) (- (p-z 0) (sva-z e)))
+      0.0))
+
+(defn sva-body! [(e : I32)] : Unit
+  (let [(x : F32) (sva-x e)
+        (y : F32) 0.0
+        (z : F32) (sva-z e)
+        (yaw : F32) (sva-yaw e)
+        hue (sva-hue)
+        (t : F32) (f32 (gi (g-ticker)))
+        (swing : F32) (if (sva-chasing? e) (* (sinf (* t 0.12)) 0.9) 0.0)]
+    (when (sv-near? x z)
+      (do
+        ;; legs, torso, head and visor: the engine body's own shapes, in the servant-mob sage
+        (part! x y z yaw -0.55 0.55 (* swing 0.5) 0.42 0.55 0.42 (shade hue 190))
+        (part! x y z yaw 0.55 0.55 (* swing -0.5) 0.42 0.55 0.42 (shade hue 190))
+        (part! x y z yaw 0.0 1.8 0.0 1.0 0.7 0.55 hue)
+        (part! x y z yaw 0.0 3.15 0.0 0.8 0.8 0.8 (mix hue (rgb 255 250 240) 60))
+        (part! x y z yaw 0.0 3.2 0.78 0.55 0.2 0.06 (rgb 40 42 54))
+        ;; arms; a chase holds one out toward the hero
+        (part! x y z yaw 0.95 2.0 (if (sva-chasing? e) 0.9 0.55) 0.2 0.2 0.22 (skin-color))
+        (part! x y z yaw -0.95 2.0 0.55 0.2 0.2 0.22 (skin-color))))))
+
+;; dead on the server: it lies where it fell, dimmed, until the server stops listing it
+(defn sva-corpse! [(e : I32)] : Unit
+  (let [(x : F32) (sva-x e)
+        (z : F32) (sva-z e)
+        hue (sva-hue)]
+    (when (sv-near? x z)
+      (do
+        (part! x 0.0 z 0.0 0.0 0.22 0.0 1.05 0.4 0.7 (shade hue 150))
+        (part! x 0.0 z 0.0 0.35 0.3 1.1 0.5 0.42 0.42 (shade (mix hue (rgb 255 250 240) 40) 165))
+        (part! x 0.0 z 0.0 0.35 0.3 1.12 0.55 0.16 0.4 (rgb 44 46 56))))))
+
+;; burrowed: the server hid it under the ground; only the mound shows
+(defn sva-mound! [(e : I32)] : Unit
+  (let [(x : F32) (sva-x e)
+        (z : F32) (sva-z e)]
+    (when (sv-near? x z)
+      (do
+        (draw-aabb! x 0.28 z 2.4 0.56 1.5 (rgb 92 76 56) 1)
+        (draw-aabb! x 0.58 z 1.1 0.2 0.7 (rgb 78 64 48) 1)))))
+
+(defn sva-draw-one! [(e : I32)] : Unit
+  (when (sva-drawn? e)
+    (if (sva-dead? e)
+        (sva-corpse! e)
+        (if (sva-burrowed? e) (sva-mound! e) (sva-body! e)))))
+
+(defn sva-draw! [] : Unit
+  (when (and (sva-on?) (> (sva-n) 0))
+    (dotimes [i (sva-n)] (sva-draw-one! (sva-ent i)))))
+
+;; the nameplates for the actors this layer draws, after the world (the puppet path's own tags stay the engine's)
+(defn sva-hud-one! [(e : I32)] : Unit
+  (when (sva-drawn? e)
+    (let [(x : F32) (sva-x e)
+          (z : F32) (sva-z e)
+          (dead : Bool) (sva-dead? e)
+          (buried : Bool) (sva-burrowed? e)
+          (d : F32) (project-point x (if buried 1.2 (if dead 1.6 4.3)) z)]
+      (when (and (> d (near-plane)) (< d 140.0))
+        (let [sx (i32 (gf (g-sx))) sy (i32 (gf (g-sy)))
+              al (- 255 (i32 (* (fmax2 0.0 (- d 50.0)) 2.8)))
+              w (text-width-at (sva-name e) 1)
+              hue (sva-hue)]
+          (when (and (> al 0) (inside? sx sy))
+            (do
+              (draw-text-at (sva-name e) (+ (- sx (/ w 2)) 1) (- sy 29) 1 (ink-shadow))
+              (draw-text-at (sva-name e) (- sx (/ w 2)) (- sy 30) 1 (mix (rgb 120 120 130) (if dead (rgb 170 168 160) (rgb 236 236 244)) (max-i 0 al)))
+              (when (and (not dead) (not buried))
+                (bar (- sx 14) (- sy 10) 28 2 (/ (f32 (sva-hp e)) (f32 (sva-hpmax e))) (health-color (/ (* (sva-hp e) 100) (sva-hpmax e)))))
+              (when buried
+                (draw-text-c "burrowed" sx (- sy 4) 1 (mix (rgb 120 120 130) (rgb 196 176 138) (max-i 0 al))))
+              (when dead
+                (draw-text-c "dead" sx (- sy 4) 1 (mix (rgb 120 120 130) (rgb 170 168 160) (max-i 0 al)))))))))))
+
+(defn sva-hud! [] : Unit
+  (when (and (sva-on?) (> (sva-n) 0))
+    (dotimes [i (sva-n)] (sva-hud-one! (sva-ent i)))))
+
+;; for tests and the host
+(defn sp-sva-tab [] : I32 (sva-tab))
+(defn sp-sva-max [] : I32 (sva-max))
+(defn sp-sva-n [] : I32 (sva-n))
+(defn sp-sva-drawn [] : I32
+  (let [n 0]
+    (when (sva-on?)
+      (dotimes [i (sva-n)] (when (sva-drawn? (sva-ent i)) (set! n (+ n 1)))))
+    n))
+(defn sp-sva-key [(i : I32)] : I32 (sva-key (sva-ent i)))
+(defn sp-sva-x [(i : I32)] : F32 (sva-x (sva-ent i)))
+(defn sp-sva-z [(i : I32)] : F32 (sva-z (sva-ent i)))
+(defn sp-sva-state [(i : I32)] : I32 (sva-state (sva-ent i)))
+(defn sp-sva-kind [(i : I32)] : I32 (sva-kind (sva-ent i)))
+(defn sp-sva-covered-p [(key : I32)] : Bool (sva-covered? key))

@@ -1,0 +1,104 @@
+// tests/shankpit_survival_actors_test.mjs -- the rest of the server's actor view (sv_actors.prn): live in a GFD zone,
+// the actors SVMOBS does not already stand in are drawn here -- the dead, the burrowed, the mob past the nearest-nine
+// snapshot -- while an actor a puppet already owns is left to the puppet path. Read-only: no collision, no targeting.
+// Plays the page host's side of the table by hand, the way nk_host_survival.prn writes it from SVACTORS.
+//   node tests/shankpit_survival_actors_test.mjs <survival.wasm>
+import fs from 'node:fs';
+let pass = 0, fail = 0;
+const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS: ' : 'FAIL: ') + m); };
+const { instance } = await WebAssembly.instantiate(fs.readFileSync(process.argv[2]), {});
+const x = instance.exports; x.sp_init();
+let now = 1000;
+const dv = () => new DataView(x.memory.buffer);
+const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 16; x.sp_frame(now); } };
+const SV = 524288, MB = SV + 12288, A = x.sp_sva_tab(), M = SV + 16384;
+ok(A === SV + 98304, `the actors table sits at sv-base + 98304 (${A})`);
+ok(x.sp_sva_max() === 128, `it holds 128 actors (${x.sp_sva_max()})`);
+
+let seq = 0;
+// [kind, state, x, z, hp, hpmax, key, name, mobkind] -- x/z are already SURVIVAL units
+function actors(list) {
+  const d = dv();
+  list.forEach(([kind, state, px, pz, hp, hm, key, nm, mk], i) => {
+    const e = A + 64 + i * 96;
+    d.setInt32(e, kind, true); d.setInt32(e + 4, state, true);
+    d.setFloat32(e + 8, px, true); d.setFloat32(e + 12, 0, true); d.setFloat32(e + 16, pz, true);
+    d.setInt32(e + 20, hp, true); d.setInt32(e + 24, hm, true); d.setInt32(e + 28, key, true);
+    for (let k = 0; k < 32; k++) d.setUint8(e + 32 + k, k < nm.length ? nm.charCodeAt(k) : 0);
+    for (let k = 0; k < 16; k++) d.setUint8(e + 64 + k, k < mk.length ? mk.charCodeAt(k) : 0);
+  });
+  d.setInt32(A + 4, list.length, true);
+  d.setInt32(A + 8, 111, true);
+  d.setInt32(A, ++seq, true);
+}
+
+// the SVMOBS snapshot the puppet path owns: keys at entry +20, its live word at table +8
+function mobs(keys) {
+  const d = dv();
+  keys.forEach((k, i) => d.setInt32(M + 64 + i * 96 + 20, k, true));
+  d.setInt32(M + 4, keys.length, true);
+  d.setInt32(M + 8, keys.length ? 1 : 0, true);
+  d.setInt32(M, ++seq, true);
+}
+
+const drawn = () => x.sp_sva_drawn();
+
+// a GFD meadow, in a run, but no GFD connection yet: nothing drawn even if the table says so
+x.sp_zone(111, 0, 1);
+frame(3); x.sp_pointer(320, 204); x.sp_button(0, 1); x.sp_button(0, 0); x.sp_lock(1); frame(240);   // past the countdown
+actors([[2, 0, 50, 50, 10, 10, 0x1111, 'Worm', 'worm']]);
+frame(5);
+ok(drawn() === 0, 'offline: no actors are drawn');
+
+// the GFD connection comes up, but this zone's SVMOBS snapshot has not landed: still nothing (no way to know
+// which bodies SVMOBS already stands in)
+dv().setInt32(MB + 64, 1, true); frame(5);
+ok(drawn() === 0, 'live, but before the zone\'s SVMOBS snapshot: nothing drawn yet');
+
+// the snapshot lands with one puppet; the actor view also lists that mob, a corpse, a burrow, a far-away mob,
+// and another hero. Only the ones the puppet path does not own are drawn here.
+mobs([0x1111]);
+actors([
+  [2, 0, 50, 50, 10, 10, 0x1111, 'Worm', 'worm'],        // the puppet's own mob: left to SVMOBS
+  [2, 2, -70, 20, 0, 12, 0x2222, 'Rotting Rat', 'rat'], // dead: SVMOBS does not list it
+  [2, 3, 90, -40, 8, 8, 0x3333, 'Elder Worm', 'worm'],   // burrowed: only the mound
+  [2, 1, 300, 300, 30, 40, 0x4444, 'Far Zombie', 'zombie'], // past the nearest nine
+  [1, 0, 10, 10, 100, 100, 0x5555, 'Zzzvvi', ''],        // a hero: SVPEERS owns heroes
+]);
+frame(2);
+ok(x.sp_sva_n() === 5, `all five actors are in the table (${x.sp_sva_n()})`);
+ok(x.sp_sva_covered_p(0x1111) !== 0, 'the puppet\'s key is covered');
+ok(x.sp_sva_covered_p(0x2222) === 0, 'a corpse\'s key is not covered');
+ok(x.sp_sva_drawn() === 3, `only the corpse, the burrow and the far mob are drawn here (${x.sp_sva_drawn()})`);
+ok(x.sp_sva_state(1) === 2 && x.sp_sva_state(2) === 3, 'the states survive the table (dead = 2, burrowed = 3)');
+ok(x.sp_sva_x(1) === -70 && x.sp_sva_z(1) === 20, 'positions are untouched SURVIVAL units');
+ok(x.sp_sva_kind(3) === 2 && x.sp_sva_kind(4) === 1, 'kind survives too (mob = 2, hero = 1)');
+
+// the far mob walks into the snapshot: the puppet path takes it over and this layer lets go
+mobs([0x1111, 0x4444]);
+frame(2);
+ok(x.sp_sva_covered_p(0x4444) !== 0 && x.sp_sva_drawn() === 2, `a mob now in SVMOBS is not drawn twice (${x.sp_sva_drawn()})`);
+
+// the corpse stays: the server still lists it, SVMOBS never will
+frame(30);
+ok(x.sp_sva_drawn() === 2, 'a corpse and a burrow are still drawn as time passes');
+
+// an empty actor view (the server says nothing is here): nobody extra
+actors([]);
+frame(2);
+ok(x.sp_sva_n() === 0 && x.sp_sva_drawn() === 0, 'an empty SVACTORS: nobody extra');
+
+// the table's size: 128 actors, more than SVMOBS' nine and SVPEERS' twelve together. One puppet snapshot keeps
+// the layer live (the zone is a live GFD zone); none of these keys are in it.
+mobs([0x9999]);
+actors([...Array(140).keys()].map((i) => [2, 0, i * 4, 0, 10, 10, 9000 + i, `Mob${i}`, 'zombie']));
+frame(2);
+ok(x.sp_sva_n() === 128, `the table clamps to its 128 entries (${x.sp_sva_n()})`);
+ok(x.sp_sva_drawn() === 128, `all 128 are drawn (${x.sp_sva_drawn()})`);
+
+// leaving the live zone: they go
+dv().setInt32(MB + 64, 0, true); frame(3);
+ok(x.sp_sva_drawn() === 0, 'the GFD connection gone: the extra actors go');
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
