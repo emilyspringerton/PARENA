@@ -1,0 +1,72 @@
+;; stdlib/gfd/duel_protocol.prn -- the actor-facing duel contract, as one pure PARENA module.
+;;
+;; WHAT THIS IS, AND WHAT IT IS NOT. GoblinFoxDragon's server/duel owns the authoritative duel
+;; lifecycle (server/duel/lifecycle.go's transitionTable and State.OutcomeFor). That state cannot
+;; live in a PARENA mod: a mod here is a stateless, total, integer-in/integer-out function compiled
+;; ahead of time to C, while a duel is mutable per-player state with a clock and two live slots.
+;; So this file does NOT own the rules -- it is the READ-ONLY mirror of them, in the same shape
+;; every other cross-world rule in this monorepo takes (stdlib/shankpit/cozy_rules.prn and its
+;; cozy_parity.txt): one place where the contract is written down, and a generated fixture that
+;; makes the Go implementation and this mirror fail loudly when they disagree.
+;;
+;; Real consumers:
+;;   * server/duel/parity_test.go (GFD) reads testdata/duel_parity.txt, whose rows are emitted
+;;     from this file's generated C by PARENA/scripts/gen_gfd_duel_parity.sh, and asserts
+;;     transitionTable and OutcomeFor produce exactly these answers.
+;;   * any future PARENA mod that needs to reason about a duel (a bot, a HUD, a referee) can call
+;;     the same two functions instead of re-deriving the rules.
+;;
+;; Everything is I32, total, no state, no clock, no RNG. Unused arguments are ignored.
+
+(module gfd/duel-protocol)
+(export duel-outcome duel-transition-allowed)
+
+;; ---- the encoding both sides share ----------------------------------------------------------------
+;; phase:        0 IDLE  1 PENDING  2 ACTIVE  3 DONE
+;; end-reason:   0 NONE  1 HP       2 FORFEIT 3 EXPIRED  4 CANCELLED
+;; is-winner:    1 when the actor is the duel's winner, 0 when it is the loser (ignored unless DONE)
+;; outcome:      0 NONE  1 WON       2 LOST    3 FORFEIT  4 CANCELLED
+;;
+;; transition:   1 CHALLENGE  2 ACCEPT  3 FORFEIT  4 HP  5 EXPIRE
+;; role:         1 CHALLENGER 2 DEFENDER 4 SYSTEM   (the same bit values as lifecycle.go's actorRole)
+;; allowed:      1 or 0
+
+;; The terminal result from one participant's point of view, exactly State.OutcomeFor's switch:
+;; expiry and cancel are CANCELLED for both sides; a forfeit is FORFEIT for the forfeiter and WON
+;; for the opponent; an HP finish is WON for the winner and LOST for the loser. A duel that has not
+;; reached DONE has no outcome at all, and neither does an end reason the lifecycle never sets.
+(defn duel-outcome [(phase : I32) (end-reason : I32) (is-winner : I32)] : I32
+  (if (!= phase 3)
+    0
+    (if (or (= end-reason 3) (= end-reason 4))
+      4
+      (if (= end-reason 2)
+        (if (= is-winner 1) 1 3)
+        (if (= end-reason 1)
+          (if (= is-winner 1) 1 2)
+          0)))))
+
+;; The one valid lifecycle edge per (phase, transition), then the actor check. This is
+;; lifecycle.go's transitionTable restated: CHALLENGE from IDLE by the challenger, ACCEPT from
+;; PENDING by the defender, FORFEIT from PENDING by the challenger or from ACTIVE by either
+;; participant, and HP/EXPIRE from their phases by the server. Everything else is refused.
+(defn duel-transition-allowed [(phase : I32) (transition : I32) (role : I32)] : I32
+  (if (= phase 0)
+    (if (= transition 1)
+      (if (= role 1) 1 0)
+      0)
+    (if (= phase 1)
+      (if (= transition 2)
+        (if (= role 2) 1 0)
+        (if (= transition 3)
+          (if (= role 1) 1 0)
+          (if (= transition 5)
+            (if (= role 4) 1 0)
+            0)))
+      (if (= phase 2)
+        (if (= transition 3)
+          (if (or (= role 1) (= role 2)) 1 0)
+          (if (= transition 4)
+            (if (= role 4) 1 0)
+            0))
+        0))))
