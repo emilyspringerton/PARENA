@@ -60,6 +60,7 @@
         (gf! (g-clock-acc) (- (gf (g-clock-acc)) (tick-ms)))
         (recur (+ steps 1))))
     (when (> (gf (g-clock-acc)) (tick-ms)) (gf! (g-clock-acc) (tick-ms)))
+    (mod-atmo-tick!)   ; the mode's clock/weather state, before anything is drawn (SURVIVAL's sv_sky.prn)
     (ui-render!)))
 
 ;; ---- input forwarding ----------------------------------------------------------------------------------------

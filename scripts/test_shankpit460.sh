@@ -22,3 +22,4 @@ echo "== survival server mobs";           node tests/shankpit_survival_srvmob_te
 echo "== survival zone edges";            node tests/shankpit_survival_edges_test.mjs "$W/survival.wasm" | tail -1
 echo "== survival pond + fishing";        node tests/shankpit_survival_terrain_test.mjs "$W/survival.wasm" | tail -1
 echo "== survival WoW-style zoning";      node tests/shankpit_survival_zoning_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival atmosphere";            node tests/shankpit_survival_sky_test.mjs "$W/survival.wasm" | tail -1

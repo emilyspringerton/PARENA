@@ -33,6 +33,11 @@
 ;;   mod-cmd-yaw! / -pitch! -> F32  apply-local-cmd!        the yaw / pitch the hero's command carries (default: the camera's)
 ;;   mod-cmd!               gather-cmd!, last               the mode may overwrite the command (click-to-move steering)
 ;;   mod-end! -> Bool       render-end!                     true = the mode drew its own end screen
+;;   mod-atmo-tick!         sp-frame, before the render      the mode's clock and atmosphere state, once a frame
+;;                                                            (SURVIVAL's sky: sv_sky.prn)
+;;   mod-atmo-fog!          setup-fog!, after the engine's   the mode may pull the distance fog in (visibility)
+;;   mod-atmo!              render-play!, after the scene    a whole-frame grade over the world (haze, rain,
+;;                                                            night, a lightning bolt), before the tags and the HUD
 
 (defn mod-init! [] : Unit unit)
 (defn mod-active? [] : Bool false)
@@ -65,3 +70,6 @@
 (defn mod-cmd-yaw! [] : F32 (gf (g-cam-yaw)))
 (defn mod-cmd-pitch! [] : F32 (gf (g-cam-pitch)))
 (defn mod-cmd! [] : Unit unit)
+(defn mod-atmo-tick! [] : Unit unit)
+(defn mod-atmo-fog! [] : Unit unit)
+(defn mod-atmo! [] : Unit unit)

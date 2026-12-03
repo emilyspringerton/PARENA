@@ -167,6 +167,9 @@
 
 ;; ---- the GFD link: chat log + the cast mailbox (layout: stdlib/shankpit_survival/sv_crystal.prn, base = sv-base + 12288 = 536576) ----------
 (defn surv-mb [] : I32 536576)
+;; Hamr World's atmosphere mailbox (layout: stdlib/shankpit_survival/sv_sky.prn, 0xA0500): the server's weather and the wall
+;; clock, which is the only thing this page tells the sky. Nothing here decides what the weather is.
+(def surv-atmo 656640)
 (defn surv-view [] : Any (js/new "DataView" (js/get surv-mem "buffer")))
 
 (defn surv-chat-add! [(cls : String) (text : String)] : Unit
@@ -253,6 +256,9 @@
 (defn surv-relay! [] : Unit
   (let [dv (surv-view) b (surv-mb) live (surv-gfd-live?)]
     (do (js/call dv "setInt32" (+ b 64) (if live 1 0) true)
+        ;; the atmosphere's clock: unix seconds (sv_sky.prn: one game minute per second, a 24-minute day, the same formula
+        ;; offline and on native, so a weather snapshot can never drift from it)
+        (js/call dv "setInt32" (+ surv-atmo 16) (js/call (js/global "Math") "floor" (/ (js/call (js/global "Date") "now") 1000.0)) true)
         (surv-badge! live)
         (let [code (+ (if live 2 (if (js/null? gfd) 0 1)) (if (js/null? (gfd-sso)) 0 3))]
           (when (!= code surv-link-code) (do (set! surv-link-code code) (surv-link-paint!))))
@@ -935,6 +941,17 @@
                 (set! surv-arr-at (js/call (js/global "performance") "now"))))
         (set! surv-srv-zone zone))))
 
+;; SVWEATHER <phase> <zone> <element> <power> (GoblinFoxDragon svweather.go): the weather the server owns, and the zone's
+;; elemental sky. Written into survival.wasm's atmosphere mailbox (sv_sky.prn); the sky itself is the wasm's decision.
+(defn surv-on-svweather! [(text : String)] : Unit
+  (let [p (js/call text "split" " ")
+        dv (surv-view)]
+    (do (js/call dv "setInt32" (+ surv-atmo 4) (js/call-fn (js/global "parseInt") (js/aget p 1) 10) true)
+        (js/call dv "setInt32" (+ surv-atmo 8) (js/call-fn (js/global "parseInt") (js/aget p 3) 10) true)
+        (js/call dv "setInt32" (+ surv-atmo 12) (js/call-fn (js/global "parseInt") (js/aget p 4) 10) true)
+        ;; the snapshot counter LAST, so the wasm never sees half a line
+        (js/call dv "setInt32" surv-atmo (+ (js/call dv "getInt32" surv-atmo true) 1) true))))
+
 (defn surv-on-wire! [(text : String)] : Unit
   (when (and (and (not (js/null? surv-mem)) (= surv-state 2)) (not (svu-on-wire! text)))   ; the menu / bars / frames' lines first
     (if (= (js/call text "startsWith" "SVZONE ") true) (surv-on-svzone! text)
@@ -943,7 +960,8 @@
         (surv-on-svmobs! text)
         (if (= (js/call text "startsWith" "SVTGT ") true)
             (surv-on-svtgt! text)
-            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text) (surv-on-svpos! text))))))))
+            (if (= (js/call text "startsWith" "SVSWING ") true) (surv-on-svswing! text)
+                (if (= (js/call text "startsWith" "SVWEATHER ") true) (surv-on-svweather! text) (surv-on-svpos! text)))))))))
 
 (defn surv-mobs-relay! [(t : F64)] : Unit
   (when (surv-gfd-live?)

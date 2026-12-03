@@ -26,6 +26,8 @@ stdlib/camera/ease.prn
 stdlib/camera/zoom_cam_mod.prn
 stdlib/camera/click_move_mod.prn
 stdlib/reflux/reflux_local.prn
+stdlib/shankpit/sky_rules.prn
+stdlib/shankpit_survival/sv_sky.prn
 stdlib/shankpit_survival/sv_city.prn
 stdlib/shankpit_survival/sv_biome.prn
 stdlib/shankpit_survival/sv_mod.prn

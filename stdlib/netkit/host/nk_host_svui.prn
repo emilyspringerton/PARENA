@@ -359,6 +359,7 @@
 
 (defn svu-wire? [(body : String)] : Bool
   (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (or (= (js/call body "startsWith" "SVNEAR ") true) (= (js/call body "startsWith" "SVBUFFS") true)))
+          (= (js/call body "startsWith" "SVWEATHER ") true)
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
               (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
                   (or (or (= (js/call body "startsWith" "SVSHOP ") true) (= (js/call body "startsWith" "SVAH ") true))

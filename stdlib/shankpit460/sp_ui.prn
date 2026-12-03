@@ -83,7 +83,8 @@
 
 ;; ---- cameras -----------------------------------------------------------------------------------------------------------
 (defn setup-fog! [] : Unit
-  (do (gi! (g-fog) (sky-horizon)) (gf! (g-fog-near) 90.0) (gf! (g-fog-far) 560.0) (gf! (g-fog-inv) (/ 1.0 470.0)) (gf! (g-pe) 0.45)))
+  (do (gi! (g-fog) (sky-horizon)) (gf! (g-fog-near) 90.0) (gf! (g-fog-far) 560.0) (gf! (g-fog-inv) (/ 1.0 470.0)) (gf! (g-pe) 0.45)
+      (mod-atmo-fog!)))   ; the mode may pull it in (SURVIVAL: sky_rules' visibility)
 
 (defn game-camera! [(alpha : F32)] : Unit
   (if (mod-camera! alpha) unit
@@ -155,6 +156,7 @@
     (draw-tags!)
     (when (and (alive? me) (and (not (mod-third-person?)) (not (and (= (p-weapon me) 4) (!= (gi (g-zoom)) 0)))))
       (draw-viewmodel! me))
+    (mod-atmo!)   ; the mode's frame grade over the whole scene -- haze, rain, night, a bolt -- under the HUD (sv_sky.prn)
     (draw-hud! me)
     ;; not locked: the game is waiting for a click
     (when (= (gi (g-locked)) 0)
