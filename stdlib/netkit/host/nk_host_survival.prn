@@ -591,7 +591,7 @@
           (js/call (js/call (doc) "querySelectorAll" "#sv-pad .down, #sv-zoom .down") "forEach" (callback surv-unpress!))
           (set! surv-stick-id -1) (set! surv-lx 0.0) (set! surv-ly 0.0) (surv-knob! 0.0 0.0)
           (set! surv-look-id -1)
-          (when (not (js/null? surv-x)) (do (js/call surv-x "sp_cam_hold" 0) (js/call surv-x "sp_cam_run" 0)))
+          (when (not (js/null? surv-x)) (do (js/call surv-x "sp_cam_hold" 0) (js/call surv-x "sp_cam_run" 0) (js/call surv-x "sp_cam_steer" 0)))
           (when (and surv-cap (surv-can-capture?)) (js/call nat "mouseCapture" 0))
           (set! surv-cap false) (set! surv-mbtn 0)
           (when (not (js/null? surv-x))
@@ -696,6 +696,8 @@
                       (set! surv-down-tp (= (js/call surv-x "sp_third_person") 1))
                       (set! surv-chord false)
                       (js/call surv-x "sp_cam_hold" 1)     ; the WoW grab: the follow lets go while the drag lasts (sv_camera.prn)
+                      ;; a right drag steers: the hero turns with the camera (a left drag turns the camera alone)
+                      (js/call surv-x "sp_cam_steer" (if (= (js/get e "button") 2) 1 0))
                       (js/call surv-canvas "setPointerCapture" surv-look-id))))
             (do (js/call surv-x "sp_pointer" (surv-fb-x e) (surv-fb-y e))
                 (set! surv-menu-down true)
@@ -736,6 +738,7 @@
           (do (set! surv-look-id -1)
               (js/call surv-x "sp_cam_hold" 0)
               (js/call surv-x "sp_cam_run" 0)
+              (js/call surv-x "sp_cam_steer" 0)
               ;; a press that barely moved, in third person, is a click: left = click to move / attack, right = the RTS order (attack a
               ;; mob, move on the ground); a drag with either button orbits
               ;; (with the game's menu up, any tap is a click: its rows and the bars are in the picture)

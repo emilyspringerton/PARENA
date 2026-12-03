@@ -82,6 +82,17 @@
 (defn g-svc-sel [] : I32 746)         ; the Tab selection: engine slot + 1, 0 none
 (defn g-svc-selk [] : I32 747)        ; its puppet key (0 = an offline zombie): a puppet is found by key, its slot may change
 (defn sp-cam-run [(on : I32)] : Unit (gi! (g-svc-run) (if (= on 0) 0 1)))
+;; WoW mouse steering (founder 2026-12-02: "left click should rotate just the camera and right click should rotate the player and the
+;; camera holding both runs"): a left drag is sp_cam_hold (the camera alone); a right drag also sets this, and the hero turns to face
+;; where the camera looks every tick it lasts
+;; an A / D turn: the camera finishes swinging in behind the hero after the key is let go (the top-down view's original feel; the
+;; WHILE MOVING follow style alone stopped it mid-swing, about 19 degrees off)
+(defn g-svc-turned [] : I32 770)
+(defn g-svc-steer [] : I32 769)       ; 1 = a right drag: the hero faces the camera's way
+(defn sp-cam-steer [(on : I32)] : Unit (gi! (g-svc-steer) (if (= on 0) 0 1)))
+(defn svc-steer-cmd! [] : Unit
+  (when (and (!= (gi (g-svc-steer)) 0) (and (svc-tp?) (= (gi (g-svu-open)) 0)))
+    (gf! (g-svc-hyaw) (gf (g-cam-yaw)))))
 
 (defn svc-max-arm-milli [] : I32 90000)
 (defn svc-start-pitch [] : F32 -35.0)
@@ -299,13 +310,9 @@
       (let [(turn : F32) (gf (g-cmd-str))
             (strafe : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))]
         (gi! (g-svc-moved) (b2i (!= turn 0.0)))
+        (when (!= turn 0.0) (gi! (g-svc-turned) 1))
         (when (!= turn 0.0)
           (do (gf! (g-svc-hyaw) (norm-yaw (- (gf (g-svc-hyaw)) (* turn (svc-td-turn)))))
-              ;; WoW: a key turn swings the camera with the hero, locked, not trailing behind it (founder 2026-12-02, Q + W + D: "strafe
-              ;; left run forward while rotating right ... strafe around it on your right"; the trailing camera made the circle-strafe
-              ;; slide the hero across the screen). A drag holding the camera, or NEVER follow, leaves it where it is.
-              (when (and (not (svc-held?)) (!= (gi (g-svc-follow)) 2))
-                (gf! (g-cam-yaw) (norm-yaw (- (gf (g-cam-yaw)) (* turn (svc-td-turn))))))
               (gi! (g-svc-dest) 0) (gi! (g-svc-atk) 0)))
         (gf! (g-cmd-str) strafe)
         (gi! (g-cmd-ability) (b2i (or (> (any-trigger 7) 0.25) (any-pad-btn? (pb-rb))))))))))
@@ -316,14 +323,14 @@
 ;; drag may tilt it anywhere from straight down to looking up from the ground (svc-pitch-min .. svc-pitch-max)
 (defn svc-td-follow! [] : Unit
   (when (and (= (gi (g-svc-view)) 0) (svc-tp?))
-    (do (when (svc-pitch-reset?) (gf! (g-cam-pitch) (svc-td-pitch)))
+    (do (when (or (svc-held?) (< (fabs (f64 (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw))))) 0.5)) (gi! (g-svc-turned) 0)) (when (svc-pitch-reset?) (gf! (g-cam-pitch) (svc-td-pitch)))
         (when (and (not (svc-held?))
                    (case (gi (g-svc-follow)) 1 true 2 false
-                     (or (!= (gi (g-svc-moved)) 0) (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))))
+                     (or (!= (gi (g-svc-turned)) 0) (or (!= (gi (g-svc-moved)) 0) (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0))))))
           (gf! (g-cam-yaw) (norm-yaw (+ (gf (g-cam-yaw)) (* (svc-td-follow) (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw)))))))))))
 
 (defn svc-cmd! [] : Unit
-  (do (svc-tab!) (svc-run-cmd!) (svc-cmd-steer!) (svc-td-follow!)))
+  (do (svc-tab!) (svc-run-cmd!) (svc-steer-cmd!) (svc-cmd-steer!) (svc-td-follow!)))
 
 ;; both mouse buttons: forward, facing where the camera looks (the drag turns the camera, so it steers); WASD still adds strafing
 (defn svc-run-cmd! [] : Unit
