@@ -22,6 +22,11 @@
 ;; envelope), rendered here into SFX, 22050 Hz stereo F32, at most 1.5 s. sp_sfx_seq() goes up for each new one; the page
 ;; (nk_host_survival.prn surv-sfx-sync!) plays it over whatever else is playing. Two sounds in one frame are mixed into one.
 ;;
+;; ABILITIES (school 4): each ability starts with its own sound instead of the one shared whoosh (id 3).
+;; sv_abilityfx.prn picks the id (abi-sound-id: 100 + the ability's index) and sfx-play! below renders it,
+;; its pitch from sfx-abi-hz: one quiet, short synth layer, so it reads as a cue not a mix. An ability that
+;; sv_abilityfx.prn has not taught yet still gets today's id 3, so nothing that works now goes silent.
+;;
 ;; Memory (free above the zone music, sv_music.prn ends at 0x5E2800):
 ;;   0x5E5000 FX     8 x 32 B {kind, ticks left, ticks in all, target key, F32 x, F32 z, colour, target slot}
 ;;   0x5E5400 SYN    F64 scratch: the oscillator's phase, the filter's low and band
@@ -94,7 +99,8 @@
         (gi! (g-sfx-slot) s)
         (gi! (g-sfx-key) (if (svm-puppet? s) (svm-key s) 0))
         (when (or (= school 1) (or (= school 2) (= school 4)))
-          (sfx-play! (if (= school 4) 3 school))))))
+          ;; school 4: the ability's own id (sv_abilityfx.prn abi-sound-id), not the shared whoosh 3
+          (sfx-play! (if (= school 4) (abi-sound-id name) school))))))
 
 ;; ---- the effects -------------------------------------------------------------------------------------------------------------------
 (defn sfx-travel [(kind : I32)] : I32
@@ -363,6 +369,20 @@
                 (storef32! a (f32 (+ (f64 (loadf32 a)) v)))
                 (storef32! (+ a 4) (f32 (+ (f64 (loadf32 (+ a 4))) v)))))))))
 
+;; the pitch of an ability's start sound: twelve low-register steps about a semitone apart, cycled by index
+(defn sfx-abi-hz [(k : I32)] : F64
+  (case (mod k 12)
+    0 98.0 1 104.0 2 110.0 3 117.0 4 124.0 5 131.0
+    6 139.0 7 147.0 8 156.0 9 165.0 10 175.0 185.0))
+
+;; one quiet, short start layer for an ability (100 + its index): the shared whoosh split per ability.
+;; Its own function so the bindings are its own body; sfx-play! only decides whether to call it.
+(defn sfx-ability! [(id : I32)] : Unit
+  (let [k (- id 100)
+        f0 (sfx-abi-hz k)]
+    (sfx-layer! 180 0 f0 (* f0 0.72) 0.22 0.0 0.28
+                (+ (* f0 2.5) 180.0) (+ (* f0 5.0) 900.0) 0.5 0 0.0 10.0 50.0)))
+
 ;;  id  sound                      id  sound
 ;;   1  black magic: a rising hum   11  fire: a roar of noise with crackle       17  dark: a low saw growl
 ;;   2  white magic: a chime        12  ice: glassy pings and a hiss             18  poison: bubbling blips
@@ -379,6 +399,8 @@
           (gi! (g-sfx-frames) 0)
           (gi! (g-sfx-frame) (gi (g-frame)))
           (gi! (g-sfx-seq) (+ (gi (g-sfx-seq)) 1))))
+    ;; abilities (sv_abilityfx.prn): 100 + the ability's index, its own quiet short layer (sfx-ability!)
+    (when (>= id 100) (sfx-ability! id))
     (case id
       1 (do (sfx-layer! 900 0 180.0 520.0 0.25 0.0  0.25 300.0 1800.0 0.6 0 0.0 350.0 200.0)
             (sfx-layer! 900 1 360.0 1040.0 0.08 0.0  0.0 1.0 1.0 1.0 0 0.0 350.0 200.0))
