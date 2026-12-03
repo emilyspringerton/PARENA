@@ -127,14 +127,14 @@ const hold = (code, n) => { x.sp_key(code, 1); frame(n); x.sp_key(code, 0); fram
 const angd = (a, b) => { const d = ((b - a) % 360 + 540) % 360 - 180; return d; };
 {
   const y0 = gf(G.hyaw), [hx, hz] = hero();
-  hold(68, 30);   // D
+  hold(69, 30);   // E (turns right; Q / E turn since 2026-12-03)
   const y1 = gf(G.hyaw), [hx1, hz1] = hero();
-  ok(angd(y0, y1) < -40, `D turns the hero right (${angd(y0, y1).toFixed(0)} degrees in 0.5 s)`);
+  ok(angd(y0, y1) < -40, `E turns the hero right (${angd(y0, y1).toFixed(0)} degrees in 0.5 s)`);
   ok(Math.hypot(hx1 - hx, hz1 - hz) < 0.5, 'and does not strafe (the hero stays put)');
   frame(60);
   ok(Math.abs(angd(gf(G.yaw), gf(G.hyaw))) < 3, `the camera follows the turn (camera ${gf(G.yaw).toFixed(0)}, hero ${gf(G.hyaw).toFixed(0)})`);
-  hold(65, 30);   // A
-  ok(angd(y1, gf(G.hyaw)) > 40, 'A turns the hero left');
+  hold(81, 30);   // Q
+  ok(angd(y1, gf(G.hyaw)) > 40, 'Q turns the hero left');
 }
 {
   frame(60);
@@ -144,14 +144,14 @@ const angd = (a, b) => { const d = ((b - a) % 360 + 540) % 360 - 180; return d; 
   const [a1, b1] = hero();
   ok(a1 * fwd[0] + b1 * fwd[1] > 10, `W walks along the hero's facing (${(a1 * fwd[0] + b1 * fwd[1]).toFixed(1)} units ahead)`);
   place(0, 0); frame(5);
-  hold(69, 40);   // E
+  hold(68, 40);   // D (strafes)
   const [a2, b2] = hero(), side = a2 * fwd[1] - b2 * fwd[0], ahead = a2 * fwd[0] + b2 * fwd[1];
-  ok(Math.abs(side) > 8 && Math.abs(ahead) < 2, `E strafes sideways (${side.toFixed(1)} across, ${ahead.toFixed(1)} ahead)`);
+  ok(Math.abs(side) > 8 && Math.abs(ahead) < 2, `D strafes sideways (${side.toFixed(1)} across, ${ahead.toFixed(1)} ahead)`);
   ok(Math.abs(angd(yaw, gf(G.hyaw))) < 1, 'without turning');
   place(0, 0); frame(5);
-  hold(81, 40);   // Q
+  hold(65, 40);   // A
   const [a3, b3] = hero(), side3 = a3 * fwd[1] - b3 * fwd[0];
-  ok(Math.sign(side3) === -Math.sign(side) && Math.abs(side3) > 8, `Q strafes the other way (${side3.toFixed(1)})`);
+  ok(Math.sign(side3) === -Math.sign(side) && Math.abs(side3) > 8, `A strafes the other way (${side3.toFixed(1)})`);
 }
 for (let i = 0; i < 12; i++) { x.sp_zoom(1); frame(2); }
 frame(120);

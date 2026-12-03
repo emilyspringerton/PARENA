@@ -305,7 +305,7 @@
     (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
     (gi! (g-svm-swing) 0)))
 
-;; the top-down view's controls: A / D (and the stick's x, both in cmd-str) turn the hero, Q / E strafe, E is not the ability
+;; the top-down view's controls (founder 2026-12-03 swap): Q / E turn the hero, A / D (and the stick's x, in cmd-str) strafe, E is not the ability
 (defn svc-td-cmd! [] : Unit
   (when (and (svc-td?) (svc-tp?))
     (do
@@ -313,8 +313,9 @@
         (do (gi! (g-svc-view) 0) (gf! (g-svc-hyaw) (gf (g-cam-yaw))) (gf! (g-cam-pitch) (svc-td-pitch))))
       ;; the menu (sv_ui.prn) has A / D as back / choose: while it is up the keys are its
       (when (= (gi (g-svu-open)) 0)
-      (let [(turn : F32) (gf (g-cmd-str))
-            (strafe : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))]
+      ;; founder 2026-12-03: "qe rotates ad strafe" (swapped from the first layout): Q / E turn the hero, A / D (and the stick) strafe
+      (let [(turn : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))
+            (strafe : F32) (gf (g-cmd-str))]
         (gi! (g-svc-moved) (b2i (!= turn 0.0)))
         (when (!= turn 0.0) (gi! (g-svc-turned) 1))
         (when (!= turn 0.0)
