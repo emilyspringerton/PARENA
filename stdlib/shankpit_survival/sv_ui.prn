@@ -288,6 +288,7 @@
     (when (or (key-hit? (kc-down)) (any-pad-hit? (pb-down))) (svu-move! 1))
     (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (any-pad-hit? (pb-a)))) (svu-choose!))
     (when (or (key-hit? 8) (or (key-hit? (kc-left)) (any-pad-hit? (pb-b)))) (svu-back!))
+    (when (key-hit? 27) (svu-close!))
     (when (key-hit? 66) (svu-start-bind!))
     (gi! (g-cmd-jump) 0) (gi! (g-cmd-crouch) 0) (gi! (g-cmd-fire) 0)))
 
