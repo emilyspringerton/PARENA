@@ -978,3 +978,42 @@ jobs:
             "${assets[@]}" \
             --title "$NEXT_VERSION" \
             --generate-notes
+
+  notify_wotan_deploy:
+    name: Dispatch WOTAN Deploy
+    runs-on: ubuntu-latest
+    needs: build_and_test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Trigger WOTAN repository_dispatch
+        env:
+          WOTAN_DISPATCH_TOKEN: ${{ secrets.WOTAN_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WOTAN_DISPATCH_TOKEN:-}" ]; then
+            echo "::warning::WOTAN_DISPATCH_TOKEN not set; skipping WOTAN repository_dispatch"
+            exit 0
+          fi
+
+          payload=$(jq -nc \
+            --arg sha "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            --arg run_number "$GITHUB_RUN_NUMBER" \
+            --arg actor "$GITHUB_ACTOR" \
+            '{
+              event_type: "parena-build-passed",
+              client_payload: {
+                source_repo: "PARENA",
+                sha: $sha,
+                ref: $ref,
+                run_number: $run_number,
+                actor: $actor
+              }
+            }')
+
+          curl --fail-with-body --silent --show-error -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${WOTAN_DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/emilyspringerton/WOTAN/dispatches" \
+            -d "$payload"
