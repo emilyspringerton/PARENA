@@ -490,14 +490,14 @@
     (orbit-camera!)
     (render-world! 1.0)
     (fill-rect-a 0 0 640 360 (rgb 38 40 58) 120)
-    (draw-text-c "SURVIVAL" 320 64 4 (ink))
-    (draw-text-c "the city, wave after wave" 320 140 1 (ink-dim))
+    (draw-text-c "HAMR WORLD ONLINE" 320 64 4 (ink))
+   ;; (draw-text-c "send bug reports to emilyspringerton@gmail.com" 320 140 1 (ink-dim))
     (button (play-x) (play-y) (play-w) (play-h) "PLAY" true false)
-    (draw-text-c "you start with a knife -- guns lie on the roads, chests break open" 320 236 1 (ink-faint))
+    (draw-text-c "or file an issue on https://github.com/emilyspringerton/PARENA" 320 236 1 (ink-faint))
     (when (> (gi (g-sv-runs)) 0)
       (draw-text "best wave" 278 258 1 (ink-faint))
       (draw-int (gi (g-sv-best)) 350 258 1 (amber)))
-    (draw-text-c "SHANKPIT  /  a level and a set of PARENA mods" 320 328 1 (ink-faint))
+    (draw-text-c "powered by SHANKPIT: SHANK IT" 320 328 1 (ink-faint))
     true))
 
 (defn mod-end! [(alpha : F32)] : Bool
