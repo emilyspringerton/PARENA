@@ -198,5 +198,23 @@ ok(x.sp_menu_open() === 1, 'the in-game MENU button opens the menu');
   tap(13); ok(G(701) !== 0, 'the next Enter chooses the row');
   tap(8); tap(77);
 }
+// Escape closes the menu (founder 2026-12-06: "when escape is hit the menu closes"), from any page, without using the row
+{
+  if (x.sp_menu_open() === 0) tap(77);
+  while (G(701) !== 0) { tap(8); if (x.sp_menu_open() === 0) tap(77); }
+  while (G(702) !== 1) tap(40);
+  tap(13);
+  ok(G(701) === 2 && x.sp_menu_open() === 1, 'the MAGIC page is up');
+  reqs(); tap(27);
+  const q = reqs();
+  ok(x.sp_menu_open() === 0, 'Escape closes the menu from a page');
+  ok(q.length === 0, `and does not cast the selected row (${JSON.stringify(q)})`);
+  tap(13); ok(x.sp_menu_open() === 1 && G(701) === 0, 'Enter opens it again: the close leaves no key stuck');
+  tap(27); ok(x.sp_menu_open() === 0, 'Escape closes it from the main menu too');
+  tap(77); while (G(702) !== 1) tap(40); tap(13); tap(66);
+  ok(G(704) === 1, 'B waits for a bar key');
+  tap(27);
+  ok(x.sp_menu_open() === 0 && G(704) === 0, 'Escape with a bind waiting closes the menu and drops the bind');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

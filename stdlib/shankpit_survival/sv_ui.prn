@@ -13,7 +13,7 @@
 ;; macro's lines). This file draws it and decides what a key, a click or a bar slot means. Every rule (MP, recasts, levels, targets) stays
 ;; the server's: an entry the server says is not ready draws dim but is still sent if you insist, and the server answers why not.
 ;;
-;;   M or Enter (or the MENU button by the bars, or pad Y)   open the menu (M closes it). Only the arrow keys (and the pad's d-pad) drive
+;;   M or Enter (or the MENU button by the bars, or pad Y)   open the menu (M or Esc closes it, from any page). Only the arrow keys (and the pad's d-pad) drive
 ;;                                             it: Up/Down move, Enter / Right choose, Backspace / Left back, B (in a list) binds the chosen row to
 ;;                                             a bar key: press it (1-0, Shift/Ctrl/Alt + 1-0). WASD stays on movement with the menu up (founder
 ;;                                             2026-11-30: "Enter opens the menu as well as M ... only the arrow keys drive the menu. WASD stays on
@@ -288,7 +288,7 @@
     (when (or (key-hit? (kc-down)) (any-pad-hit? (pb-down))) (svu-move! 1))
     (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (any-pad-hit? (pb-a)))) (svu-choose!))
     (when (or (key-hit? 8) (or (key-hit? (kc-left)) (any-pad-hit? (pb-b)))) (svu-back!))
-    (when (key-hit? 27) (svu-close!))
+    (when (key-hit? (kc-esc)) (svu-close!))
     (when (key-hit? 66) (svu-start-bind!))
     (gi! (g-cmd-jump) 0) (gi! (g-cmd-crouch) 0) (gi! (g-cmd-fire) 0)))
 
@@ -552,7 +552,7 @@
             (draw-text ">" (+ x 3) ry 1 (amber)))
           (svu-menu-row-text! row ry sel)))
       (draw-text (cond (= (gi (g-svu-bind)) 1) "press a bar key to bind"
-                       (= (gi (g-svu-screen)) 0) "Enter choose  M close"
+                       (= (gi (g-svu-screen)) 0) "Enter go  Esc/M close"
                        (= (gi (g-svu-screen)) 1) "Backspace back"
                        (= (gi (g-svu-screen)) 5) "B bind  /macro in chat"
                        (= (gi (g-svu-screen)) 6) "Enter wear / take off"

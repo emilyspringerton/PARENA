@@ -48,7 +48,7 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   abilities ... navigate the menu to cast your magic ... in combat indicator and ... unit frames and action bars ... default macros ...
   configurable but also batteries included"* and *"ITS TIME TO ACTUALLY MAKE THE GAME IN THE GAME INTERFACE"*). Everything below is drawn by
   survival.wasm itself, not the page. Live in a GFD zone (once the server's first `SVSTAT` lands):
-  - **Menu** (M, the MENU button by the bars, or pad Y): an FFXI-style blue window with Status, Magic, Abilities, Items and Macros. Up/Down
+  - **Menu** (M, the MENU button by the bars, or pad Y; M or Escape closes it, from any page): an FFXI-style blue window with Status, Magic, Abilities, Items and Macros. Up/Down
     or W/S move, Enter or D choose, Backspace or A go back. Enter on a spell, ability, item or macro uses it. B binds the row to a bar key:
     press 1-0, or Shift/Ctrl/Alt + 1-0. Not-yet-reached spells show their level, and recasts and MP costs are shown on the right. While
     it is up the hero stands still and the mouse is free.
@@ -75,7 +75,7 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
 
   The server sends the data: GoblinFoxDragon `svkit.go` (`SVKIT`/`SVBAG`/`SVSHEET` in chunks of up to 900 bytes, and `SVSTAT` every
   tick). Using an entry sends the MUD's own `cast` / `ja` / `use`, so every rule is the server's. `tests/shankpit_survival_ui_test.mjs`
-  (33 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
+  (68 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
 
