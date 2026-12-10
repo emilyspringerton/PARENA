@@ -51,6 +51,7 @@ tap(75);
 ok(x.sp_svcr_open() === 0, 'K does nothing before the server connection is up');
 
 dv().setInt32(MB + 64, 1, true); frame(5);
+dv().setInt32(U + 24, 1, true); frame(2);   // SVSTAT's sequence: the menu is live (svu-live?)
 rows([
   ['copper-ingot', 4, 1, 0, 0, 0, 'Copper Ingot', 'Fire Crystal x1\nCopper Ore x2', 'DEF+1'],
   ['bronze-ingot', 2, 1, 0, 0, 0, 'Bronze Ingot', 'Fire Crystal x1\nCopper Ore x3', 'DEF+2'],
@@ -149,6 +150,23 @@ tap(77);
 ok(x.sp_menu_open() === 0, 'M does not open the menu while the crafting window is up');
 tap(27);
 ok(x.sp_svcr_open() === 0, 'Escape closes the crafting window');
+
+// ---- the main menu's CRAFT row: the way a hero finds the window without knowing K ----------------------------
+tap(77);
+ok(x.sp_menu_open() === 1, 'M opens the FFXI menu');
+tap(38);                                      // Up from Status wraps to the last row, which is CRAFT (8 rows)
+tap(13);
+ok(x.sp_svcr_open() === 1, 'Enter on the menu\'s CRAFT row opens the crafting window');
+ok(x.sp_menu_open() === 0, 'and the menu does not stay behind it');
+const openReqs = reqs();
+ok(openReqs.some((q) => q[0] === 13 && q[1] === 1), 'it asks the host for a snapshot like K does (kind 13 arg 1)');
+ok(!openReqs.some((q) => q[0] === 12), 'the Enter that opened the window is not also Enter-craft');
+ok(x.sp_svcr_sel() === 0, `the cursor starts at the top (${x.sp_svcr_sel()})`);
+tap(13);
+r = lastReq();
+ok(r !== null && r[0] === 12, 'the next Enter does craft, as it should');
+tap(75);
+ok(x.sp_svcr_open() === 0, 'K still closes it after the menu opened it');
 
 // the connection gone: the window goes with it
 tap(75);

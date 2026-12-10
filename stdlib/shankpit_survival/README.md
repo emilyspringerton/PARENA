@@ -78,7 +78,9 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   (68 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
 - **the crafting window** (2026-12-10, `sv_craft.prn` + GoblinFoxDragon `apps2/mud/svcraft.go`, the founder's ask for *"a super-basic
   crafting window ... a scrollable list of the items the hero can make ... Enter to craft ... two stacked tooltips"* as specified in
-  SHANKPIT's 2026-12-09 crafting report): **K** opens a list of what the hero can actually make, priced by the server and nothing else.
+  SHANKPIT's 2026-12-09 crafting report): **K** — or the main menu's last row, **Craft** (`sv_ui.prn`) — opens a list of what the hero can actually
+  make, priced by the server and nothing else. The menu route closes the menu and is not a page of it: the main page maps row *i* to page *i + 1*, so
+  making CRAFT a page would have renumbered MACROS / GEAR / SYSTEM. The Enter (or tap) that chooses it is consumed by the opening, not also a craft.
   Each row is one recipe with a positive affordable-attempt count, its guild chip, its crystal's colour and `xN` — **attempts, not items**:
   every attempt spends the crystal, and a failure can lose ingredients. Up / Down (or the pad) scroll, the cursor stays on the same recipe
   when a row above disappears, Enter (also Right or pad A) crafts the selected row, Esc, Backspace or K closes it, and M closes it instead
@@ -87,9 +89,9 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   request ring and refuses to craft off a snapshot older than 120 ticks; the page host maps it to the MUD's own `craft <id>` through the
   matching snapshot's ID array, so a snapshot landing between Enter and the drain cannot craft the wrong item. `SVCRAFT` carries the rows in
   `SVACTORS`-style chunks; `svcraft.go` owns the cost, attempts, guild / element / kind / flags and the reagent and stat text, and the table is
-  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (37 checks) drive it.
+  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (45 checks, including the menu's CRAFT row) drive it.
 
-One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 627 KB.
+One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 627 KB (627570 bytes).
 
 ```bash
 scripts/build_shankpit_survival_wasm.sh /tmp/survival.wasm
