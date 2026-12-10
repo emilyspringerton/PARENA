@@ -1,0 +1,362 @@
+;; stdlib/shankpit_survival/sv_craft.prn -- the crafting window (docs/2026-12-09 GFD_CRAFTING_INTERFACE_REPORT).
+;;
+;; Founder: a super-basic crafting window -- the items the hero can actually make from the crystals and materials in
+;; the bag, how many attempts are affordable, Enter to craft, and two stacked tooltips to the right: the reagents
+;; above, the output item and its stats below.
+;;
+;; The server owns every number here. apps2/mud/svcraft.go computes, per player, every recipe with a positive
+;; affordable-attempt count plus that count, and sends a chunked
+;;
+;;   SVCRAFT <zone> <total> <i>/<n> <entries>
+;;
+;; snapshot shaped like SVACTORS. The page host (nk_host_svui.prn) reassembles it into the fixed table below and
+;; bumps the sequence number last. This file reads only that table: it does not parse JSON, does not know item
+;; stats, and does not recompute a cost. That is why the table carries the display name, the reagents and the
+;; output stats already packed -- v2's tooltips are a drawing change, not a protocol change.
+;;
+;; The table (sv-base + 114688, host-written; the same shape as sv_actors.prn's):
+;;   +0 seq (the host bumps it LAST)  +4 n  +8 zone  +12 total
+;;   entries at +64 + 192 i (i < 64):
+;;     0   recipe_id     (C string, 32)   the exact string `craft <id>` needs
+;;     32  max_count     (I32)            affordable attempts right now, never a guaranteed output
+;;     36  guild_id      (U8)             index into craft.AllCrafts, 255 = unknown
+;;     37  crystal_elem  (U8)             0..7, see svcraft.go's craftCrystalElems, 255 = none
+;;     38  result_kind   (U8)             0 material 1 consumable 2 weapon 3 armor 4 accessory 5 key 6 other
+;;     39  flags         (U8)             bit 0 HQ1, 1 HQ2, 2 HQ3, 3 rare, 4 exclusive
+;;     40  name          (C string, 32)
+;;     72  reagents      (C string, 72)   crystal + ingredients, `Name xN`, '\n' separated
+;;     144 result_stats  (C string, 48)   compact stats, up to two '\n'-separated lines; empty = none
+;;   +12416 (sv-base + 127040) the selected recipe's id, 32 bytes: the cursor is stable across a snapshot
+;;
+;; State words: G 788 (ticks waiting), 789 open, 790 sel, 791 top, 792 flash ticks, 793 the table seq applied.
+;; (The report proposed 723/725..729; those are the cast's and the camera's -- g-svk-col is 723, g-svk-t..g-svc-selk
+;; are 720..748 -- so this uses the free run above g-svsky-pow 787, still inside the 1024-word G region.)
+;; The `svcr-` prefix is deliberate: `svc-` is the camera (sv_camera.prn).
+;;
+;;   K                     open / close the window (C is crouch, M the menu, B barricade, V the camera)
+;;   Up / Down             move the cursor through the affordable recipes
+;;   Enter / Right / pad A craft the selected recipe (`craft <id>`, the server's own command)
+;;   Esc / Backspace / K   close
+;;
+;; The wasm cannot send a string through the request ring, so a craft request carries a row index and the
+;; snapshot sequence it was read from; the host maps that through the matching snapshot's id array.
+
+(defn svcr-tab [] : I32 (+ (sv-base) 114688))
+(defn svcr-max [] : I32 64)
+(defn svcr-stride [] : I32 192)
+(defn svcr-ent [(i : I32)] : I32 (+ (svcr-tab) (+ 64 (* i 192))))
+(defn svcr-sel-buf [] : I32 (+ (svcr-tab) (+ 64 (* 64 192))))   ; 32 bytes of scratch after the last row
+
+(defn svcr-n [] : I32 (clamp-i (load32 (+ (svcr-tab) 4)) 0 (svcr-max)))
+(defn svcr-zone [] : I32 (load32 (+ (svcr-tab) 8)))
+(defn svcr-total [] : I32 (max-i (svcr-n) (load32 (+ (svcr-tab) 12))))
+(defn svcr-seq [] : I32 (load32 (svcr-tab)))
+
+(defn svcr-id [(e : I32)] : I32 e)
+(defn svcr-maxc [(e : I32)] : I32 (max-i 0 (load32 (+ e 32))))
+(defn svcr-guild [(e : I32)] : I32 (load8 (+ e 36)))
+(defn svcr-elem [(e : I32)] : I32 (load8 (+ e 37)))
+(defn svcr-kind [(e : I32)] : I32 (load8 (+ e 38)))
+(defn svcr-flags [(e : I32)] : I32 (load8 (+ e 39)))
+(defn svcr-name [(e : I32)] : I32 (+ e 40))
+(defn svcr-reagents [(e : I32)] : I32 (+ e 72))
+(defn svcr-stats [(e : I32)] : I32 (+ e 144))
+
+(defn g-svcr-wait [] : I32 788)     ; ticks since the window opened with no new snapshot
+(defn g-svcr-open [] : I32 789)     ; 1 = the crafting window is up
+(defn g-svcr-sel [] : I32 790)      ; the selected absolute row
+(defn g-svcr-top [] : I32 791)      ; the first visible row
+(defn g-svcr-flash-t [] : I32 792)  ; ticks of the "CRAFTING..." line
+(defn g-svcr-rseq [] : I32 793)     ; the table sequence already applied
+
+(defn svcr-rows [] : I32 10)        ; rows the list shows
+(defn svcr-key [] : I32 75)         ; K
+
+(defn svcr-on? [] : Bool (and (svm-on?) (= (gi (g-svcr-open)) 1)))
+(defn svcr-live? [] : Bool (= (gi (g-svcr-rseq)) (svcr-seq)))   ; this frame is drawing an applied snapshot
+
+;; ---- small helpers ----------------------------------------------------------------------------------------------------------------------
+;; copy a C string, at most 31 bytes + NUL
+(defn svcr-copy [(src : I32) (dst : I32)] : Unit
+  (loop [i 0]
+    (when (< i 32)
+      (let [c (load8 (+ src i))]
+        (store8! (+ dst i) c)
+        (when (and (!= c 0) (< i 31)) (recur (+ i 1)))))))
+
+;; two 32-byte C strings are the same recipe
+(defn svcr-same? [(a : I32) (b : I32)] : Bool
+  (let [done false same true]
+    (loop [i 0]
+      (when (and (not done) (< i 32))
+        (let [ca (load8 (+ a i)) cb (load8 (+ b i))]
+          (if (!= ca cb)
+              (do (set! same false) (set! done true))
+              (if (or (= ca 0) (= i 31))
+                  (set! done true)
+                  (recur (+ i 1)))))))
+    same))
+
+;; copy the next '\n'-separated line of src into dst (cap bytes) and return where the next line starts.
+;; cap is what the 220 px tooltip can draw at 7 px a glyph, so no line can spill out of its box.
+(defn svcr-line [(src : I32) (dst : I32) (cap : I32)] : I32
+  (do
+    (loop [i 0]
+      (when (< i cap)
+        (let [c (load8 (+ src i))]
+          (if (or (= c 0) (= c 10))
+              (store8! (+ dst i) 0)
+              (do (store8! (+ dst i) c) (recur (+ i 1)))))))
+    (let [n (str-len-at dst)]
+      (if (or (>= n cap) (= (load8 (+ src n)) 0)) (+ src n) (+ src (+ n 1))))))
+
+;; the colored badge for a craft guild (craft.AllCrafts' order)
+(defn svcr-guild-color [(g : I32)] : I32
+  (case g
+    0 (rgb 150 198 150)   ; alchemy
+    1 (rgb 206 160 120)   ; blacksmith
+    2 (rgb 226 220 200)   ; bonecraft
+    3 (rgb 178 160 220)   ; clothcraft
+    4 (rgb 232 190 112)   ; cooking
+    5 (rgb 236 224 140)   ; goldsmithing
+    6 (rgb 178 130 96)    ; leathercraft
+    7 (rgb 150 190 210)   ; woodworking
+    (rgb 140 140 150)))
+
+;; the crystal's element colour (svcraft.go's craftCrystalElems order)
+(defn svcr-elem-color [(e : I32)] : I32
+  (case e
+    0 (rgb 232 120 90)    ; fire
+    1 (rgb 170 216 240)   ; ice
+    2 (rgb 150 214 170)   ; wind
+    3 (rgb 200 168 112)   ; earth
+    4 (rgb 196 170 240)   ; thunder
+    5 (rgb 120 170 230)   ; water
+    6 (rgb 246 241 230)   ; light
+    7 (rgb 130 120 160)   ; dark
+    (rgb 120 120 130)))
+
+(defn svcr-kind-name [(k : I32)] : String
+  (case k 0 "MATERIAL" 1 "CONSUMABLE" 2 "WEAPON" 3 "ARMOR" 4 "ACCESSORY" 5 "KEY ITEM" "OTHER"))
+
+;; ---- selection --------------------------------------------------------------------------------------------------------------------------
+(defn svcr-clamp-top! [] : Unit
+  (let [n (svcr-n)
+        rows (svcr-rows)
+        top (clamp-i (gi (g-svcr-top)) 0 (max-i 0 (- n rows)))
+        sel (gi (g-svcr-sel))
+        top (if (< sel top) sel (if (>= sel (+ top rows)) (+ (- sel rows) 1) top))]
+    (gi! (g-svcr-top) (clamp-i top 0 (max-i 0 (- n rows))))))
+
+(defn svcr-find-id [] : I32
+  (let [found -1]
+    (loop [i 0]
+      (when (and (< found 0) (< i (svcr-n)))
+        (if (svcr-same? (svcr-id (svcr-ent i)) (svcr-sel-buf))
+            (set! found i)
+            (recur (+ i 1)))))
+    found))
+
+(defn svcr-save-sel! [] : Unit
+  (let [n (svcr-n)
+        sel (gi (g-svcr-sel))]
+    (if (and (> n 0) (and (>= sel 0) (< sel n)))
+        (svcr-copy (svcr-id (svcr-ent sel)) (svcr-sel-buf))
+        (store8! (svcr-sel-buf) 0))))
+
+;; a snapshot landed: keep the cursor on the same recipe, not on the same index
+(defn svcr-reclamp! [] : Unit
+  (let [n (svcr-n)]
+    (if (<= n 0)
+        (do (gi! (g-svcr-sel) 0) (gi! (g-svcr-top) 0) (store8! (svcr-sel-buf) 0))
+        (let [found (svcr-find-id)
+              sel (if (>= found 0) found (clamp-i (gi (g-svcr-sel)) 0 (- n 1)))]
+          (do (gi! (g-svcr-sel) sel)
+              (svcr-clamp-top!)
+              (svcr-save-sel!))))))
+
+(defn svcr-move! [(d : I32)] : Unit
+  (let [n (svcr-n)]
+    (when (> n 0)
+      (do (gi! (g-svcr-sel) (mod (+ (+ (gi (g-svcr-sel)) d) n) n))
+          (svcr-clamp-top!)
+          (svcr-save-sel!)))))
+
+;; ---- open, close, keys ------------------------------------------------------------------------------------------------------------------
+(defn svcr-open! [] : Unit
+  (do (when (= (gi (g-svu-open)) 1) (svu-close!))     ; the two windows never share the screen
+      (gi! (g-svcr-open) 1)
+      (gi! (g-svcr-sel) 0)
+      (gi! (g-svcr-top) 0)
+      (gi! (g-svcr-wait) 0)
+      (gi! (g-svcr-rseq) -1)                          ; the next tick applies whatever snapshot is already there
+      (store8! (svcr-sel-buf) 0)
+      (svu-req! 13 1 0)                               ; "svcraft open": the server starts sending snapshots
+      (snd-ui! 15)))
+
+(defn svcr-close! [] : Unit
+  (do (gi! (g-svcr-open) 0) (svu-req! 13 0 0) (snd-ui! 16)))
+
+(defn svcr-toggle! [] : Unit
+  (if (= (gi (g-svcr-open)) 1) (svcr-close!) (svcr-open!)))
+
+(defn svcr-choose! [] : Unit
+  (when (and (> (svcr-n) 0) (<= (gi (g-svcr-wait)) 120))
+    (do (svu-req! 12 (gi (g-svcr-sel)) (svcr-seq))   ; the host turns (row, seq) into `craft <id>`
+        (gi! (g-svcr-flash-t) 30)
+        (snd-ui! 15))))
+
+(defn svcr-cmd! [] : Unit
+  (when (svm-on?)
+    (do
+      (when (key-hit? (svcr-key)) (svcr-toggle!))
+      (when (= (gi (g-svcr-open)) 1)
+        (do
+          (when (= (gi (g-svu-open)) 1) (svcr-close!))       ; M cannot open the menu behind the window
+          (when (or (key-hit? (kc-up)) (any-pad-hit? (pb-up))) (svcr-move! -1))
+          (when (or (key-hit? (kc-down)) (any-pad-hit? (pb-down))) (svcr-move! 1))
+          (when (or (key-hit? (kc-enter)) (or (key-hit? (kc-right)) (any-pad-hit? (pb-a)))) (svcr-choose!))
+          (when (or (key-hit? (kc-esc)) (key-hit? 8)) (svcr-close!))
+          (gi! (g-cmd-jump) 0) (gi! (g-cmd-crouch) 0) (gi! (g-cmd-fire) 0))))))
+
+;; ---- the tick ---------------------------------------------------------------------------------------------------------------------------
+(defn svcr-sync! [] : Unit
+  (if (= (svcr-seq) (gi (g-svcr-rseq)))
+      (gi! (g-svcr-wait) (+ (gi (g-svcr-wait)) 1))
+      (do (gi! (g-svcr-rseq) (svcr-seq))
+          (gi! (g-svcr-wait) 0)
+          (svcr-reclamp!))))
+
+(defn svcr-tick! [] : Unit
+  (do
+    (if (not (svm-on?))
+        (do (gi! (g-svcr-open) 0) (gi! (g-svcr-rseq) -1))
+        (when (= (gi (g-svcr-open)) 1)
+          (do (svcr-sync!)
+              (when (> (gi (g-svcr-flash-t)) 0) (gi! (g-svcr-flash-t) (- (gi (g-svcr-flash-t)) 1))))))))
+
+;; ---- drawing ----------------------------------------------------------------------------------------------------------------------------
+(defn svcr-px [] : I32 18)     ; the panel
+(defn svcr-py [] : I32 96)
+(defn svcr-pw [] : I32 214)
+(defn svcr-ph [] : I32 196)
+(defn svcr-row-y [(r : I32)] : I32 (+ 118 (* r 14)))
+
+(defn svcr-panel! [] : Unit
+  (let [x (svcr-px) y (svcr-py) w (svcr-pw) h (svcr-ph)
+        n (svcr-n)
+        total (svcr-total)]
+    (do
+      (fill-rect-a x y w h (rgb 22 32 70) 215)
+      (fill-rect-a x y w 1 (rgb 200 210 255) 160)
+      (fill-rect-a x (+ y (- h 1)) w 1 (rgb 200 210 255) 90)
+      (draw-text "SYNTHESIS" (+ x 8) (+ y 5) 1 (amber))
+      ;; the count, or -- when the cap hid rows -- the honest "SHOWING n OF total" in its place
+      (if (<= total n)
+          (draw-int-r n (+ x (- w 8)) (+ y 5) 1 (ink-faint))
+          (let [w1 (text-width "SHOWING " 1)
+                w2 (num-width n 1)
+                w3 (text-width " OF " 1)
+                x0 (- (+ x (- w 8)) (+ (+ w1 w2) (+ w3 (num-width total 1))))]
+            (do (draw-text "SHOWING " x0 (+ y 5) 1 (ink-faint))
+                (draw-int n (+ x0 w1) (+ y 5) 1 (ink-faint))
+                (draw-text " OF " (+ (+ x0 w1) w2) (+ y 5) 1 (ink-faint))
+                (draw-int total (+ (+ (+ x0 w1) w2) w3) (+ y 5) 1 (ink-faint)))))
+
+      ;; the list: 10 rows, the cursor's row lit
+      (let [top (gi (g-svcr-top))
+            sel (gi (g-svcr-sel))]
+        (dotimes [r (svcr-rows)]
+          (let [row (+ top r)]
+            (when (< row n)
+              (let [ry (svcr-row-y r)
+                    e (svcr-ent row)]
+                (do
+                  (when (= row sel)
+                    (do (fill-rect-a (+ x 2) (- ry 2) (- w 4) 13 (rgb 90 110 190) 120)
+                        (draw-text ">" (+ x 3) ry 1 (amber))))
+                  ;; the guild chip and the crystal dot, then the name
+                  (fill-rect-a (+ x 8) (+ ry 2) 3 9 (svcr-guild-color (svcr-guild e)) 220)
+                  (fill-rect-a (+ x 22) (+ ry 2) 4 4 (svcr-elem-color (svcr-elem e)) 255)
+                  (draw-text-at (svu-abbr (svcr-name e) 20) (+ x 30) ry 1 (if (= row sel) (ink) (ink-dim)))
+                  ;; xN = attempts affordable
+                  (draw-text "x" (- (+ x (- w 8)) (+ (num-width (svcr-maxc e) 1) 7)) ry 1 (ink-faint))
+                  (draw-int-r (svcr-maxc e) (+ x (- w 8)) ry 1 (sage))))))))
+
+      ;; the states: nothing affordable, or nothing from the server yet
+      (when (= n 0)
+        (if (> (gi (g-svcr-wait)) 120)
+            (do (draw-text "WAITING FOR SERVER..." (+ x 16) 140 1 (ink-dim))
+                (draw-text "K CLOSE" (+ x 16) 154 1 (ink-faint)))
+            (do (draw-text "NO CRAFTABLE RECIPES" (+ x 16) 140 1 (ink-dim))
+                (draw-text "Gather crystals and materials." (+ x 16) 154 1 (ink-faint)))))
+
+      (when (> (gi (g-svcr-flash-t)) 0)
+        (draw-text "CRAFTING..." (+ x 8) 258 1 (amber)))
+
+      (draw-text "ARROWS SELECT  ENTER CRAFT" (+ x 8) 269 1 (ink-faint))
+      (draw-text "xN = ATTEMPTS  K CLOSE" (+ x 8) 280 1 (ink-faint)))))
+
+;; the two stacked tooltips: reagents above, the output item and its stats below
+(defn svcr-tips! [] : Unit
+  (let [n (svcr-n)
+        sel (gi (g-svcr-sel))]
+    (when (and (> n 0) (< sel n))
+      (let [e (svcr-ent sel)
+            tx 238 tw 220
+            row-y (svcr-row-y (- sel (gi (g-svcr-top))))
+            ty (clamp-i (- row-y 36) 96 194)
+            by (+ ty 62)
+            bh 52
+            ink-col (svcr-elem-color (svcr-elem e))
+            maxc (svcr-maxc e)]
+
+        ;; reagents
+        (fill-rect-a tx ty tw 58 (rgb 22 32 70) 225)
+        (rect-outline-a tx ty tw 58 (rgb 200 210 255) 90)
+        (fill-rect-a tx ty 3 58 ink-col 220)
+        (draw-text "REAGENTS" (+ tx 10) (+ ty 3) 1 ink-col)
+        (draw-text "x" (- (+ tx (- tw 8)) (+ (num-width maxc 1) 7)) (+ ty 3) 1 (ink-faint))
+        (draw-int-r maxc (+ tx (- tw 8)) (+ ty 3) 1 (ink-faint))
+        (let [src (svcr-reagents e)]
+          (if (= (load8 src) 0)
+              (draw-text "NONE" (+ tx 10) (+ ty 20) 1 (ink-faint))
+              (loop [k 0 p src]
+                (when (and (< k 3) (!= (load8 p) 0))
+                  (let [next (svcr-line p (svu-scratch) 28)]
+                    (draw-text-at (svu-scratch) (+ tx 10) (+ ty (+ 20 (* k 10))) 1 (ink-dim))
+                    (recur (+ k 1) next))))))
+
+        ;; the output item and its stats
+        (fill-rect-a tx by tw bh (rgb 22 32 70) 225)
+        (rect-outline-a tx by tw bh (rgb 200 210 255) 90)
+        (draw-text-at (svu-abbr (svcr-name e) 24) (+ tx 10) (+ by 3) 1 (ink))
+        (draw-text-r "OUTPUT" (+ tx (- tw 8)) (+ by 3) 1 (ink-faint))
+        (draw-text (svcr-kind-name (svcr-kind e)) (+ tx 10) (+ by 15) 1 (sage))
+        (when (!= (bit-and (svcr-flags e) 7) 0)
+          (draw-text "+HQ" (+ (+ tx 10) (+ (text-width (svcr-kind-name (svcr-kind e)) 1) 6)) (+ by 15) 1 (amber)))
+        (let [src (svcr-stats e)]
+          (if (= (load8 src) 0)
+              (draw-text "NO STATS" (+ tx 10) (+ by 30) 1 (ink-faint))
+              (loop [k 0 p src]
+                (when (and (< k 2) (!= (load8 p) 0))
+                  (let [next (svcr-line p (svu-scratch) 28)]
+                    (draw-text-at (svu-scratch) (+ tx 10) (+ by (+ 30 (* k 11))) 1 (ink-dim))
+                    (recur (+ k 1) next))))))))))
+
+(defn svcr-hud! [] : Unit
+  (when (svcr-on?)
+    (do (svcr-panel!)
+        (svcr-tips!))))
+
+;; ---- for tests and the host --------------------------------------------------------------------------------------------------------------
+(defn sp_svcr_tab [] : I32 (svcr-tab))
+(defn sp_svcr_max [] : I32 (svcr-max))
+(defn sp_svcr_stride [] : I32 (svcr-stride))
+(defn sp_svcr_open [] : I32 (gi (g-svcr-open)))
+(defn sp_svcr_n [] : I32 (svcr-n))
+(defn sp_svcr_sel [] : I32 (gi (g-svcr-sel)))
+(defn sp_svcr_top [] : I32 (gi (g-svcr-top)))
+(defn sp_svcr_seq [] : I32 (svcr-seq))
+(defn sp_svcr_total [] : I32 (svcr-total))
+(defn sp_svcr_wait [] : I32 (gi (g-svcr-wait)))

@@ -1032,8 +1032,9 @@
         zone (js/call-fn (js/global "parseInt") (js/aget p 2) 10)
         x (js/call-fn (js/global "parseFloat") (js/aget p 3))
         z (js/call-fn (js/global "parseFloat") (js/aget p 4))]
-    (do (set! surv-sv-epoch (js/call-fn (js/global "parseInt") (js/aget p 1) 10))
+    	(do (set! surv-sv-epoch (js/call-fn (js/global "parseInt") (js/aget p 1) 10))
         (set! surv-exit-at -1.0)
+        (svc-reset!)                                          ; the old zone's crafting rows are not clickable here (nk_host_svui.prn)
         (if (or (= zone surv-srv-zone)
                 (and surv-zone-fresh (< (- (js/call (js/global "performance") "now") surv-zone-built-at) 3000.0)))
             (do (js/call surv-x "sp_zone_pos" x z)           ; this zone (a respawn here), or the zone is already built: put the hero there

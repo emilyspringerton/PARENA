@@ -316,10 +316,11 @@
 (defn svu-cmd! [] : Unit
   (when (svu-live?)
     (do
-      (let [was (gi (g-svu-open))]
-        (do (when (or (key-hit? 77) (any-pad-hit? (pb-y))) (sp-menu-toggle))
+      (let [was (gi (g-svu-open))
+            craft (gi (g-svcr-open))]           ; the crafting window owns M and Enter while it is up (sv_craft.prn)
+        (do (when (and (= craft 0) (or (key-hit? 77) (any-pad-hit? (pb-y)))) (sp-menu-toggle))
             ;; Enter opens a closed menu; the same press is not also its first choice
-            (when (and (= was 0) (and (= (gi (g-svu-open)) 0) (key-hit? (kc-enter)))) (svu-open!))
+            (when (and (= was 0) (and (= craft 0) (and (= (gi (g-svu-open)) 0) (key-hit? (kc-enter))))) (svu-open!))
             (when (and (= was 1) (= (gi (g-svu-open)) 1)) (svu-menu-keys!))))
       (svu-digits!)
       (gi! (g-cmd-weapon) (gi (want-weapon))))))

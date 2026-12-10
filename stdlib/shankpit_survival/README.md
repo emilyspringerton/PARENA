@@ -74,8 +74,20 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
     - Binds and macros are saved per job.
 
   The server sends the data: GoblinFoxDragon `svkit.go` (`SVKIT`/`SVBAG`/`SVSHEET` in chunks of up to 900 bytes, and `SVSTAT` every
-  tick). Using an entry sends the MUD's own `cast` / `ja` / `use`, so every rule is the server's. `tests/shankpit_survival_ui_test.mjs`
+  tick). Using an entry sends the MUD's own `cast` / `ja` / `use`, so every rule is   the server's. `tests/shankpit_survival_ui_test.mjs`
   (68 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
+- **the crafting window** (2026-12-10, `sv_craft.prn` + GoblinFoxDragon `apps2/mud/svcraft.go`, the founder's ask for *"a super-basic
+  crafting window ... a scrollable list of the items the hero can make ... Enter to craft ... two stacked tooltips"* as specified in
+  SHANKPIT's 2026-12-09 crafting report): **K** opens a list of what the hero can actually make, priced by the server and nothing else.
+  Each row is one recipe with a positive affordable-attempt count, its guild chip, its crystal's colour and `xN` — **attempts, not items**:
+  every attempt spends the crystal, and a failure can lose ingredients. Up / Down (or the pad) scroll, the cursor stays on the same recipe
+  when a row above disappears, Enter (also Right or pad A) crafts the selected row, Esc, Backspace or K closes it, and M closes it instead
+  of opening the menu behind it. Two stacked boxes sit to the right: reagents above (crystal first, `Name xN` per line, the affordable count
+  in the header), the output item below (kind, `+HQ` flags, a two-line stat block). The wasm sends `(row, snapshot seq)` through the existing
+  request ring and refuses to craft off a snapshot older than 120 ticks; the page host maps it to the MUD's own `craft <id>` through the
+  matching snapshot's ID array, so a snapshot landing between Enter and the drain cannot craft the wrong item. `SVCRAFT` carries the rows in
+  `SVACTORS`-style chunks; `svcraft.go` owns the cost, attempts, guild / element / kind / flags and the reagent and stat text, and the table is
+  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (37 checks) drive it.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
 
@@ -178,3 +190,7 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   editor (macros are edited in the chat). An enemy spell or ability first `attack`s the picked mob, because the server's target is also
   its auto-attack target. Binds and macros are saved in the app's store, or in the browser's localStorage when there is no app.
 - Not played by a person on a device yet. The headless test and headless Chromium drive it.
+- The crafting window's panel (214 x 196 at 18,96) and tooltip column (220 wide at x 238) were measured from the known HUD rectangles and have
+  **not been seen on screen** — no browser was available on the build host. It also needs the page host's `SVCRAFT` assembler, which the native
+  Hamr World host (`hamr_world_host.c`) does not have yet, so the window stays empty there. Not done: mouse wheel, a guild / affordable
+  filter, Shift+Enter for `craft <id> <n>`, and more than 64 rows (the region holds 96 without moving the base).

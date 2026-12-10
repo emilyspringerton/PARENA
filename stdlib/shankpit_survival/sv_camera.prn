@@ -316,6 +316,7 @@
 (defn mod-cmd! [] : Unit
   (do
     (svu-cmd!)                                                    ; the menu, the bars (sv_ui.prn): before the steering reads WASD
+    (svcr-cmd!)                                                   ; the crafting window (sv_craft.prn): after the menu, so K can close it
     (svc-view-key!)
     (svc-td-cmd!)
     (svc-cmd!)

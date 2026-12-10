@@ -300,6 +300,107 @@
                               (= tag "SVAH") (svtn-apply-ah! whole)
                               :else (svu-apply-sheet! whole)))))))))))
 
+;; ---- the crafting window (stdlib/shankpit_survival/sv_craft.prn; GoblinFoxDragon apps2/mud/svcraft.go) ---------------------------
+;; SVCRAFT <zone> <total> <i>/<n> <entries> (chunks in order, chunk 0 starts a snapshot), each entry nine ','-joined
+;; fields: recipe_id,max_count,guild_id,crystal_elem,result_kind,flags,name,reagents,result_stats, the strings
+;; percent-escaped. Written into sv_craft.prn's 192-byte rows, the sequence bumped LAST.
+;;
+;; The id array is what makes the request ring safe: the wasm only sends a row index (and the snapshot sequence it
+;; was read from), and svc-id-for turns that back into the string `craft` needs. Both the current and the previous
+;; snapshot are kept, so a snapshot landing between Enter and this drain cannot craft the wrong recipe.
+(def svc-ids (js/array))       ; row -> recipe id, this snapshot
+(def svc-ids-prev (js/array))  ; row -> recipe id, the snapshot before it
+(def svc-seq 0)
+(def svc-seq-prev 0)
+(def svc-zone -1)              ; the zone of the snapshot being assembled
+(def svc-total 0)              ; its craftable count before the row cap
+(def svc-chunks 0)             ; its chunk count
+(def svc-next 0)               ; the next chunk index expected
+(def svc-body "")              ; the chunks' entries joined so far
+
+(defn svc-tab-addr [] : I32 (js/call surv-x "sp_svcr_tab"))
+(defn svc-set32! [(off : I32) (v : I32)] : Unit (js/call (surv-view) "setInt32" (+ (svc-tab-addr) off) v true))
+(defn svc-get32 [(off : I32)] : I32 (js/call (surv-view) "getInt32" (+ (svc-tab-addr) off) true))
+
+;; a zone change: the old zone's rows must never be clickable in the new one
+(defn svc-reset! [] : Unit
+  (do (set! svc-zone -1) (set! svc-total 0) (set! svc-chunks 0) (set! svc-next 0) (set! svc-body "")
+      (set! svc-ids-prev svc-ids) (set! svc-seq-prev svc-seq)
+      (set! svc-ids (js/array))
+      (when (not (js/null? surv-mem))
+        (do (svc-set32! 4 0) (svc-set32! 12 0)
+            (svc-set32! 0 (+ (svc-get32 0) 1))))))
+
+(defn svc-apply! [(body : String) (zone : I32) (total : I32)] : Unit
+  (let [ents (if (= body "") (js/array) (js/call body "split" ";"))
+        dv (surv-view)
+        t (svc-tab-addr)
+        n (js/call (js/global "Math") "min" (js/get ents "length") (js/call surv-x "sp_svcr_max"))]
+    (do
+      (set! svc-ids-prev svc-ids)
+      (set! svc-seq-prev svc-seq)
+      (set! svc-ids (js/array))
+      (dotimes [i n]
+        (let [f (js/call (js/aget ents i) "split" ",")]
+          (when (= (js/get f "length") 9)
+            (let [e (+ t (+ 64 (* i 192)))
+                  id (surv-unescape (js/aget f 0))]
+              (do
+                (js/call svc-ids "push" id)
+                (svu-cstr! e id 32)
+                (js/call dv "setInt32" (+ e 32) (svu-int (js/aget f 1)) true)
+                (js/call dv "setUint8" (+ e 36) (svu-int (js/aget f 2)))
+                (js/call dv "setUint8" (+ e 37) (svu-int (js/aget f 3)))
+                (js/call dv "setUint8" (+ e 38) (svu-int (js/aget f 4)))
+                (js/call dv "setUint8" (+ e 39) (svu-int (js/aget f 5)))
+                (svu-cstr! (+ e 40) (surv-unescape (js/aget f 6)) 32)
+                (svu-cstr! (+ e 72) (surv-unescape (js/aget f 7)) 72)
+                (svu-cstr! (+ e 144) (surv-unescape (js/aget f 8)) 48))))))
+      ;; the header after every row it describes, the sequence LAST
+      (svc-set32! 4 (js/get svc-ids "length"))
+      (svc-set32! 8 zone)
+      (svc-set32! 12 total)
+      (svc-set32! 0 (+ (svc-get32 0) 1))
+      (set! svc-seq (svc-get32 0)))))
+
+(defn svc-on-svcraft! [(text : String)] : Unit
+  (let [rest (js/call text "slice" 8)                       ; "<zone> <total> <i>/<n> <entries>"
+        sp (js/call rest "indexOf" " ")
+        zs (if (< sp 0) rest (js/call rest "slice" 0 sp))
+        after (if (< sp 0) "" (js/call rest "slice" (+ sp 1)))
+        sp2 (js/call after "indexOf" " ")
+        ts (if (< sp2 0) after (js/call after "slice" 0 sp2))
+        after2 (if (< sp2 0) "" (js/call after "slice" (+ sp2 1)))
+        sp3 (js/call after2 "indexOf" " ")
+        cs (if (< sp3 0) after2 (js/call after2 "slice" 0 sp3))
+        body (if (< sp3 0) "" (js/call after2 "slice" (+ sp3 1)))
+        cf (js/call cs "split" "/")
+        ci (svu-int (js/aget cf 0))
+        cn (svu-int (js/aget cf 1))
+        zone (svu-int zs)
+        total (svu-int ts)]
+    (when (and (> cn 0) (and (>= ci 0) (< ci cn)))
+      (do
+        ;; chunk 0 starts a snapshot; a line from another zone, another count or another total is refused
+        (when (or (= ci 0) (!= zone svc-zone) (!= total svc-total) (!= cn svc-chunks))
+          (do (set! svc-zone zone) (set! svc-total total) (set! svc-chunks cn)
+              (set! svc-next 0) (set! svc-body "")))
+        (when (= ci svc-next)
+          (do (set! svc-body (if (= svc-body "") body (if (= body "") svc-body (str svc-body ";" body))))
+              (set! svc-next (+ ci 1))
+              (when (= svc-next svc-chunks)
+                (do (svc-apply! svc-body zone total)
+                    (set! svc-zone -1) (set! svc-total 0) (set! svc-chunks 0)
+                    (set! svc-next 0) (set! svc-body "")))))))))
+
+;; a row index is only meaningful with the snapshot sequence it was read from
+(defn svc-id-for [(row : I32) (seq : I32)] : String
+  (let [cur (if (= seq svc-seq) (js/aget svc-ids (str row)) null)
+        prev (if (= seq svc-seq-prev) (js/aget svc-ids-prev (str row)) null)]
+    (cond (= (js/typeof cur) "string") cur
+          (= (js/typeof prev) "string") prev
+          :else "")))
+
 ;; ---- the character sheet (SVSTATS, GoblinFoxDragon svkit.go): seven "total:bonus" abilities, then twelve combat numbers -> +24576 ----------
 (defn svu-apply-stats! [(text : String)] : Unit
   (let [f (js/call text "split" " ")]
@@ -351,6 +452,7 @@
                 (set! svu-tip-key "")
                 true))
         (= (js/call text "startsWith" "SVPICKED ") true) (do (svd-picked! text) true)
+        (= (js/call text "startsWith" "SVCRAFT ") true) (do (svc-on-svcraft! text) true)   ; the crafting window (sv_craft.prn)
         (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
         (= (js/call text "startsWith" "SVBUFFS") true) (do (svu-apply-buffs! text) true)
         (or (or (= (js/call text "startsWith" "SVKIT ") true) (= (js/call text "startsWith" "SVGEAR ") true))
@@ -363,7 +465,8 @@
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
               (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
                   (or (or (= (js/call body "startsWith" "SVSHOP ") true) (= (js/call body "startsWith" "SVAH ") true))
-                      (or (= (js/call body "startsWith" "SVJOBS ") true) (= (js/call body "startsWith" "SVAHBOOK ") true))))))
+                      (or (= (js/call body "startsWith" "SVJOBS ") true)
+                          (or (= (js/call body "startsWith" "SVAHBOOK ") true) (= (js/call body "startsWith" "SVCRAFT ") true)))))))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
@@ -437,6 +540,10 @@
                     (= kind 9) (let [c (js/aget svu-gear-cmds arg)]                                    ; the GEAR page: wear / take off, then a fresh page
                                  (when (and (= (js/typeof c) "string") (> (js/get c "length") 0))
                                    (do (gfd-command! c) (set! svu-refresh-at (+ svu-now 600.0)))))
+                    (= kind 12) (let [id (svc-id-for arg extra)]                                     ; the crafting window's Enter
+                                  (when (> (js/get id "length") 0)
+                                    (do (gfd-command! (str "craft " id)) (set! svu-refresh-at (+ svu-now 1200.0)))))
+                    (= kind 13) (gfd-send-text! (if (= arg 1) "svcraft open" "svcraft off"))         ; the crafting window opened / closed
                     :else unit)
               (recur)))))))
 
