@@ -89,7 +89,7 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   `SVACTORS`-style chunks; `svcraft.go` owns the cost, attempts, guild / element / kind / flags and the reagent and stat text, and the table is
   `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (37 checks) drive it.
 
-One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 232 KB.
+One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 627 KB.
 
 ```bash
 scripts/build_shankpit_survival_wasm.sh /tmp/survival.wasm
