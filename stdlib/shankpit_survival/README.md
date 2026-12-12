@@ -84,12 +84,15 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   Each row is one recipe with a positive affordable-attempt count, its guild chip, its crystal's colour and `xN` — **attempts, not items**:
   every attempt spends the crystal, and a failure can lose ingredients. Up / Down (or the pad) scroll, the cursor stays on the same recipe
   when a row above disappears, Enter (also Right or pad A) crafts the selected row, Esc, Backspace or K closes it, and M closes it instead
-  of opening the menu behind it. Two stacked boxes sit to the right: reagents above (crystal first, `Name xN` per line, the affordable count
-  in the header), the output item below (kind, `+HQ` flags, a two-line stat block). The wasm sends `(row, snapshot seq)` through the existing
+  of opening the menu behind it. **Layout (2026-12-12, founder: "move it to the right so its not under the chat log"):** the window
+  and its details are one column at the picture's right edge (x 428..638), under the minimap and above the weapon panel, clear of the page's
+  chat pane (which covers the left, at most x 0..275, y 122..252); the list shows 6 rows and scrolls. Under it, one detail box (the two
+  stacked tooltips merged, so the column fits): the output (name, affordable attempts, kind, `+HQ` flags), its reagents in the crystal's
+  colour (crystal first, `Name xN` per line), then a two-line stat block. Lines are the server's 28 characters, unclipped. The wasm sends `(row, snapshot seq)` through the existing
   request ring and refuses to craft off a snapshot older than 120 ticks; the page host maps it to the MUD's own `craft <id>` through the
   matching snapshot's ID array, so a snapshot landing between Enter and the drain cannot craft the wrong item. `SVCRAFT` carries the rows in
   `SVACTORS`-style chunks; `svcraft.go` owns the cost, attempts, guild / element / kind / flags and the reagent and stat text, and the table is
-  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (45 checks, including the menu's CRAFT row) drive it.
+  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (49 checks, including the menu's CRAFT row and the layout) drive it.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 627 KB (627570 bytes).
 

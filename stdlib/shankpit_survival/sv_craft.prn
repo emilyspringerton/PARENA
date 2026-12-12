@@ -70,7 +70,7 @@
 (defn g-svcr-flash-t [] : I32 792)  ; ticks of the "CRAFTING..." line
 (defn g-svcr-rseq [] : I32 793)     ; the table sequence already applied
 
-(defn svcr-rows [] : I32 10)        ; rows the list shows
+(defn svcr-rows [] : I32 6)         ; rows the list shows (it scrolls; see the layout note at svcr-px)
 (defn svcr-key [] : I32 75)         ; K
 
 (defn svcr-on? [] : Bool (and (svm-on?) (= (gi (g-svcr-open)) 1)))
@@ -240,11 +240,23 @@
               (when (> (gi (g-svcr-flash-t)) 0) (gi! (g-svcr-flash-t) (- (gi (g-svcr-flash-t)) 1))))))))
 
 ;; ---- drawing ----------------------------------------------------------------------------------------------------------------------------
-(defn svcr-px [] : I32 18)     ; the panel
-(defn svcr-py [] : I32 96)
-(defn svcr-pw [] : I32 214)
-(defn svcr-ph [] : I32 196)
-(defn svcr-row-y [(r : I32)] : I32 (+ 118 (* r 14)))
+;; Layout (founder 2026-12-12: "move it to the right so its not under the chat log"). The page's chat pane (SHANKPIT
+;; apps/netkit/netkit.css #sv-chat) covers the picture's left, at most x 0..275 and y 122..252 of this 640x360 canvas.
+;; Beside the window there is no room for the tooltips at full width (214 + 212 > 640 - 276), and narrowing them would
+;; clip most recipes (the server packs lines to 28 characters, svcraft.go svCraftLineChars), so the window and its two
+;; detail box are ONE column at the right edge: the window under the minimap (y 4..84), the detail box under it and
+;; above the weapon panel (sp_hud.prn draw-ammo!, y 308), right of the casting/travel panels (x 214..426). The menu that used to
+;; stand here is closed while the window is open (svcr-open!), so the column is free.
+(defn svcr-px [] : I32 428)    ; the column: x 428..638
+(defn svcr-pw [] : I32 210)    ; 28 characters of 7 px and a margin
+(defn svcr-py [] : I32 86)
+(defn svcr-ph [] : I32 132)    ; y 86..218: header, 6 rows, two footer lines
+(defn svcr-row-y [(r : I32)] : I32 (+ (+ (svcr-py) 22) (* r 14)))
+(defn svcr-foot-y [] : I32 (+ (svcr-py) 110))
+(defn svcr-tx [] : I32 (svcr-px))
+(defn svcr-tw [] : I32 (svcr-pw))
+(defn svcr-ty [] : I32 (+ (+ (svcr-py) (svcr-ph)) 4))   ; the detail box: y 222..302, above the weapon panel (y 308)
+(defn svcr-th [] : I32 80)
 
 (defn svcr-panel! [] : Unit
   (let [x (svcr-px) y (svcr-py) w (svcr-pw) h (svcr-ph)
@@ -290,63 +302,59 @@
       ;; the states: nothing affordable, or nothing from the server yet
       (when (= n 0)
         (if (> (gi (g-svcr-wait)) 120)
-            (do (draw-text "WAITING FOR SERVER..." (+ x 16) 140 1 (ink-dim))
-                (draw-text "K CLOSE" (+ x 16) 154 1 (ink-faint)))
-            (do (draw-text "NO CRAFTABLE RECIPES" (+ x 16) 140 1 (ink-dim))
-                (draw-text "Gather crystals and materials." (+ x 16) 154 1 (ink-faint)))))
+            (do (draw-text "WAITING FOR SERVER..." (+ x 16) (+ y 44) 1 (ink-dim))
+                (draw-text "K CLOSE" (+ x 16) (+ y 58) 1 (ink-faint)))
+            (do (draw-text "NO CRAFTABLE RECIPES" (+ x 16) (+ y 44) 1 (ink-dim))
+                (draw-text "Gather crystals, materials." (+ x 16) (+ y 58) 1 (ink-faint)))))
 
-      (when (> (gi (g-svcr-flash-t)) 0)
-        (draw-text "CRAFTING..." (+ x 8) 258 1 (amber)))
+      ;; while an attempt is in flight its word takes the first footer line
+      (if (> (gi (g-svcr-flash-t)) 0)
+          (draw-text "CRAFTING..." (+ x 8) (svcr-foot-y) 1 (amber))
+          (draw-text "ARROWS SELECT  ENTER CRAFT" (+ x 8) (svcr-foot-y) 1 (ink-faint)))
+      (draw-text "xN = ATTEMPTS  K CLOSE" (+ x 8) (+ (svcr-foot-y) 11) 1 (ink-faint)))))
 
-      (draw-text "ARROWS SELECT  ENTER CRAFT" (+ x 8) 269 1 (ink-faint))
-      (draw-text "xN = ATTEMPTS  K CLOSE" (+ x 8) 280 1 (ink-faint)))))
-
-;; the two stacked tooltips: reagents above, the output item and its stats below
+;; the detail box under the window: the output (name, attempts, kind, +HQ), its reagents, then its stats. One box
+;; rather than two stacked tooltips so the column fits between the minimap and the weapon panel (y 308).
 (defn svcr-tips! [] : Unit
   (let [n (svcr-n)
         sel (gi (g-svcr-sel))]
     (when (and (> n 0) (< sel n))
       (let [e (svcr-ent sel)
-            tx 238 tw 220
-            row-y (svcr-row-y (- sel (gi (g-svcr-top))))
-            ty (clamp-i (- row-y 36) 96 194)
-            by (+ ty 62)
-            bh 52
+            tw (svcr-tw)
+            tx (svcr-tx)
+            ty (svcr-ty)
+            th (svcr-th)
             ink-col (svcr-elem-color (svcr-elem e))
             maxc (svcr-maxc e)]
-
-        ;; reagents
-        (fill-rect-a tx ty tw 58 (rgb 22 32 70) 225)
-        (rect-outline-a tx ty tw 58 (rgb 200 210 255) 90)
-        (fill-rect-a tx ty 3 58 ink-col 220)
-        (draw-text "REAGENTS" (+ tx 10) (+ ty 3) 1 ink-col)
-        (draw-text "x" (- (+ tx (- tw 8)) (+ (num-width maxc 1) 7)) (+ ty 3) 1 (ink-faint))
-        (draw-int-r maxc (+ tx (- tw 8)) (+ ty 3) 1 (ink-faint))
-        (let [src (svcr-reagents e)]
-          (if (= (load8 src) 0)
-              (draw-text "NONE" (+ tx 10) (+ ty 20) 1 (ink-faint))
-              (loop [k 0 p src]
-                (when (and (< k 3) (!= (load8 p) 0))
-                  (let [next (svcr-line p (svu-scratch) 28)]
-                    (draw-text-at (svu-scratch) (+ tx 10) (+ ty (+ 20 (* k 10))) 1 (ink-dim))
-                    (recur (+ k 1) next))))))
-
-        ;; the output item and its stats
-        (fill-rect-a tx by tw bh (rgb 22 32 70) 225)
-        (rect-outline-a tx by tw bh (rgb 200 210 255) 90)
-        (draw-text-at (svu-abbr (svcr-name e) 24) (+ tx 10) (+ by 3) 1 (ink))
-        (draw-text-r "OUTPUT" (+ tx (- tw 8)) (+ by 3) 1 (ink-faint))
-        (draw-text (svcr-kind-name (svcr-kind e)) (+ tx 10) (+ by 15) 1 (sage))
-        (when (!= (bit-and (svcr-flags e) 7) 0)
-          (draw-text "+HQ" (+ (+ tx 10) (+ (text-width (svcr-kind-name (svcr-kind e)) 1) 6)) (+ by 15) 1 (amber)))
-        (let [src (svcr-stats e)]
-          (if (= (load8 src) 0)
-              (draw-text "NO STATS" (+ tx 10) (+ by 30) 1 (ink-faint))
-              (loop [k 0 p src]
-                (when (and (< k 2) (!= (load8 p) 0))
-                  (let [next (svcr-line p (svu-scratch) 28)]
-                    (draw-text-at (svu-scratch) (+ tx 10) (+ by (+ 30 (* k 11))) 1 (ink-dim))
-                    (recur (+ k 1) next))))))))))
+        (do
+          (fill-rect-a tx ty tw th (rgb 22 32 70) 225)
+          (rect-outline-a tx ty tw th (rgb 200 210 255) 90)
+          (fill-rect-a tx ty 3 th ink-col 220)
+          ;; the output and how many attempts the bag affords
+          (draw-text-at (svu-abbr (svcr-name e) 22) (+ tx 10) (+ ty 3) 1 (ink))
+          (draw-text "x" (- (+ tx (- tw 8)) (+ (num-width maxc 1) 7)) (+ ty 3) 1 (ink-faint))
+          (draw-int-r maxc (+ tx (- tw 8)) (+ ty 3) 1 (ink-faint))
+          (draw-text (svcr-kind-name (svcr-kind e)) (+ tx 10) (+ ty 14) 1 (sage))
+          (when (!= (bit-and (svcr-flags e) 7) 0)
+            (draw-text "+HQ" (+ (+ tx 10) (+ (text-width (svcr-kind-name (svcr-kind e)) 1) 6)) (+ ty 14) 1 (amber)))
+          ;; reagents, in the crystal's color
+          (let [src (svcr-reagents e)]
+            (if (= (load8 src) 0)
+                (draw-text "NO REAGENTS" (+ tx 10) (+ ty 26) 1 (ink-faint))
+                (loop [k 0 p src]
+                  (when (and (< k 3) (!= (load8 p) 0))
+                    (let [next (svcr-line p (svu-scratch) 28)]
+                      (do (draw-text-at (svu-scratch) (+ tx 10) (+ ty (+ 26 (* k 10))) 1 ink-col)
+                          (recur (+ k 1) next)))))))
+          ;; the output's stats
+          (let [src (svcr-stats e)]
+            (if (= (load8 src) 0)
+                (draw-text "NO STATS" (+ tx 10) (+ ty 58) 1 (ink-faint))
+                (loop [k 0 p src]
+                  (when (and (< k 2) (!= (load8 p) 0))
+                    (let [next (svcr-line p (svu-scratch) 28)]
+                      (do (draw-text-at (svu-scratch) (+ tx 10) (+ ty (+ 58 (* k 10))) 1 (ink-dim))
+                          (recur (+ k 1) next))))))))))))
 
 (defn svcr-hud! [] : Unit
   (when (svcr-on?)
@@ -358,6 +366,14 @@
 (defn sp_svcr_max [] : I32 (svcr-max))
 (defn sp_svcr_stride [] : I32 (svcr-stride))
 (defn sp_svcr_open [] : I32 (gi (g-svcr-open)))
+(defn sp_svcr_px [] : I32 (svcr-px))
+(defn sp_svcr_pw [] : I32 (svcr-pw))
+(defn sp_svcr_py [] : I32 (svcr-py))
+(defn sp_svcr_ph [] : I32 (svcr-ph))
+(defn sp_svcr_tx [] : I32 (svcr-tx))
+(defn sp_svcr_tw [] : I32 (svcr-tw))
+(defn sp_svcr_ty [] : I32 (svcr-ty))
+(defn sp_svcr_th [] : I32 (svcr-th))
 (defn sp_svcr_n [] : I32 (svcr-n))
 (defn sp_svcr_sel [] : I32 (gi (g-svcr-sel)))
 (defn sp_svcr_top [] : I32 (gi (g-svcr-top)))

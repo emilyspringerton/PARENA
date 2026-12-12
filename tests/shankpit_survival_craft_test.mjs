@@ -118,7 +118,7 @@ frame(2);
 ok(x.sp_svcr_sel() === 0 && x.sp_svcr_top() === 0, 'a long list starts at the top');
 for (let i = 0; i < 11; i++) tap(40);
 ok(x.sp_svcr_sel() === 11, `the cursor reaches the last row (${x.sp_svcr_sel()})`);
-ok(x.sp_svcr_top() === 2, `the viewport scrolls to keep it visible (top ${x.sp_svcr_top()})`);
+ok(x.sp_svcr_top() === 6, `the viewport (6 rows) scrolls to keep it visible (top ${x.sp_svcr_top()})`);
 for (let i = 0; i < 11; i++) tap(38);
 ok(x.sp_svcr_sel() === 0 && x.sp_svcr_top() === 0, `Up walks back to the top (sel ${x.sp_svcr_sel()}, top ${x.sp_svcr_top()})`);
 
@@ -173,6 +173,18 @@ tap(75);
 dv().setInt32(MB + 64, 0, true);
 frame(3);
 ok(x.sp_svcr_open() === 0, 'losing the server connection closes the window');
+
+// ---- layout: on screen, and clear of the page's chat pane (founder 2026-12-12: "move it to the right so its not under
+// the chat log"). netkit.css #sv-chat covers at most x 0..275, y 122..252 of the 640x360 canvas; the minimap is x 410..490,
+// y 4..84; the casting/travel panels are x 214..426 at the bottom centre; the weapon panel starts at y 308.
+{
+  const px = x.sp_svcr_px(), pw = x.sp_svcr_pw(), py = x.sp_svcr_py(), ph = x.sp_svcr_ph();
+  const tx = x.sp_svcr_tx(), tw = x.sp_svcr_tw(), ty = x.sp_svcr_ty(), th = x.sp_svcr_th();
+  ok(px >= 427 && px + pw <= 640, `the column is right of the chat pane and the casting panel, and on screen (x ${px}..${px + pw})`);
+  ok(py >= 85 && py + ph <= ty && ty + th <= 307, `window under the minimap, details under it, above the weapon panel at y 308 (y ${py}..${py + ph}, ${ty}..${ty + th})`);
+  ok(tx === px && tw === pw, `the detail box shares the column (x ${tx}..${tx + tw})`);
+  ok(tw >= 28 * 7 + 10, `a 28-character server line (svCraftLineChars) fits (${tw} >= ${28 * 7 + 10})`);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
