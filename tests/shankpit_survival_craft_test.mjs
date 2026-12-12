@@ -84,6 +84,14 @@ ok(r !== null && r[1] === 1, `the request carries the selected row (${r && r[1]}
 ok(r !== null && r[3] === x.sp_svcr_seq(), `the request carries the snapshot sequence (${r && r[3]})`);
 ok(x.sp_svcr_open() === 1, 'Enter does not close the window');
 
+// a quiet server is not a stale one: SVCRAFT only arrives when the list changes, so Enter must still craft long after the
+// last snapshot (until 2026-12-12 it gave up after 120 ticks, so the window never crafted once you had looked at it for 2 s)
+frame(600);
+ok(x.sp_svcr_wait() > 120, `ten seconds with no new snapshot (${x.sp_svcr_wait()} ticks)`);
+tap(13);
+r = lastReq();
+ok(r !== null && r[0] === 12 && r[1] === 1 && r[3] === x.sp_svcr_seq(), `Enter still crafts the selected row off the quiet snapshot, got ${JSON.stringify(r)}`);
+
 // ---- the cursor follows the recipe, not the index ----------------------------------------------------------
 // bronze-ingot was row 1; the new snapshot lists it last, so the cursor must move with it
 rows([

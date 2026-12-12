@@ -201,8 +201,13 @@
 (defn svcr-toggle! [] : Unit
   (if (= (gi (g-svcr-open)) 1) (svcr-close!) (svcr-open!)))
 
+;; Enter crafts whenever the window shows an applied snapshot with a row in it. The server sends SVCRAFT only when the
+;; craftable list changes (svcraft.go svSendCraft compares a signature), so a snapshot's age says nothing about whether it is
+;; still right: a quiet one IS the current list. Until 2026-12-12 this also required a snapshot younger than 120 ticks, which
+;; made every Enter after the first two seconds do nothing (founder: "can we make the craft menu actually craft items").
+;; A stale row cannot craft the wrong item anyway: the host maps (row, seq) through that snapshot's own id array.
 (defn svcr-choose! [] : Unit
-  (when (and (> (svcr-n) 0) (<= (gi (g-svcr-wait)) 120))
+  (when (and (> (svcr-n) 0) (svcr-live?))
     (do (svu-req! 12 (gi (g-svcr-sel)) (svcr-seq))   ; the host turns (row, seq) into `craft <id>`
         (gi! (g-svcr-flash-t) 30)
         (snd-ui! 15))))

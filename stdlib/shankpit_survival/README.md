@@ -75,7 +75,7 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
 
   The server sends the data: GoblinFoxDragon `svkit.go` (`SVKIT`/`SVBAG`/`SVSHEET` in chunks of up to 900 bytes, and `SVSTAT` every
   tick). Using an entry sends the MUD's own `cast` / `ja` / `use`, so every rule is   the server's. `tests/shankpit_survival_ui_test.mjs`
-  (68 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
+  (69 checks) drives the menu, bars, binds, recasts, frames and the arc through the real wasm.
 - **the crafting window** (2026-12-10, `sv_craft.prn` + GoblinFoxDragon `apps2/mud/svcraft.go`, the founder's ask for *"a super-basic
   crafting window ... a scrollable list of the items the hero can make ... Enter to craft ... two stacked tooltips"* as specified in
   SHANKPIT's 2026-12-09 crafting report): **K** — or the main menu's last row, **Craft** (`sv_ui.prn`) — opens a list of what the hero can actually
@@ -89,10 +89,10 @@ SURVIVAL mode (`SHANKPIT/apps/lobby`, `lobby_start_survival_mode` + `witness_ai_
   chat pane (which covers the left, at most x 0..275, y 122..252); the list shows 6 rows and scrolls. Under it, one detail box (the two
   stacked tooltips merged, so the column fits): the output (name, affordable attempts, kind, `+HQ` flags), its reagents in the crystal's
   colour (crystal first, `Name xN` per line), then a two-line stat block. Lines are the server's 28 characters, unclipped. The wasm sends `(row, snapshot seq)` through the existing
-  request ring and refuses to craft off a snapshot older than 120 ticks; the page host maps it to the MUD's own `craft <id>` through the
+  request ring whenever the window shows an applied snapshot (however old: the server sends `SVCRAFT` only when the list changes, so a quiet snapshot is the current one; until 2026-12-12 a 120-tick age limit made Enter do nothing two seconds after opening); the page host maps it to the MUD's own `craft <id>` through the
   matching snapshot's ID array, so a snapshot landing between Enter and the drain cannot craft the wrong item. `SVCRAFT` carries the rows in
   `SVACTORS`-style chunks; `svcraft.go` owns the cost, attempts, guild / element / kind / flags and the reagent and stat text, and the table is
-  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (49 checks, including the menu's CRAFT row and the layout) drive it.
+  `64 x 192` bytes at `sv-base + 114688`. `apps2/mud/svcraft_test.go` (13) and `tests/shankpit_survival_craft_test.mjs` (51 checks, including the menu's CRAFT row, the layout, and Enter crafting off a quiet snapshot) drive it.
 
 One wasm32 module, the same build guarantees as the arena: no allocator, no imports, fixed 8 MB, 627 KB (627570 bytes).
 
