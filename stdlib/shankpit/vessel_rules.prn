@@ -23,7 +23,10 @@
         vessel-planing-scale-permille vessel-max-pitch-cdeg vessel-max-roll-cdeg
         vessel-angular-damp-permille vessel-capsize-hold-ticks vessel-capsize-recover-ticks
         vessel-substep-threshold-cm-s vessel-disconnect-throttle-decay-permille
-        vessel-mount-reach-mm vessel-dismount-clearance-mm vessel-deck-max)
+        vessel-mount-reach-mm vessel-dismount-clearance-mm vessel-deck-max
+        vessel-scene-sea-state vessel-moored-count vessel-moored-x-mm vessel-moored-z-mm vessel-moored-yaw-cdeg
+        vessel-beached-grip-permille
+        vessel-anchor-rode-mm vessel-anchor-spring-n-per-m vessel-anchor-damp-ns-per-m vessel-anchor-drop-speed-cm-s)
 
 ;; 0 SKIFF
 (defn vessel-archetype-count [] : I32 1)
@@ -88,3 +91,29 @@
 (defn vessel-mount-reach-mm        [] : I32 5000)
 (defn vessel-dismount-clearance-mm [] : I32 600)
 (defn vessel-deck-max              [] : I32 4)
+
+;; Where there is a sea. A scene with water returns its sea state (ocean-rules: 0 calm .. 4 tempest), sea level at
+;; world y = 0; -1 = no water, and a hull there is not simulated. Poo Poo Island (scene 6) was always shaped as an island:
+;; its terrain falls to -22 m offshore and nothing drew the sea, so it is the first water a boat can float on.
+(defn vessel-scene-sea-state [(scene : I32)] : I32
+  (if (= scene 6) 1 -1))
+
+;; The skiffs moored off the island's marina when the server starts (V0: boats do not persist across restarts yet;
+;; founder 2026-12-11 wants that, after hull ownership is scoped). In water at least 2 m deep, bows to open sea.
+(defn vessel-moored-count [(scene : I32)] : I32 (if (= scene 6) 3 0))
+(defn vessel-moored-x-mm [(scene : I32) (i : I32)] : I32 (+ -735000 (* i -14000)))
+(defn vessel-moored-z-mm [(scene : I32) (i : I32)] : I32 (+ -395000 (* i 9000)))
+(defn vessel-moored-yaw-cdeg [(scene : I32) (i : I32)] : I32 -11800)
+
+;; A keel on the bottom: permille of the horizontal velocity the ground takes per second. A beached hull can still be
+;; wiggled off with half thrust (vessel.h), but it does not slide up a beach like a car.
+(defn vessel-beached-grip-permille [(a : I32)] : I32 3000)
+
+;; The anchor. The swell's slope pushes an unmanned hull about 37 m an hour (measured), so a harbour left alone for a
+;; day would be scattered across the sea. A moored skiff starts anchored; taking the helm weighs it; an unmanned hull
+;; that has come to rest drops it where she is. On the anchor she swings freely inside the rode and is pulled back,
+;; spring and damper, past it.
+(defn vessel-anchor-rode-mm [(a : I32)] : I32 3000)
+(defn vessel-anchor-spring-n-per-m [(a : I32)] : I32 2000)
+(defn vessel-anchor-damp-ns-per-m [(a : I32)] : I32 1600)
+(defn vessel-anchor-drop-speed-cm-s [(a : I32)] : I32 30)
