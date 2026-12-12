@@ -445,6 +445,7 @@
         (or (= (js/call text "startsWith" "SVSHOP ") true) (= (js/call text "startsWith" "SVAH ") true)) (do (svu-on-chunk! text) true)
         (= (js/call text "startsWith" "SVJOBS ") true) (do (svtn-apply-jobs! text) true)
         (= (js/call text "startsWith" "SVAHBOOK ") true) (do (svtn-apply-book! text) true)
+        (= (js/call text "startsWith" "SVAHMINE ") true) (do (svtn-apply-mine! text) true)
         (= (js/call text "startsWith" "SVSTATS ") true) (do (svu-apply-stats! text) true)
         (= (js/call text "startsWith" "SVITEM ") true)
           (let [sp (js/call text "indexOf" " " 7)]
@@ -466,7 +467,8 @@
               (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
                   (or (or (= (js/call body "startsWith" "SVSHOP ") true) (= (js/call body "startsWith" "SVAH ") true))
                       (or (= (js/call body "startsWith" "SVJOBS ") true)
-                          (or (= (js/call body "startsWith" "SVAHBOOK ") true) (= (js/call body "startsWith" "SVCRAFT ") true)))))))
+                          (or (or (= (js/call body "startsWith" "SVAHBOOK ") true) (= (js/call body "startsWith" "SVAHMINE ") true))
+                              (= (js/call body "startsWith" "SVCRAFT ") true)))))))
       (or (or (= (js/call body "startsWith" "SVKIT ") true) (= (js/call body "startsWith" "SVGEAR ") true))
           (or (= (js/call body "startsWith" "SVBAG ") true) (= (js/call body "startsWith" "SVSHEET ") true)))))
 
