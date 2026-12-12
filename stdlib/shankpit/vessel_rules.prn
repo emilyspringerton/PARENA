@@ -1,0 +1,90 @@
+;; stdlib/shankpit/vessel_rules.prn -- the boat: hull shape, handling and the rules a deck lives by.
+;;
+;; SHANKPIT SP-ARCH-VES-001 (docs/2026-12-09/SP-ARCH-VES-001_VESSEL_SPEC.md). The archipelago's water
+;; (ocean_rules.prn, beside this file) had nothing floating on it. These are the DECISIONS for a vessel; the
+;; integration (probe transform, forces, quaternion) is C in SHANKPIT packages/simulation/vessel.h.
+;;
+;;   PARENA/stdlib/shankpit/vessel_rules.prn --> SHANKPIT/packages/simulation/vessel_rules.c
+;;   (scripts/gen_vessel_rules.sh)
+;;
+;; Founder decisions (2026-12-11): the SKIFF is the first archetype, so the table holds the skiff alone and every
+;; function answers for archetype 0. Later hulls (the spec names sloop, barge, longboat) are new branches here, not
+;; new code in C. Capsize is a real, RECOVERABLE fail state: vessel-capsize-recover-ticks is how long a hull must sit
+;; well inside its roll limit to right itself. Passengers may shoot from the deck (a host rule, nothing here).
+;;
+;; Units at the boundary are integers: millimetres, cm/s, newtons, permille, centi-degrees, ticks.
+(module shankpit/vessel-rules)
+(export vessel-archetype-count
+        vessel-mass-kg vessel-hull-height-mm vessel-beam-mm vessel-length-mm vessel-hull-hp
+        vessel-probe-count vessel-probe-fwd-mm vessel-probe-right-mm vessel-probe-area-cm2
+        vessel-max-speed-cm-s vessel-thrust-n vessel-rudder-torque-nm
+        vessel-rudder-authority-permille vessel-keel-grip-permille
+        vessel-throttle-rate-permille vessel-rudder-rate-permille vessel-rudder-centre-permille
+        vessel-planing-scale-permille vessel-max-pitch-cdeg vessel-max-roll-cdeg
+        vessel-angular-damp-permille vessel-capsize-hold-ticks vessel-capsize-recover-ticks
+        vessel-substep-threshold-cm-s vessel-disconnect-throttle-decay-permille
+        vessel-mount-reach-mm vessel-dismount-clearance-mm vessel-deck-max)
+
+;; 0 SKIFF
+(defn vessel-archetype-count [] : I32 1)
+
+;; A 4.5 m outboard skiff: light, quick to plane, twitchy in a beam sea.
+(defn vessel-mass-kg        [(a : I32)] : I32 700)
+(defn vessel-hull-height-mm [(a : I32)] : I32 700)
+(defn vessel-beam-mm        [(a : I32)] : I32 1800)
+(defn vessel-length-mm      [(a : I32)] : I32 4500)
+(defn vessel-hull-hp        [(a : I32)] : I32 400)
+
+;; Four probes at the corners of the waterplane, 3.2 m by 1.4 m, 2 m2 each. NEVER more than OCEAN_MAX_PROBES (8);
+;; the host asserts it at install.
+(defn vessel-probe-count    [(a : I32)] : I32 4)
+(defn vessel-probe-fwd-mm   [(a : I32) (i : I32)] : I32 (if (< i 2) 1600 -1600))
+(defn vessel-probe-right-mm [(a : I32) (i : I32)] : I32 (if (= (mod i 2) 0) 700 -700))
+(defn vessel-probe-area-cm2 [(a : I32) (i : I32)] : I32 20000)
+
+;; Hard speed clamp (no integration can run away) and full-throttle thrust. Water drag (ocean-drag-permille) is
+;; what really sets top speed, a little under the clamp.
+(defn vessel-max-speed-cm-s [(a : I32)] : I32 1100)
+(defn vessel-thrust-n       [(a : I32)] : I32 9000)
+
+;; Rudder torque at full authority, full rudder and 1 m/s of flow; the host scales it by flow, so it grows with speed.
+(defn vessel-rudder-torque-nm [(a : I32)] : I32 900)
+
+;; Rudder authority is a function of FLOW, not of rudder angle: a stopped hull cannot pivot.
+(defn vessel-rudder-authority-permille [(flow-cm-s : I32)] : I32
+  (if (<= flow-cm-s 20) 0
+    (if (>= flow-cm-s 400) 900
+      (/ (* flow-cm-s 900) 400))))
+
+;; Sideways grip: how much of the hull's lateral velocity the water kills per second, permille. This is what stops a
+;; boat sliding through a turn like a car on ice.
+(defn vessel-keel-grip-permille [(a : I32)] : I32 2500)
+
+;; Command slew, permille of full travel per second: what makes a helm feel heavy instead of digital.
+(defn vessel-throttle-rate-permille [] : I32 800)
+(defn vessel-rudder-rate-permille   [] : I32 2500)
+(defn vessel-rudder-centre-permille [] : I32 1500)
+
+;; Multiplier on ocean-planing-lift-mm: a light skiff gets up on the water fully.
+(defn vessel-planing-scale-permille [(a : I32)] : I32 1000)
+
+;; Attitude limits, centi-degrees, and how hard the water damps rotation (permille of angular velocity per second).
+(defn vessel-max-pitch-cdeg        [(a : I32)] : I32 2500)
+(defn vessel-max-roll-cdeg         [(a : I32)] : I32 3500)
+(defn vessel-angular-damp-permille [(a : I32)] : I32 2500)
+
+;; Capsize: roll held at the limit this many ticks (62.5 Hz) capsizes the hull -- helm dead, throttle to zero, deck
+;; unwalkable. It rights itself once roll has stayed under half the limit for vessel-capsize-recover-ticks.
+(defn vessel-capsize-hold-ticks    [(a : I32)] : I32 90)
+(defn vessel-capsize-recover-ticks [(a : I32)] : I32 300)
+
+;; Above this flow the host runs two half-steps instead of one (as it always does in a storm or worse).
+(defn vessel-substep-threshold-cm-s [(a : I32)] : I32 900)
+
+;; An unmanned hull's throttle falls to zero at this rate, permille of full travel per second (under 2 s).
+(defn vessel-disconnect-throttle-decay-permille [] : I32 600)
+
+;; Boarding: 5 m reach (horse_interact's own), 0.6 m of dry clearance to step off, four aboard plus the helm.
+(defn vessel-mount-reach-mm        [] : I32 5000)
+(defn vessel-dismount-clearance-mm [] : I32 600)
+(defn vessel-deck-max              [] : I32 4)
