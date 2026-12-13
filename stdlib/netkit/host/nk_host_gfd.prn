@@ -226,9 +226,9 @@
 
 ;; a leading "/" is optional: "/cast fire" is "cast fire" (founder 2026-11-30); /p (party chat) keeps it, the server spells it so
 ;; a Druid's `ja attune` from Hamr World names the tree the hero stands at (surv-attune-cmd, nk_host_survival.prn): the server has no map of
-;; the trees, the game does (sv_trees.prn sp_tree_near)
+;; the trees, the game does (sv_trees.prn sp_tree_near); a bare `hug` names the tree to hug the same way (surv-hug-cmd)
 (defn gfd-command! [(raw : String)] : Unit
-  (let [text (surv-attune-cmd raw)]
+  (let [text (surv-hug-cmd (surv-attune-cmd raw))]
     (when (> (js/get text "length") 0)
       (do (gfd-echo! text)
           (gfd-send-text! (js/call text "replace" (js/new "RegExp" "^\\s*/(?!p(?:\\s|$))(?=\\S)") ""))))))

@@ -20,6 +20,7 @@ stdlib/shankpit460/sp_ui.prn
 stdlib/shankpit/survival_rules.prn
 stdlib/shankpit/chest_rules.prn
 stdlib/shankpit/tree_rules.prn
+stdlib/shankpit/cozy_rules.prn
 stdlib/worldmap/wm_rules.prn
 stdlib/worldmap/wm_mobsync.prn
 stdlib/camera/ease.prn

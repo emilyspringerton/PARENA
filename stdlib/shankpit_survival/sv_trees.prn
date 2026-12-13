@@ -187,6 +187,22 @@
     best))
 (defn sp-tree-near [] : I32 (if (alive? 0) (sv-tree-near (sv-attune-reach)) 0))
 
+;; ---- hugging a tree (GoblinFoxDragon cozy.go; the shared rules are ../shankpit/cozy_rules.prn) ---------------------------------------
+;; The page sends a bare `hug` as `hug pine|oak|birch` for the tree the hero stands at (nk_host_survival.prn surv-hug-cmd). Only a trunk
+;; you can get your arms around counts: its width, as permille of the thickest a tree gets (a full-scale oak, 900 milli-units), must
+;; reach cozy-trunk-huggable-milli (400). A full-size birch (444) can be hugged, a sapling birch at scale 0.8 (355) cannot.
+(defn sv-trunk-permille [(i : I32)] : I32
+  (c-clamp 0 1000 (i32 (/ (* (f32 (tree-part (tk i) 0 3)) (tsc i)) 0.9))))
+(defn sv-tree-hug-near [(reach : F32)] : I32
+  (let [best 0
+        (bd : F32) reach]
+    (dotimes [i (gi (g-sv-trees-n))]
+      (when (and (!= (talive i) 0) (and (> (tk i) 0) (= (cozy-hug-allowed (sv-trunk-permille i) 0) 1)))
+        (let [(d : F32) (len2 (- (p-x 0) (tx i)) (- (p-z 0) (tz i)))]
+          (when (<= d bd) (set! bd d) (set! best (tk i))))))
+    best))
+(defn sp-tree-hug-near [] : I32 (if (alive? 0) (sv-tree-hug-near (sv-attune-reach)) 0))
+
 ;; In Tree Form the hero is its tree: the server's SVBUFFS says which (kinds 112 pine, 113 oak, 114 birch -- sv_buffs.prn). Half the
 ;; size of a grown one, so the third-person camera still sees past it; the bark and canopy of that kind, in this zone's tint.
 (defn sv-hero-tree-scale [] : F32 0.5)

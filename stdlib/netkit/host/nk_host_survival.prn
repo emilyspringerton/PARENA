@@ -1140,3 +1140,13 @@
       (let [k (js/call surv-x "sp_tree_near")]
         (if (> k 0) (str (js/call text "trim") " " (surv-tree-name k)) text))
       text))
+
+;; ---- hugging a tree (GoblinFoxDragon cozy.go) ---------------------------------------------------------------------------------------------
+;; A bare `hug` or `hug tree` (typed, a macro or a bar slot) goes out as `hug pine|oak|birch`: the standing tree within reach whose trunk is
+;; thick enough to hug (sv_trees.prn sp_tree_hug_near, the shared cosy rule). `hug <anything else>` is left alone. No huggable tree near: it
+;; goes out bare and the server says to stand at one. A wasm older than the export falls back to the nearest tree (sp_tree_near).
+(defn surv-hug-cmd [(text : String)] : String
+  (if (and surv-run (and (not (js/null? surv-x)) (js/call (js/new "RegExp" "^\\s*/?hug(?:\\s+tree)?\\s*$" "i") "test" text)))
+      (let [k (if (= (js/typeof (js/get surv-x "sp_tree_hug_near")) "function") (js/call surv-x "sp_tree_hug_near") (js/call surv-x "sp_tree_near"))]
+        (if (> k 0) (str "hug " (surv-tree-name k)) text))
+      text))
