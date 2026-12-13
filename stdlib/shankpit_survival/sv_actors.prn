@@ -14,9 +14,9 @@
 ;;
 ;; The table (sv-base + 98304), host-written from `SVACTORS` (nk_host_survival.prn):
 ;;   +0 seq (the host bumps it LAST)  +4 n  +8 zone
-;;   entries at +64 + 96 i (i < 128): 0 kind (1 hero, 2 mob)  4 state (0 idle 1 pursuing 2 dead 3 burrowed
+;;   entries at +64 + 96 i (i < 128): 0 kind (1 hero, 2 mob, 3 npc)  4 state (0 idle 1 pursuing 2 dead 3 burrowed
 ;;     4 casting 5 returning)  8 x(F32)  12 y(F32)  16 z(F32, SURVIVAL units)  20 hp  24 hpmax
-;;     28 key (the same hash SVMOBS uses for `mob:<id>`, or `peer:<name>` for a hero)  32 name (C string, 31 max)
+;;     28 key (the same hash SVMOBS uses for `mob:<id>`, `peer:<name>` for a hero, `npc:<id>` for an npc)  32 name (C string, 31 max)
 ;;     64 mobkind (C string, 15 max)
 ;; The table is read live (there is no state word to apply): the host bumps +0 only so a reader can see a
 ;; whole view land, and the draw never needs to know which snapshot it is looking at.
@@ -45,6 +45,10 @@
 (defn sva-mobkind [(e : I32)] : I32 (+ e 64))
 
 (defn sva-mob? [(e : I32)] : Bool (= (sva-kind e) 2))
+;; a townsperson (GoblinFoxDragon apps2/mud/npc_actor.go, founder 2026-12-13: the SHANKPIT Archipelago cast on the docks):
+;; nothing else stands in for one, so this layer always draws it -- a person, not the zombie, with a gold nameplate and no
+;; health bar. Observe-only: no collision, no targeting; talking stays the MUD's `talk`.
+(defn sva-npc? [(e : I32)] : Bool (= (sva-kind e) 3))
 (defn sva-dead? [(e : I32)] : Bool (= (sva-state e) 2))
 (defn sva-burrowed? [(e : I32)] : Bool (= (sva-state e) 3))
 (defn sva-chasing? [(e : I32)] : Bool (= (sva-state e) 1))
@@ -59,7 +63,7 @@
 
 ;; does this actor get drawn here?
 (defn sva-drawn? [(e : I32)] : Bool
-  (and (sva-mob? e) (not (sva-covered? (sva-key e)))))
+  (or (sva-npc? e) (and (sva-mob? e) (not (sva-covered? (sva-key e))))))
 
 ;; the green zombie placeholder the puppet path uses, with the server's state on top of it
 (defn sva-hue [] : I32 (player-hue 2))
@@ -110,11 +114,37 @@
         (draw-aabb! x 0.28 z 2.4 0.56 1.5 (rgb 92 76 56) 1)
         (draw-aabb! x 0.58 z 1.1 0.2 0.7 (rgb 78 64 48) 1)))))
 
+;; an npc's coat: one of four free-port colours, picked by its key so each person keeps theirs
+(defn sva-npc-coat [(e : I32)] : I32
+  (let [k (bit-and (sva-key e) 3)]
+    (cond (= k 0) (rgb 168 52 44)      ; Red Wake red
+          (= k 1) (rgb 46 74 112)      ; sea navy
+          (= k 2) (rgb 120 96 58)      ; sailcloth tan
+          :else (rgb 70 104 84))))     ; kelp green
+
+;; a person standing on the planks, turned toward the hero
+(defn sva-npc-body! [(e : I32)] : Unit
+  (let [(x : F32) (sva-x e)
+        (y : F32) 0.0
+        (z : F32) (sva-z e)
+        (yaw : F32) (yaw-to (- (p-x 0) x) (- (p-z 0) z))
+        coat (sva-npc-coat e)]
+    (when (sv-near? x z)
+      (do
+        (part! x y z yaw -0.5 0.55 0.0 0.4 0.55 0.4 (rgb 52 48 46))
+        (part! x y z yaw 0.5 0.55 0.0 0.4 0.55 0.4 (rgb 52 48 46))
+        (part! x y z yaw 0.0 1.8 0.0 1.0 0.72 0.55 coat)
+        (part! x y z yaw 0.0 3.15 0.0 0.78 0.78 0.78 (skin-color))
+        (part! x y z yaw 0.0 3.62 0.0 0.86 0.14 0.86 (shade coat 150))
+        (part! x y z yaw 0.95 1.95 0.0 0.2 0.62 0.22 (shade coat 170))
+        (part! x y z yaw -0.95 1.95 0.0 0.2 0.62 0.22 (shade coat 170))))))
+
 (defn sva-draw-one! [(e : I32)] : Unit
   (when (sva-drawn? e)
+    (if (sva-npc? e) (sva-npc-body! e)
     (if (sva-dead? e)
         (sva-corpse! e)
-        (if (sva-burrowed? e) (sva-mound! e) (sva-body! e)))))
+        (if (sva-burrowed? e) (sva-mound! e) (sva-body! e))))))
 
 (defn sva-draw! [] : Unit
   (when (and (sva-on?) (> (sva-n) 0))
@@ -125,7 +155,8 @@
   (when (sva-drawn? e)
     (let [(x : F32) (sva-x e)
           (z : F32) (sva-z e)
-          (dead : Bool) (sva-dead? e)
+          (npc : Bool) (sva-npc? e)
+          (dead : Bool) (and (not npc) (sva-dead? e))
           (buried : Bool) (sva-burrowed? e)
           (d : F32) (project-point x (if buried 1.2 (if dead 1.6 4.3)) z)]
       (when (and (> d (near-plane)) (< d 140.0))
@@ -136,8 +167,9 @@
           (when (and (> al 0) (inside? sx sy))
             (do
               (draw-text-at (sva-name e) (+ (- sx (/ w 2)) 1) (- sy 29) 1 (ink-shadow))
-              (draw-text-at (sva-name e) (- sx (/ w 2)) (- sy 30) 1 (mix (rgb 120 120 130) (if dead (rgb 170 168 160) (rgb 236 236 244)) (max-i 0 al)))
-              (when (and (not dead) (not buried))
+              (draw-text-at (sva-name e) (- sx (/ w 2)) (- sy 30) 1
+                            (mix (rgb 120 120 130) (if npc (rgb 240 200 96) (if dead (rgb 170 168 160) (rgb 236 236 244))) (max-i 0 al)))
+              (when (and (not npc) (and (not dead) (not buried)))
                 (bar (- sx 14) (- sy 10) 28 2 (/ (f32 (sva-hp e)) (f32 (sva-hpmax e))) (health-color (/ (* (sva-hp e) 100) (sva-hpmax e)))))
               (when buried
                 (draw-text-c "burrowed" sx (- sy 4) 1 (mix (rgb 120 120 130) (rgb 196 176 138) (max-i 0 al))))

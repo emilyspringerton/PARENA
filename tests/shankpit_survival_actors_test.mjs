@@ -1,6 +1,6 @@
 // tests/shankpit_survival_actors_test.mjs -- the rest of the server's actor view (sv_actors.prn): live in a GFD zone,
 // the actors SVMOBS does not already stand in are drawn here -- the dead, the burrowed, the mob past the nearest-nine
-// snapshot -- while an actor a puppet already owns is left to the puppet path. Read-only: no collision, no targeting.
+// snapshot, and the townspeople -- while an actor a puppet already owns is left to the puppet path. Read-only: no collision, no targeting.
 // Plays the page host's side of the table by hand, the way nk_host_survival.prn writes it from SVACTORS.
 //   node tests/shankpit_survival_actors_test.mjs <survival.wasm>
 import fs from 'node:fs';
@@ -95,6 +95,21 @@ actors([...Array(140).keys()].map((i) => [2, 0, i * 4, 0, 10, 10, 9000 + i, `Mob
 frame(2);
 ok(x.sp_sva_n() === 128, `the table clamps to its 128 entries (${x.sp_sva_n()})`);
 ok(x.sp_sva_drawn() === 128, `all 128 are drawn (${x.sp_sva_drawn()})`);
+
+// townspeople (kind 3, GoblinFoxDragon npc_actor.go): nothing else stands in for them, so they are always drawn here,
+// even with a key SVMOBS happens to hold, and the frame survives drawing them up close (gold plate, no HP bar)
+mobs([0x7777]);
+actors([
+  [3, 0, 12, 8, 0, 0, 0x7777, 'Shipwright Garrow', ''],   // an npc: drawn even though the key is in SVMOBS
+  [3, 0, -14, 6, 0, 0, 0x7778, 'Dockwarden Ysolde', ''],
+  [2, 2, 30, 30, 0, 10, 0x7779, 'Harbour Crab', 'crab'],   // a corpse beside them, still drawn as before
+  [1, 0, 0, 0, 100, 100, 0x777a, 'Zzzvvi', ''],           // a hero: still SVPEERS'
+]);
+frame(4);
+ok(x.sp_sva_kind(0) === 3, `an npc keeps kind 3 (${x.sp_sva_kind(0)})`);
+ok(x.sp_sva_drawn() === 3, `both npcs and the corpse are drawn, the hero is not (${x.sp_sva_drawn()})`);
+frame(30);
+ok(x.sp_sva_drawn() === 3, 'the npcs stay as time passes (they never move or die)');
 
 // leaving the live zone: they go
 dv().setInt32(MB + 64, 0, true); frame(3);
