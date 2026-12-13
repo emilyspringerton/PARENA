@@ -105,6 +105,8 @@ jobs:
         run: |
           set -euo pipefail
           scripts/build_netkit_web.sh build/web
+          # the generated host's own logic that has a test: the zone music making room for a bard's song
+          node tests/nk_host_song_duck_test.mjs build/web/nk-host.js
           {
             echo "### Netkit page bundle"
             for f in build/web/*; do echo "- $(basename "$f"): $(wc -c < "$f") bytes, sha256 $(sha256sum "$f" | cut -d' ' -f1)"; done

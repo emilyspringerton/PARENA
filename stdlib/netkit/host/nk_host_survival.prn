@@ -483,6 +483,35 @@
 
 (def surv-song-wait 0)        ; frames a new song has waited for the AudioContext to run
 
+;; THE ZONE MUSIC MAKES ROOM FOR A SONG (founder 2026-12-13: "can we fade the music down then play the bard song then cross fade it
+;; back or cross fade on both ends"). Both ends are crossfades on WebAudio's clock: as a song starts, the zone music's gain slides from
+;; where it is down to surv-duck-level over surv-duck-in seconds while the song's own gain rises from 0 over surv-song-in; once the
+;; melody is over, surv-duck-out seconds before the buffer (its reverb tail) ends, the music rises back to surv-mus-level over
+;; surv-duck-back seconds, under the dying tail. A newer song cancels what was scheduled and ducks again from wherever the music is.
+;; This is the mix stage, the host's: sv_music.prn renders 0.6 s ahead, so the wasm could not duck it in time.
+(def surv-mus-level 0.8)
+(def surv-song-level 0.8)
+(def surv-duck-level 0.15)
+(def surv-duck-in 0.5)
+(def surv-song-in 0.2)
+(def surv-duck-out 1.5)
+(def surv-duck-back 2.0)
+
+;; the music's gain plan for a song of dur seconds starting at t0 on the context's clock
+(defn surv-music-duck! [(param : Any) (t0 : F64) (dur : F64)] : Unit
+  (let [back (+ t0 (js/call (js/global "Math") "max" surv-duck-in (- dur surv-duck-out)))
+        now-v (js/get param "value")]          ; where the music is (mid-ramp, if a song's return was under way), read before cancelling
+    (do (js/call param "cancelScheduledValues" t0)
+        (js/call param "setValueAtTime" now-v t0)
+        (js/call param "linearRampToValueAtTime" surv-duck-level (+ t0 surv-duck-in))
+        (js/call param "setValueAtTime" surv-duck-level back)
+        (js/call param "linearRampToValueAtTime" surv-mus-level (+ back surv-duck-back)))))
+
+;; the song's own fade in
+(defn surv-song-fade-in! [(param : Any) (t0 : F64)] : Unit
+  (do (js/call param "setValueAtTime" 0.0 t0)
+      (js/call param "linearRampToValueAtTime" surv-song-level (+ t0 surv-song-in))))
+
 ;; a new song (sp_song_seq went up) -> WebAudio. If the context is not running yet (made or resumed on this very tap, or not made:
 ;; no input yet) the song waits up to 90 frames, nudging it, rather than being lost; started late, it starts that far in, so the
 ;; music stays with the lyre's hands.
@@ -503,7 +532,9 @@
                   (do (js/aset! l i (js/aget pcm (* i 2))) (js/aset! r i (js/aget pcm (+ (* i 2) 1)))))
                 (surv-song-stop!)
                 (js/set! src "buffer" buf)
-                (js/set! (js/get g "gain") "value" 0.8)
+                (surv-song-fade-in! (js/get g "gain") (surv-actx-now))
+                (when (not (js/null? surv-mus-gain))
+                  (surv-music-duck! (js/get surv-mus-gain "gain") (surv-actx-now) (- (/ n rate) late)))
                 (js/call src "connect" g)
                 (js/call g "connect" (js/get surv-actx "destination"))
                 (js/call src "start" 0 late)
@@ -561,7 +592,7 @@
   (when (and (not (js/null? surv-actx)) (= (js/get surv-actx "state") "running"))
     (do (when (js/null? surv-mus-gain)
           (do (set! surv-mus-gain (js/call surv-actx "createGain"))
-              (js/set! (js/get surv-mus-gain "gain") "value" 0.8)
+              (js/set! (js/get surv-mus-gain "gain") "value" surv-mus-level)
               (js/call surv-mus-gain "connect" (js/get surv-actx "destination"))))
         ;; fell behind (a hidden tab, a long frame): start again a little ahead of now
         (when (< surv-mus-next (+ (surv-actx-now) 0.03)) (set! surv-mus-next (+ (surv-actx-now) 0.1)))
