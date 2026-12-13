@@ -16,6 +16,9 @@ const pin = (o, v) => dv().setInt32(AB + o, v, true);
 pin(16, (Math.floor(Date.now() / 1000 / 1440) * 1440) + 720);   // the clock: 12:00
 pin(4, 0); pin(0, 1);                                          // the weather: Clear (the snapshot counter last)
 const G = (k) => dv().getInt32(135168 + k * 4, true);
+// a press only asks; the server's answer (GoblinFoxDragon svcast.go: SVCAST i, the instant/ability path) starts the hands
+const serveI = (idx) => { const T = x.sp_svu_tab(), d = new DataView(x.memory.buffer), h = d.getInt32(T + 264, true), e = T + 272 + (h & 3) * 16;
+  [3, idx, 0].forEach((v, j) => d.setInt32(e + j * 4, v, true)); d.setInt32(T + 264, h + 1, true); };
 const U = x.sp_svu_tab(), MB = 524288 + 12288;
 const ui = (off, v) => dv().setInt32(U + off, v, true);
 const uget = (off) => dv().getInt32(U + off, true);
@@ -68,7 +71,7 @@ const AMBER = abgr(232, 190, 112);
 
 // ---- 1. Protect baseline: generic white magic -----------------------------------------------------------------------
 const seq0 = x.sp_sfx_seq();
-tap(50, [16]);   // Shift+2 = Protect
+tap(50, [16]); serveI(1); frame(1);   // Shift+2 = Protect
 ok(G(720) > 0 && G(722) === 2 && G(748) === 0, `Protect uses generic white magic (school ${G(722)}, fx ${G(748)})`);
 ok(G(764) === 10, `Protect queues buff landing kind 10 (${G(764)})`);
 ok(x.sp_sfx_seq() === seq0 + 1, 'Protect cast start triggers a sound');
@@ -83,7 +86,7 @@ frame(60);
 
 // ---- 2. Refresh in first person: unique palette, animation, and low-key sound ---------------------------------------
 const seq1 = x.sp_sfx_seq();
-tap(49, [16]);   // Shift+1 = Refresh
+tap(49, [16]); serveI(0); frame(1);   // Shift+1 = Refresh
 ok(G(720) > 0 && G(722) === 2 && G(748) === 1, `Refresh uses white magic school with Refresh fx=1 (school ${G(722)}, fx ${G(748)})`);
 ok((G(723) >>> 0) === CYAN, `Refresh colour is mana-cyan (${(G(723) >>> 0).toString(16)})`);
 ok(G(764) === 15, `Refresh queues fxk-refresh=15 (${G(764)})`);
@@ -124,7 +127,7 @@ frame(70);
 for (let i = 0; i < 4; i++) { x.sp_zoom(-1); frame(30); } frame(60);
 ok(x.sp_third_person() === 1, 'zoomed out to third person');
 const baseCyan3 = fbCount(CYAN), baseDeep3 = fbCount(DEEP), baseIce3 = fbCount(ICE);
-tap(49, [16]);   // Shift+1 = Refresh in 3P
+tap(49, [16]); serveI(0); frame(1);   // Shift+1 = Refresh in 3P
 ok(x.sp_third_person() === 1 && G(748) === 1, 'Refresh in third person stays in third person');
 let seen3p = 0;
 for (let k = 0; k < 20; k++) {

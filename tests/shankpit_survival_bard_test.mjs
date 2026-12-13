@@ -91,7 +91,10 @@ const kit = [['Valor Minuet', 4], ['Foe Lullaby', 1], ['March', 2], ['Magic Fina
 kit.forEach(([n, tgt], i) => { const e = U + 1024 + i * 64; [0, 10, 1, 1, tgt, 0].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); cstr(e + 24, n, 40); });
 ui(4, kit.length); bump(0);
 frame(3);
-const cast = (slot) => { const s = x.sp_song_seq(); tap(49 + slot, [16]); return x.sp_song_seq() - s; };
+// a press only asks; the server's answer (GoblinFoxDragon svcast.go: SVCAST i, posted to the cast mailbox by the page) starts the song
+const serveI = (idx) => { const h = dv().getInt32(U + 264, true), e = U + 272 + (h & 3) * 16;
+  [3, idx, 0].forEach((v, j) => dv().setInt32(e + j * 4, v, true)); dv().setInt32(U + 264, h + 1, true); };
+const cast = (slot) => { const s = x.sp_song_seq(); tap(49 + slot, [16]); serveI(slot); frame(1); return x.sp_song_seq() - s; };
 
 let d = cast(0);
 const melMs = G(735) / 22.05;

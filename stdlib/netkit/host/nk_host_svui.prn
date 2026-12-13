@@ -439,6 +439,26 @@
     (when (= (svu-int (js/aget f 2)) 2) (js/call surv-x "sp_take_gun" (svu-int (js/aget f 3))))))
 
 ;; true = this line was the interface's
+;; SVCAST <b|g|i|x> <id> [ms] (GoblinFoxDragon svcast.go): a cast the server accepted began (b, channelled for ms), went off (g; i for
+;; an instant one), or ended without going off (x). Posted to the cast mailbox (svu table +264: entries; +272 + 16 k: kind 1 b 2 g
+;; 3 i 4 x, the kit index of <id> or -1, ms); sv_cast.prn svk-mail! draws from it. A refused cast sends nothing, so nothing is drawn.
+(defn svu-kit-index-of [(id : String)] : I32
+  (loop [i 0]
+    (cond (>= i (js/get svu-kit-ids "length")) -1
+          (= (str (js/aget (js/call (str (js/aget svu-kit-ids i)) "split" ":") 1)) id) i
+          :else (recur (+ i 1)))))
+(defn svu-on-svcast! [(text : String)] : Unit
+  (let [f (js/call (js/call text "trim") "split" " ")         ; trimmed: the id may end the line (a \r must not stick to it)
+        k (str (js/aget f 1))
+        kind (cond (= k "b") 1 (= k "g") 2 (= k "i") 3 (= k "x") 4 :else 0)
+        h (svu-iget 264)
+        e (+ 272 (* (bit-and h 3) 16))]
+    (when (> kind 0)
+      (do (svu-i! e kind)
+          (svu-i! (+ e 4) (svu-kit-index-of (str (js/aget f 2))))
+          (svu-i! (+ e 8) (if (> (js/get f "length") 3) (svu-int (js/aget f 3)) 0))
+          (svu-i! 264 (+ h 1))))))
+
 (defn svu-on-wire! [(text : String)] : Bool
   (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
         (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
@@ -455,13 +475,14 @@
         (= (js/call text "startsWith" "SVPICKED ") true) (do (svd-picked! text) true)
         (= (js/call text "startsWith" "SVCRAFT ") true) (do (svc-on-svcraft! text) true)   ; the crafting window (sv_craft.prn)
         (= (js/call text "startsWith" "SVSTAT ") true) (do (svu-apply-stat! text) true)
+        (= (js/call text "startsWith" "SVCAST ") true) (do (svu-on-svcast! text) true)       ; the server's word on a cast (sv_cast.prn)
         (= (js/call text "startsWith" "SVBUFFS") true) (do (svu-apply-buffs! text) true)
         (or (or (= (js/call text "startsWith" "SVKIT ") true) (= (js/call text "startsWith" "SVGEAR ") true))
             (or (= (js/call text "startsWith" "SVBAG ") true) (= (js/call text "startsWith" "SVSHEET ") true))) (do (svu-on-chunk! text) true)
         :else false))
 
 (defn svu-wire? [(body : String)] : Bool
-  (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (or (= (js/call body "startsWith" "SVNEAR ") true) (= (js/call body "startsWith" "SVBUFFS") true)))
+  (or (or (or (or (= (js/call body "startsWith" "SVSTAT ") true) (= (js/call body "startsWith" "SVCAST ") true)) (or (= (js/call body "startsWith" "SVNEAR ") true) (= (js/call body "startsWith" "SVBUFFS") true)))
           (= (js/call body "startsWith" "SVWEATHER ") true)
           (or (or (= (js/call body "startsWith" "SVDROPS ") true) (= (js/call body "startsWith" "SVPICKED ") true))
               (or (or (= (js/call body "startsWith" "SVITEM ") true) (= (js/call body "startsWith" "SVSTATS ") true))
@@ -546,6 +567,7 @@
                                   (when (> (js/get id "length") 0)
                                     (do (gfd-command! (str "craft " id)) (set! svu-refresh-at (+ svu-now 1200.0)))))
                     (= kind 13) (gfd-send-text! (if (= arg 1) "svcraft open" "svcraft off"))         ; the crafting window opened / closed
+                    (= kind 14) (gfd-send-text! "svcast stop")                                       ; the hero moved off a channelled cast (sv_cast.prn)
                     :else unit)
               (recur)))))))
 

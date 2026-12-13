@@ -43,7 +43,8 @@
 ;;   +128 + 16 i (i < 8): the request ring (HERE): kind, arg, target key, extra
 ;;        kind 1 use kit entry arg  3 use bag entry arg  4 run macro arg  5 refresh (svkit)  7 bind: arg packed action, extra bank*16+slot  8 fish (sv_terrain.prn)
 ;;        9 gear row arg (wear it / take it off)  10 a SYSTEM row arg (0: toggle debug logging, 1: camera follow changed: save it)
-;;        11 claim ground drop arg (sv_drops.prn)
+;;        11 claim ground drop arg (sv_drops.prn)  14 the hero moved off a channelled cast: `svcast stop` (sv_cast.prn)
+;;   +264 the cast mailbox (page-written, read by sv_cast.prn svk-mail!): +264 entries posted, +272 + 16 k (k < 4) kind, kit index, ms
 ;;   +1024 + 64 i (i < 96): kit entries: 0 kind (0 spell 1 ability)  4 mp  8 level  12 ready  16 target  20 recast s  24 name (40)
 ;;   +7168 + 4 i: each kit entry's recast countdown in ticks (HERE)
 ;;   +8192 + 48 i (i < 96): bag: 0 qty  4 usable  8 name (40)
@@ -186,7 +187,7 @@
     (cond
       (= a (svu-fish-act)) (if (svt-at-shore?) (svt-cast!) (svu-note! 4))
       (= kind (ab-kind-weapon)) (when (mod-weapon-ok? 0 id) (gi! (want-weapon) id))
-      (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (do (when (svu-kit-ready? id) (svk-start! id)) (svu-req! 1 id 0)))
+      (= kind (ab-kind-ability)) (when (< id (svu-kit-n)) (svu-req! 1 id 0))   ; drawn only once the server says (sv_cast.prn)
       (= kind (ab-kind-item)) (when (< id (svu-bag-n)) (svu-req! 3 id 0))
       (= kind (ab-kind-mod)) (when (< id (svu-macro-n)) (svu-req! 4 id 0))
       :else (svu-note! 2))))
@@ -656,6 +657,7 @@
       (svu-player-frame!)
       (svu-target-frame!)
       (svu-bars!)
+      (svk-bar!)                  ; a cast with a cast time: its bar over the action bars (sv_cast.prn)
       (when (= (gi (g-svu-open)) 1) (svu-menu!))
       (when (and (= (gi (g-svu-open)) 1) (= (gi (g-svu-screen)) 6)) (svu-sheet!))
       (when (> (gi (g-svu-note-t)) 0)

@@ -17,12 +17,35 @@
 ;;           when it lifts the party and black when it strikes, in leaf, moon and sun colours (svk-nature?).
 ;;   ability a job ability (not a spell): the fists pull back and punch out, an amber flash.
 ;; Drawing only; nothing here touches the server or the rules.
+;;
+;; THE SERVER'S WORD (founder 2026-12-13: "right now the animation and noise always plays if we dont have enough mp etc it shouldnt
+;; play; there should be a cast time; moving should interuupt casting"). A key press only asks (sv_ui.prn svu-run!); nothing is drawn
+;; or heard until GoblinFoxDragon (svcast.go) answers, through the cast mailbox the page fills (nk_host_svui.prn svu-on-svcast!):
+;;   b  a spell with a cast time began: the hands channel for exactly the server's cast time, a cast bar fills over the action bars,
+;;      and the effect lands only on the server's go (g), never on the client's own clock (held at the end at most 1.5 s)
+;;   i  an instant spell or a job ability went off: the short animation, its effect at the end, as before
+;;   x  it ended without going off (moved, left the zone, refused at completion): the hands drop, a fizzle, no effect
+;; A refused press (no MP, no target, on recast, silenced, already casting) gets no answer, so it shows and sounds nothing.
+;; Moving more than svk-slack off the spot a channel began on ends it here at once and tells the server (`svcast stop`); the
+;; server also ends it from the reported position, so the cut is binding, not cosmetic.
 
 (defn g-svk-t [] : I32 720)       ; ticks left (0 = not casting)
 (defn g-svk-n [] : I32 721)       ; the cast's length in ticks
 (defn g-svk-school [] : I32 722)  ; 1 black  2 white  3 song  4 ability
 (defn g-svk-col [] : I32 723)     ; the particles' colour
 (defn g-svk-fx [] : I32 748)      ; 0 default school pose  1 Refresh (unique weave + mana helix)
+(defn g-svk-mail [] : I32 749)    ; cast mailbox entries applied
+(defn g-svk-wait [] : I32 750)    ; 1 while channelling a cast with a cast time (it lands on the server's go, not on its own)
+(defn g-svk-x [] : I32 751)       ; F32 where the channel began
+(defn g-svk-z [] : I32 752)       ; F32
+(defn g-svk-kit [] : I32 753)     ; the kit entry being cast (the cast bar's name)
+(defn g-svk-hold [] : I32 754)    ; ticks held at a channel's end, waiting for the go
+
+;; The cast mailbox (svu table, page-written): +264 entries posted; +272 + 16 (k & 3): kind (1 b, 2 g, 3 i, 4 x), kit index, ms.
+(defn svk-mail-head [] : I32 (load32 (+ (svu-tab) 264)))
+(defn svk-mail-e [(k : I32)] : I32 (+ (svu-tab) (+ 272 (* (bit-and k 3) 16))))
+(defn svk-slack [] : F32 0.5)      ; client units the hero may drift while channelling (the server allows 0.6)
+(defn svk-hold-max [] : I32 90)    ; 1.5 s at the end of a channel waiting for the server's go
 
 (defn svk-casting? [] : Bool (> (gi (g-svk-t)) 0))
 
@@ -68,7 +91,51 @@
         (= school 1) (rgb 255 150 110)
         :else (rgb 255 246 210)))
 
-;; a kit entry was used (sv_ui.prn svu-run!). A bard song (by its name: sv_song.prn) or anything aimed at the whole zone is a song:
+;; ---- the server's answers -----------------------------------------------------------------------------------------------------------
+(defn svk-channeling? [] : Bool (and (svk-casting?) (= (gi (g-svk-wait)) 1)))
+(defn svk-moved? [] : Bool
+  (> (len2 (- (p-x 0) (gf (g-svk-x))) (- (p-z 0) (gf (g-svk-z)))) (svk-slack)))
+
+;; b: a cast with a cast time began on the server: channel it for its ms (60 ticks a second)
+(defn svk-channel! [(i : I32) (ms : I32)] : Unit
+  (let [n (max-i 1 (/ (* ms 6) 100))]
+    (do (svk-start! i)
+        (gi! (g-svk-n) (if (= (gi (g-svk-school)) 3) (max-i (gi (g-svk-n)) n) n))   ; a song plays its melody out
+        (gi! (g-svk-t) (gi (g-svk-n)))
+        (gi! (g-svk-wait) 1) (gi! (g-svk-hold) 0) (gi! (g-svk-kit) i)
+        (gf! (g-svk-x) (p-x 0)) (gf! (g-svk-z) (p-z 0)))))
+
+;; g: it went off: land now (or on the next tick)
+(defn svk-go! [] : Unit
+  (when (svk-channeling?)
+    (do (gi! (g-svk-wait) 0)
+        (when (> (gi (g-svk-t)) 1) (gi! (g-svk-t) 1)))))
+
+;; x (or moved, or no answer): the hands drop, nothing lands. fizzle: a short falling buzz.
+(defn svk-stop! [(fizzle : Bool)] : Unit
+  (do (when (and fizzle (svk-casting?)) (sfx-play! 9))
+      (gi! (g-svk-t) 0) (gi! (g-svk-wait) 0) (gi! (g-svk-hold) 0)
+      (gi! (g-sfx-kind) 0)))
+
+(defn svk-on-mail! [(kind : I32) (i : I32) (ms : I32)] : Unit
+  (let [ok (and (>= i 0) (< i (svu-kit-n)))]
+    (cond (= kind 1) (when ok (svk-channel! i ms))
+          (= kind 2) (svk-go!)
+          (= kind 3) (when ok (do (svk-start! i) (gi! (g-svk-wait) 0) (gi! (g-svk-kit) i)))
+          (= kind 4) (svk-stop! true)
+          :else unit)))
+
+(defn svk-mail! [] : Unit
+  (let [head (svk-mail-head)
+        from (max-i (gi (g-svk-mail)) (- head 4))]      ; fell behind (a hidden tab): only the last four count
+    (do (loop [m from]
+          (when (< m head)
+            (let [e (svk-mail-e m)]
+              (do (svk-on-mail! (load32 e) (load32 (+ e 4)) (load32 (+ e 8)))
+                  (recur (+ m 1))))))
+        (gi! (g-svk-mail) head))))
+
+;; a kit entry went off (an instant: SVCAST i) or began (SVCAST b, via svk-channel!). A bard song (by its name: sv_song.prn) or anything aimed at the whole zone is a song:
 ;; it plays (sv_song.prn renders it, the host plays it) and the hands play the lyre for as long as the melody lasts.
 (defn svk-start! [(i : I32)] : Unit
   (let [e (svu-kit i)
@@ -88,10 +155,34 @@
         (sfx-cast! (+ e 24) school tgt))))                          ; its sound, and what it will do to its target (sv_spellfx.prn)
 
 (defn svk-tick! [] : Unit
-  (do (when (> (gi (g-svk-t)) 0)
-        (do (when (and (= (gi (g-svk-t)) 1) (alive? 0)) (sfx-land!))    ; it goes off: the target's effect (sv_spellfx.prn)
-            (gi! (g-svk-t) (if (alive? 0) (- (gi (g-svk-t)) 1) 0))))
+  (do (svk-mail!)
+      (when (> (gi (g-svk-t)) 0)
+        (cond
+          (not (alive? 0)) (svk-stop! false)
+          ;; channelling and the hero stepped off the spot: the cast is broken, here and (told at once) on the server
+          (and (svk-channeling?) (svk-moved?)) (do (svk-stop! true) (svu-req! 14 0 0))
+          ;; the channel ran out before the server's go: hold the last frame; no go in 1.5 s and it is dropped
+          (and (svk-channeling?) (= (gi (g-svk-t)) 1))
+            (do (gi! (g-svk-hold) (+ (gi (g-svk-hold)) 1))
+                (when (> (gi (g-svk-hold)) (svk-hold-max)) (svk-stop! false)))
+          :else
+            (do (when (= (gi (g-svk-t)) 1) (sfx-land!))                  ; it goes off: the target's effect (sv_spellfx.prn)
+                (gi! (g-svk-t) (- (gi (g-svk-t)) 1)))))
       (sfx-tick!)))
+
+;; the cast bar, over the action bars, while a cast with a cast time channels: the spell's name and its fill in the cast's colour
+(defn svk-bar! [] : Unit
+  (when (svk-channeling?)
+    (let [n (max-i 1 (gi (g-svk-n)))
+          (f : F32) (clamp-f (- 1.0 (/ (f32 (- (gi (g-svk-t)) 1)) (f32 n))) 0.0 1.0)
+          left (max-i 0 (/ (* (- (gi (g-svk-t)) 1) 10) 60))       ; tenths of a second
+          x 220 y 284 w 200]
+      (do (panel x y w 24)
+          (draw-text-at (+ (svu-kit (gi (g-svk-kit))) 24) (+ x 6) (+ y 4) 1 (ink))
+          (draw-int-r (/ left 10) (- (+ x w) 16) (+ y 4) 1 (ink-dim))
+          (draw-text "." (- (+ x w) 15) (+ y 4) 1 (ink-dim))
+          (draw-int-r (mod left 10) (- (+ x w) 6) (+ y 4) 1 (ink-dim))
+          (bar (+ x 5) (+ y 15) (- w 10) 4 f (gi (g-svk-col)))))))
 
 (defn svk-ease [(f : F32)] : F32 (let [(c : F32) (fmin2 1.0 (fmax2 0.0 f))] (* c (- 2.0 c))))
 (defn svk-frac [(v : F32)] : F32 (- v (f32 (i32 v))))
