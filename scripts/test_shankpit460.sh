@@ -24,3 +24,4 @@ echo "== survival pond + fishing";        node tests/shankpit_survival_terrain_t
 echo "== survival WoW-style zoning";      node tests/shankpit_survival_zoning_test.mjs "$W/survival.wasm" | tail -1
 echo "== survival atmosphere";            node tests/shankpit_survival_sky_test.mjs "$W/survival.wasm" | tail -1
 echo "== survival casting (the server's word)";  node tests/shankpit_survival_cast_test.mjs "$W/survival.wasm" | tail -1
+echo "== survival end screen (a GFD knock-out)"; node tests/shankpit_survival_death_test.mjs "$W/survival.wasm" | tail -1

@@ -502,19 +502,61 @@
     (draw-text-c "powered by SHANKPIT: SHANK IT" 320 328 1 (ink-faint))
     true))
 
-(defn mod-end! [(alpha : F32)] : Bool
+;; ---- the end screen ---------------------------------------------------------------------------------------------------------------------
+;; A death in a live GoblinFoxDragon zone (svm-on?) is the MUD's knock-out, not the end of a zombie run, so the panel shows the server's
+;; own facts: who, where, job and level, the experience bar. The wave / kills / guns / chests counters belong to the offline city and stay
+;; on its panel, unchanged. The button's action is the same either way: requeue! -> sv-start! bumps g-sv-runs, the page host sees it with
+;; the server's HP at 0 and sends `home` (nk_host_survival.prn), and the MUD puts the hero at the Home Point (8% XP) or, with none set,
+;; the zone's own spot at no cost (GoblinFoxDragon performHomeRespawn). SHANKPIT/docs/2026-12-09/HAMR_DEATH_SCREEN_REPORT.md.
+(defn sv-end-gfd! [] : Unit
+  (let [t (svu-tab) lvx (- 426 (num-width (svu-w 52) 2))]
+    (do
+      (draw-text-at-c (+ t 72) 320 74 1 (amber))
+      (draw-text "zone" 214 96 1 (ink-faint))
+      (draw-text-at-s (svz-name) (- 426 (text-width-at (svz-name) 1)) 96 1 (ink))
+      (draw-text "job" 214 116 1 (ink-faint))
+      (draw-int-r (svu-w 52) 426 110 2 (amber))
+      (draw-text-r "Lv" (- lvx 4) 116 1 (ink-faint))
+      ;; "WAR/RDM" (or just "WAR"), right-aligned before the level
+      (let [sub (!= (load8 (+ t 64)) 45)
+            subw (if sub (+ 7 (text-width-at (+ t 64) 1)) 0)
+            jw (text-width-at (+ t 56) 1)
+            jx (- (- (- lvx 24) subw) jw)]
+        (do (draw-text-at-s (+ t 56) jx 116 1 (ink))
+            (when sub
+              (draw-text "/" (+ jx jw) 116 1 (ink-faint))
+              (draw-text-at-s (+ t 64) (+ (+ jx jw) 7) 116 1 (ink-faint)))))
+      (draw-text "experience" 214 138 1 (ink-faint))
+      (if (> (svu-w 260) 0)
+          (let [sx (- 426 (+ (num-width (svu-w 260) 1) 7))]
+            (do (draw-int-r (svu-w 260) 426 138 1 (ink-dim))
+                (draw-text "/" sx 138 1 (ink-faint))
+                (draw-int-r (svu-w 256) (- sx 2) 138 1 (rgb 178 140 236))))
+          (draw-text-r "MAX" 426 138 1 (rgb 178 140 236)))
+      (bar 214 152 212 3 (svu-xp-frac) (rgb 178 140 236))
+      (draw-text "time out here" 214 166 1 (ink-faint))
+      (draw-clock-c (/ (gi (g-sv-ticks)) 62) 396 166 1 (ink))
+      (draw-text-c "RETURN: your Home Point, -8% XP" 320 190 1 (ink-dim))
+      (draw-text-c "or, with none set, at no cost" 320 204 1 (ink-faint)))))
+
+(defn sv-end-zombie! [] : Unit
   (do
-    (orbit-camera!)
-    (render-world! alpha)
-    (fill-rect-a 0 0 640 360 (rgb 24 22 32) 150)
-    (panel 190 40 260 196)
-    (draw-text-c "YOU DIED" 320 50 2 (coral))
     (draw-text "wave" 214 92 1 (ink-faint))         (draw-int-r (gi (g-sv-wave)) 426 90 2 (amber))
     (draw-text "zombies killed" 214 118 1 (ink-faint)) (draw-int-r (p-kills 0) 426 116 2 (ink))
     (draw-text "time" 214 144 1 (ink-faint))         (draw-clock-c (/ (gi (g-sv-ticks)) 62) 396 142 1 (ink))
     (draw-text "guns taken" 214 166 1 (ink-faint))   (draw-int-r (gi (g-sv-guns-taken)) 426 166 1 (ink))
     (draw-text "chests broken" 214 182 1 (ink-faint)) (draw-int-r (gi (g-sv-chests-broken)) 426 182 1 (ink))
-    (draw-text "best wave" 214 206 1 (ink-faint))    (draw-int-r (gi (g-sv-best)) 426 206 1 (amber))
-    (button (rq-x) (rq-y) (rq-w) (rq-h) "AGAIN" true (> (gi (g-end-t)) 20))
-    (draw-text-c "Enter to go again   Esc for the title" 320 (+ (rq-y) 36) 1 (ink-faint))
-    true))
+    (draw-text "best wave" 214 206 1 (ink-faint))    (draw-int-r (gi (g-sv-best)) 426 206 1 (amber))))
+
+(defn mod-end! [(alpha : F32)] : Bool
+  (let [gfd (svm-on?)]
+    (do
+      (orbit-camera!)
+      (render-world! alpha)
+      (fill-rect-a 0 0 640 360 (rgb 24 22 32) 150)
+      (panel 190 40 260 196)
+      (draw-text-c (if gfd "KNOCKED OUT" "YOU DIED") 320 50 2 (coral))
+      (if gfd (sv-end-gfd!) (sv-end-zombie!))
+      (button (rq-x) (rq-y) (rq-w) (rq-h) (if gfd "RETURN" "AGAIN") true (> (gi (g-end-t)) 20))
+      (draw-text-c (if gfd "Enter to return   Esc for the title" "Enter to go again   Esc for the title") 320 (+ (rq-y) 36) 1 (ink-faint))
+      true)))
