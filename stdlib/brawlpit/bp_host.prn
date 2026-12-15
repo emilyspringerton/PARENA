@@ -273,6 +273,11 @@
 ;;     (IDUNA's seed data stores entities, not characters). decode-entities turns it into the glyph,
 ;;     and the browser draws the glyph, because only a browser has the emoji font.
 ;; The line under the canvas says what happened: signed out, nothing equipped, or the error.
+;; IDUNA hands a pixel hat's image back as its own path (/api/v1/hats/<id>/image): on WOTAN that is this site's /api/ proxy, in an
+;; itch.io build it has to go to IDUNA itself (web_api.prn). A full URL is left alone.
+(defn hat-image-url [(u : String)] : String
+  (if (js/call u "startsWith" "/") (iduna-url u) u))
+
 (defn encode [(s : Any)] : Any (js/call-fn (js/global "encodeURIComponent") s))
 
 (defn json-or-fail [(r : Any)] : Any
@@ -412,7 +417,7 @@
         (js/call
           (js/call
             (js/call
-              (js/call (js/call-fn (js/global "fetch") (js/get h "image_url")) "then" (callback blob-of))
+              (js/call (js/call-fn (js/global "fetch") (hat-image-url (js/get h "image_url"))) "then" (callback blob-of))
               "then" (callback decode-bitmap))
             "then" (callback on-bitmap))
           "catch" (callback on-hat-image-error))
