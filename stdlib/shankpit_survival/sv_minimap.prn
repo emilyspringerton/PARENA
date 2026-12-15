@@ -45,6 +45,16 @@
             (let [e (svd-e i)]
               (when (!= (load32 e) 0)
                 (svmm-dot! (loadf32 (+ e 8)) (loadf32 (+ e 12)) 1 (if (= (load32 e) 1) (svd-crystal-color) (amber)))))))
+;; the townspeople (gold; a quest giver a size larger) and the other heroes (blue), as the world shows them
+        (when (sva-on?)
+          (dotimes [i (sva-n)]
+            (let [e (sva-ent i)]
+              (when (sva-npc? e)
+                (svmm-dot! (sva-x e) (sva-z e) (if (sva-quests? e) 2 1) (rgb 250 204 72))))))
+        (when (svp-on?)
+          (dotimes [q (svp-max)]
+            (let [a (svp-slot q)]
+              (when (!= (load32 a) 0) (svmm-dot! (loadf32 (+ a 4)) (loadf32 (+ a 8)) 1 (rgb 120 190 255))))))
         ;; mobs
         (loop [p 1]
           (when (<= p (sv-pool))

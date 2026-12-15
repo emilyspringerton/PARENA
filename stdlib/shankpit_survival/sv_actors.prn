@@ -17,7 +17,9 @@
 ;;   entries at +64 + 96 i (i < 128): 0 kind (1 hero, 2 mob, 3 npc)  4 state (0 idle 1 pursuing 2 dead 3 burrowed
 ;;     4 casting 5 returning)  8 x(F32)  12 y(F32)  16 z(F32, SURVIVAL units)  20 hp  24 hpmax
 ;;     28 key (the same hash SVMOBS uses for `mob:<id>`, `peer:<name>` for a hero, `npc:<id>` for an npc)  32 name (C string, 31 max)
-;;     64 mobkind (C string, 15 max)
+;;     64 mobkind (C string, 15 max)  80 flags (1 = an npc that gives quests: its actions name quest_accept)
+;;     84 the yaw an npc is drawn at (F32, this file's own: eased each tick)  88 the key that yaw belongs to (a new view can
+;;     reorder the entries, so a yaw only carries over to the same person)
 ;; The table is read live (there is no state word to apply): the host bumps +0 only so a reader can see a
 ;; whole view land, and the draw never needs to know which snapshot it is looking at.
 
@@ -43,6 +45,8 @@
 (defn sva-key [(e : I32)] : I32 (load32 (+ e 28)))
 (defn sva-name [(e : I32)] : I32 (+ e 32))
 (defn sva-mobkind [(e : I32)] : I32 (+ e 64))
+(defn sva-flags [(e : I32)] : I32 (load32 (+ e 80)))
+(defn sva-quests? [(e : I32)] : Bool (!= (bit-and (sva-flags e) 1) 0))
 
 (defn sva-mob? [(e : I32)] : Bool (= (sva-kind e) 2))
 ;; a townsperson (GoblinFoxDragon apps2/mud/npc_actor.go, founder 2026-12-13: the SHANKPIT Archipelago cast on the docks):
@@ -122,22 +126,66 @@
           (= k 2) (rgb 120 96 58)      ; sailcloth tan
           :else (rgb 70 104 84))))     ; kelp green
 
-;; a person standing on the planks, turned toward the hero
+;; ---- townspeople: people standing in the world, like the other heroes (founder 2026-12-15: "make it so the npcs are actually
+;; viewable in the world like other players"). The same body as a hero (sv_peers.prn), in a free-port coat instead of a job's colour;
+;; it breathes and shifts its weight; it faces the middle of its zone (the cast stand in rings around the arrival point, so they
+;; face each other across the square) until the hero walks up, then turns to the hero, easing round as a peer does. A quest giver
+;; carries a gold "!" over its head (and on its nameplate) so the people with work are seen from across the docks.
+
+(defn sva-notice-r [] : F32 45.0)   ; SURVIVAL units: within this, an npc turns to the hero (a hero is about 4 tall)
+
+;; the way npc e wants to face: the hero if close, else the middle of the zone
+(defn sva-npc-want-yaw [(e : I32)] : F32
+  (let [(x : F32) (sva-x e)
+        (z : F32) (sva-z e)
+        (hx : F32) (- (p-x 0) x)
+        (hz : F32) (- (p-z 0) z)]
+    (if (and (alive? 0) (< (len2 hx hz) (sva-notice-r)))
+        (yaw-to hx hz)
+        (if (< (len2 x z) 1.0) 0.0 (yaw-to (- 0.0 x) (- 0.0 z))))))
+
+;; every tick: ease each npc toward the way it wants to face (a fifth of the gap, as a peer closes on its report)
+(defn sva-tick! [] : Unit
+  (when (and (sva-on?) (> (sva-n) 0))
+    (dotimes [i (sva-n)]
+      (let [e (sva-ent i)]
+        (when (sva-npc? e)
+          (let [(want : F32) (sva-npc-want-yaw e)]
+            (if (!= (load32 (+ e 88)) (sva-key e))
+                (do (storef32! (+ e 84) want) (store32! (+ e 88) (sva-key e)))     ; someone new here: already facing that way
+                (let [(cur : F32) (loadf32 (+ e 84))]
+                  (storef32! (+ e 84) (norm-yaw (+ cur (* (angle-diff want cur) 0.2))))))))))))
+
+(defn sva-npc-yaw [(e : I32)] : F32
+  (if (= (load32 (+ e 88)) (sva-key e)) (loadf32 (+ e 84)) (sva-npc-want-yaw e)))
+
+;; a person standing on the planks: a hero's body (legs, torso, head, visor-less face, hat), breathing and shifting its weight
 (defn sva-npc-body! [(e : I32)] : Unit
   (let [(x : F32) (sva-x e)
         (y : F32) 0.0
         (z : F32) (sva-z e)
-        (yaw : F32) (yaw-to (- (p-x 0) x) (- (p-z 0) z))
-        coat (sva-npc-coat e)]
+        (yaw : F32) (sva-npc-yaw e)
+        coat (sva-npc-coat e)
+        (t : F32) (+ (f32 (gi (g-ticker))) (f32 (bit-and (sva-key e) 255)))   ; each person on its own beat
+        (breath : F32) (* 0.06 (sinf (* t 0.05)))
+        (sway : F32) (* 0.12 (sinf (* t 0.021)))]
     (when (sv-near? x z)
       (do
-        (part! x y z yaw -0.5 0.55 0.0 0.4 0.55 0.4 (rgb 52 48 46))
-        (part! x y z yaw 0.5 0.55 0.0 0.4 0.55 0.4 (rgb 52 48 46))
-        (part! x y z yaw 0.0 1.8 0.0 1.0 0.72 0.55 coat)
-        (part! x y z yaw 0.0 3.15 0.0 0.78 0.78 0.78 (skin-color))
-        (part! x y z yaw 0.0 3.62 0.0 0.86 0.14 0.86 (shade coat 150))
-        (part! x y z yaw 0.95 1.95 0.0 0.2 0.62 0.22 (shade coat 170))
-        (part! x y z yaw -0.95 1.95 0.0 0.2 0.62 0.22 (shade coat 170))))))
+        (part! x y z yaw -0.55 0.55 0.0 0.42 0.55 0.42 (rgb 52 48 46))
+        (part! x y z yaw 0.55 0.55 0.0 0.42 0.55 0.42 (rgb 52 48 46))
+        (part! x y z yaw 0.0 (+ 1.8 breath) 0.0 1.0 (+ 0.7 breath) 0.55 coat)
+        (part! x y z yaw 0.0 (+ 3.15 (* breath 2.0)) 0.0 0.8 0.8 0.8 (skin-color))
+        (part! x y z yaw 0.0 (+ 3.2 (* breath 2.0)) 0.79 0.5 0.12 0.04 (rgb 40 42 54))          ; eyes
+        (part! x y z yaw 0.0 (+ 3.66 (* breath 2.0)) 0.0 0.88 0.14 0.88 (shade coat 150))      ; hat brim
+        (part! x y z yaw 0.95 (+ 1.95 breath) sway 0.2 0.62 0.22 (shade coat 170))
+        (part! x y z yaw -0.95 (+ 1.95 breath) (- 0.0 sway) 0.2 0.62 0.22 (shade coat 170))
+        (part! x y z yaw 0.95 (+ 1.2 breath) (+ sway 0.05) 0.2 0.2 0.22 (skin-color))           ; hands
+        (part! x y z yaw -0.95 (+ 1.2 breath) (- 0.05 sway) 0.2 0.2 0.22 (skin-color))
+        ;; a quest giver's gold "!", bobbing over the hat: the bar, then the dot
+        (when (sva-quests? e)
+          (let [(bob : F32) (* 0.25 (sinf (* t 0.06)))]
+            (do (part! x y z yaw 0.0 (+ 5.4 bob) 0.0 0.22 0.55 0.22 (rgb 250 204 72))
+                (part! x y z yaw 0.0 (+ 4.55 bob) 0.0 0.22 0.18 0.22 (rgb 250 204 72)))))))))
 
 (defn sva-draw-one! [(e : I32)] : Unit
   (when (sva-drawn? e)
@@ -158,7 +206,7 @@
           (npc : Bool) (sva-npc? e)
           (dead : Bool) (and (not npc) (sva-dead? e))
           (buried : Bool) (sva-burrowed? e)
-          (d : F32) (project-point x (if buried 1.2 (if dead 1.6 4.3)) z)]
+          (d : F32) (project-point x (if buried 1.2 (if dead 1.6 (if npc 4.6 4.3))) z)]
       (when (and (> d (near-plane)) (< d 140.0))
         (let [sx (i32 (gf (g-sx))) sy (i32 (gf (g-sy)))
               al (- 255 (i32 (* (fmax2 0.0 (- d 50.0)) 2.8)))
@@ -169,6 +217,8 @@
               (draw-text-at (sva-name e) (+ (- sx (/ w 2)) 1) (- sy 29) 1 (ink-shadow))
               (draw-text-at (sva-name e) (- sx (/ w 2)) (- sy 30) 1
                             (mix (rgb 120 120 130) (if npc (rgb 240 200 96) (if dead (rgb 170 168 160) (rgb 236 236 244))) (max-i 0 al)))
+              (when (and npc (sva-quests? e))
+                (draw-text-c "!" sx (- sy 50) 2 (mix (rgb 120 120 130) (rgb 250 204 72) (max-i 0 al))))
               (when (and (not npc) (and (not dead) (not buried)))
                 (bar (- sx 14) (- sy 10) 28 2 (/ (f32 (sva-hp e)) (f32 (sva-hpmax e))) (health-color (/ (* (sva-hp e) 100) (sva-hpmax e)))))
               (when buried
@@ -195,3 +245,5 @@
 (defn sp-sva-state [(i : I32)] : I32 (sva-state (sva-ent i)))
 (defn sp-sva-kind [(i : I32)] : I32 (sva-kind (sva-ent i)))
 (defn sp-sva-covered-p [(key : I32)] : Bool (sva-covered? key))
+(defn sp-sva-quests [(i : I32)] : I32 (sva-flags (sva-ent i)))
+(defn sp-sva-yaw [(i : I32)] : F32 (sva-npc-yaw (sva-ent i)))

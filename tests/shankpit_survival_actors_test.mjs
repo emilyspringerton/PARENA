@@ -16,16 +16,17 @@ ok(A === SV + 98304, `the actors table sits at sv-base + 98304 (${A})`);
 ok(x.sp_sva_max() === 128, `it holds 128 actors (${x.sp_sva_max()})`);
 
 let seq = 0;
-// [kind, state, x, z, hp, hpmax, key, name, mobkind] -- x/z are already SURVIVAL units
+// [kind, state, x, z, hp, hpmax, key, name, mobkind, flags] -- x/z are already SURVIVAL units; flags 1 = gives quests
 function actors(list) {
   const d = dv();
-  list.forEach(([kind, state, px, pz, hp, hm, key, nm, mk], i) => {
+  list.forEach(([kind, state, px, pz, hp, hm, key, nm, mk, flags = 0], i) => {
     const e = A + 64 + i * 96;
     d.setInt32(e, kind, true); d.setInt32(e + 4, state, true);
     d.setFloat32(e + 8, px, true); d.setFloat32(e + 12, 0, true); d.setFloat32(e + 16, pz, true);
     d.setInt32(e + 20, hp, true); d.setInt32(e + 24, hm, true); d.setInt32(e + 28, key, true);
     for (let k = 0; k < 32; k++) d.setUint8(e + 32 + k, k < nm.length ? nm.charCodeAt(k) : 0);
     for (let k = 0; k < 16; k++) d.setUint8(e + 64 + k, k < mk.length ? mk.charCodeAt(k) : 0);
+    d.setInt32(e + 80, flags, true);
   });
   d.setInt32(A + 4, list.length, true);
   d.setInt32(A + 8, 111, true);
@@ -110,6 +111,36 @@ ok(x.sp_sva_kind(0) === 3, `an npc keeps kind 3 (${x.sp_sva_kind(0)})`);
 ok(x.sp_sva_drawn() === 3, `both npcs and the corpse are drawn, the hero is not (${x.sp_sva_drawn()})`);
 frame(30);
 ok(x.sp_sva_drawn() === 3, 'the npcs stay as time passes (they never move or die)');
+
+// townspeople read as people (founder 2026-12-15): a quest giver is flagged (its gold "!"), each one faces the middle of the zone
+// until the hero walks up and then turns to the hero, and they are on the minimap
+const yawTo = (dx, dz) => { let v = -(Math.atan2(dx, -dz) * 180 / Math.PI); while (v < 0) v += 360; while (v >= 360) v -= 360; return v; };
+const yawGap = (a, b) => { let d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+x.sp_zone_pos(300, 300);
+actors([
+  [3, 0, 120, 80, 0, 0, 0x7781, 'Rust-Link', '', 1],   // gives quests
+  [3, 0, -140, 60, 0, 0, 0x7782, 'Cupcake', '', 0],    // does not
+]);
+frame(40);
+ok(x.sp_sva_quests(0) === 1 && x.sp_sva_quests(1) === 0, `the quest flag survives the table (${x.sp_sva_quests(0)}, ${x.sp_sva_quests(1)})`);
+ok(yawGap(x.sp_sva_yaw(0), yawTo(-120, -80)) < 2, `with the hero far off, Rust-Link faces the middle of the zone (${x.sp_sva_yaw(0).toFixed(1)} vs ${yawTo(-120, -80).toFixed(1)})`);
+x.sp_zone_pos(120, 110);   // the hero walks up: 30 units in front of Rust-Link
+frame(2);
+const mid = x.sp_sva_yaw(0);
+ok(yawGap(mid, yawTo(-120, -80)) > 2 && yawGap(mid, yawTo(0, 30)) > 2, `Rust-Link eases round rather than snapping (${mid.toFixed(1)})`);
+frame(40);
+ok(yawGap(x.sp_sva_yaw(0), yawTo(0, 30)) < 2, `then faces the hero (${x.sp_sva_yaw(0).toFixed(1)} vs ${yawTo(0, 30).toFixed(1)})`);
+ok(yawGap(x.sp_sva_yaw(1), yawTo(140, -60)) < 2, 'Cupcake, far from the hero, still faces the middle');
+// the minimap (sv_minimap.prn: 80 px square at 410,4, the zone's half width 420 -> 37 px): a gold dot at each npc
+{
+  const fb = new Uint8Array(x.memory.buffer, x.sp_fb_addr(), x.sp_fb_w() * x.sp_fb_h() * 4), W = x.sp_fb_w();
+  const isGold = (i) => fb[i] > 230 && fb[i + 1] > 180 && fb[i + 1] < 225 && fb[i + 2] < 110;
+  // anywhere in the dot's 5x5 box: the hero's own dot and facing line can overdraw its middle
+  const gold = (mx, mz) => { const px = 450 + Math.trunc(mx / 420 * 37), py = 44 - Math.trunc(mz / 420 * 37);
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (isGold(((py + dy) * W + px + dx) * 4)) return true;
+    return false; };
+  ok(gold(120, 80) && gold(-140, 60), 'both townspeople are gold dots on the minimap');
+}
 
 // leaving the live zone: they go
 dv().setInt32(MB + 64, 0, true); frame(3);

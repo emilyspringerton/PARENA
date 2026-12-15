@@ -390,6 +390,7 @@
     (svk-tick!)                                                   ; the cast animation (sv_cast.prn)
     (svtn-tick!)                                                  ; New Handington: which building the hero is at (sv_town.prn)
     (svp-tick!)                                                   ; the other heroes in the zone (sv_peers.prn)
+    (sva-tick!)                                                   ; the townspeople turn to a hero who walks up (sv_actors.prn)
     (if (alive? 0)
         (if (svm-on?) (svm-tick!) (do (svm-leave!) (sv-waves!)))   ; a live GFD zone: the server's mobs, not waves
         (do (gi! (g-sv-dead-t) (+ (gi (g-sv-dead-t)) 1))

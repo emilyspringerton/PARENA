@@ -920,7 +920,10 @@
                 (dotimes [k 32]
                   (js/call dv "setUint8" (+ e (+ 32 k)) (if (< k (js/get nm "length")) (bit-and (js/call nm "charCodeAt" k) 127) 0)))
                 (dotimes [k 16]
-                  (js/call dv "setUint8" (+ e (+ 64 k)) (if (< k (js/get mk "length")) (bit-and (js/call mk "charCodeAt" k) 127) 0))))))))
+                  (js/call dv "setUint8" (+ e (+ 64 k)) (if (< k (js/get mk "length")) (bit-and (js/call mk "charCodeAt" k) 127) 0)))
+                ;; flags: 1 = gives quests (its actions name quest_accept, GoblinFoxDragon npc_actor.go). The field is read raw: it is
+                ;; '+'-joined action names (server/actor/wire.go), and surv-unescape would turn those '+' into spaces
+                (js/call dv "setInt32" (+ e 80) (if (surv-has? (str "+" (js/aget f 11) "+") "+quest_accept+") 1 0) true))))))
       (js/call dv "setInt32" (+ t 4) n true)
       (js/call dv "setInt32" (+ t 8) zone true)
       (set! surv-actor-seq (+ surv-actor-seq 1))
