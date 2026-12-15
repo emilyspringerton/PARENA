@@ -126,11 +126,14 @@
   (let [t (wotan-ls-get "wotan_iduna_token")
         p (wotan-ls-get "wotan_iduna_player_id")]
     (if (or (= t "") (= p "")) null (js/obj "token" t "player" p))))
-;; off to IDUNA's sign-in page, back to this page; false when the page has no WOTAN sign-in script
+;; off to IDUNA's sign-in page, back to this page; false when the page has no WOTAN sign-in script. In an itch.io build the page
+;; cannot leave for IDUNA and come back: WOTAN's idunaSignIn() then opens its copy-paste code dialog instead (and navigates otherwise).
 (defn wotan-sso-open! [] : Bool
+  (if (js/defined? "idunaSignIn")
+      (do (js/call-fn (js/global "idunaSignIn")) true)
   (if (js/defined? "buildSsoURL")
       (do (js/set! (js/get (win) "location") "href" (js/call-fn (js/global "buildSsoURL"))) true)
-      false))
+      false)))
 (defn wotan-sso-forget! [] : Unit
   (when (js/defined? "clearIdunaSession") (js/call-fn (js/global "clearIdunaSession"))))
 

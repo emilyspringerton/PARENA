@@ -1,4 +1,5 @@
 ## 2026-12-15
+- feat(netkit): **Hamr World runs as an itch.io build.** `wotan-sso-open!` calls WOTAN's `idunaSignIn()` when the page has it: in an itch build that opens the copy-paste code dialog, and anywhere else it is the same redirect as before. The MUD socket is now `gfd-ws-url`: it uses `window.WOTAN_SITE_ORIGIN` when set, otherwise `wss://wotan.okemily.com/GFD/ws` as before. say 27/27, hug 8/8, song-duck 11/11; WOTAN `itch-gfd-browser-test.mjs` 16/16.
 - feat(web): **WOTAN's games can run on itch.io: an IDUNA address for the page hosts** (founder: "for the games on wotan we want to make them work on itch.io"; new `stdlib/iduna/web_api.prn`). On itch.io a game's page is served from itch's own domain, where relative `/api/` and `wss://<this host>/api/` reach nothing. `web_api.prn` is prepended to all five game hosts (`sp_host`, `bp_host`, `rg_host`, `d2_host`, `br_host`) by their build scripts and provides:
   - `iduna-url` and `iduna-ws-url`: they use `window.IDUNA_API_ORIGIN` when the itch bundle sets it (WOTAN `scripts/itch-bundle.sh`).
   - `wotan-url`: profile, account and store links go to `window.WOTAN_SITE_ORIGIN`.

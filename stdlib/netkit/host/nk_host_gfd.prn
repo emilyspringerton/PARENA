@@ -362,11 +362,19 @@
               (when was-up (set! gfd-retry-n 0))
               (when gfd-auto (gfd-retry-later!)))))))
 
+;; The MUD is behind WOTAN's /GFD/ws. An itch.io build (WOTAN scripts/itch-bundle.mjs) names WOTAN in window.WOTAN_SITE_ORIGIN;
+;; a test may point it at a MUD of its own the same way. Otherwise production WOTAN, as always (the app's page CSP allows that origin).
+(defn gfd-ws-url [] : String
+  (let [o (js/get (win) "WOTAN_SITE_ORIGIN")]
+    (if (= (js/typeof o) "string")
+        (str (js/call (js/call o "replace" (js/new "RegExp" "/+$") "") "replace" (js/new "RegExp" "^http") "ws") "/GFD/ws")
+        "wss://wotan.okemily.com/GFD/ws")))
+
 (defn on-gfd-resume [(e : Any)] : Unit
   (let [s (gfd-sso)]
     (when (not (js/null? s))
       (let [g (gfd-new-session! "ws" "")
-            ws (js/new "WebSocket" "wss://wotan.okemily.com/GFD/ws")]
+            ws (js/new "WebSocket" (gfd-ws-url))]
         (do (set! gfd-auto true)
             (gfd-retry-cancel!)
             (gfd-retry-wire!)
