@@ -282,7 +282,7 @@
 
 (defn api-get [(path : String)] : Any
   (js/call
-    (js/call-fn (js/global "fetch") (str "/api/v1" path)
+    (js/call-fn (js/global "fetch") (iduna-url (str "/api/v1" path))
                 (js/obj "headers" (js/obj "Authorization" (str "Bearer " (js/get session "token")))))
     "then" (callback json-or-fail)))
 
@@ -290,7 +290,7 @@
 
 ;; ---- the status line ----------------------------------------------------------------------------------
 (defn sign-in-url [] : Any
-  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) "/store.html"))
+  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) (wotan-url "/store.html")))
 
 (defn hat-status! [(msg : Any) (link-text : Any) (link-href : Any)] : Unit
   (do
@@ -383,14 +383,14 @@
 (defn on-hats [(owned : Any)] : Unit
   (let [h (equipped-hat (hat-list owned))]
     (if (js/null? h)
-        (hat-status! "You have no hat equipped yet." "Pick one in the Hat Store" "/store.html")
+        (hat-status! "You have no hat equipped yet." "Pick one in the Hat Store" (wotan-url "/store.html"))
         (use-hat h))))
 
 (defn on-hat-error [(e : Any)] : Unit
   (let [why (str e)]
     (cond
       (= why "HTTP 404")
-        (hat-status! "This account has no BRAWLPIT character yet, so there is no hat to wear." "Open the Hat Store" "/store.html")
+        (hat-status! "This account has no BRAWLPIT character yet, so there is no hat to wear." "Open the Hat Store" (wotan-url "/store.html"))
       (or (= why "HTTP 401") (= why "HTTP 403"))
         (hat-status! "Your sign-in has expired, so your hat could not be loaded." "Sign in with IDUNA" (sign-in-url))
       :else
@@ -449,7 +449,7 @@
     (js/call dst "set" data)
     (js/call wasm "bp_hat_set" 0 1)
     (show-badge! c2)
-    (hat-status! (str "Wearing your Hat Store hat: " hat-name ".") "Change hat" "/store.html")))
+    (hat-status! (str "Wearing your Hat Store hat: " hat-name ".") "Change hat" (wotan-url "/store.html"))))
 
 (defn on-bitmap [(bmp : Any)] : Unit
   (let [c2 (small-canvas)

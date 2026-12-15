@@ -195,7 +195,7 @@
 ;; is a guest: a real D2 guest account IDUNA creates on the first PLAY (guest-register, which names it), kept in this browser's
 ;; localStorage so the same guest comes back next time (guest-login) and the matches add up. Anything that can throw (localStorage
 ;; in a locked-down browser, a bad JSON blob) runs inside a promise so the chain's catch sees it.
-(defn api [] : String "/api/v1/games/d2")
+(defn api [] : String (iduna-url "/api/v1/games/d2"))   ; stdlib/iduna/web_api.prn
 
 (defn json-or-reject [(r : Any)] : Any
   (if (js/get r "ok")
@@ -311,7 +311,7 @@
         "catch" (callback identity-failed)))))
 
 (defn sign-in-url [] : Any
-  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) "/account/"))
+  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) (wotan-url "/account/")))
 
 (defn sync-who! [] : Unit
   (do
@@ -332,7 +332,7 @@
   (let [a (el "d2-profile")
         id (if (= play-id "") ident-id play-id)]
     (when (and (not (js/null? a)) (not (= id "")) (not (js/null? id)))
-      (js/set! a "href" (str "/d2/u.html?id=" id))
+      (js/set! a "href" (wotan-url (str "/d2/u.html?id=" id)))
       (js/set! a "hidden" false))))
 
 ;; ---- 5. the gateway socket ---------------------------------------------------------------------------------------------------------------
@@ -350,14 +350,12 @@
 (defn refresh-status-quiet! [] : Unit
   (js/call
     (js/call
-      (js/call (js/call-fn (js/global "fetch") "/api/v1/d2/status") "then" (callback json-or-fail))
+      (js/call (js/call-fn (js/global "fetch") (iduna-url "/api/v1/d2/status")) "then" (callback json-or-fail))
       "then" (callback on-status))
     "catch" (callback ignore!)))
 
 (defn socket-url [] : String
-  (str (if (= (js/get (js/get (win) "location") "protocol") "https:") "wss://" "ws://")
-       (js/get (js/get (win) "location") "host")
-       "/api/v1/d2/play"))
+  (iduna-ws-url "/api/v1/d2/play"))
 
 ;; the gateway's first frame tells us the player id the match will be recorded against: [0xA1][guest][nameLen][name][idLen][id]
 (defn read-ident-id! [(data : Any)] : Unit

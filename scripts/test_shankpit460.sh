@@ -13,6 +13,7 @@ W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 scripts/build_shankpit460_web.sh "$W" 2>&1 | grep -E "^built|FAIL"
 gcc -O2 -ffp-contract=off -w -I"$SP/packages" -o "$W/parity_ref" tests/shankpit460_parity_ref.c -lm
 echo "== parity (wasm vs the C engine)";  node tests/shankpit460_parity_test.mjs "$W/shankpit460.wasm" "$W/parity_ref" "$SP/maps/v0_shankpit.map" | tail -2
+echo "== the IDUNA address (itch.io builds)"; node tests/iduna_web_api_test.mjs "$W/sp-host.js" | tail -1
 echo "== engine";                          node tests/shankpit460_engine_test.mjs "$W/shankpit460.wasm" | tail -1
 echo "== bot soak";                        node tests/shankpit460_bot_soak.mjs "$W/shankpit460.wasm" 12000 | tail -1
 # SURVIVAL (the SHANKPHONE's survival button): the same engine with the CITY level and the survival mods (stdlib/shankpit_survival/)

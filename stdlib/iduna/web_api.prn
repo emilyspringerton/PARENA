@@ -1,0 +1,28 @@
+;; stdlib/iduna/web_api.prn -- where a game page's IDUNA is (founder real-time 2026-12-15: "for the games on wotan we want to make them
+;; work on itch.io"). Prepended to each WOTAN game's page host (sp_host, br_host, d2_host, rg_host, bp_host) by its build script.
+;;
+;; On WOTAN a game reaches IDUNA on its own origin: relative /api/v1/... for fetches and wss://<this host>/api/v1/... for its socket,
+;; which nginx sends to IDUNA. On itch.io the page is served from itch's own domain, where /api/ is nothing. The itch bundle
+;; (WOTAN scripts/itch-bundle.sh) sets window.IDUNA_API_ORIGIN (e.g. "https://iam.okemily.com") before the host loads, and these three
+;; functions put every IDUNA URL there. Unset, every URL is exactly what it was before this file existed.
+
+(defn iduna-origin [] : String
+  (let [o (js/get (js/global "window") "IDUNA_API_ORIGIN")]
+    (if (= (js/typeof o) "string") (js/call o "replace" (js/new "RegExp" "/+$") "") "")))
+
+;; an IDUNA route, for fetch
+(defn iduna-url [(path : String)] : String (str (iduna-origin) path))
+
+;; an IDUNA WebSocket route: this page's own host, or the configured IDUNA with http(s) turned into ws(s)
+(defn iduna-ws-url [(path : String)] : String
+  (let [o (iduna-origin)
+        loc (js/get (js/global "window") "location")]
+    (if (= o "")
+        (str (if (= (js/get loc "protocol") "https:") "wss://" "ws://") (js/get loc "host") path)
+        (str (js/call o "replace" (js/new "RegExp" "^http") "ws") path))))
+
+;; a WOTAN page (a profile, the account page, the store): relative on WOTAN; on itch.io, window.WOTAN_SITE_ORIGIN (the itch bundle sets
+;; it to https://wotan.okemily.com), so the link leaves the itch frame for the real page
+(defn wotan-url [(path : String)] : String
+  (let [o (js/get (js/global "window") "WOTAN_SITE_ORIGIN")]
+    (if (= (js/typeof o) "string") (str (js/call o "replace" (js/new "RegExp" "/+$") "") path) path)))

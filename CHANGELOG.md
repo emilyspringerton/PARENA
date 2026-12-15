@@ -1,4 +1,9 @@
 ## 2026-12-15
+- feat(web): **WOTAN's games can run on itch.io: an IDUNA address for the page hosts** (founder: "for the games on wotan we want to make them work on itch.io"; new `stdlib/iduna/web_api.prn`). On itch.io a game's page is served from itch's own domain, where relative `/api/` and `wss://<this host>/api/` reach nothing. `web_api.prn` is prepended to all five game hosts (`sp_host`, `bp_host`, `rg_host`, `d2_host`, `br_host`) by their build scripts and provides:
+  - `iduna-url` and `iduna-ws-url`: they use `window.IDUNA_API_ORIGIN` when the itch bundle sets it (WOTAN `scripts/itch-bundle.sh`).
+  - `wotan-url`: profile, account and store links go to `window.WOTAN_SITE_ORIGIN`.
+  - Unset (on WOTAN), every URL is exactly what it was. The sign-in itself is WOTAN's `js/iduna-sso.js` (copy-paste codes, IDUNA `/api/v1/auth/link`).
+  - **Tests:** `tests/iduna_web_api_test.mjs` (5 checks per host: WOTAN unchanged, plain http, an itch build's IDUNA over wss, WOTAN links, no IDUNA URL built anywhere else), in `test_shankpit460.sh`; `brawlpit_host_test.mjs` still 61/61.
 - feat(survival): **what a townsperson says, on screen like a video game** (founder: "make sure that in the quests when they talk we can see the text displayed on the screen like a video game"; new `stdlib/shankpit_survival/sv_say.prn`, `stdlib/netkit/host/nk_host_svsay.prn`; server side GoblinFoxDragon `apps2/mud/svsay.go`).
   - **Talking:** within 30 units of a townsperson, "F  TALK" shows under its name. F asks the server (`talk <id>`, request ring kind 15, by the actor index the host now keeps ids for).
   - **The box:** a dialogue box at the bottom of the screen, with the speaker's name on a gold tab. It types the words out two letters a tick. F, Enter or pad A shows the page at once, then turns it. Up and Down pick a reply, and choosing one sends its command (kind 16). Esc closes. Enter in the box no longer also opens the main menu.

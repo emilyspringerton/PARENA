@@ -231,7 +231,7 @@
 ;; token handed to the engine, which sends it in HELLO. A token a gateway refused is never sent again: the next search takes a fresh one.
 (defn win [] : Any (js/global "window"))
 (defn now [] : F64 (js/call (js/global "performance") "now"))
-(defn api [] : String "/api/v1/games/bedrockracers")
+(defn api [] : String (iduna-url "/api/v1/games/bedrockracers"))   ; stdlib/iduna/web_api.prn
 
 (defn json-or-reject [(r : Any)] : Any
   (if (js/get r "ok")
@@ -336,9 +336,7 @@
         "catch" (callback identity-failed)))))
 
 (defn socket-url [] : String
-  (str (if (= (js/get (js/get (win) "location") "protocol") "https:") "wss://" "ws://")
-       (js/get (js/get (win) "location") "host")
-       "/api/v1/bedrockracers/play"))
+  (iduna-ws-url "/api/v1/bedrockracers/play"))
 
 (defn on-open [(e : Any)] : Unit
   (js/call wasm "br_net_socket" 2))

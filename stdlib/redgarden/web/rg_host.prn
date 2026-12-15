@@ -186,7 +186,7 @@
 ;; Everyone else is a guest: a real REDGARDEN guest account IDUNA creates on the first PLAY (guest-register, which names it),
 ;; kept in this browser's localStorage so the same guest comes back next time (guest-login) and the matches add up. Anything
 ;; that can throw (localStorage in a locked-down browser, a bad JSON blob) runs inside a promise so the chain's catch sees it.
-(defn api [] : String "/api/v1/games/redgarden")
+(defn api [] : String (iduna-url "/api/v1/games/redgarden"))   ; stdlib/iduna/web_api.prn
 
 (defn json-or-reject [(r : Any)] : Any
   (if (js/get r "ok")
@@ -302,7 +302,7 @@
         "catch" (callback identity-failed)))))
 
 (defn sign-in-url [] : Any
-  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) "/account/"))
+  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) (wotan-url "/account/")))
 
 (defn sync-who! [] : Unit
   (do
@@ -323,7 +323,7 @@
   (let [a (el "rg-profile")
         id (if (= play-id "") ident-id play-id)]
     (when (and (not (js/null? a)) (not (= id "")) (not (js/null? id)))
-      (js/set! a "href" (str "/redgarden/u.html?id=" id))
+      (js/set! a "href" (wotan-url (str "/redgarden/u.html?id=" id)))
       (js/set! a "hidden" false))))
 
 ;; ---- 5. the gateway socket ---------------------------------------------------------------------------------------------------------------
@@ -341,14 +341,12 @@
 (defn refresh-status-quiet! [] : Unit
   (js/call
     (js/call
-      (js/call (js/call-fn (js/global "fetch") "/api/v1/redgarden/status") "then" (callback json-or-fail))
+      (js/call (js/call-fn (js/global "fetch") (iduna-url "/api/v1/redgarden/status")) "then" (callback json-or-fail))
       "then" (callback on-status))
     "catch" (callback ignore!)))
 
 (defn socket-url [] : String
-  (str (if (= (js/get (js/get (win) "location") "protocol") "https:") "wss://" "ws://")
-       (js/get (js/get (win) "location") "host")
-       "/api/v1/redgarden/play"))
+  (iduna-ws-url "/api/v1/redgarden/play"))
 
 ;; the gateway's WELCOME carries the player id the match will be recorded against: ver, auth, nameLen, name, online u16, idLen, id
 (defn read-welcome-id! [(data : Any)] : Unit

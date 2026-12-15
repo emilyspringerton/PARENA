@@ -12,6 +12,7 @@ mkdir -p "$OUT"
 PARENA="${PARENA_BIN:-./.parena-bootstrap}"
 [ -x "$PARENA" ] || make .parena-bootstrap >/dev/null
 scripts/build_shankpit460_wasm.sh "$OUT/shankpit460.wasm"
-"$PARENA" build stdlib/shankpit460/sp_host.prn -o "$OUT/sp-host.ts"
+HOST_SRC="$(mktemp --suffix .prn)"; cat stdlib/iduna/web_api.prn stdlib/shankpit460/sp_host.prn > "$HOST_SRC"   # the IDUNA address (itch.io builds)
+"$PARENA" build "$HOST_SRC" -o "$OUT/sp-host.ts"; rm -f "$HOST_SRC"
 node scripts/ts_strip.mjs "$OUT/sp-host.ts" "$OUT/sp-host.js"
 echo "built $OUT/sp-host.js ($(wc -c < "$OUT/sp-host.js") bytes of generated JS, from PARENA via TypeScript)"

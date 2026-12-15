@@ -14,7 +14,8 @@ PARENA="${PARENA_BIN:-./.parena-bootstrap}"
 [ -x "$PARENA" ] || make .parena-bootstrap >/dev/null
 scripts/build_bedrockracers_wasm.sh "$OUT/bedrockracers.wasm"
 if [ -f stdlib/bedrockracers/web/br_host.prn ]; then
-  "$PARENA" build stdlib/bedrockracers/web/br_host.prn -o "$OUT/br-host.ts"
+  HOST_SRC="$(mktemp --suffix .prn)"; cat stdlib/iduna/web_api.prn stdlib/bedrockracers/web/br_host.prn > "$HOST_SRC"   # the IDUNA address (itch.io builds)
+"$PARENA" build "$HOST_SRC" -o "$OUT/br-host.ts"; rm -f "$HOST_SRC"
   node scripts/ts_strip.mjs "$OUT/br-host.ts" "$OUT/br-host.js"
   echo "built $OUT/br-host.js ($(wc -c < "$OUT/br-host.js") bytes of generated JS, from PARENA via TypeScript)"
 fi

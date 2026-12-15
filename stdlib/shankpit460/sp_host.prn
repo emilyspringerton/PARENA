@@ -250,7 +250,7 @@
 
 ;; "playing as ..." under the canvas: a guest is invited to sign in, a signed-in player is greeted by name
 (defn sign-in-url [] : Any
-  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) "/account/"))
+  (if (js/defined? "buildSsoURL") (js/call-fn (js/global "buildSsoURL")) (wotan-url "/account/")))
 
 (defn sync-who! [] : Unit
   (if (js/null? session)
@@ -276,14 +276,11 @@
 (defn refresh-status-quiet! [] : Unit
   (js/call
     (js/call
-      (js/call (js/call-fn (js/global "fetch") "/api/v1/shankpit460/status") "then" (callback json-or-fail))
+      (js/call (js/call-fn (js/global "fetch") (iduna-url "/api/v1/shankpit460/status")) "then" (callback json-or-fail))
       "then" (callback on-status))
     "catch" (callback ignore!)))
 
-(defn socket-url [] : String
-  (str (if (= (js/get (js/get (js/global "window") "location") "protocol") "https:") "wss://" "ws://")
-       (js/get (js/get (js/global "window") "location") "host")
-       "/api/v1/shankpit460/play"))
+(defn socket-url [] : String (iduna-ws-url "/api/v1/shankpit460/play"))   ; stdlib/iduna/web_api.prn: this host, or the itch build's IDUNA
 
 ;; a JS string as ASCII bytes in wasm memory, NUL-free; returns the length written (clamped to `cap`)
 (defn put-ascii! [(s : Any) (addr : I32) (cap : I32)] : I32
