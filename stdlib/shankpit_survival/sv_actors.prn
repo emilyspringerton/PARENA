@@ -51,7 +51,7 @@
 (defn sva-mob? [(e : I32)] : Bool (= (sva-kind e) 2))
 ;; a townsperson (GoblinFoxDragon apps2/mud/npc_actor.go, founder 2026-12-13: the SHANKPIT Archipelago cast on the docks):
 ;; nothing else stands in for one, so this layer always draws it -- a person, not the zombie, with a gold nameplate and no
-;; health bar. Observe-only: no collision, no targeting; talking stays the MUD's `talk`.
+;; health bar. Observe-only: no collision, no targeting. F talks to the nearest one (sv_say.prn: the MUD's `talk`, on screen).
 (defn sva-npc? [(e : I32)] : Bool (= (sva-kind e) 3))
 (defn sva-dead? [(e : I32)] : Bool (= (sva-state e) 2))
 (defn sva-burrowed? [(e : I32)] : Bool (= (sva-state e) 3))
@@ -219,6 +219,9 @@
                             (mix (rgb 120 120 130) (if npc (rgb 240 200 96) (if dead (rgb 170 168 160) (rgb 236 236 244))) (max-i 0 al)))
               (when (and npc (sva-quests? e))
                 (draw-text-c "!" sx (- sy 50) 2 (mix (rgb 120 120 130) (rgb 250 204 72) (max-i 0 al))))
+              (when (and npc (svsay-talk-ent? e))                                    ; close enough to talk (sv_say.prn)
+                (do (fill-rect-a (- sx 26) (- sy 17) 52 12 (slate) 200)
+                    (draw-text-c "F  TALK" sx (- sy 15) 1 (rgb 250 204 72))))
               (when (and (not npc) (and (not dead) (not buried)))
                 (bar (- sx 14) (- sy 10) 28 2 (/ (f32 (sva-hp e)) (f32 (sva-hpmax e))) (health-color (/ (* (sva-hp e) 100) (sva-hpmax e)))))
               (when buried

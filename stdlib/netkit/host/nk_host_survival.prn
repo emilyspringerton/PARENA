@@ -898,6 +898,7 @@
     (do
       (dotimes [i n]
         (let [f (js/call (js/aget ents i) "split" ",")]
+          (when (= (js/get f "length") 12) (js/aset! surv-actor-ids i (surv-unescape (js/aget f 0))))   ; F talks by index (nk_host_svsay.prn)
           (when (= (js/get f "length") 12)
             (let [e (+ t (+ 64 (* i 96)))
                   kind (surv-actor-kind (surv-unescape (js/aget f 1)))

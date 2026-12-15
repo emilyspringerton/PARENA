@@ -391,6 +391,7 @@
     (svtn-tick!)                                                  ; New Handington: which building the hero is at (sv_town.prn)
     (svp-tick!)                                                   ; the other heroes in the zone (sv_peers.prn)
     (sva-tick!)                                                   ; the townspeople turn to a hero who walks up (sv_actors.prn)
+    (svsay-tick!)                                                 ; F talks to the nearest; what they say, on screen (sv_say.prn)
     (if (alive? 0)
         (if (svm-on?) (svm-tick!) (do (svm-leave!) (sv-waves!)))   ; a live GFD zone: the server's mobs, not waves
         (do (gi! (g-sv-dead-t) (+ (gi (g-sv-dead-t)) 1))
@@ -459,6 +460,7 @@
     (svt-hud!)
     (when (not (sv-meadow?)) (svx-hud!))
     (sv-zone-hud!)
+    (svsay-hud!)                                                  ; what a townsperson says (sv_say.prn): over the world, under nothing
     (panel 238 6 164 34)
     (draw-text (if (svm-on?) "MOBS" "WAVE") 248 9 1 (ink-faint))
     (draw-int (if (svm-on?) (sv-alive-zombies) (gi (g-sv-wave))) 248 19 2 (amber))

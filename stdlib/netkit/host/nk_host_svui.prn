@@ -460,7 +460,8 @@
           (svu-i! 264 (+ h 1))))))
 
 (defn svu-on-wire! [(text : String)] : Bool
-  (cond (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
+  (cond (= (js/call text "startsWith" "SVSAY ") true) (do (svsay-on-wire! text) true)       ; what a townsperson says (nk_host_svsay.prn)
+        (= (js/call text "startsWith" "SVNEAR ") true) (do (surv-on-svnear! text) true)   ; the rooms past the edges (nk_host_survival.prn)
         (= (js/call text "startsWith" "SVDROPS ") true) (do (svd-apply! text) true)
         (or (= (js/call text "startsWith" "SVSHOP ") true) (= (js/call text "startsWith" "SVAH ") true)) (do (svu-on-chunk! text) true)
         (= (js/call text "startsWith" "SVJOBS ") true) (do (svtn-apply-jobs! text) true)
@@ -568,6 +569,8 @@
                                     (do (gfd-command! (str "craft " id)) (set! svu-refresh-at (+ svu-now 1200.0)))))
                     (= kind 13) (gfd-send-text! (if (= arg 1) "svcraft open" "svcraft off"))         ; the crafting window opened / closed
                     (= kind 14) (gfd-send-text! "svcast stop")                                       ; the hero moved off a channelled cast (sv_cast.prn)
+                    (= kind 15) (svsay-talk! arg)                                                    ; F at a townsperson (sv_say.prn, nk_host_svsay.prn)
+                    (= kind 16) (svsay-answer! arg)                                                  ; the dialogue box: a reply, the next page, close
                     :else unit)
               (recur)))))))
 

@@ -109,6 +109,8 @@ jobs:
           node tests/nk_host_song_duck_test.mjs build/web/nk-host.js
           # and the bare `hug` naming the tree the hero stands at
           node tests/nk_host_hug_test.mjs build/web/nk-host.js
+          # and the dialogue box: what a townsperson says, on screen (the generated host against the bundle's own survival.wasm)
+          node tests/shankpit_survival_say_test.mjs build/web/survival.wasm build/web/nk-host.js
           {
             echo "### Netkit page bundle"
             for f in build/web/*; do echo "- $(basename "$f"): $(wc -c < "$f") bytes, sha256 $(sha256sum "$f" | cut -d' ' -f1)"; done

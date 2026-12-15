@@ -1,0 +1,104 @@
+;; stdlib/netkit/host/nk_host_svsay.prn -- the page host's half of the dialogue box (stdlib/shankpit_survival/sv_say.prn draws it;
+;; GoblinFoxDragon apps2/mud/svsay.go says what goes in it). Founder 2026-12-15: "make sure that in the quests when they talk we can see
+;; the text displayed on the screen like a video game".
+;;
+;; Nothing here draws. It
+;;   - takes the server's pages: `SVSAY <npc id> <name> <text> [<reply>=<command> ...]`, every field query-escaped (so a field has no
+;;     space and `+` is a space), and queues them;
+;;   - wraps a page's words to the box (svsay-cols a line, svsay-rows lines a page: a longer page becomes several, its replies on the
+;;     last) and writes one page at a time into the wasm's box;
+;;   - runs the wasm's two requests (sv_ui.prn's ring): kind 15 `talk <id>` to the actor the hero walked up to, kind 16 the box's answer
+;;     (a reply: its command goes to the server, which answers with the next pages; -1 the next page; -2 close).
+
+(def svsay-q (js/array))      ; pages waiting: {name, text, opts: [{label, cmd}]}
+(def svsay-cur null)          ; the page in the box
+(def svsay-seq 0)
+(def surv-actor-ids (js/array))   ; sv_actors.prn index -> the actor id ("npc:rust-link"), written with each SVACTORS view
+
+(defn svsay-cols [] : I32 56)
+(defn svsay-rows [] : I32 5)
+
+(defn svsay-ascii [(s : String)] : String   ; the wasm's font is ASCII
+  (js/call (js/call (js/call (js/call s "replace" (js/new "RegExp" "[\\u2014\\u2013]" "g") "-")
+                             "replace" (js/new "RegExp" "[\\u2018\\u2019]" "g") "'")
+                    "replace" (js/new "RegExp" "[\\u201c\\u201d]" "g") "\"")
+           "replace" (js/new "RegExp" "[^\\x20-\\x7e]" "g") "?"))
+
+;; the words in lines of at most svsay-cols (a word longer than a line is cut)
+(defn svsay-wrap [(text : String)] : Any
+  (let [m (js/call (js/call (js/call text "trim") "replace" (js/new "RegExp" "\\s+" "g") " ") "match" (js/new "RegExp" (str "\\S.{0," (- (svsay-cols) 1) "}(?=\\s|$)|\\S{" (svsay-cols) "}") "g"))]
+    (if (js/null? m) (js/array "") m)))
+
+(defn svsay-unesc [(s : Any)] : String (svsay-ascii (surv-unescape s)))
+
+;; SVSAY -> one page per svsay-rows lines, queued
+(defn svsay-on-wire! [(text : String)] : Unit
+  (let [f (js/call text "split" " ")
+        name (svsay-unesc (js/aget f 2))
+        lines (svsay-wrap (svsay-unesc (js/aget f 3)))
+        opts (js/array)
+        npages (js/call (js/global "Math") "max" 1 (js/call (js/global "Math") "ceil" (/ (js/get lines "length") (svsay-rows))))]
+    (do
+      (loop [k 4]
+        (when (< k (js/get f "length"))
+          (let [o (svsay-unesc (js/aget f k))
+                eq (js/call o "indexOf" "=")]
+            (do (when (> eq 0)
+                  (js/call opts "push" (js/obj "label" (js/call (js/call o "slice" 0 eq) "slice" 0 39) "cmd" (js/call o "slice" (+ eq 1)))))
+                (recur (+ k 1))))))
+      (dotimes [p npages]
+        (js/call svsay-q "push"
+                 (js/obj "name" (js/call name "slice" 0 31)
+                         "text" (js/call (js/call lines "slice" (* p (svsay-rows)) (* (+ p 1) (svsay-rows))) "join" "\n")
+                         "opts" (if (= p (- npages 1)) (js/call opts "slice" 0 6) (js/array)))))
+      (if (js/null? svsay-cur) (svsay-next!) (svsay-more!)))))
+
+(defn svsay-box [] : I32 (js/call surv-x "sp_svsay_tab"))
+(defn svsay-put! [(dv : Any) (a : I32) (s : String) (max : I32)] : Unit
+  (dotimes [k max]
+    (js/call dv "setUint8" (+ a k) (if (< k (js/get s "length")) (bit-and (js/call s "charCodeAt" k) 127) 0))))
+
+(defn svsay-more! [] : Unit
+  (when (= (js/typeof (js/get surv-x "sp_svsay_tab")) "function")
+    (js/call (surv-view) "setInt32" (+ (svsay-box) 12) (js/get svsay-q "length") true)))
+
+;; the next page into the box, or close it
+(defn svsay-next! [] : Unit
+  (when (= (js/typeof (js/get surv-x "sp_svsay_tab")) "function")   ; an older survival.wasm has no box: the chat log still has every word
+    (let [dv (surv-view)
+          b (svsay-box)]
+      (if (= (js/get svsay-q "length") 0)
+          (do (set! svsay-cur null)
+              (js/call dv "setInt32" (+ b 4) 0 true))
+          (let [p (js/call svsay-q "shift")
+                opts (js/get p "opts")]
+            (do (set! svsay-cur p)
+                (js/call dv "setInt32" (+ b 4) 1 true)
+                (js/call dv "setInt32" (+ b 8) (js/get opts "length") true)
+                (js/call dv "setInt32" (+ b 12) (js/get svsay-q "length") true)
+                (svsay-put! dv (+ b 16) (js/get p "name") 32)
+                (svsay-put! dv (+ b 48) (js/get p "text") 480)
+                (dotimes [k 6]
+                  (svsay-put! dv (+ b (+ 528 (* k 40))) (if (< k (js/get opts "length")) (js/get (js/aget opts k) "label") "") 40))
+                (set! svsay-seq (+ svsay-seq 1))
+                (js/call dv "setInt32" b svsay-seq true)))))))   ; the seq LAST: the wasm never sees half a page
+
+(defn svsay-close! [] : Unit
+  (do (js/call svsay-q "splice" 0 (js/get svsay-q "length"))
+      (svsay-next!)))
+
+;; sv_ui.prn's ring, kind 15: talk to the actor at index i
+(defn svsay-talk! [(i : I32)] : Unit
+  (let [id (js/aget surv-actor-ids i)]
+    (when (and (= (js/typeof id) "string") (= (js/call id "startsWith" "npc:") true))
+      (gfd-send-text! (str "talk " (js/call id "slice" 4))))))
+
+;; kind 16: the box's answer
+(defn svsay-answer! [(arg : I32)] : Unit
+  (cond (= arg -2) (svsay-close!)
+        (= arg -1) (svsay-next!)
+        :else (let [o (if (js/null? svsay-cur) null (js/aget (js/get svsay-cur "opts") arg))]
+                (do (svsay-close!)   ; the server answers the reply with its own pages
+                    (when (and (not (js/null? o)) (= (js/typeof o) "object"))
+                      (let [cmd (js/get o "cmd")]
+                        (when (> (js/get cmd "length") 0) (gfd-send-text! cmd))))))))

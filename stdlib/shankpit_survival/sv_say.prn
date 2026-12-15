@@ -1,0 +1,133 @@
+;; stdlib/shankpit_survival/sv_say.prn -- what a townsperson says, on screen like a video game (founder 2026-12-15: "make sure that in
+;; the quests when they talk we can see the text displayed on the screen like a video game").
+;;
+;; Walk up to an NPC (sv_actors.prn) and "F  TALK" shows under its name; F asks the server (`talk <id>`, sent by the page host). The
+;; server answers with SVSAY pages (GoblinFoxDragon apps2/mud/svsay.go): the NPC's name, what it says, and on a page that asks
+;; something, the hero's replies ("Ask about: ...", "Take it on", "Hand in: ...", "Goodbye"). The page host queues the pages, wraps
+;; the words and writes one page at a time into the box below; this file draws it at the bottom of the screen, types it out, and
+;; turns a key into "next page" or "this reply". What a reply does stays the server's: the host sends the reply's command and the
+;; server answers with the next pages.
+;;
+;;   F / Enter / pad A     the page types out at once; again: the next page, or the chosen reply
+;;   Up / Down             move between replies
+;;   Esc                   close the box (the rest of the pages are dropped)
+;;
+;; The box (0xA0600 = 656896, free in the shankpit460 map: sv_sky.prn's mailbox ends at 0xA0514), host-written unless marked:
+;;   +0 seq (the host bumps it LAST, once per page)  +4 open  +8 replies n (0..6)  +12 more pages waiting after this one
+;;   +16 name (C string, 31 max)  +48 text (C string, 479 max; the host's wrapped lines, '\n' between them, 5 lines at most)
+;;   +528 + 40 k (k < 6): reply k's label (C string, 39 max)
+;;   +768 the seq this file last saw (HERE)  +772 characters typed out so far (HERE)  +776 the chosen reply (HERE)
+;;   +780 the seq whose page this file already answered (HERE: a second press waits for the host)  +784 the NPC F talks to: its
+;;   sv_actors.prn index, -1 none (HERE)  +788 ticks the page has been up (HERE)
+;; The answers go out through sv_ui.prn's request ring: kind 15 talk to actor index arg, kind 16 the box: arg = the chosen reply,
+;; -1 the next page, -2 close.
+
+(defn svsay-tab [] : I32 656896)
+(defn svsay-w [(o : I32)] : I32 (load32 (+ (svsay-tab) o)))
+(defn svsay-w! [(o : I32) (v : I32)] : Unit (store32! (+ (svsay-tab) o) v))
+(defn svsay-open? [] : Bool (!= (svsay-w 4) 0))
+(defn svsay-nopts [] : I32 (clamp-i (svsay-w 8) 0 6))
+(defn svsay-name [] : I32 (+ (svsay-tab) 16))
+(defn svsay-text [] : I32 (+ (svsay-tab) 48))
+(defn svsay-opt [(k : I32)] : I32 (+ (svsay-tab) (+ 528 (* k 40))))
+(defn svsay-len [] : I32 (min-i 479 (str-len-at (svsay-text))))
+(defn svsay-typed? [] : Bool (>= (svsay-w 772) (svsay-len)))
+(defn svsay-reach [] : F32 30.0)   ; SURVIVAL units (a hero is about 4 tall): close enough to talk
+
+;; the nearest townsperson within reach, -1 none
+(defn svsay-pick [] : I32
+  (let [best -1 (bd : F32) (* (svsay-reach) (svsay-reach))]
+    (do (when (and (sva-on?) (alive? 0))
+          (dotimes [i (sva-n)]
+            (let [e (sva-ent i)]
+              (when (and (sva-npc? e) (not (sva-dead? e)))
+                (let [(dx : F32) (- (sva-x e) (p-x 0))
+                      (dz : F32) (- (sva-z e) (p-z 0))
+                      (d : F32) (+ (* dx dx) (* dz dz))]
+                  (when (< d bd) (do (set! bd d) (set! best i))))))))
+        best)))
+(defn svsay-target [] : I32 (svsay-w 784))
+
+(defn svsay-advance! [] : Unit
+  (if (not (svsay-typed?))
+      (svsay-w! 772 (svsay-len))
+      (when (!= (svsay-w 780) (svsay-w 0))
+        (do (svsay-w! 780 (svsay-w 0))
+            (svu-req! 16 (if (> (svsay-nopts) 0) (svsay-w 776) -1) 0)))))
+
+;; every tick (sv_mod.prn), after sv_actors.prn's
+(defn svsay-tick! [] : Unit
+  (do
+    (when (!= (svsay-w 0) (svsay-w 768))   ; a new page
+      (do (svsay-w! 768 (svsay-w 0)) (svsay-w! 772 0) (svsay-w! 776 0) (svsay-w! 788 0)))
+    (if (svsay-open?)
+        (do (svsay-w! 784 -1)
+            (svsay-w! 788 (+ (svsay-w 788) 1))
+            (svsay-w! 772 (min-i (svsay-len) (+ (svsay-w 772) 2)))   ; two letters a tick
+            (when (and (> (svsay-nopts) 0) (svsay-typed?))
+              (do (when (key-hit? (kc-up)) (svsay-w! 776 (mod (+ (svsay-w 776) (- (svsay-nopts) 1)) (svsay-nopts))))
+                  (when (key-hit? (kc-down)) (svsay-w! 776 (mod (+ (svsay-w 776) 1) (svsay-nopts))))))
+            (when (and (> (svsay-w 788) 1) (or (key-hit? 70) (or (key-hit? (kc-enter)) (any-pad-hit? (pb-a))))) (svsay-advance!))
+            (when (key-hit? (kc-esc)) (svu-req! 16 -2 0)))
+        (do (svsay-w! 784 (svsay-pick))
+            (when (and (>= (svsay-target) 0)
+                       (and (key-hit? 70) (and (= (gi (g-svu-open)) 0) (= (gi (g-svcr-open)) 0))))
+              (svu-req! 15 (svsay-target) 0))))))
+
+;; ---- drawing ------------------------------------------------------------------------------------------------------------------------
+(defn svsay-lines [(n : I32)] : I32   ; how many lines the first n characters make
+  (let [a (svsay-text) k 1]
+    (do (dotimes [i n] (when (= (load8 (+ a i)) 10) (set! k (+ k 1)))) k)))
+
+(defn svsay-x [] : I32 110)
+(defn svsay-bw [] : I32 420)
+
+(defn svsay-hud! [] : Unit
+  (when (svsay-open?)
+    (let [lines (min-i 5 (svsay-lines (svsay-len)))
+          no (if (svsay-typed?) (svsay-nopts) 0)
+          h (+ 16 (+ (* 16 lines) (if (> no 0) (+ 6 (* 14 no)) 0)))
+          x (svsay-x)
+          y (- 298 h)
+          a (svsay-text)
+          n (svsay-w 772)
+          nw (text-width-at (svsay-name) 1)]
+      (do
+        (fill-rect-a x y (svsay-bw) h (slate) 225)
+        (rect-outline-a x y (svsay-bw) h (rgb 232 190 112) 200)
+        (rect-outline-a (+ x 2) (+ y 2) (- (svsay-bw) 4) (- h 4) (rgb 232 190 112) 70)
+        ;; the speaker's name, on a tab over the box's top edge
+        (fill-rect-a (+ x 10) (- y 12) (+ nw 14) 16 (slate) 240)
+        (rect-outline-a (+ x 10) (- y 12) (+ nw 14) 16 (rgb 232 190 112) 200)
+        (draw-text-at-s (svsay-name) (+ x 17) (- y 10) 1 (rgb 250 204 72))
+        ;; the words, typed out
+        (let [line 0 col 0]
+          (dotimes [i n]
+            (let [ch (load8 (+ a i))]
+              (if (= ch 10)
+                  (do (set! line (+ line 1)) (set! col 0))
+                  (do (when (< line 5)
+                        (do (draw-glyph (glyph-idx ch) (+ (+ x 13) (* col 7)) (+ (+ y 11) (* line 16)) 1 (ink-shadow))
+                            (draw-glyph (glyph-idx ch) (+ (+ x 12) (* col 7)) (+ (+ y 10) (* line 16)) 1 (ink))))
+                      (set! col (+ col 1)))))))
+        ;; the replies
+        (dotimes [k no]
+          (let [ry (+ (+ y 14) (+ (* 16 lines) (* 14 k)))
+                sel (= k (svsay-w 776))]
+            (do (when sel (fill-rect-a (+ x 10) (- ry 2) (- (svsay-bw) 20) 13 (rgb 232 190 112) 50))
+                (draw-text (if sel ">" " ") (+ x 16) ry 1 (rgb 250 204 72))
+                (draw-text-at-s (svsay-opt k) (+ x 28) ry 1 (if sel (rgb 250 204 72) (ink-dim))))))
+        ;; the page is all there and there is more to read: a blinking arrow in the corner
+        (when (and (svsay-typed?) (and (= no 0) (< (mod (/ (gi (g-ticker)) 400) 2) 1)))
+          (let [ax (- (+ x (svsay-bw)) 18) ay (- (+ y h) 12)]
+            (dotimes [r 4] (fill-rect (+ ax r) (+ ay r) (- 8 (* 2 r)) 1 (rgb 250 204 72)))))))))
+
+;; under the townsperson F talks to (sv_actors.prn sva-hud-one!)
+(defn svsay-talk-ent? [(e : I32)] : Bool
+  (and (not (svsay-open?)) (and (>= (svsay-target) 0) (= e (sva-ent (svsay-target))))))
+
+;; for tests and the host
+(defn sp-svsay-tab [] : I32 (svsay-tab))
+(defn sp-svsay-target [] : I32 (svsay-target))
+(defn sp-svsay-typed [] : I32 (svsay-w 772))
+(defn sp-svsay-sel [] : I32 (svsay-w 776))

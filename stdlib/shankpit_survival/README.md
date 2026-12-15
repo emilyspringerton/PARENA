@@ -156,6 +156,16 @@ It ships inside the SHANKPHONE (`SHANKPIT/android-netkit`, page `SHANKPIT/apps/n
   by name in the zone, so the GUI casts on other characters exactly as chat does. The REFLUX log lives in the module's own memory
   (`reflux_local.prn`, no host imports, same API as the shipped backend), so no wiring is hand-written in JavaScript.
   `tests/shankpit_survival_target_test.mjs` (9).
+- **Talking to the townspeople, on screen** (2026-12-15, `sv_say.prn` + `stdlib/netkit/host/nk_host_svsay.prn` + GoblinFoxDragon
+  `apps2/mud/svsay.go`; founder: *"make sure that in the quests when they talk we can see the text displayed on the screen like a video
+  game"*): walk within 30 units of a townsperson and **F  TALK** shows under its name; **F** sends `talk <id>`. The server answers with
+  `SVSAY` pages (who is speaking, what they say, and the hero's replies on the last page) and the box at the bottom of the screen shows them
+  with the speaker's name on a tab, typing the words out. **F** / **Enter** / pad A shows the whole page, then turns it; **Up** / **Down**
+  pick a reply; **Esc** closes. The conversation goes FFXI's way: the greeting, then "Ask about: <quest>" (the NPC tells the quest, what it
+  wants and pays, then "Take it on" / "Not now"), "Hand in: <quest>" when it is ready, and the NPC's own page for taking it on, handing it in
+  or why not yet (level, the day, the hour, someone to see first). Every word is also in the chat log as before; a text-MUD connection gets
+  no SVSAY. The host wraps the words to 56 columns and 5 lines a page (a longer line becomes more pages) and turns curly quotes and dashes
+  into the font's ASCII. `tests/shankpit_survival_say_test.mjs` (27, the real wasm with the generated host). Not tested in a browser yet.
 - **Kikoryu's zone music** (2026-12-01, `sv_music.prn`; the doc "Kikoryu Soundtrack: Zone Tracks"): the doc's six tracks, synthesized from
   the same primitives and streamed (the host asks for 4096-frame blocks, `sp_music_render`, and queues them gaplessly). The title and end
   screens play **Kikoryu**; in a run the zone picks: the meadow **Meadow** (3/4), the swamp **Swamp Town** (swung, its intro on the first
