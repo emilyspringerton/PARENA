@@ -17,10 +17,15 @@
 ;;
 ;; REFLUX out: 3301 FOREST_ZOMBIE_ENGAGED (a = zombie slot, b = depth tier), the first time each zombie lunges at you
 ;; (once per zombie life, so a fresh zombie that comes for you says so again).
+;;            3304 FOREST_DNA_PICKED_UP (a = zombie slot, b = DNA base 0-2, c = amount), quest bigo.220 "Harvest": a
+;; zombie you put down leaves its DNA on the body; walking over the body picks it up. The module only says so: the
+;; host (SHANKPIT forest_loot_host.c) credits the phone's lab samples and dispatches the host-only 3320
+;; ZOMBIE_DNA_HARVESTED, the same trust split as BRAWLPIT's.
 ;;
 ;; Memory: 6 zombie slots of 64 bytes at 262144 (between the font and the framebuffer).
 
 (defn act-forest-zombie-engaged [] : I32 3301)   ; REFLUX_ACTION_FOREST_ZOMBIE_ENGAGED
+(defn act-forest-dna-picked-up [] : I32 3304)    ; REFLUX_ACTION_FOREST_DNA_PICKED_UP
 
 (defn fz-slots [] : I32 6)
 (defn fz-base [(i : I32)] : I32 (+ 262144 (shl i 6)))
@@ -207,10 +212,11 @@
     (cond
       (= (z-st i) (zs-alive)) (fz-tick-alive! i)
       (= (z-st i) (zs-dead))
+        (do (fz-pickup-dna! i)
         (if (> (z-timer i) 1)
             (set-z-timer! i (- (z-timer i) 1))
             ;; a body rots away and a new zombie shambles in, out of sight ahead of you
-            (fz-spawn! i (f32 (+ (fg (g-px)) (* (fg (g-facing)) (+ 620 (mod (fz-rand) 300)))))))
+            (fz-spawn! i (f32 (+ (fg (g-px)) (* (fg (g-facing)) (+ 620 (mod (fz-rand) 300))))))))
       true unit)))
 
 ;; your swing lands: every zombie in front of you within reach takes it
@@ -225,10 +231,23 @@
           (zv-get-agitated! i (fz-now))
           (when (<= (z-hp i) 0) (fz-die! i)))))))
 
+;; DNA a body leaves: one strand at the edge, now and then two; deeper zombies give more
+(defn fz-dna-amount [] : I32 (+ (fg (g-depth)) (if (= (mod (fz-rand) 4) 0) 1 0)))
+
 (defn fz-die! [(i : I32)] : Unit
   (do (set-z-st! i (zs-dead))
       (set-z-timer! i 900)            ; 15 s, then the slot spawns a new one
+      (set-z-dna! i (fz-dna-amount))
       (fg! (g-kills) (+ (fg (g-kills)) 1))))
+
+;; walking over a body that still has its DNA takes it all
+(defn fz-pickup-dna! [(i : I32)] : Unit
+  (when (and (> (z-dna i) 0) (and (= (fg (g-out)) 0) (< (fabs (- (f32 (fg (g-px))) (z-x i))) 24.0)))
+    (reflux-dispatch (act-forest-dna-picked-up) i (z-strain i) (z-dna i))
+    (fg! (g-dna) (+ (fg (g-dna)) (z-dna i)))
+    (fg! (g-pop) 60)
+    (fg! (g-pop-amt) (z-dna i))
+    (set-z-dna! i 0)))
 
 ;; ---- drawing -----------------------------------------------------------------------------------------------------
 (defn fz-skin [(strain : I32)] : I32
@@ -259,7 +278,16 @@
                 (fill-rect (- sx 12) (- feet 68) (/ (* 24 (z-hp i)) 100) 3 (rgb 200 40 30))))
           (= (z-st i) (zs-dead))
             (do (fill-rect (- sx 16) (- feet 8) 32 8 (rgb 50 44 40))
-                (fill-rect (- sx 22) (- feet 9) 9 9 (fz-skin (z-strain i))))
+                (fill-rect (- sx 22) (- feet 9) 9 9 (fz-skin (z-strain i)))
+                (when (> (z-dna i) 0) (fz-draw-dna! sx (- feet 30) (z-strain i))))
           true unit)))))
 
 (defn abs-i [(a : I32)] : I32 (if (< a 0) (- 0 a) a))
+;; DNA on a body: a small vial in the base's colour, bobbing over it, with a twist of helix inside
+(defn fz-dna-col [(base : I32)] : I32 (case base 0 (rgb 120 255 140) 1 (rgb 140 220 255) (rgb 230 150 255)))
+(defn fz-draw-dna! [(sx : I32) (y : I32) (base : I32)] : Unit
+  (let [bob (- (mod (/ (fg (g-ticks)) 8) 4) 2) top (+ y bob)]
+    (fill-rect (- sx 5) (- top 1) 10 18 (rgb 20 30 30))
+    (fill-rect (- sx 4) top 8 16 (fz-dna-col base))
+    (dotimes [k 4]
+      (fill-rect (- sx (if (= (mod (+ k (/ (fg (g-ticks)) 10)) 2) 0) 3 0)) (+ top (+ 2 (* k 4))) 3 2 (rgb 20 60 40)))))
