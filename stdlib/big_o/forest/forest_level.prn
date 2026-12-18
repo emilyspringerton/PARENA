@@ -1,0 +1,235 @@
+;; stdlib/big_o/forest/forest_level.prn -- BIG_O's forest as a SHANKPIT level: the door of the Steam slice.
+;;
+;; BIG_O core loop (BIG_O/docs/CORE_LOOP_AND_LOOT.md): leave the lab, go into the forest, fight zombies, harvest
+;; DNA and loot, come home, clone and enchant, go deeper. This module is quest bigo.200 "Into the Woods" only:
+;; the forest exists, the lab loads it as WASM (its FOREST GATE station), and entering it says so on REFLUX.
+;; Zombies, DNA, crystals and depth are the next quests (bigo.210-300); nothing here pretends to be them.
+;;
+;; Contract: SHANKPIT/docs/T0_LEVEL_WASM_CONTRACT.md section 2 (rev 3), the same surface BRAWLPIT exports, built by
+;; scripts/build_level_wasm.sh from ./level.manifest. Self-contained on purpose: it shares no game file with
+;; BRAWLPIT (only the GFD terminal font and the REFLUX bindings), so either level can change without the other.
+;;
+;; REFLUX out (the host's dispatch import accepts only the forest family, 3300-3319, reflux_action_is_forest):
+;;   3300 FOREST_ENTERED (a = depth tier, 1 = the edge; b = entries since this module was loaded), dispatched on
+;;        the first step after level-enter, so the host has finished the load (LEVEL_LOADED/SHOWN come first).
+;; REFLUX in: none yet. level-poll only keeps the host-held cursor honest and counts overtaken rows.
+;;
+;; Text: every on-screen string comes from fo-text, one lookup by id. PARENA has no translation module yet (the
+;; Steam slice needs 22 languages); when it exists, fo-text is the one function that changes.
+;;
+;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, the 960x540 RGBA framebuffer
+;; at 1048576. The linker keeps data and the stack below 131072.
+
+(defn fo-g-base [] : I32 135168)
+(defn fo-font-base [] : I32 196608)
+(defn fo-fb-base [] : I32 1048576)
+(defn fo-w [] : I32 960)
+(defn fo-h [] : I32 540)
+
+(defn act-forest-entered [] : I32 3300)   ; REFLUX_ACTION_FOREST_ENTERED (SHANKPIT reflux_runtime.h)
+
+(defn fg [(k : I32)] : I32 (load32 (+ (fo-g-base) (shl k 2))))
+(defn fg! [(k : I32) (v : I32)] : Unit (store32! (+ (fo-g-base) (shl k 2)) v))
+
+(defn g-seed [] : I32 0)        ; base of the level's millisecond clock (level-seed)
+(defn g-ticks [] : I32 1)       ; sim steps since level-enter
+(defn g-lost [] : I32 2)        ; REFLUX rows overtaken before this level read them
+(defn g-entries [] : I32 3)     ; level-enter calls since the module was loaded (FOREST_ENTERED payload b)
+(defn g-announced [] : I32 4)   ; 1 = FOREST_ENTERED sent for this entry
+(defn g-depth [] : I32 5)       ; depth tier: 1 = the edge (the only tier quest bigo.200 builds)
+(defn g-px [] : I32 6)          ; the walker's world x, pixels
+(defn g-left [] : I32 7)        ; 1 = a walk-left key is held
+(defn g-right [] : I32 8)       ; 1 = a walk-right key is held
+(defn g-facing [] : I32 9)      ; -1 left, 1 right
+(defn g-font [] : I32 10)       ; 1 = the font is unpacked
+
+(defn min-i [(a : I32) (b : I32)] : I32 (if (< a b) a b))
+(defn max-i [(a : I32) (b : I32)] : I32 (if (> a b) a b))
+
+;; ---- text, by id (the translation seam) -------------------------------------------------------------------
+(defn txt-title [] : I32 0)
+(defn txt-depth-1 [] : I32 1)
+(defn txt-walk [] : I32 2)
+(defn txt-back [] : I32 3)
+(defn fo-text [(id : I32)] : String
+  (case id
+    0 "THE FOREST"
+    1 "DEPTH 1 - THE EDGE"
+    2 "A / D OR ARROWS: WALK"
+    3 "SHIFT+M: BACK TO THE LAB    SHIFT+X: LEAVE THE FOREST"
+    ""))
+
+;; ---- drawing: 0xAABBGGRR, R first in memory (the host uploads the bytes as GL_RGBA) ----------------------------
+(defn rgb [(r : I32) (g : I32) (b : I32)] : I32
+  (bit-or -16777216 (bit-or r (bit-or (shl g 8) (shl b 16)))))
+
+(defn px-addr [(x : I32) (y : I32)] : I32 (+ (fo-fb-base) (shl (+ (* y (fo-w)) x) 2)))
+
+(defn fill-rect [(x : I32) (y : I32) (w : I32) (h : I32) (c : I32)] : Unit
+  (let [x0 (max-i x 0) y0 (max-i y 0) x1 (min-i (+ x w) (fo-w)) y1 (min-i (+ y h) (fo-h))]
+    (loop [yy y0]
+      (when (< yy y1)
+        (loop [xx x0]
+          (when (< xx x1)
+            (store32! (px-addr xx yy) c)
+            (recur (+ xx 1))))
+        (recur (+ yy 1))))))
+
+;; an isosceles triangle, apex at (cx, top), base w wide at top + h
+(defn fill-tri [(cx : I32) (top : I32) (w : I32) (h : I32) (c : I32)] : Unit
+  (dotimes [r h]
+    (let [half (/ (* w r) (* 2 h))]
+      (fill-rect (- cx half) (+ top r) (+ (* half 2) 1) 1 c))))
+
+;; ---- text: the GFD terminal's 8x16 font (stdlib/gfd/term_font.prn), unpacked once ------------------------------
+(defn nibble [(c : I32)] : I32 (if (>= c 97) (- c 87) (- c 48)))
+
+(defn load-font! [] : Unit
+  (let [s (str-addr (font-hex))]
+    (loop [i 0]
+      (when (< i 4080)
+        (store8! (+ (fo-font-base) i)
+                 (bit-or (shl (nibble (load8 (+ s (shl i 1)))) 4) (nibble (load8 (+ s (+ (shl i 1) 1))))))
+        (recur (+ i 1))))
+    (fg! (g-font) 1)))
+
+(defn glyph-idx [(ch : I32)] : I32 (if (and (>= ch 32) (<= ch 126)) (- ch 32) 31))
+
+(defn draw-glyph [(g : I32) (x : I32) (y : I32) (sc : I32) (c : I32)] : Unit
+  (dotimes [row 16]
+    (let [bits (load8 (+ (fo-font-base) (+ (* g 16) row)))]
+      (when (!= bits 0)
+        (dotimes [col 8]
+          (when (= (bit-and (shr bits (- 7 col)) 1) 1)
+            (fill-rect (+ x (* col sc)) (+ y (* row sc)) sc sc c)))))))
+
+(defn str-len [(s : String)] : I32
+  (let [a (str-addr s)]
+    (loop [i 0] (if (= (load8 (+ a i)) 0) i (recur (+ i 1))))))
+
+(defn draw-text [(s : String) (x : I32) (y : I32) (sc : I32) (c : I32)] : Unit
+  (let [a (str-addr s)]
+    (loop [i 0]
+      (let [ch (load8 (+ a i))]
+        (when (!= ch 0)
+          (draw-glyph (glyph-idx ch) (+ x (* i (* 8 sc))) y sc c)
+          (recur (+ i 1)))))))
+
+;; centred, with a one-unit drop shadow so it reads over the trees
+(defn draw-text-c [(s : String) (cy : I32) (sc : I32) (c : I32)] : Unit
+  (let [x (- (/ (fo-w) 2) (/ (* (str-len s) (* 8 sc)) 2))]
+    (draw-text s (+ x sc) (+ cy sc) sc (rgb 0 0 0))
+    (draw-text s x cy sc c)))
+
+;; ---- the forest ----------------------------------------------------------------------------------------------
+(defn horizon [] : I32 380)
+
+;; dusk: a deep blue-violet top fading to a dull orange at the horizon, in 20 bands
+(defn draw-sky! [] : Unit
+  (dotimes [b 20]
+    (let [t (/ (* b 255) 19)]
+      (fill-rect 0 (* b 19) (fo-w) 19
+                 (rgb (+ 22 (/ (* t 150) 255)) (+ 18 (/ (* t 70) 255)) (- 70 (/ (* t 40) 255)))))))
+
+;; a deterministic hash: the same trees every visit (seeded by position only)
+(defn hash-i [(i : I32)] : I32 (bit-and (shr (+ (* i 1103515245) 12345) 8) 65535))
+
+;; one parallax row of pines. spacing in screen pixels, scroll = how far this row moves per walker pixel (/16)
+(defn draw-pines! [(spacing : I32) (scroll16 : I32) (base-y : I32) (size : I32) (c : I32) (trunk : I32)] : Unit
+  (let [off (/ (* (fg (g-px)) scroll16) 16)
+        first (- (/ off spacing) 1)]
+    (dotimes [k (+ (/ (fo-w) spacing) 3)]
+      (let [i (+ first k)
+            h (hash-i (+ i (* size 7919)))
+            x (+ (- (* i spacing) off) (mod h (/ spacing 2)))
+            s (+ size (mod (shr h 4) (/ size 3)))]
+        (fill-rect (- x (/ s 10)) (- base-y (/ s 4)) (max-i 2 (/ s 5)) (/ s 4) trunk)
+        (fill-tri x (- base-y s) (/ (* s 7) 10) (/ s 2) c)
+        (fill-tri x (- base-y (/ (* s 3) 4)) (/ (* s 9) 10) (/ s 2) c)
+        (fill-tri x (- base-y (/ s 2)) s (/ s 2) c)))))
+
+(defn draw-ground! [] : Unit
+  (do (fill-rect 0 (horizon) (fo-w) (- (fo-h) (horizon)) (rgb 24 38 22))
+      (fill-rect 0 (horizon) (fo-w) 6 (rgb 40 58 30))))
+
+;; the walker: the player at the screen's centre, the forest scrolls past
+(defn draw-walker! [] : Unit
+  (let [x (/ (fo-w) 2) feet (+ (horizon) 40) step (mod (/ (fg (g-px)) 12) 2)]
+    (fill-rect (- x 6) (- feet 44) 12 26 (rgb 70 90 120))            ; coat
+    (fill-rect (- x 5) (- feet 56) 10 11 (rgb 210 180 150))          ; head
+    (fill-rect (+ x (* 4 (fg (g-facing)))) (- feet 53) 2 2 (rgb 20 20 20)) ; the eye shows which way it faces
+    (fill-rect (- x 5) (- feet 18) 4 (- 18 (* step 3)) (rgb 40 40 50))
+    (fill-rect (+ x 1) (- feet 18) 4 (- 15 (* step -3)) (rgb 40 40 50))))
+
+(defn draw-hud! [] : Unit
+  (do (draw-text-c (fo-text (txt-title)) 28 3 (rgb 230 236 210))
+      (draw-text-c (fo-text (txt-depth-1)) 84 2 (rgb 160 200 140))
+      (draw-text-c (fo-text (txt-walk)) 470 1 (rgb 200 200 200))
+      (draw-text-c (fo-text (txt-back)) 500 1 (rgb 200 200 200))))
+
+;; ---- the level surface --------------------------------------------------------------------------------------
+(defn level-api [] : I32 1)
+
+(defn level-enter [] : I32
+  (do
+    (when (= (fg (g-font)) 0) (load-font!))
+    (fg! (g-ticks) 0)
+    (fg! (g-lost) 0)
+    (fg! (g-entries) (+ (fg (g-entries)) 1))
+    (fg! (g-announced) 0)
+    (fg! (g-depth) 1)
+    (fg! (g-px) 0)
+    (fg! (g-left) 0)
+    (fg! (g-right) 0)
+    (fg! (g-facing) 1)
+    0))
+
+(defn level-seed [(s : I32)] : Unit (fg! (g-seed) s))
+
+;; one 60 Hz step: announce the entry once, then walk
+(defn level-tick [] : Unit
+  (do
+    (fg! (g-ticks) (+ (fg (g-ticks)) 1))
+    (when (= (fg (g-announced)) 0)
+      (fg! (g-announced) 1)
+      (reflux-dispatch (act-forest-entered) (fg (g-depth)) (fg (g-entries)) 0))
+    (let [dir (- (fg (g-right)) (fg (g-left)))]
+      (when (!= dir 0)
+        (fg! (g-facing) dir)
+        (fg! (g-px) (+ (fg (g-px)) (* dir 3)))))))
+
+(defn level-render [] : Unit
+  (do (draw-sky!)
+      (draw-pines! 150 4 (- (horizon) 10) 120 (rgb 34 44 56) (rgb 30 34 40))
+      (draw-pines! 190 9 (+ (horizon) 12) 170 (rgb 22 52 34) (rgb 44 32 24))
+      (draw-ground!)
+      (draw-walker!)
+      (draw-pines! 230 20 (+ (horizon) 175) 130 (rgb 10 28 16) (rgb 30 20 14)) ; undergrowth: tops below the feet
+      (draw-hud!)))
+
+(defn level-exit [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0)))
+
+;; rows [cursor, total) are read and nothing is decided on them yet; the host stores the cursor handed back. A
+;; cursor the ring has overtaken counts the gap instead of hiding it.
+(defn level-poll [(cursor : I32)] : I32
+  (let [total (reflux-total-dispatched) oldest (reflux-oldest-abs)]
+    (when (< cursor oldest) (fg! (g-lost) (+ (fg (g-lost)) (- oldest cursor))))
+    total))
+
+(defn level-lost-rows [] : I32 (fg (g-lost)))
+
+;; DOM keyCodes: 37 left, 39 right, 65 A, 68 D
+(defn level-key [(code : I32) (down : I32)] : Unit
+  (let [d (if (= down 0) 0 1)]
+    (when (or (= code 37) (= code 65)) (fg! (g-left) d))
+    (when (or (= code 39) (= code 68)) (fg! (g-right) d))))
+
+(defn level-pointer [(x : I32) (y : I32) (buttons : I32)] : Unit unit)
+(defn level-blur [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0)))
+
+(defn level-fb-addr [] : I32 (fo-fb-base))
+(defn level-fb-w [] : I32 (fo-w))
+(defn level-fb-h [] : I32 (fo-h))
+;; no art assets yet: the forest is drawn in code
+(defn level-asset-addr [(slot : I32)] : I32 0)
+(defn level-asset-set [(slot : I32) (loaded : I32)] : Unit unit)
