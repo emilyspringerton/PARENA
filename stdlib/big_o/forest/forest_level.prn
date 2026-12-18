@@ -3,7 +3,8 @@
 ;; BIG_O core loop (BIG_O/docs/CORE_LOOP_AND_LOOT.md): leave the lab, go into the forest, fight zombies, harvest
 ;; DNA and loot, come home, clone and enchant, go deeper. This module is quest bigo.200 "Into the Woods" only:
 ;; the forest exists, the lab loads it as WASM (its FOREST GATE station), and entering it says so on REFLUX.
-;; Zombies, DNA, crystals and depth are the next quests (bigo.210-300); nothing here pretends to be them.
+;; Quest bigo.210 "Something Stirs" adds the zombies (forest_zombies.prn) and a swing; DNA, crystals and depth are
+;; the next quests (bigo.220-300).
 ;;
 ;; Contract: SHANKPIT/docs/T0_LEVEL_WASM_CONTRACT.md section 2 (rev 3), the same surface BRAWLPIT exports, built by
 ;; scripts/build_level_wasm.sh from ./level.manifest. Self-contained on purpose: it shares no game file with
@@ -12,13 +13,14 @@
 ;; REFLUX out (the host's dispatch import accepts only the forest family, 3300-3319, reflux_action_is_forest):
 ;;   3300 FOREST_ENTERED (a = depth tier, 1 = the edge; b = entries since this module was loaded), dispatched on
 ;;        the first step after level-enter, so the host has finished the load (LEVEL_LOADED/SHOWN come first).
+;;   3301 FOREST_ZOMBIE_ENGAGED (a = zombie slot, b = depth tier), forest_zombies.prn, each zombie's first lunge.
 ;; REFLUX in: none yet. level-poll only keeps the host-held cursor honest and counts overtaken rows.
 ;;
 ;; Text: every on-screen string comes from fo-text, one lookup by id. PARENA has no translation module yet (the
 ;; Steam slice needs 22 languages); when it exists, fo-text is the one function that changes.
 ;;
-;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, the 960x540 RGBA framebuffer
-;; at 1048576. The linker keeps data and the stack below 131072.
+;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, zombies at 262144, the 960x540
+;; RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
 
 (defn fo-g-base [] : I32 135168)
 (defn fo-font-base [] : I32 196608)
@@ -42,6 +44,15 @@
 (defn g-right [] : I32 8)       ; 1 = a walk-right key is held
 (defn g-facing [] : I32 9)      ; -1 left, 1 right
 (defn g-font [] : I32 10)       ; 1 = the font is unpacked
+(defn g-rng [] : I32 11)        ; the level's LCG state (forest_zombies.prn fz-rand), from level-seed and the entry
+(defn g-hp [] : I32 12)         ; the walker's health, 0-100
+(defn g-hurt [] : I32 13)       ; ticks of hurt flash / no-hit window left
+(defn g-swing [] : I32 14)      ; ticks of the swing left (it lands at 10)
+(defn g-atk-held [] : I32 15)   ; 1 = the swing key is down (one swing a press)
+(defn g-out [] : I32 16)        ; ticks of blackout left (hp ran out)
+(defn g-engaged [] : I32 17)    ; FOREST_ZOMBIE_ENGAGED rows sent this entry
+(defn g-kills [] : I32 18)      ; zombies put down this entry
+(defn g-blackouts [] : I32 19)  ; times hp ran out this entry
 
 (defn min-i [(a : I32) (b : I32)] : I32 (if (< a b) a b))
 (defn max-i [(a : I32) (b : I32)] : I32 (if (> a b) a b))
@@ -51,12 +62,16 @@
 (defn txt-depth-1 [] : I32 1)
 (defn txt-walk [] : I32 2)
 (defn txt-back [] : I32 3)
+(defn txt-out [] : I32 4)
+(defn txt-hp [] : I32 5)
 (defn fo-text [(id : I32)] : String
   (case id
     0 "THE FOREST"
     1 "DEPTH 1 - THE EDGE"
-    2 "A / D OR ARROWS: WALK"
+    2 "A / D OR ARROWS: WALK    SPACE OR J: SWING"
     3 "SHIFT+M: BACK TO THE LAB    SHIFT+X: LEAVE THE FOREST"
+    4 "YOU BLACK OUT..."
+    5 "HP"
     ""))
 
 ;; ---- drawing: 0xAABBGGRR, R first in memory (the host uploads the bytes as GL_RGBA) ----------------------------
@@ -155,14 +170,23 @@
 ;; the walker: the player at the screen's centre, the forest scrolls past
 (defn draw-walker! [] : Unit
   (let [x (/ (fo-w) 2) feet (+ (horizon) 40) step (mod (/ (fg (g-px)) 12) 2)]
-    (fill-rect (- x 6) (- feet 44) 12 26 (rgb 70 90 120))            ; coat
+    (fill-rect (- x 6) (- feet 44) 12 26 (if (> (mod (fg (g-hurt)) 8) 3) (rgb 200 70 60) (rgb 70 90 120))) ; coat
     (fill-rect (- x 5) (- feet 56) 10 11 (rgb 210 180 150))          ; head
     (fill-rect (+ x (* 4 (fg (g-facing)))) (- feet 53) 2 2 (rgb 20 20 20)) ; the eye shows which way it faces
     (fill-rect (- x 5) (- feet 18) 4 (- 18 (* step 3)) (rgb 40 40 50))
-    (fill-rect (+ x 1) (- feet 18) 4 (- 15 (* step -3)) (rgb 40 40 50))))
+    (fill-rect (+ x 1) (- feet 18) 4 (- 15 (* step -3)) (rgb 40 40 50))
+    ;; the swing: a length of pipe, raised, then across
+    (when (> (fg (g-swing)) 0)
+      (if (> (fg (g-swing)) 10)
+          (fill-rect (+ x (if (> (fg (g-facing)) 0) 4 -8)) (- feet 70) 4 26 (rgb 150 150 160))
+          (fill-rect (if (> (fg (g-facing)) 0) (+ x 6) (- x 40)) (- feet 38) 34 4 (rgb 170 170 180))))))
 
 (defn draw-hud! [] : Unit
-  (do (draw-text-c (fo-text (txt-title)) 28 3 (rgb 230 236 210))
+  (do (draw-text (fo-text (txt-hp)) 20 20 2 (rgb 230 236 210))
+      (fill-rect 60 22 204 16 (rgb 30 10 10))
+      (fill-rect 62 24 (* 2 (fg (g-hp))) 12 (rgb 190 40 34))
+      (when (> (fg (g-out)) 0) (draw-text-c (fo-text (txt-out)) 240 3 (rgb 240 200 190)))
+      (draw-text-c (fo-text (txt-title)) 28 3 (rgb 230 236 210))
       (draw-text-c (fo-text (txt-depth-1)) 84 2 (rgb 160 200 140))
       (draw-text-c (fo-text (txt-walk)) 470 1 (rgb 200 200 200))
       (draw-text-c (fo-text (txt-back)) 500 1 (rgb 200 200 200))))
@@ -182,32 +206,72 @@
     (fg! (g-left) 0)
     (fg! (g-right) 0)
     (fg! (g-facing) 1)
+    (fg! (g-rng) (+ (fg (g-seed)) (* (fg (g-entries)) 7919)))
+    (fg! (g-hp) 100)
+    (fg! (g-hurt) 0)
+    (fg! (g-swing) 0)
+    (fg! (g-atk-held) 0)
+    (fg! (g-out) 0)
+    (fg! (g-engaged) 0)
+    (fg! (g-kills) 0)
+    (fg! (g-blackouts) 0)
+    (fz-enter!)
     0))
 
 (defn level-seed [(s : I32)] : Unit (fg! (g-seed) s))
 
-;; one 60 Hz step: announce the entry once, then walk
+;; a zombie's lunge lands (forest_zombies.prn fz-lunge!): dmg off hp, a knock away from it (dir -1 / 1), a short
+;; window with no further hits; hp at 0 is a blackout: 2.5 s down, then up again at the forest's edge, full health.
+;; (Dying for real, and dropping what you carry, is quest bigo.520 Open Season.)
+(defn fo-player-hit! [(dmg : I32) (dir : I32)] : Unit
+  (when (and (= (fg (g-hurt)) 0) (= (fg (g-out)) 0))
+    (fg! (g-hp) (max-i 0 (- (fg (g-hp)) dmg)))
+    (fg! (g-hurt) 30)
+    (fg! (g-px) (+ (fg (g-px)) (* dir 20)))
+    (when (= (fg (g-hp)) 0)
+      (fg! (g-out) 150)
+      (fg! (g-swing) 0)
+      (fg! (g-blackouts) (+ (fg (g-blackouts)) 1)))))
+
+(defn fo-tick-player! [] : Unit
+  (do
+    (when (> (fg (g-hurt)) 0) (fg! (g-hurt) (- (fg (g-hurt)) 1)))
+    (if (> (fg (g-out)) 0)
+        (do (fg! (g-out) (- (fg (g-out)) 1))
+            (when (= (fg (g-out)) 0)
+              (fg! (g-hp) 100)
+              (fg! (g-px) 0)
+              (fg! (g-hurt) 90)))
+        (do
+          (when (> (fg (g-swing)) 0)
+            (fg! (g-swing) (- (fg (g-swing)) 1))
+            (when (= (fg (g-swing)) 10) (fz-swing-hits!)))
+          (let [dir (- (fg (g-right)) (fg (g-left)))]
+            (when (!= dir 0)
+              (fg! (g-facing) dir)
+              (fg! (g-px) (+ (fg (g-px)) (* dir 3)))))))))
+
+;; one 60 Hz step: announce the entry once, then the walker, then the zombies
 (defn level-tick [] : Unit
   (do
     (fg! (g-ticks) (+ (fg (g-ticks)) 1))
     (when (= (fg (g-announced)) 0)
       (fg! (g-announced) 1)
       (reflux-dispatch (act-forest-entered) (fg (g-depth)) (fg (g-entries)) 0))
-    (let [dir (- (fg (g-right)) (fg (g-left)))]
-      (when (!= dir 0)
-        (fg! (g-facing) dir)
-        (fg! (g-px) (+ (fg (g-px)) (* dir 3)))))))
+    (fo-tick-player!)
+    (fz-tick!)))
 
 (defn level-render [] : Unit
   (do (draw-sky!)
       (draw-pines! 150 4 (- (horizon) 10) 120 (rgb 34 44 56) (rgb 30 34 40))
       (draw-pines! 190 9 (+ (horizon) 12) 170 (rgb 22 52 34) (rgb 44 32 24))
       (draw-ground!)
+      (fz-draw!)
       (draw-walker!)
       (draw-pines! 230 20 (+ (horizon) 175) 130 (rgb 10 28 16) (rgb 30 20 14)) ; undergrowth: tops below the feet
       (draw-hud!)))
 
-(defn level-exit [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0)))
+(defn level-exit [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0) (fg! (g-atk-held) 0)))
 
 ;; rows [cursor, total) are read and nothing is decided on them yet; the host stores the cursor handed back. A
 ;; cursor the ring has overtaken counts the gap instead of hiding it.
@@ -218,14 +282,18 @@
 
 (defn level-lost-rows [] : I32 (fg (g-lost)))
 
-;; DOM keyCodes: 37 left, 39 right, 65 A, 68 D
+;; DOM keyCodes: 37 left, 39 right, 65 A, 68 D, 32 space and 74 J swing (one swing a press)
 (defn level-key [(code : I32) (down : I32)] : Unit
   (let [d (if (= down 0) 0 1)]
+    (when (or (= code 32) (= code 74))
+      (when (and (= d 1) (and (= (fg (g-atk-held)) 0) (and (= (fg (g-swing)) 0) (= (fg (g-out)) 0))))
+        (fg! (g-swing) 18))
+      (fg! (g-atk-held) d))
     (when (or (= code 37) (= code 65)) (fg! (g-left) d))
     (when (or (= code 39) (= code 68)) (fg! (g-right) d))))
 
 (defn level-pointer [(x : I32) (y : I32) (buttons : I32)] : Unit unit)
-(defn level-blur [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0)))
+(defn level-blur [] : Unit (do (fg! (g-left) 0) (fg! (g-right) 0) (fg! (g-atk-held) 0)))
 
 (defn level-fb-addr [] : I32 (fo-fb-base))
 (defn level-fb-w [] : I32 (fo-w))

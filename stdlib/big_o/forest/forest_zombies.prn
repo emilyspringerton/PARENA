@@ -1,0 +1,265 @@
+;; stdlib/big_o/forest/forest_zombies.prn -- the forest's zombies (quest bigo.210 "Something Stirs").
+;;
+;; Zombies live inside the forest level (option 1 of BIG_O/docs/CORE_LOOP_AND_LOOT.md "Blocking quest 2"): the forest
+;; is a 2-D WASM level, so its zombies are PARENA, in the module. Their values are NOT new tuning: zv-tick-dt! is
+;; SHANKPIT's packages/simulation/zombie_values.c zombie_tick_dt, ported line for line in F32 so the two agree bit for
+;; bit (SHANKPIT `make test-forest-zombies` replays every tick through the C function and compares). That includes the
+;; hunger fix of SHANKPIT 2481b9c (quest bigo.110): hunger only ever rises here, seeing the player never feeds a
+;; zombie. In the forest that is what makes them come for you: a zombie left alone gets hungry (AGITATED at 0.4),
+;; and the hungrier and angrier it is, the farther it senses (zombie-alertness-formula, the same PARENA formula the C
+;; side calls, from stdlib/shankpit/ai_brain_rules.prn).
+;;
+;; What differs from the C module, on purpose:
+;;   - randomness is the level's own seeded LCG (fz-rand), not libc rand(): a level is deterministic from its seed;
+;;   - reaction delay is a uniform window around zombie_reaction_delay_ms's mean (same mood and decay multipliers),
+;;     not a Box-Muller sample: the module has no log/cos;
+;;   - the clock is the level's own: now-ms = ticks * 1000 / 60.
+;;
+;; REFLUX out: 3301 FOREST_ZOMBIE_ENGAGED (a = zombie slot, b = depth tier), the first time each zombie lunges at you
+;; (once per zombie life, so a fresh zombie that comes for you says so again).
+;;
+;; Memory: 6 zombie slots of 64 bytes at 262144 (between the font and the framebuffer).
+
+(defn act-forest-zombie-engaged [] : I32 3301)   ; REFLUX_ACTION_FOREST_ZOMBIE_ENGAGED
+
+(defn fz-slots [] : I32 6)
+(defn fz-base [(i : I32)] : I32 (+ 262144 (shl i 6)))
+
+;; slot states
+(defn zs-empty [] : I32 0)
+(defn zs-alive [] : I32 1)
+(defn zs-dead [] : I32 2)     ; a body on the ground (quest bigo.220 leaves DNA on it)
+
+;; moods: packages/simulation/zombie_values.h ZombieMood
+(defn zm-dormant [] : I32 0)
+(defn zm-agitated [] : I32 1)
+(defn zm-hunting [] : I32 2)
+(defn zm-frenzied [] : I32 3)
+
+(defn z-st [(i : I32)] : I32 (load32 (fz-base i)))
+(defn set-z-st! [(i : I32) (v : I32)] : Unit (store32! (fz-base i) v))
+(defn z-x [(i : I32)] : F32 (loadf32 (+ (fz-base i) 4)))
+(defn set-z-x! [(i : I32) (v : F32)] : Unit (storef32! (+ (fz-base i) 4) v))
+(defn z-hp [(i : I32)] : I32 (load32 (+ (fz-base i) 8)))
+(defn set-z-hp! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 8) v))
+(defn z-hunger [(i : I32)] : F32 (loadf32 (+ (fz-base i) 12)))
+(defn set-z-hunger! [(i : I32) (v : F32)] : Unit (storef32! (+ (fz-base i) 12) v))
+(defn z-aggr [(i : I32)] : F32 (loadf32 (+ (fz-base i) 16)))
+(defn set-z-aggr! [(i : I32) (v : F32)] : Unit (storef32! (+ (fz-base i) 16) v))
+(defn z-decay [(i : I32)] : F32 (loadf32 (+ (fz-base i) 20)))
+(defn set-z-decay! [(i : I32) (v : F32)] : Unit (storef32! (+ (fz-base i) 20) v))
+(defn z-mood [(i : I32)] : I32 (load32 (+ (fz-base i) 24)))
+(defn set-z-mood! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 24) v))
+(defn z-due [(i : I32)] : I32 (load32 (+ (fz-base i) 28)))           ; mood_change_at_ms
+(defn set-z-due! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 28) v))
+(defn z-target [(i : I32)] : I32 (load32 (+ (fz-base i) 32)))        ; has_target on the last tick
+(defn set-z-target! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 32) v))
+(defn z-engaged [(i : I32)] : I32 (load32 (+ (fz-base i) 36)))       ; 1 = 3301 sent for this life
+(defn set-z-engaged! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 36) v))
+(defn z-cd [(i : I32)] : I32 (load32 (+ (fz-base i) 40)))            ; ticks until it may lunge again
+(defn set-z-cd! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 40) v))
+(defn z-flash [(i : I32)] : I32 (load32 (+ (fz-base i) 44)))         ; ticks of hit flash
+(defn set-z-flash! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 44) v))
+(defn z-strain [(i : I32)] : I32 (load32 (+ (fz-base i) 48)))        ; DNA base 0-2: skin colour, and quest 220's DNA
+(defn set-z-strain! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 48) v))
+(defn z-dna [(i : I32)] : I32 (load32 (+ (fz-base i) 52)))           ; DNA left on the body (0 = none / taken)
+(defn set-z-dna! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 52) v))
+(defn z-timer [(i : I32)] : I32 (load32 (+ (fz-base i) 56)))         ; alive: lunge frames left; dead: ticks to respawn
+(defn set-z-timer! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 56) v))
+(defn z-life [(i : I32)] : I32 (load32 (+ (fz-base i) 60)))          ; how many times this slot has spawned
+(defn set-z-life! [(i : I32) (v : I32)] : Unit (store32! (+ (fz-base i) 60) v))
+
+;; ---- the level's seeded randomness -------------------------------------------------------------------------------
+(defn fz-rand [] : I32
+  (let [s (+ (* (fg (g-rng)) 1103515245) 12345)]
+    (fg! (g-rng) s)
+    (bit-and (ushr s 16) 32767)))
+
+;; ---- zombie_values.c, ported (F32, same order of operations) -----------------------------------------------------
+(defn zv-hunger-rise [] : F32 0.02)
+(defn zv-hunger-agitate [] : F32 0.4)
+(defn zv-aggro-rise [] : F32 0.35)
+(defn zv-aggro-decay [] : F32 0.15)
+(defn zv-aggro-frenzy [] : F32 0.85)
+(defn zv-decay-rise [] : F32 0.0015)
+(defn fz-dt [] : F32 0.016666668)   ; 1.0f / 60.0f: one 60 Hz step
+
+;; zombie_state_init
+(defn zv-init! [(i : I32) (now : I32)] : Unit
+  (do (set-z-hunger! i 0.0)
+      (set-z-aggr! i 0.0)
+      (set-z-decay! i 0.0)
+      (set-z-mood! i (zm-dormant))
+      (set-z-due! i (+ now 1000))))
+
+;; zombie_tick_dt. Hunger only rises (SHANKPIT 2481b9c, quest bigo.110): has_target means "the player is in sensing
+;; range", not "eating", so it moves aggression and never hunger.
+(defn zv-tick-dt! [(i : I32) (now : I32) (tgt : I32) (dt : F32)] : Unit
+  (do
+    (set-z-hunger! i (+ (z-hunger i) (* (zv-hunger-rise) dt)))
+    (if (!= tgt 0)
+        (set-z-aggr! i (+ (z-aggr i) (* (zv-aggro-rise) dt)))
+        (set-z-aggr! i (- (z-aggr i) (* (zv-aggro-decay) dt))))
+    (when (> (z-hunger i) 1.0) (set-z-hunger! i 1.0))
+    (when (< (z-aggr i) 0.0) (set-z-aggr! i 0.0))
+    (when (> (z-aggr i) 1.0) (set-z-aggr! i 1.0))
+    (set-z-decay! i (+ (z-decay i) (* (zv-decay-rise) dt)))
+    (when (> (z-decay i) 1.0) (set-z-decay! i 1.0))
+    (when (>= now (z-due i))
+      (cond
+        (= (z-mood i) (zm-frenzied))
+          (when (< (z-aggr i) (zv-aggro-frenzy)) (set-z-mood! i (zm-hunting)))
+        (and (!= tgt 0) (>= (z-aggr i) (zv-aggro-frenzy)))
+          (set-z-mood! i (zm-frenzied))
+        (!= tgt 0)
+          (set-z-mood! i (zm-hunting))
+        (>= (z-hunger i) (zv-hunger-agitate))
+          (set-z-mood! i (zm-agitated))
+        true
+          (set-z-mood! i (zm-dormant)))
+      (set-z-due! i (+ now (+ 1000 (mod (fz-rand) 2000)))))))   ; 1-3 s to the next look
+
+;; zombie_get_agitated: a hit is a stimulus. HUNTING or FRENZIED goes FRENZIED at full aggression, anything else
+;; AGITATED; a quick re-look either way.
+(defn zv-get-agitated! [(i : I32) (now : I32)] : Unit
+  (do (if (or (= (z-mood i) (zm-hunting)) (= (z-mood i) (zm-frenzied)))
+          (do (set-z-mood! i (zm-frenzied)) (set-z-aggr! i 1.0))
+          (set-z-mood! i (zm-agitated)))
+      (set-z-due! i (+ now 500))))
+
+;; zombie_effective_alertness: the PARENA formula the C side calls too (stdlib/shankpit/ai_brain_rules.prn)
+(defn zv-alertness [(i : I32)] : I32
+  (zombie-alertness-formula (z-mood i)
+                            (i32 (+ (* (z-hunger i) 100.0) 0.5))
+                            (i32 (+ (* (z-aggr i) 100.0) 0.5))))
+
+;; how far it senses you, in level pixels: 90 for a dormant, sated zombie, past 300 once it is hunting
+(defn zv-sense-px [(i : I32)] : I32 (+ 60 (* (zv-alertness i) 3)))
+
+;; zombie_reaction_delay_ms's mean (mood x decay) over a 900 ms base, with a uniform spread, in 60 Hz ticks
+(defn zv-mean-x100 [(mood : I32)] : I32 (case mood 0 250 1 160 2 100 55))
+(defn zv-spread-x100 [(mood : I32)] : I32 (case mood 0 30 1 40 2 30 90))
+(defn zv-reaction-ticks [(i : I32)] : I32
+  (let [decay-x100 (+ 100 (i32 (* (z-decay i) 80.0)))
+        mean (/ (* (* 900 (zv-mean-x100 (z-mood i))) decay-x100) 10000)
+        spread (/ (* (* 900 (zv-spread-x100 (z-mood i))) decay-x100) 10000)
+        ms (max-i (+ (- mean spread) (mod (fz-rand) (+ (* spread 2) 1))) 135)]
+    (/ (* ms 60) 1000)))
+
+;; walking speed, pixels a step: still when dormant, shuffling when agitated, a run when frenzied; decay slows all
+(defn zv-speed [(i : I32)] : F32
+  (* (case (z-mood i) 0 0.0 1 0.35 2 0.9 1.6) (- 1.0 (* (z-decay i) 0.4))))
+
+;; ---- spawning ----------------------------------------------------------------------------------------------------
+(defn fz-now [] : I32 (/ (* (fg (g-ticks)) 1000) 60))
+
+(defn fz-spawn! [(i : I32) (x : F32)] : Unit
+  (do (set-z-st! i (zs-alive))
+      (set-z-x! i x)
+      (set-z-hp! i 100)
+      (zv-init! i (fz-now))
+      (set-z-target! i 0)
+      (set-z-engaged! i 0)
+      (set-z-cd! i 0)
+      (set-z-flash! i 0)
+      (set-z-strain! i (mod (fz-rand) 3))
+      (set-z-dna! i 0)
+      (set-z-timer! i 0)
+      (set-z-life! i (+ (z-life i) 1))))
+
+;; level-enter: the six zombies spread ahead of you, 420 px apart give or take 200
+(defn fz-enter! [] : Unit
+  (dotimes [i (fz-slots)]
+    (set-z-life! i 0)
+    (fz-spawn! i (f32 (+ 420 (+ (* i 420) (mod (fz-rand) 200)))))))
+
+;; ---- one step ----------------------------------------------------------------------------------------------------
+(defn fz-reach [] : F32 30.0)   ; a lunge lands inside this many pixels
+
+;; the player takes a hit (forest_level.prn owns hp, blackout and the knock)
+(defn fz-lunge! [(i : I32) (dx : F32)] : Unit
+  (do
+    (when (= (z-engaged i) 0)
+      (set-z-engaged! i 1)
+      (fg! (g-engaged) (+ (fg (g-engaged)) 1))
+      (reflux-dispatch (act-forest-zombie-engaged) i (fg (g-depth)) 0))
+    (set-z-timer! i 12)
+    (set-z-cd! i (zv-reaction-ticks i))
+    (fo-player-hit! (if (= (z-mood i) (zm-frenzied)) 12 8) (if (< dx 0.0) -1 1))))
+
+(defn fz-tick-alive! [(i : I32)] : Unit
+  (let [dx (- (f32 (fg (g-px))) (z-x i))
+        dist (fabs dx)
+        tgt (if (and (= (fg (g-out)) 0) (< dist (f32 (zv-sense-px i)))) 1 0)]
+    (set-z-target! i tgt)
+    (zv-tick-dt! i (fz-now) tgt (fz-dt))
+    (when (> (z-flash i) 0) (set-z-flash! i (- (z-flash i) 1)))
+    (when (> (z-timer i) 0) (set-z-timer! i (- (z-timer i) 1)))
+    (when (> (z-cd i) 0) (set-z-cd! i (- (z-cd i) 1)))
+    ;; walk: hunting and frenzied zombies close in, an agitated one shuffles your way only if it senses you
+    (when (and (> dist 22.0) (or (>= (z-mood i) (zm-hunting)) (and (= (z-mood i) (zm-agitated)) (!= tgt 0))))
+      (set-z-x! i (+ (z-x i) (if (< dx 0.0) (- 0.0 (zv-speed i)) (zv-speed i)))))
+    (when (and (>= (z-mood i) (zm-hunting)) (and (!= tgt 0) (and (<= dist (fz-reach)) (= (z-cd i) 0))))
+      (fz-lunge! i dx))))
+
+(defn fz-tick! [] : Unit
+  (dotimes [i (fz-slots)]
+    (cond
+      (= (z-st i) (zs-alive)) (fz-tick-alive! i)
+      (= (z-st i) (zs-dead))
+        (if (> (z-timer i) 1)
+            (set-z-timer! i (- (z-timer i) 1))
+            ;; a body rots away and a new zombie shambles in, out of sight ahead of you
+            (fz-spawn! i (f32 (+ (fg (g-px)) (* (fg (g-facing)) (+ 620 (mod (fz-rand) 300)))))))
+      true unit)))
+
+;; your swing lands: every zombie in front of you within reach takes it
+(defn fz-swing-hits! [] : Unit
+  (dotimes [i (fz-slots)]
+    (when (= (z-st i) (zs-alive))
+      (let [ahead (* (- (z-x i) (f32 (fg (g-px)))) (f32 (fg (g-facing))))]
+        (when (and (>= ahead -8.0) (<= ahead 50.0))
+          (set-z-hp! i (- (z-hp i) 34))
+          (set-z-flash! i 8)
+          (set-z-x! i (+ (z-x i) (* 14.0 (f32 (fg (g-facing))))))
+          (zv-get-agitated! i (fz-now))
+          (when (<= (z-hp i) 0) (fz-die! i)))))))
+
+(defn fz-die! [(i : I32)] : Unit
+  (do (set-z-st! i (zs-dead))
+      (set-z-timer! i 900)            ; 15 s, then the slot spawns a new one
+      (fg! (g-kills) (+ (fg (g-kills)) 1))))
+
+;; ---- drawing -----------------------------------------------------------------------------------------------------
+(defn fz-skin [(strain : I32)] : I32
+  (case strain 0 (rgb 96 132 88) 1 (rgb 120 120 128) (rgb 122 96 140)))
+
+(defn fz-eye [(i : I32)] : I32
+  (case (z-mood i) 0 (rgb 60 60 40) 1 (rgb 200 180 60) 2 (rgb 230 50 40) (rgb 255 110 90)))
+
+(defn fz-draw! [] : Unit
+  (dotimes [i (fz-slots)]
+    (let [sx (+ (/ (fo-w) 2) (i32 (- (z-x i) (f32 (fg (g-px))))))
+          feet (+ (horizon) 40)]
+      (when (and (> sx -40) (< sx (+ (fo-w) 40)))
+        (cond
+          (= (z-st i) (zs-alive))
+            (let [face (if (< (f32 (fg (g-px))) (z-x i)) -1 1)
+                  sway (if (>= (z-mood i) (zm-hunting)) (mod (/ (fg (g-ticks)) 6) 3) (mod (/ (fg (g-ticks)) 20) 2))
+                  lunge (if (> (z-timer i) 0) (* face 8) 0)
+                  skin (if (> (z-flash i) 0) (rgb 240 240 230) (fz-skin (z-strain i)))]
+              (fill-rect (+ (- sx 7) (+ sway lunge)) (- feet 46) 14 28 (rgb 58 52 46))            ; rags
+              (fill-rect (+ (- sx 6) (+ sway lunge)) (- feet 58) 12 12 skin)                      ; head
+              (fill-rect (+ (+ sx (* face 3)) (+ sway lunge)) (- feet 55) 3 2 (fz-eye i))           ; eye
+              (fill-rect (+ (+ sx (* face 6)) lunge) (- feet 40) (+ 10 (* (abs-i lunge) 1)) 4 skin) ; reaching arm
+              (fill-rect (- sx 6) (- feet 18) 5 18 (rgb 44 40 36))
+              (fill-rect (+ sx 1) (- feet 18) 5 (- 18 sway) (rgb 44 40 36))
+              (when (< (z-hp i) 100)
+                (fill-rect (- sx 12) (- feet 68) 24 3 (rgb 40 10 10))
+                (fill-rect (- sx 12) (- feet 68) (/ (* 24 (z-hp i)) 100) 3 (rgb 200 40 30))))
+          (= (z-st i) (zs-dead))
+            (do (fill-rect (- sx 16) (- feet 8) 32 8 (rgb 50 44 40))
+                (fill-rect (- sx 22) (- feet 9) 9 9 (fz-skin (z-strain i))))
+          true unit)))))
+
+(defn abs-i [(a : I32)] : I32 (if (< a 0) (- 0 a) a))

@@ -8,6 +8,8 @@ entry stdlib/big_o/forest/forest_level.prn
 src stdlib/gfd/term_font.prn
 src stdlib/reflux/reflux.prn
 src stdlib/reflux/cursor.prn
+src stdlib/shankpit/ai_brain_rules.prn
+src stdlib/big_o/forest/forest_zombies.prn
 src stdlib/big_o/forest/forest_level.prn
 
 export level_api i()
