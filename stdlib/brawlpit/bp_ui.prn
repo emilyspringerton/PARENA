@@ -61,7 +61,8 @@
 
 ;; ---- starting a match --------------------------------------------------------------------------
 (defn rand-char-not [(avoid : I32)] : I32
-  (let [c (mod (bp-rand) 10)] (if (= c avoid) (mod (+ c 1) 10) c)))
+  (let [n (character-count)
+        c (mod (bp-rand) n)] (if (= c avoid) (mod (+ c 1) n) c)))
 
 (defn assign-pads! [(n : I32) (two : Bool)] : Unit
   (do
@@ -260,7 +261,7 @@
 
 (defn sel-move! [(who : I32) (dir : I32)] : Unit
   (let [slot (if (= who 0) (g-sel-p1) (g-sel-p2))]
-    (gi! slot (mod (+ (gi slot) (+ 10 dir)) 10))))
+    (gi! slot (mod (+ (gi slot) (+ (character-count) dir)) (character-count)))))
 
 (defn hat-move! [(who : I32) (dir : I32)] : Unit
   (let [slot (if (= who 0) (g-hat-p1) (g-hat-p2))]

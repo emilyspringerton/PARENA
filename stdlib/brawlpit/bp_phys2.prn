@@ -170,6 +170,110 @@
         (when (<= (+ (* dx dx) (* dy dy)) (* (c-rosie-dash-range) (c-rosie-dash-range)))
           (apply-knockback t (c-rosie-dash-damage) (* (dir-of dx) 0.7) 0.55))))))
 
+;; ---- LAMPWING's own specials --------------------------------------------------------------
+;; LANTERN DROP: a lantern set down at its feet. It does not fall or move; it bursts on the first
+;; opponent that touches it (update-turnips). One lantern each: a new one puts the old one out.
+(defn special-lantern-drop [(p : I32)] : Unit
+  (do
+    (dotimes [i 16]
+      (when (and (not (= (t-active i) 0))
+                 (and (= (t-style i) (c-style-lantern)) (= (t-owner-id i) (p-id p))))
+        (set-t-active! i 0)))
+    (let [i (find-free-turnip)]
+      (when (>= i 0)
+        (set-t-active! i 1)
+        (set-t-owner-id! i (p-id p))
+        (set-t-x! i (+ (p-x p) (* (f32 (p-facing p)) 1.2)))
+        (set-t-y! i (+ (p-y p) 0.6))
+        (set-t-vx! i 0.0)
+        (set-t-vy! i 0.0)
+        (set-t-ttl-frames! i (c-lantern-ttl))
+        (set-t-style! i (c-style-lantern))))
+    (set-p-move-kind! p (lw-mk-lantern))
+    (set-p-move-timer! p 10)))
+
+;; SILK TETHER: the nearest opponent in front, within range, is pulled in to the moth and held
+;; long enough for the WING STRING to follow. The moth itself does not move.
+(defn special-silk-tether [(p : I32)] : Unit
+  (let [best (loop [t 0 b -1 (bd : F32) 1000.0]
+               (if (>= t 8) b
+                   (if (target? p t)
+                       (let [(dx : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p)))]
+                         (if (and (> dx 0.0)
+                                  (and (<= dx (c-tether-range))
+                                       (and (<= (fabs (- (p-y t) (p-y p))) 2.5) (< dx bd))))
+                             (recur (+ t 1) t dx)
+                             (recur (+ t 1) b bd)))
+                       (recur (+ t 1) b bd))))]
+    (set-p-move-kind! p (lw-mk-tether))
+    (set-p-move-timer! p (c-tether-show))
+    (when (< best 0) (set-p-tether-target! p -1))
+    (set-p-tether-target! p best)
+    (set-p-vx! p 0.0)
+    (set-p-dash-cooldown! p (c-tether-recovery))
+    (set-p-move-x! p (+ (p-x p) (* (f32 (p-facing p)) (c-tether-range))))
+    (set-p-move-y! p (+ (p-y p) 2.0))
+    (when (and (>= best 0) (<= (p-invuln-frames best) 0))
+      (when (not (= (gi (g-game-mode)) (mode-sandbox)))
+        (set-p-damage-percent! best (+ (p-damage-percent best) (c-tether-damage)))
+        (set-p-vx! best 0.0)
+        (set-p-vy! best 0.2)
+        (set-p-hitstun-frames! best (c-tether-stun))
+        (set-p-shotgun-timer! best 0)
+        (set-p-state! best (st-stunned)))
+      (set-p-move-x! p (p-x best))
+      (set-p-move-y! p (+ (p-y best) 2.0))
+      (set-p-hit-flash-timer! best 6))))
+
+;; the reel: while the tether shows, the held opponent is drawn in until it stands just in front
+;; of the moth, then stops dead (a stunned fighter has no friction of its own to stop it).
+(defn ue-tether-reel [(p : I32)] : Unit
+  (when (and (lampwing? p) (and (= (p-move-kind p) (lw-mk-tether)) (> (p-move-timer p) 0)))
+    (let [t (p-tether-target p)]
+      (when (and (>= t 0) (and (target? p t) (= (p-state t) (st-stunned))))
+        (let [(gap : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p)))]
+          (if (and (> gap (+ (c-tether-stop) (c-tether-reel))) (> (p-move-timer p) 1))
+              (set-p-vx! t (* (f32 (- 0 (p-facing p))) (c-tether-reel)))
+              (do (set-p-vx! t 0.0)
+                  (set-p-x! t (+ (p-x p) (* (f32 (p-facing p)) (fmax2 gap (c-tether-stop)))))
+                  (set-p-tether-target! p -1))))
+        (set-p-move-x! p (p-x t))
+        (set-p-move-y! p (+ (p-y t) 2.0))))))
+
+;; MOTH GLIDE: a short rise, then a long, slow, steerable glide (ue-motion). Once per air trip.
+(defn special-moth-glide [(p : I32)] : Unit
+  (do
+    (set-p-state! p (st-glide))
+    (set-p-glide-spent! p 1)
+    (set-p-move-kind! p (lw-mk-glide))
+    (set-p-move-timer! p (c-glide-frames))
+    (set-p-vy! p (fmax2 (p-vy p) 0.9))))
+
+;; CANDLE BLINK: gone from here, back there -- a short teleport away from where it faces, with a
+;; moment of invulnerability. The afterimage stays where it was (bp_view.prn).
+(defn special-candle-blink [(p : I32)] : Unit
+  (do
+    (set-p-move-x! p (p-x p))
+    (set-p-move-y! p (p-y p))
+    (set-p-x! p (- (p-x p) (* (f32 (p-facing p)) (c-blink-dist))))
+    (set-p-vx! p 0.0)
+    (when (< (p-vy p) 0.0) (set-p-vy! p 0.0))
+    (when (< (p-invuln-frames p) (c-blink-invuln)) (set-p-invuln-frames! p (c-blink-invuln)))
+    (set-p-dash-cooldown! p (c-blink-cooldown))
+    (set-p-move-kind! p (lw-mk-blink))
+    (set-p-move-timer! p (c-blink-show))))
+
+(defn dispatch-lampwing-special [(p : I32)] : Unit
+  (let [air (= (p-on-ground p) 0)]
+    (cond
+      (and air (and (> (p-in-y p) 0.55) (and (= (p-glide-spent p) 0) (not (= (p-state p) (st-glide))))))
+        (special-moth-glide p)
+      (and (not (= (p-btn-shield p) 0)) (= (p-dash-cooldown p) 0))
+        (special-candle-blink p)
+      (and (= (p-special-b-cooldown p) 0) (= (p-state p) (st-idle)))
+        (do (special-lantern-drop p)
+            (set-p-special-b-cooldown! p (c-lantern-cooldown))))))
+
 ;; ---- dispatch_special_move -----------------------------------------------------------------
 ;; Every fighter has the same special moves (the duck's): flap up in the air, SHIELD + SPECIAL the
 ;; dodge roll, otherwise the QUACK SHOTGUN. (Special + a direction on the ground is the dash-punch,
@@ -268,4 +372,7 @@
           (set-p-dash-cooldown! p (c-dodge-cooldown))))))
 
 (defn dispatch-special-move [(p : I32)] : Unit
-  (if (classic-moves?) (dispatch-classic-special p) (dispatch-duck-special p)))
+  (cond
+    (classic-moves?) (dispatch-classic-special p)
+    (lampwing? p) (dispatch-lampwing-special p)
+    :else (dispatch-duck-special p)))

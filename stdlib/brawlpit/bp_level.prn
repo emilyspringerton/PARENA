@@ -28,11 +28,13 @@
 (defn act-level-hidden [] : I32 1002)      ; REFLUX_ACTION_LEVEL_HIDDEN      (reflux_runtime.h)
 (defn act-bp-match-started [] : I32 1100)  ; REFLUX_ACTION_BP_MATCH_STARTED
 (defn act-bp-match-ended [] : I32 1101)    ; REFLUX_ACTION_BP_MATCH_ENDED
+(defn act-bp-character-added [] : I32 1102) ; REFLUX_ACTION_BP_CHARACTER_ADDED (a fighter id, b move-slots that differ from the nearest fighter)
 
 (defn g-lv-seed [] : I32 200)       ; base of the level's millisecond clock
 (defn g-lv-ticks [] : I32 201)      ; sim steps since level-enter
 (defn g-lv-lost [] : I32 202)       ; REFLUX rows overtaken before this level could read them
 (defn g-lv-phase [] : I32 203)      ; the screen before the step in flight (for the match-ended edge)
+(defn g-lv-roster [] : I32 205)     ; 1 once the roster has been announced (BP_CHARACTER_ADDED)
 (defn g-lv-pause-due [] : I32 204)  ; 1 = a LEVEL_HIDDEN pause is owed after the next step (see lv-on-action!)
 
 (defn level-api [] : I32 1)
@@ -46,6 +48,7 @@
     (gi! (g-lv-lost) 0)
     (gi! (g-lv-phase) (gi (g-phase)))
     (gi! (g-lv-pause-due) 0)
+    (gi! (g-lv-roster) 0)
     0))
 
 (defn level-seed [(s : I32)] : Unit (gi! (g-lv-seed) s))
@@ -58,8 +61,29 @@
 ;; screen follows the match screen exactly once per match. "Countdown 170 after a step" means "this step
 ;; started a match" only because no paused state ever holds 170: the game's own countdown decrements
 ;; before it reads the pause key, and lv-on-action! defers its pause off that one step (below).
+;; the roster: one BP_CHARACTER_ADDED per fighter with a move set of its own (bp_data.prn
+;; own-moveset?: differs from EVERY other fighter in moves and in animation set; stats never count).
+;; Fighters that only differ in stats are never announced. b = move slots in which it differs from
+;; the fighter closest to it.
+(defn lv-closest-diff [(id : I32)] : I32
+  (loop [j 0 (best : I32) 1000]
+    (if (>= j (character-count)) best
+        (if (= j id) (recur (+ j 1) best)
+            (let [d (loop [s 0 d 0]
+                      (if (>= s (move-slots)) d
+                          (recur (+ s 1) (if (= (move-of id s) (move-of j s)) d (+ d 1)))))]
+              (recur (+ j 1) (min-i best d)))))))
+
+(defn lv-announce-roster! [] : Unit
+  (when (= (gi (g-lv-roster)) 0)
+    (gi! (g-lv-roster) 1)
+    (dotimes [id (character-count)]
+      (when (own-moveset? id)
+        (reflux-dispatch (act-bp-character-added) id (lv-closest-diff id) (character-count))))))
+
 (defn lv-announce! [(before : I32)] : Unit
   (let [now (gi (g-phase))]
+    (lv-announce-roster!)
     (when (and (= now (ph-match)) (= (gi (g-countdown)) 170))
       (reflux-dispatch (act-bp-match-started) (gi (g-mode)) (stage-of (gi (g-stage-sel))) (gi (g-num-players))))
     (when (and (= before (ph-match)) (= now (ph-results)))

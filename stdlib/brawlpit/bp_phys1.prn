@@ -15,6 +15,7 @@
 (defn st-wavedash [] : I32 13)
 (defn st-upb [] : I32 14)
 (defn st-rosie-dash [] : I32 15)
+(defn st-glide [] : I32 16)        ; LAMPWING's MOTH GLIDE (its air up special)
 (defn st-air [] : I32 2)
 
 (defn mode-stock [] : I32 0)
@@ -124,6 +125,36 @@
 (defn c-style-hat [] : I32 11)
 (defn c-bow-damage [] : F32 7.0)
 (defn c-hat-damage [] : F32 6.0)
+
+;; ---- LAMPWING: the first fighter with a move set of its own (bp_data.prn move-of) --------
+;; Only in the duck moveset (the game). The classic per-character moves (parity tests) never see it.
+(defn lampwing? [(p : I32)] : Bool
+  (and (not (classic-moves?)) (= (p-character-id p) (char-lampwing))))
+(defn lw-mk-tether [] : I32 1)      ; move-kind values
+(defn lw-mk-glide [] : I32 2)
+(defn lw-mk-blink [] : I32 3)
+(defn lw-mk-lantern [] : I32 4)
+(defn c-style-lantern [] : I32 13)  ; projectile style: the LANTERN DROP mine
+(defn c-lantern-ttl [] : I32 360)
+(defn c-lantern-damage [] : F32 9.0)
+(defn c-lantern-cooldown [] : I32 40)
+(defn c-tether-range [] : F32 9.0)
+(defn c-tether-damage [] : F32 4.0)
+(defn c-tether-reel [] : F32 0.6)   ; units per tick the silk reels the opponent in
+(defn c-tether-stop [] : F32 2.4)   ; ... until it is this close, in front of the moth
+(defn c-tether-stun [] : I32 22)    ; longer than the tether's own recovery: the string can follow
+(defn c-tether-recovery [] : I32 14)
+(defn c-tether-show [] : I32 16)
+(defn c-glide-frames [] : I32 70)
+(defn c-glide-rise [] : I32 8)
+(defn c-glide-speed [] : F32 0.75)
+(defn c-glide-fall [] : F32 0.18)
+(defn c-blink-dist [] : F32 7.0)
+(defn c-blink-invuln [] : I32 12)
+(defn c-blink-cooldown [] : I32 34)
+(defn c-blink-show [] : I32 14)
+(defn c-combo-window [] : I32 14)   ; frames after a swing ends in which attack continues the string
+(defn c-jab-stun [] : I32 20)       ; jab hitstun floor: the next swing of the string lands
 
 ;; ---- phys_respawn --------------------------------------------------------------------------
 (defn phys-respawn [(p : I32)] : Unit
@@ -282,9 +313,16 @@
         (when (> (p-shield-health target) (c-shield-max))
           (set-p-shield-health! target (c-shield-max))))))
 
+(defn lw-ground-swing? [(attacker : I32)] : Bool
+  (and (lampwing? attacker) (and (not (= (p-on-ground attacker) 0)) (= (p-smash-active-timer attacker) 0))))
+
 (defn check-attack-hitbox [(attacker : I32) (target : I32)] : Unit
   (when (and (or (> (p-attack-timer attacker) 0) (> (p-smash-active-timer attacker) 0))
-             (and (<= (p-invuln-frames target) 0) (not (= (p-state target) (st-dead)))))
+             (and (<= (p-invuln-frames target) 0)
+                  (and (not (= (p-state target) (st-dead)))
+                       ;; LAMPWING's string: each swing hits each target once
+                       (not (and (lw-ground-swing? attacker)
+                                 (not (= (bit-and (p-move-hits attacker) (shl 1 target)) 0)))))))
     (let [(hx : F32) (+ (p-x attacker) (* (f32 (p-facing attacker)) 2.0))
           (hy : F32) (+ (p-y attacker) 1.0)
           (hw : F32) 3.5
@@ -323,10 +361,24 @@
                   (do (set! damage 9.0)
                       (set! kb-x (* (f32 (p-facing attacker)) 1.1))
                       (set! kb-y 0.5)))
+            (lw-ground-swing? attacker)
+              ;; WING STRING: two light jabs that hold the target in place, then the SPIRAL LIFT
+              (let [(mul : F32) (fd (p-character-id attacker) (fd-attack-damage-mul))]
+                (if (>= (p-combo-step attacker) 2)
+                    (do (set! damage (* 11.0 mul))
+                        (set! kb-x (* (f32 (p-facing attacker)) 0.35))
+                        (set! kb-y 1.7)
+                        (set! heavy 1))
+                    ;; almost no push: a stunned fighter has no friction, so any shove carries it out of reach
+                    (do (set! damage (* 5.0 mul))
+                        (set! kb-x 0.0)
+                        (set! kb-y 0.0))))
             :else
               (cond
                 (> (p-in-y attacker) 0.5) (do (set! kb-y 1.5) (set! kb-x (* kb-x 0.2)))
                 (< (p-in-y attacker) -0.5) (do (set! kb-y -0.5) (set! kb-x (* kb-x 1.2)))))
+          (when (lw-ground-swing? attacker)
+            (set-p-move-hits! attacker (bit-or (p-move-hits attacker) (shl 1 target))))
           (if (and (= (p-state target) (st-shield)) (= (p-shield-windup-frames target) 0))
               (shield-resolve attacker target damage sandbox)
               (do
@@ -334,6 +386,9 @@
                   (set! kb-x (+ kb-x (* (p-in-x target) 0.4)))
                   (set! kb-y (+ kb-y (* (p-in-y target) 0.4))))
                 (apply-knockback target damage kb-x kb-y)
+                (when (and (lw-ground-swing? attacker)
+                           (and (and (not sandbox) (< (p-combo-step attacker) 2)) (< (p-hitstun-frames target) (c-jab-stun))))
+                  (set-p-hitstun-frames! target (c-jab-stun)))
                 (when (= heavy 1)
                   (let [freeze (+ 6 (i32 (* damage 0.5)))]
                     (set-p-hitlag-frames! attacker freeze)

@@ -425,7 +425,7 @@ road ahead: `docs/V16_NORTHSTAR.md`; API and build details: `STDLIB.md` "v16/eng
 ## BRAWLPIT in the browser — a whole game as WebAssembly, and the page's JS generated from PARENA (2026-10-16)
 
 `stdlib/brawlpit/bp_*.prn` is BRAWLPIT, the platform fighter, ported to PARENA and compiled to one
-wasm32 module: the ten characters and their specials, shields, smashes, blast zones, projectiles, the
+wasm32 module: eleven fighters, shields, smashes, blast zones, projectiles, the
 CPU fighters, the menus, and a software renderer into a 960x540 RGBA framebuffer. **No malloc**: every
 record is a fixed-address array in linear memory, the module imports nothing and its 8 MB memory cannot
 grow (the build fails if an allocator symbol, an undefined symbol, a `memory.grow`, or any import appears).
@@ -444,6 +444,13 @@ make test-brawlpit                          # build + every test below (needs no
   spam, restarts) and requires every player word and projectile equal after every one of 174,600 ticks, comparing
   floats as raw bits; a coverage check fails the run unless KOs, high-percent launches, shield breaks, parries,
   every character's special and both Duck projectiles were reached.
+* **fighters** -- ten fighters share the duck move set and differ only in stats (the original per-character specials
+  stay behind a flag for the parity tests). **LAMPWING** (fighter 10) is the first with a move set and an animation
+  set of its own: LANTERN DROP (a mine), SILK TETHER (reels the opponent in), MOTH GLIDE, CANDLE BLINK (a backward
+  teleport), a jab-jab-launcher WING STRING, and a moth drawn from code in 13 poses instead of the duck atlas.
+  `bp_data.prn`'s move table says which slots differ; `tests/brawlpit_fighters_test.mjs` (33 checks) drives LAMPWING
+  and a duck fighter side by side and fails unless every one of those slots really behaves differently. Fighters 0-9
+  are untouched: the parity run is still bit-identical. Original design; nothing copied from any fighting game.
 * **engine / host** -- 88 + 61 assertions: module hygiene (0 imports, no allocator export, fixed memory), menus and
   match flow by key events only, 2P / free-for-all / practice rules, hats and portraits drawn by the wasm,
   determinism, the CPU brain; and the generated `bp-host.js` driving the real wasm under a DOM stub.

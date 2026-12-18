@@ -45,6 +45,15 @@ PLAYER = [
     ("label", "i"),        # 0 none, 1 P1, 2 P2, 3 CPU -- name tag above the head
     ("bot-shield", "i"),   # shield frames left to hold (web CPU only)
     ("shotgun-timer", "i"),  # QUACK SHOTGUN frames left (the shared duck moveset, bp_phys3.prn)
+    # --- per-fighter move sets (LAMPWING, bp_phys2.prn); zero for every duck-moveset fighter ---
+    ("move-timer", "i"),     # frames left in the current own-move (tether line, glide, blink afterimage)
+    ("move-kind", "i"),      # which own-move move-timer belongs to (lw-mk-* in bp_phys1.prn)
+    ("combo-step", "i"),     # ground string: 0 first jab, 1 second jab, 2 the launcher
+    ("combo-window", "i"),   # frames left to press attack again and continue the string
+    ("move-hits", "i"),      # bit j set: this swing already hit slot j (one hit per swing per target)
+    ("move-x", "f"), ("move-y", "f"),   # where the move started (blink origin, tether anchor)
+    ("glide-spent", "i"),    # 1 once the air glide is used; cleared on landing
+    ("tether-target", "i"),  # slot the silk tether pulled, -1 none
 ]
 
 TURNIP = [

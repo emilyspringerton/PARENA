@@ -117,7 +117,8 @@
 
 ;; has this character's portrait been uploaded by the page?
 (defn sprite-loaded? [(cid : I32)] : Bool
-  (not (= (bit-and (gi (g-sprite-mask)) (shl 1 (clamp-i cid 0 9))) 0)))
+  (and (and (>= cid 0) (< cid 10))   ; ten portrait slots: fighters 0-9 (LAMPWING draws itself)
+       (not (= (bit-and (gi (g-sprite-mask)) (shl 1 cid)) 0))))
 
 ;; the native client draws a 4.4-unit square portrait centred at local (0, 2.4); fighters without
 ;; one (Petalia, Vexar) keep the flat-colour body. mode: 0 as-is, 1 white flash, 2 grey flicker.
@@ -170,6 +171,147 @@
       (> speed 0.15) (+ (df-walk) (mod (/ frame 6) 4))
       :else (+ (df-idle) (mod (/ frame 12) 4)))))
 
+;; ---- LAMPWING: its own animation set, drawn from code (no atlas) -----------------------------
+;; A moth courier carrying a lantern. Each pose is a set of joint parameters (wing angle and
+;; length, body bob and lean, the lantern hand, leg stride) chosen from the simulation state, and
+;; animated by the frame counter. Nothing here is shared with the duck frames above.
+(defn lw-pose-idle [] : I32 0)
+(defn lw-pose-walk [] : I32 1)
+(defn lw-pose-jab [] : I32 2)
+(defn lw-pose-lift [] : I32 3)
+(defn lw-pose-tether [] : I32 4)
+(defn lw-pose-lantern [] : I32 5)
+(defn lw-pose-glide [] : I32 6)
+(defn lw-pose-blink [] : I32 7)
+(defn lw-pose-hurt [] : I32 8)
+(defn lw-pose-down [] : I32 9)
+(defn lw-pose-rise [] : I32 10)
+(defn lw-pose-fall [] : I32 11)
+(defn lw-pose-squat [] : I32 12)
+(defn lw-pose-count [] : I32 13)
+
+(defn lw-pose-of [(p : I32)] : I32
+  (let [st (p-state p)
+        grounded (not (= (p-on-ground p) 0))
+        mk (p-move-kind p)
+        mt (p-move-timer p)]
+    (cond
+      (= st (st-stunned)) (if grounded (lw-pose-down) (lw-pose-hurt))
+      (= st (st-glide)) (lw-pose-glide)
+      (and (> mt 0) (= mk (lw-mk-blink))) (lw-pose-blink)
+      (and (> mt 0) (= mk (lw-mk-tether))) (lw-pose-tether)
+      (and (> mt 0) (= mk (lw-mk-lantern))) (lw-pose-lantern)
+      (and (= st (st-attack)) (> (p-attack-timer p) 0))
+        (if (and grounded (>= (p-combo-step p) 2)) (lw-pose-lift) (lw-pose-jab))
+      (or (= st (st-shield)) (> (p-upb-landing-lag p) 0)) (lw-pose-squat)
+      (not grounded) (if (> (p-vy p) 0.3) (lw-pose-rise) (lw-pose-fall))
+      (> (fabs (p-vx p)) 0.15) (lw-pose-walk)
+      :else (lw-pose-idle))))
+
+;; joint parameters: wing angle above the back (radians), wing length, body bob, lantern hand x/y
+(defn lw-wing-angle [(pose : I32) (t : F32)] : F32
+  (case pose
+    0 (+ 1.1 (* 0.25 (sin-f (* t 0.15))))
+    1 (+ 1.0 (* 0.35 (sin-f (* t 0.3))))
+    2 2.5
+    3 (+ 1.6 (* 0.5 (sin-f (* t 0.9))))
+    4 0.7
+    5 1.3
+    6 (+ 0.15 (* 0.08 (sin-f (* t 0.2))))
+    7 (+ 1.5 (* 0.6 (sin-f (* t 1.3))))
+    8 2.3
+    9 0.05
+    10 (+ 1.4 (* 0.7 (sin-f (* t 0.8))))
+    11 0.6
+    12 2.0
+    1.0))
+(defn lw-wing-len [(pose : I32)] : F32
+  (case pose 6 3.8 3 3.2 9 2.2 12 2.0 2.8))
+(defn lw-bob [(pose : I32) (t : F32)] : F32
+  (case pose
+    0 (* 0.12 (sin-f (* t 0.15)))
+    1 (* 0.18 (fabs (sin-f (* t 0.3))))
+    5 -0.7
+    9 -1.3
+    12 -0.4
+    3 0.3
+    0.0))
+(defn lw-hand-x [(pose : I32) (t : F32)] : F32
+  (case pose 0 (+ 1.0 (* 0.15 (sin-f (* t 0.15)))) 2 2.1 3 0.5 4 2.0 5 1.3 6 0.9 9 1.6 12 0.8 1.1))
+(defn lw-hand-y [(pose : I32)] : F32
+  (case pose 2 2.3 3 3.6 4 2.5 5 0.4 6 1.4 9 0.4 2.0))
+
+(defn lw-wing [(px : I32) (py : I32) (fl : I32) (u : F32) (sx : F32) (sy : F32) (a : F32) (len : F32)
+               (c : I32) (edge : I32)] : Unit
+  ;; a fan of five strokes from the shoulder: a solid wing that keeps its shape at any angle.
+  ;; The wing points backward (-x) at a = 0 and swings up and over to the front as a grows past pi/2.
+  (dotimes [k 5]
+    (let [(ak : F32) (- a (* 0.14 (f32 k)))
+          (lk : F32) (* len (- 1.0 (* 0.13 (f32 k))))
+          (tx : F32) (- sx (* lk (cos-f ak)))
+          (ty : F32) (+ sy (* lk (sin-f ak)))]
+      (lline px py fl u sx sy tx ty (max-i 2 (i32 (* 0.32 u))) (if (= k 0) edge c)))))
+
+(defn draw-lampwing [(pose : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (frame : I32) (col : I32) (mode : I32)] : Unit
+  (let [(t : F32) (f32 frame)
+        (a : F32) (lw-wing-angle pose t)
+        (wl : F32) (lw-wing-len pose)
+        (b : F32) (lw-bob pose t)
+        acc (if (= mode 1) (rgb 255 255 255) (accent-col (char-lampwing)))
+        edge (mix col (rgb 0 0 0) 120)
+        wing (mix col (rgb 255 255 255) 60)
+        (hx : F32) (lw-hand-x pose t)
+        (hy : F32) (+ (lw-hand-y pose) b)
+        (stride : F32) (if (= pose (lw-pose-walk)) (* 0.5 (sin-f (* t 0.3))) 0.0)
+        (lean : F32) (case pose 2 0.35 4 0.3 6 0.5 8 -0.4 0.0)]
+    ;; the far wings first, smaller and darker, then the body, then the near wings
+    (lw-wing px py fl u -0.1 (+ 2.7 b) (- a 0.5) (* wl 0.75) (mix wing (rgb 0 0 0) 90) edge)
+    (if (= pose (lw-pose-down))
+        (do (lcircle px py fl u -0.4 (+ 1.6 b) 0.9 col true)
+            (lcircle px py fl u 0.6 (+ 1.6 b) 0.6 (mix col (rgb 255 255 255) 40) true))
+        (do
+          ;; legs
+          (lline px py fl u 0.0 (+ 1.4 b) (+ 0.4 stride) 0.0 2 edge)
+          (lline px py fl u -0.3 (+ 1.4 b) (- -0.4 stride) 0.0 2 edge)
+          ;; abdomen, thorax, head
+          (lcircle px py fl u -1.0 (+ 1.4 b) 0.55 col true)
+          (lcircle px py fl u -0.5 (+ 1.8 b) 0.75 col true)
+          (lcircle px py fl u lean (+ 2.5 b) 0.85 col true)
+          (lcircle px py fl u (+ 0.75 lean) (+ 3.35 b) 0.55 (mix col (rgb 255 255 255) 40) true)
+          (lcircle px py fl u (+ 0.98 lean) (+ 3.45 b) 0.17 (rgb 10 8 16) true)
+          ;; feathered antennae
+          (lline px py fl u (+ 0.85 lean) (+ 3.8 b) (+ 1.5 lean) (+ 4.7 b) 1 acc)
+          (lline px py fl u (+ 0.65 lean) (+ 3.85 b) (+ 0.95 lean) (+ 4.9 b) 1 acc)
+          (lline px py fl u (+ 1.2 lean) (+ 4.3 b) (+ 1.45 lean) (+ 4.2 b) 1 acc)
+          (lline px py fl u (+ 0.82 lean) (+ 4.4 b) (+ 1.05 lean) (+ 4.35 b) 1 acc)))
+    (lw-wing px py fl u 0.0 (+ 2.8 b) a wl wing edge)
+    ;; the lantern: an arm, a string and the light (set down on the ground for LANTERN DROP)
+    (when (not (= pose (lw-pose-lantern)))
+      (lline px py fl u (+ 0.3 lean) (+ 2.2 b) hx hy 2 edge)
+      (lline px py fl u hx hy hx (- hy 0.5) 1 (rgb 60 50 40))
+      (let [lsx (lx px fl u hx)
+            lsy (ly py u (- hy 0.95))
+            r (max-i 2 (i32 (* 0.42 u)))]
+        (fill-circle-a lsx lsy (* r 3) acc 50)
+        (fill-circle lsx lsy r acc)
+        (fill-circle lsx lsy (max-i 1 (/ r 2)) (rgb 255 250 220))))
+    (when (= pose (lw-pose-lantern))
+      (lline px py fl u (+ 0.3 lean) (+ 2.2 b) hx (+ hy 0.4) 2 edge))))
+
+;; SILK TETHER's line and CANDLE BLINK's afterimage, in world space (they outlive the pose)
+(defn draw-lampwing-fx [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
+  (when (> (p-move-timer p) 0)
+    (cond
+      (= (p-move-kind p) (lw-mk-tether))
+        (line (lx px fl u 2.0) (ly py u 2.5) (w2sx (p-move-x p)) (w2sy (p-move-y p)) 1 (rgb 235 235 250))
+      (= (p-move-kind p) (lw-mk-blink))
+        (let [ax (w2sx (p-move-x p))
+              ay (w2sy (+ (p-move-y p) 2.2))
+              fade (* 12 (p-move-timer p))]
+          (fill-circle-a ax ay (w2sl 1.6) (accent-col (char-lampwing)) fade)
+          (fill-circle-a ax ay (w2sl 0.7) (rgb 255 250 220) fade))
+      :else unit)))
+
 ;; tuxedo (dark, low saturation) takes the body colour, beak and feet (orange) the accent; the
 ;; black outline and the cream feathers are left alone
 (defn duck-tint [(c : I32) (body : I32) (acc : I32)] : I32
@@ -217,6 +359,8 @@
 ;; the flat-colour fighter (what the native client draws for a fighter with no sprite)
 (defn draw-body [(cid : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (col : I32) (mode : I32)] : Unit
   (cond
+    (= cid (char-lampwing))
+      (draw-lampwing (lw-pose-idle) px py fl u (gi (g-frame)) col mode)
     (duck-loaded?)
       (draw-duck cid (+ (df-idle) (mod (/ (gi (g-frame)) 12) 4)) px py fl u mode)
     (sprite-loaded? cid)
@@ -316,9 +460,11 @@
       (let [mode (cond (> (p-hit-flash-timer p) 0) 1
                        (and (> (p-invuln-frames p) 0) (= (mod (/ frame 3) 2) 0)) 2
                        :else 0)]
-        (if (duck-loaded?)
-            (draw-duck cid (duck-frame-of p frame) px py fl u mode)
-            (draw-body cid px py fl u col mode)))
+        (cond
+          (= cid (char-lampwing)) (draw-lampwing (lw-pose-of p) px py fl u frame col mode)
+          (duck-loaded?) (draw-duck cid (duck-frame-of p frame) px py fl u mode)
+          :else (draw-body cid px py fl u col mode)))
+      (when (= cid (char-lampwing)) (draw-lampwing-fx p px py fl u))
       (when (and (= (p-state p) (st-stunned)) (and (sprite-loaded? cid) (not (duck-loaded?))))
         (let [sz (w2sl 4.4)]
           (rect-outline (- px (/ sz 2)) (ly py u 4.6) sz sz 2 (rgb 255 255 0))))
@@ -352,6 +498,13 @@
           (= style (c-style-hat))
             (do (fill-rect (- sx r) (+ sy (/ r 2)) (* 2 r) 3 (rgb 20 20 24))
                 (fill-rect (- sx (/ r 2)) (- sy r) r (+ r (/ r 2)) (rgb 30 30 36)))
+          (= style (c-style-lantern))      ; LAMPWING's LANTERN DROP, set down and glowing
+            (let [acc (accent-col (char-lampwing))
+                  pulse (+ 40 (* 20 (mod (/ (gi (g-frame)) 6) 3)))]
+              (fill-circle-a sx sy (* r 3) acc pulse)
+              (fill-rect (- sx (/ r 2)) (- sy r) r (* 2 r) (rgb 60 50 40))
+              (fill-circle sx sy (max-i 2 (/ (* r 3) 4)) acc)
+              (fill-circle sx sy (max-i 1 (/ r 3)) (rgb 255 250 220)))
           :else
             (do (fill-circle sx sy r (if (= style (char-vexar)) (rgb 204 242 255) (rgb 230 204 153)))
                 (line sx (- sy (i32 (* 0.4 u))) sx (- sy (i32 (* 0.8 u))) 2 (rgb 51 179 51))))))))

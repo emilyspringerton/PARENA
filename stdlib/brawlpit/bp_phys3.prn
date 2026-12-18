@@ -37,7 +37,9 @@
     (tick-down! p (k-wavedash-frames))
     (tick-down! p (k-dash-cooldown))
     (tick-down! p (k-drop-through-timer))
-    (tick-down! p (k-special-b-cooldown))))
+    (tick-down! p (k-special-b-cooldown))
+    (tick-down! p (k-move-timer))            ; LAMPWING (always 0 for the duck moveset)
+    (tick-down! p (k-combo-window))))
 
 ;; QUACK SHOTGUN: counts down, fires on c-shotgun-fire, and the duck stands its ground meanwhile
 (defn ue-shotgun [(p : I32)] : Unit
@@ -130,6 +132,9 @@
                                               (and (= (p-rosie-dash-frame p) 0) (= (p-shotgun-timer p) 0)))))))]
       ;; Rosie's rush precedes the smash-charge trigger: both compete for the same input
       (cond
+        (and dash-punch (lampwing? p))
+          (do (special-silk-tether p)        ; LAMPWING's side special pulls instead of lunging
+              (set! smash-lock 1))           ; and it plants its feet: no run, no jump this tick
         (or dash-punch
             (and (classic-moves?)
                  (and smash-possible
@@ -197,7 +202,10 @@
           (set-p-vy! p (* (c-jump-force) (fd cid (fd-jump-mul))))
           (set-p-jumps-remaining! p (- (p-jumps-remaining p) 1))
           (set-p-on-ground! p 0)))
-      (ue-shield p shield-press)
+      ;; CANDLE BLINK uses shield + special: the moth is gone, so no shield goes up on that tick
+      (when (not (and (lampwing? p)
+                      (and (= (p-move-kind p) (lw-mk-blink)) (= (p-move-timer p) (c-blink-show)))))
+        (ue-shield p shield-press))
       (when (and attack-press
                  (and (not (= (p-state p) (st-shield)))
                       (and (= (p-attack-cooldown p) 0)
@@ -207,7 +215,14 @@
                                           (and (= (p-smash-release-timer p) 0) (= (p-shotgun-timer p) 0))))))))
         (set-p-state! p (st-attack))
         (set-p-attack-timer! p (c-attack-active))
-        (set-p-attack-cooldown! p (c-attack-cooldown))))))
+        (set-p-attack-cooldown! p (c-attack-cooldown))
+        ;; LAMPWING's WING STRING: a press inside the window continues it (jab, jab, spiral lift)
+        (when (lampwing? p)
+          (set-p-move-hits! p 0)
+          (if (and (not (= (p-on-ground p) 0)) (and (> (p-combo-window p) 0) (< (p-combo-step p) 2)))
+              (set-p-combo-step! p (+ (p-combo-step p) 1))
+              (set-p-combo-step! p 0))
+          (set-p-combo-window! p (+ (c-attack-active) (c-combo-window))))))))
 
 ;; ---- gravity, parasol, integration, collision, blast zone ---------------------------------
 (defn ue-motion [(p : I32) (prev-y : F32) (dt : F32)] : Unit
@@ -229,6 +244,13 @@
       (when (and (classic-moves?) (and (= cid (char-petalia)) (= (p-parasol-rehit-timer p) 0)))
         (special-petalia-parasol-hit p)
         (set-p-parasol-rehit-timer! p (c-parasol-rehit))))
+    (when (= (p-state p) (st-glide))   ; LAMPWING's MOTH GLIDE
+      (if (< (- (c-glide-frames) (p-move-timer p)) (c-glide-rise))
+          (set-p-vy! p (fmax2 (p-vy p) 0.6))
+          (do (when (> (fabs (p-in-x p)) 0.3) (set-p-facing! p (if (> (p-in-x p) 0.0) 1 -1)))
+              (set-p-vy! p (fmax2 (p-vy p) (- 0.0 (c-glide-fall))))
+              (set-p-vx! p (+ (* (f32 (p-facing p)) (c-glide-speed)) (* (p-in-x p) 0.25)))))
+      (when (= (p-move-timer p) 0) (set-p-state! p (st-air))))
     (when (< (p-vy p) (- (c-terminal))) (set-p-vy! p (- (c-terminal))))
     (set-p-x! p (+ (p-x p) (* (* (p-vx p) dt) 60.0)))
     (set-p-y! p (+ (p-y p) (* (* (p-vy p) dt) 60.0)))
@@ -242,6 +264,12 @@
       (set-p-upb-frame! p 0)
       (set-p-upb-landing-lag! p 14))
     (when (not (= (p-on-ground p) 0)) (set-p-umbrella-open! p 0))
+    (when (not (= (p-on-ground p) 0))
+      (set-p-glide-spent! p 0)
+      (when (= (p-state p) (st-glide))
+        (set-p-state! p (st-idle))
+        (set-p-move-timer! p 0)
+        (set-p-upb-landing-lag! p 8)))
     (latch-buttons! p)
     (when (or (< (p-x p) (blast-left))
               (or (> (p-x p) (blast-right))
@@ -259,6 +287,7 @@
             (ue-timers p)
             (ue-shotgun p)
             (ue-rosie-dash p)
+            (ue-tether-reel p)
             (ue-shield-regen p)
             (if (> (p-launch-delay-frames p) 0)
                 (do (set-p-launch-delay-frames! p (- (p-launch-delay-frames p) 1))
@@ -286,7 +315,7 @@
 (defn update-turnips [] : Unit
   (dotimes [i 16]
     (when (not (= (t-active i) 0))
-      (when (not (= (t-style i) (c-style-pellet)))
+      (when (and (not (= (t-style i) (c-style-pellet))) (not (= (t-style i) (c-style-lantern))))
         (set-t-vy! i (- (t-vy i) (c-turnip-gravity))))
       (set-t-x! i (+ (t-x i) (t-vx i)))
       (set-t-y! i (+ (t-y i) (t-vy i)))
@@ -302,14 +331,18 @@
                                   (- (p-x pl) 1.0) (p-y pl) 2.0 4.0)
                       (let [style (t-style i)
                             (dmg : F32) (cond (= style (c-style-pellet)) (c-pellet-damage)
+                                              (= style (c-style-lantern)) (c-lantern-damage)
                                               (= style (c-style-bow)) (c-bow-damage)
                                               (= style (c-style-hat)) (c-hat-damage)
                                               (= style (char-vexar)) 10.0
                                               (= style (char-rosie)) (c-coin-damage)
                                               :else 8.0)
-                            (ky : F32) (cond (= style (c-style-pellet)) 0.3 (= style (char-vexar)) 0.45 :else 0.6)
-                            (kx : F32) (if (= style (c-style-pellet)) 0.45 0.8)]
-                        (apply-knockback pl dmg (if (> (t-vx i) 0.0) kx (- 0.0 kx)) ky)
+                            (ky : F32) (cond (= style (c-style-pellet)) 0.3 (= style (char-vexar)) 0.45
+                                             (= style (c-style-lantern)) 1.2 :else 0.6)
+                            (kx : F32) (cond (= style (c-style-pellet)) 0.45 (= style (c-style-lantern)) 0.3 :else 0.8)
+                            ;; a lantern has no velocity: it throws the victim away from where it sat
+                            (going-right : Bool) (if (= style (c-style-lantern)) (>= (p-x pl) (t-x i)) (> (t-vx i) 0.0))]
+                        (apply-knockback pl dmg (if going-right kx (- 0.0 kx)) ky)
                         (set-t-active! i 0))
                       (recur (+ pl 1))))))))))
 
