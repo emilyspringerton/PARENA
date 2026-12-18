@@ -735,7 +735,12 @@ static int find_fnptr_star_group(const char *c_type, size_t *prefix_len, int *nu
  * before/after hook lists) gets silently, wrongly treated as a boxable
  * scalar/struct instead of the already-a-pointer value it really is --
  * found via a real gcc compile of scarab.prn's own `collect-hooks`/
- * `run-hooks`. */
+ * `run-hooks`.
+ *
+ * NOT CALLED (checked 2026-12-18): 63c71e2 added this but no call site was ever switched to it, so
+ * the widened check above is unwired. Marked unused so `make parena` builds warning-free; wiring it in
+ * is a behaviour change with its own tests, not a build fix. */
+static int is_pointer_c_type(const char *c_type) __attribute__((unused));
 static int is_pointer_c_type(const char *c_type) {
     if (!c_type || c_type[0] == '\0') return 0;
     if (c_type[strlen(c_type) - 1] == '*') return 1;
@@ -4042,9 +4047,12 @@ static int emit_loop_core(Arena *arena, StrBuf *out, Node *node, EmitScope *scop
             loop_locals[k]->c_type = "double";
         }
     }
+    /* __attribute__((unused)), same as a `let` binding: a loop binding that only carries `recur`'s
+     * value and is never read (e.g. `(loop [q 0] ... (recur 0))` as a plain event-pump) is valid source,
+     * and gcc -Wall flags it -Wunused-but-set-variable in every host that embeds the output. */
     for (size_t k = 0; k < loop_var_count; k++) {
-        sb_appendf(out, "    %s %s = %s;\n", loop_locals[k]->c_type, loop_locals[k]->c_name,
-                   loop_init_cs[k]);
+        sb_appendf(out, "    %s %s __attribute__((unused)) = %s;\n", loop_locals[k]->c_type,
+                   loop_locals[k]->c_name, loop_init_cs[k]);
     }
 
     StrBuf body;
