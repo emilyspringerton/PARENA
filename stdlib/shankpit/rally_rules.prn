@@ -1,0 +1,119 @@
+;; stdlib/shankpit/rally_rules.prn -- BEDROCK RACERS' rally car as a PARENA mod.
+;;
+;; Founder real-time, 2026-12-19: "can we have real vehicles instead of the flying vehicles to start i want to race a
+;; real rally car with gears and everything all parena based mods based dev".
+;;
+;; The car is a front-engined, four-wheel-drive rally hatchback: 1230 kg, a 2.0 turbo four (peak 360 Nm at 4500 rpm,
+;; redline 7400, limiter 7600), a five-speed sequential box plus reverse, 4.1:1 final drive, 0.32 m wheels. SHANKPIT
+;; packages/simulation/rally_car.h integrates it (one 16 ms tick at a time, deterministic, so the server and every
+;; client drive the same car); EVERY number that decides how it feels is here. Retune a number, `make regen-rally-rules`
+;; in SHANKPIT, and the server and every client drive the new car.
+;;
+;; Fixed point, I32 only: rpm as rpm, torque as N*m, ratios and grips in thousandths (milli / permille), speeds in
+;; km/h, mass in kg. The host converts and clamps its inputs, so these are pure, total functions.
+(module shankpit/rally-rules)
+(export rally-mass-kg rally-wheel-radius-mm rally-final-drive-milli rally-gear-count rally-gear-ratio-milli
+        rally-idle-rpm rally-redline-rpm rally-limiter-rpm rally-torque-nm rally-drivetrain-eff-permille
+        rally-auto-gear rally-shift-ticks rally-launch-rpm
+        rally-surface-tarmac rally-surface-dirt rally-surface-gravel rally-surface-grass rally-surface-sand
+        rally-surface-grip-permille rally-surface-roll-permille
+        rally-inertia-permille rally-cda-milli rally-brake-g-permille rally-engine-brake-nm
+        rally-steer-lock-mdeg rally-handbrake-rear-grip-permille rally-slide-recovery-permille)
+
+;; ---- the chassis ----
+(defn rally-mass-kg [] : I32 1230)
+(defn rally-wheel-radius-mm [] : I32 320)
+(defn rally-final-drive-milli [] : I32 4100)
+(defn rally-drivetrain-eff-permille [] : I32 860)
+;; the spinning engine, gearbox and wheels make the car heavier to accelerate in the low gears: the textbook
+;; equivalent-mass factor 1.04 + 0.0025 * N^2, N the overall ratio (gear x final drive), in thousandths
+(defn rally-inertia-permille [(overall_milli : I32)] : I32
+  (+ 1040 (/ (* 25 (/ (* overall_milli overall_milli) 1000)) 10000)))
+;; drag area Cd*A in thousandths of a square metre (0.36 * 2.1)
+(defn rally-cda-milli [] : I32 760)
+;; the brakes can ask for 1.15 g; the tyres decide how much of that arrives
+(defn rally-brake-g-permille [] : I32 1150)
+;; engine braking at the wheels' input shaft, off throttle, in gear
+(defn rally-engine-brake-nm [] : I32 55)
+
+;; ---- the gearbox: 0 = reverse, 1..5 forward ----
+(defn rally-gear-count [] : I32 5)
+(defn rally-gear-ratio-milli [(gear : I32)] : I32
+  (if (<= gear 0) 3300
+    (if (= gear 1) 3450
+      (if (= gear 2) 2300
+        (if (= gear 3) 1720
+          (if (= gear 4) 1330 1060))))))
+
+;; ---- the engine ----
+(defn rally-idle-rpm [] : I32 950)
+(defn rally-redline-rpm [] : I32 7400)
+(defn rally-limiter-rpm [] : I32 7600)
+;; where a standing start holds the revs while the clutch slips
+(defn rally-launch-rpm [] : I32 4200)
+
+(defn rally-lerp [(a : I32) (b : I32) (x : I32) (lo : I32) (hi : I32)] : I32
+  (+ a (/ (* (- b a) (- x lo)) (- hi lo))))
+
+;; Wide-open-throttle torque: soft below boost (2000), the turbo's shove to 360 at 4500, held to 6000, falling to 290 at
+;; the redline and nothing past the limiter (the cut is the host's job: it sees 0 here).
+(defn rally-torque-nm [(rpm : I32)] : I32
+  (if (< rpm 1000) 150
+    (if (< rpm 2000) (rally-lerp 150 210 rpm 1000 2000)
+      (if (< rpm 4500) (rally-lerp 210 360 rpm 2000 4500)
+        (if (< rpm 6000) 360
+          (if (< rpm 7400) (rally-lerp 360 290 rpm 6000 7400)
+            (if (< rpm 7600) 290 0)))))))
+
+;; ---- the automatic: the gear to be in next tick ----
+;; throttle_pm 0..1000. Up at 7000 under load (6200 cruising), down when the revs would fall under 3000 (2200 off the
+;; throttle) -- but only if the lower gear would not over-rev (the host passes what rpm the lower gear would turn:
+;; rpm_below). Reverse and neutral are the driver's (the host engages reverse from a standstill on the brake).
+(defn rally-upshift-rpm [(throttle_pm : I32)] : I32
+  (if (> throttle_pm 600) 7000 6200))
+(defn rally-downshift-rpm [(throttle_pm : I32)] : I32
+  (if (> throttle_pm 300) 3000 2200))
+(defn rally-auto-gear [(gear : I32) (rpm : I32) (rpm_below : I32) (throttle_pm : I32)] : I32
+  (if (<= gear 0) gear
+    (if (and (>= rpm (rally-upshift-rpm throttle_pm)) (< gear (rally-gear-count))) (+ gear 1)
+      (if (and (> gear 1) (< rpm (rally-downshift-rpm throttle_pm)) (< rpm_below 6800)) (- gear 1)
+        gear))))
+
+;; a sequential box: a quarter of a second with no drive
+(defn rally-shift-ticks [] : I32 15)
+
+;; ---- the surfaces (ids shared with the host and the track files) ----
+(defn rally-surface-tarmac [] : I32 0)
+(defn rally-surface-dirt [] : I32 1)
+(defn rally-surface-gravel [] : I32 2)
+(defn rally-surface-grass [] : I32 3)
+(defn rally-surface-sand [] : I32 4)
+
+;; peak tyre grip (friction coefficient x 1000): rally tyres on loose stuff slide, which is the whole point
+(defn rally-surface-grip-permille [(surface : I32)] : I32
+  (if (= surface 0) 1050
+    (if (= surface 1) 760
+      (if (= surface 2) 690
+        (if (= surface 3) 560 470)))))
+
+;; rolling resistance coefficient x 1000: grass and sand drag at the wheels
+(defn rally-surface-roll-permille [(surface : I32)] : I32
+  (if (= surface 0) 14
+    (if (= surface 1) 30
+      (if (= surface 2) 36
+        (if (= surface 3) 60 95)))))
+
+;; ---- steering ----
+;; road-wheel lock in thousandths of a degree: 34 deg parking, 6.5 deg flat out (km/h)
+(defn rally-steer-lock-mdeg [(kmh : I32)] : I32
+  (if (<= kmh 20) 34000
+    (if (>= kmh 180) 6500
+      (if (< kmh 80) (rally-lerp 34000 14000 kmh 20 80)
+        (rally-lerp 14000 6500 kmh 80 180)))))
+
+;; the handbrake locks the rears: what is left of their side grip -- this is the pendulum turn
+(defn rally-handbrake-rear-grip-permille [] : I32 330)
+
+;; how much of a slide the car takes out of itself per tick once the driver stops asking for it (a self-aligning
+;; feel): a permille of the grip budget spent on straightening the car up rather than on holding the line
+(defn rally-slide-recovery-permille [] : I32 180)
