@@ -18,7 +18,8 @@
         rally-surface-tarmac rally-surface-dirt rally-surface-gravel rally-surface-grass rally-surface-sand
         rally-surface-grip-permille rally-surface-roll-permille
         rally-inertia-permille rally-cda-milli rally-brake-g-permille rally-engine-brake-nm
-        rally-steer-lock-mdeg rally-handbrake-rear-grip-permille rally-slide-recovery-permille)
+        rally-steer-lock-mdeg rally-handbrake-rear-grip-permille rally-slide-recovery-permille
+        rally-steer-on-milli rally-steer-off-milli)
 
 ;; ---- the chassis ----
 (defn rally-mass-kg [] : I32 1230)
@@ -105,6 +106,13 @@
 
 ;; ---- steering ----
 ;; road-wheel lock in thousandths of a degree: 34 deg parking, 6.5 deg flat out (km/h)
+;; how fast the wheel winds on toward the stick, and back to centre, in thousandths of full lock per second. Founder
+;; 2026-12-19, first drive: "responsive to input but muddy". At 4.0/s on and 7.0/s off the turn kept building for a
+;; quarter second after the key went down and the car kept turning after it came up; 8.0 on / 12.0 off is a quick
+;; rack (full lock in 125 ms, centred in 85) that still is not a switch.
+(defn rally-steer-on-milli [] : I32 8000)
+(defn rally-steer-off-milli [] : I32 12000)
+
 (defn rally-steer-lock-mdeg [(kmh : I32)] : I32
   (if (<= kmh 20) 34000
     (if (>= kmh 180) 6500

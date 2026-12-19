@@ -15,7 +15,8 @@
 (export race-mode-count race-max-racers race-min-racers race-lobby-ms race-lobby-go race-grid-ms race-countdown-ms
         race-countdown-light race-laps race-session-ms race-dnf-grace-ms race-should-end race-results-ms
         race-points race-elim-cut race-cars-collide race-recover-ms race-stuck-ms race-next-track
-        race-car-manual-default race-cab-near race-menu-bots-default race-menu-bots-max race-menu-port)
+        race-car-manual-default race-cab-near race-menu-bots-default race-menu-bots-max race-menu-port
+        race-cam-dist-cu race-cam-height-cu race-cam-aim-ahead-cu race-cam-aim-height-cu race-cam-follow-milli)
 
 (defn race-mode-count [] : I32 4)
 (defn race-max-racers [] : I32 8)
@@ -90,3 +91,13 @@
 (defn race-menu-bots-max [] : I32 (- (race-max-racers) 1))
 ;; the loopback port a cabinet-hosted race listens on (the public server keeps 6969)
 (defn race-menu-port [] : I32 6977)
+;; ---- the chase camera (world units x100: a unit is half a metre) ----
+;; Founder 2026-12-19: "muddy feeling i cant tell if its steering the correct direction". The camera rides the car as it
+;; is drawn, dead centre behind it, a little above, looking past the nose; it pulls back as speed builds so the road
+;; ahead opens up. Its heading follows the car's on a spring (follow, thousandths per second): tight enough that the
+;; car never leaves the middle of the screen, loose enough that a turn-in shows as the car rotating against the road.
+(defn race-cam-dist-cu [(kmh : I32)] : I32 (+ 2200 (* (if (> kmh 200) 200 (if (< kmh 0) 0 kmh)) 6)))
+(defn race-cam-height-cu [(kmh : I32)] : I32 (+ 650 (* (if (> kmh 200) 200 (if (< kmh 0) 0 kmh)) 1)))
+(defn race-cam-aim-ahead-cu [] : I32 1200)
+(defn race-cam-aim-height-cu [] : I32 150)
+(defn race-cam-follow-milli [] : I32 6000)
