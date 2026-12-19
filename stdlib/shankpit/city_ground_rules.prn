@@ -1,0 +1,64 @@
+;; stdlib/shankpit/city_ground_rules.prn -- the ground a custom level stands on, between its buildings.
+;; Founder real-time, 2026-12-19: "can we give nextown zombies our sandbox city can we add a terrain? i guess it
+;; would be mostly flat but we need to fill in the gaps between the buildings on the ground etc".
+;;
+;; A level that opts in ("terrain": "city") gets a heightfield + a surface map built from its own boxes
+;; (SHANKPIT packages/world/city_ground.c). The host measures, per ground cell, how far that cell is from the
+;; nearest road slab and the nearest building/prop footprint, plus two smooth noise values; every decision about
+;; what that cell IS, and how high it stands, lives here so a modder can restyle the city ground without C.
+;;
+;; Units are world units (a nextown street is ~450 wide, a loft ~300). Distances <= 0 mean "under it".
+;; Heights come back in centi-units (1/100 of a world unit) so the rules stay integer.
+(module shankpit/city-ground-rules)
+(export city-ground-grass city-ground-pavement city-ground-asphalt city-ground-dirt city-ground-gravel
+        city-ground-surface-count city-ground-surface
+        city-ground-flat-radius city-ground-hill-ramp city-ground-hill-max-cu city-ground-height-cu)
+
+;; Surface ids -- the host's surface map and the lobby's ground shader both use these numbers.
+(defn city-ground-grass [] : I32 0)
+(defn city-ground-pavement [] : I32 1)
+(defn city-ground-asphalt [] : I32 2)
+(defn city-ground-dirt [] : I32 3)
+(defn city-ground-gravel [] : I32 4)
+(defn city-ground-surface-count [] : I32 5)
+
+;; Out past the yards: mostly grass, with dirt patches and the odd gravel lot where the noise says so.
+(defn city-ground-open-surface [(patch_pm : I32)] : I32
+  (if (< patch_pm 150) (city-ground-dirt)
+    (if (< patch_pm 230) (city-ground-gravel) (city-ground-grass))))
+
+;; Yards between buildings are worn: a lot more dirt than the open ground.
+(defn city-ground-yard-surface [(patch_pm : I32)] : I32
+  (if (< patch_pm 380) (city-ground-dirt) (city-ground-grass)))
+
+;; road_d / bldg_d: distance in world units to the nearest road slab / building footprint (<= 0 = under it).
+;; patch_pm: 0..999 smooth noise, the same at the same place every load.
+;;   under a road         asphalt (the slab draws over it; this is the shoulder you see at its edges)
+;;   within 70 of a building or 60 of a road   pavement -- the sidewalks and plazas (a 25-unit cell is the grain,
+;;                                             so a kerb band narrower than ~2 cells would come and go)
+;;   within 260 of a building                  a yard: grass and worn dirt
+;;   anywhere else                             open ground
+(defn city-ground-surface [(road_d : I32) (bldg_d : I32) (patch_pm : I32)] : I32
+  (if (<= road_d 0) (city-ground-asphalt)
+    (if (<= bldg_d 70) (city-ground-pavement)
+      (if (<= road_d 60) (city-ground-pavement)
+        (if (<= bldg_d 260) (city-ground-yard-surface patch_pm)
+          (city-ground-open-surface patch_pm))))))
+
+;; Hills. Everything within flat-radius of any structure (and of the terrain's own border) is exactly y = 0, so the
+;; city plays exactly as it did; the ground then eases up over hill-ramp units into rolling hills of up to
+;; hill-max-cu centi-units (30 world units) -- "mostly flat".
+(defn city-ground-flat-radius [] : I32 500)
+(defn city-ground-hill-ramp [] : I32 900)
+(defn city-ground-hill-max-cu [] : I32 3000)
+
+;; 0..1000: how far the ground has eased from flat into hills, at distance d from the nearest structure.
+(defn city-ground-ramp-pm [(d : I32)] : I32
+  (if (<= d (city-ground-flat-radius)) 0
+    (if (>= d (+ (city-ground-flat-radius) (city-ground-hill-ramp))) 1000
+      (/ (* (- d (city-ground-flat-radius)) 1000) (city-ground-hill-ramp)))))
+
+;; struct_d: distance to the nearest structure of any kind; hill_pm: 0..999 smooth, broad noise.
+;; Staged so no product leaves I32: (ramp * hill) / 1000 is at most 1000, times hill-max-cu.
+(defn city-ground-height-cu [(struct_d : I32) (hill_pm : I32)] : I32
+  (/ (* (/ (* (city-ground-ramp-pm struct_d) hill_pm) 1000) (city-ground-hill-max-cu)) 1000))
