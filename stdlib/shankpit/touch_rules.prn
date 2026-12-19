@@ -17,7 +17,9 @@
 (module shankpit/touch-rules)
 (export touch-region-none touch-region-move touch-region-look touch-region-fire touch-region-jump
         touch-region-crouch touch-region-use touch-region-at touch-back-action touch-back-to-world touch-back-escape touch-stick-axis-permille touch-axis-key-down
-        touch-look-delta-px touch-stick-radius-px)
+        touch-look-delta-px touch-stick-radius-px
+        touch-race-none touch-race-gas touch-race-brake touch-race-handbrake touch-race-reset touch-race-role
+        touch-race-steer-permille)
 
 (defn touch-region-none [] : I32 0)
 (defn touch-region-move [] : I32 1)
@@ -85,3 +87,27 @@
 ;; the view a full turn.
 (defn touch-look-delta-px [(drag_px : I32) (sens_permille : I32)] : I32
   (touch-clamp -400 400 (/ (* drag_px sens_permille) 1000)))
+;; ---- BEDROCK RACERS: the same glass while a race is on ------------------------------------------------------------
+;; A rally car wants pedals, not a gun. While racing, the buttons change job (founder 2026-12-19: "im tryna play it on
+;; android"): the big FIRE circle is the GAS, CROUCH below it the BRAKE (holding it at a standstill selects reverse, as
+;; the S key does), JUMP above is the HANDBRAKE, USE (F) puts the car back on the track. The stick only steers (its
+;; up/down still works as gas/brake for one-thumb play). No gear buttons: the gearbox stays automatic on touch, and
+;; nothing on the glass can switch it to manual by accident (CROUCH used to be Left Ctrl = gear down).
+(defn touch-race-none [] : I32 0)
+(defn touch-race-gas [] : I32 1)
+(defn touch-race-brake [] : I32 2)
+(defn touch-race-handbrake [] : I32 3)
+(defn touch-race-reset [] : I32 4)
+(defn touch-race-role [(region : I32)] : I32
+  (cond
+    ((= region 3) 1)
+    ((= region 5) 2)
+    ((= region 4) 3)
+    ((= region 6) 4)
+    (true 0)))
+
+;; Steering from the stick's x axis (-1000..1000, already dead-zoned): half linear, half squared, so the middle of the
+;; travel is gentle for small corrections at speed and the edge is still full lock. Odd: left and right are mirror images.
+(defn touch-race-steer-permille [(axis_permille : I32)] : I32
+  (let [a (touch-clamp -1000 1000 axis_permille)]
+    (/ (+ a (/ (* a (touch-abs a)) 1000)) 2)))
