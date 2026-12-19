@@ -19,7 +19,8 @@
         rally-surface-grip-permille rally-surface-roll-permille
         rally-inertia-permille rally-cda-milli rally-brake-g-permille rally-engine-brake-nm
         rally-steer-lock-mdeg rally-handbrake-rear-grip-permille rally-slide-recovery-permille
-        rally-steer-on-milli rally-steer-off-milli)
+        rally-steer-on-milli rally-steer-off-milli rally-power-side-cost-permille
+        rally-yaw-headroom-permille)
 
 ;; ---- the chassis ----
 (defn rally-mass-kg [] : I32 1230)
@@ -112,6 +113,17 @@
 ;; rack (full lock in 125 ms, centred in 85) that still is not a switch.
 (defn rally-steer-on-milli [] : I32 8000)
 (defn rally-steer-off-milli [] : I32 12000)
+
+;; the traction circle: how much of the tyres' sideways grip the drive and the brakes use up when they take the whole
+;; budget (thousandths). side grip = sqrt(1 - cost * used^2). It was 700 (hardcoded): flat out on dirt the car kept only
+;; 55% of its cornering grip and slid wide under power -- founder 2026-12-19: "half of the time it feels like the power is
+;; coming out the back instead of the front". 350 keeps 81%: power still loosens the car, it no longer pushes it off.
+(defn rally-power-side-cost-permille [] : I32 350)
+
+;; how much faster than its grip can bend the path the car may rotate (thousandths): the room a rally car has to be thrown
+;; past its grip. 1600 (hardcoded) let the nose run 20-28 degrees ahead of the path under power on dirt -- the body
+;; rotating round a path that lags, which reads as being pushed from behind. The handbrake keeps its own extra swing.
+(defn rally-yaw-headroom-permille [] : I32 1150)
 
 (defn rally-steer-lock-mdeg [(kmh : I32)] : I32
   (if (<= kmh 20) 34000
