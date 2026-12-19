@@ -1,0 +1,107 @@
+;; stdlib/tyler/clock_mod.prn -- MODE_TYLER scene clock, speed, pitch and the on-screen deck, real PARENA mod.
+;; Founder real-time (2026-12-19): "add a speed slider to the Tyler mode because it speaks French ... it goes a
+;; little too fast. I need to slow it down just a little bit" -> "a button for both" (keep pitch on/off) ->
+;; "add the controls right to the screen like a visual DJ ... slow down time, reverse time, it's like editing,
+;; but for the timeline". This mod owns every decision; the host (SHANKPIT apps/lobby/src/tyler_deck.c and
+;; packages/audio/audio.c) owns the clock, the buffers and the mixer. Integer only; speed in permille.
+;; Generated into SHANKPIT/packages/simulation/tyler_clock_mod.c by scripts/gen_tyler_clock_mod.sh there.
+
+(module tyler/clock-mod)
+(export on-tyler-speed-default)
+(export on-tyler-speed-min)
+(export on-tyler-speed-max)
+(export on-tyler-speed-step)
+(export on-tyler-speed-clamp)
+(export on-tyler-speed-nudge)
+(export on-tyler-clock-advance-micro)
+(export on-tyler-play-rate)
+(export on-tyler-stretch-frame)
+(export on-tyler-stretch-synth-hop)
+(export on-tyler-stretch-analysis-hop)
+(export on-tyler-stretch-search)
+(export on-tyler-stretch-out-frames)
+(export on-tyler-ola-weight)
+(export on-tyler-seek-to-played-ms)
+(export on-tyler-deck-button-at)
+(export on-tyler-deck-row-top)
+(export on-tyler-deck-row-bottom)
+(export on-tyler-deck-left)
+(export on-tyler-deck-button-width)
+(export on-tyler-deck-button-count)
+(export on-tyler-subtitle-y)
+
+;; ---- speed: 1000 = as authored. Slow enough to follow, never so slow the scene stalls. ----
+(defn on-tyler-speed-default [] : I32 1000)
+(defn on-tyler-speed-min [] : I32 500)
+(defn on-tyler-speed-max [] : I32 1500)
+(defn on-tyler-speed-step [] : I32 50)
+
+(defn on-tyler-speed-clamp [(p : I32)] : I32
+  (cond
+    ((< p (on-tyler-speed-min)) (on-tyler-speed-min))
+    ((> p (on-tyler-speed-max)) (on-tyler-speed-max))
+    (true p)))
+
+;; one press of slower (-1) or faster (+1)
+(defn on-tyler-speed-nudge [(p : I32) (dir : I32)] : I32
+  (on-tyler-speed-clamp (+ p (* dir (on-tyler-speed-step)))))
+
+;; The scene clock: real ms elapsed this frame, scaled. Returned in MICRO-ms (ms * 1000) so the host can carry the
+;; remainder and a slow clock never loses time to rounding. Paused = 0.
+(defn on-tyler-clock-advance-micro [(real-dt-ms : I32) (speed : I32) (paused : I32)] : I32
+  (cond
+    ((!= paused 0) 0)
+    ((< real-dt-ms 0) 0)
+    ((> real-dt-ms 250) (* 250 (on-tyler-speed-clamp speed)))
+    (true (* real-dt-ms (on-tyler-speed-clamp speed)))))
+
+;; How a clip is played at this speed. keep-pitch 1: time-stretched (same voice, slower); 0: resampled like a
+;; slowed record (deeper). Returns the playback mode: 0 as recorded, 1 stretch, 2 resample.
+(defn on-tyler-play-rate [(speed : I32) (keep-pitch : I32)] : I32
+  (cond
+    ((= (on-tyler-speed-clamp speed) 1000) 0)
+    ((!= keep-pitch 0) 1)
+    (true 2)))
+
+;; ---- time-stretch (WSOLA) numbers, in frames at the mixer's rate. Speech: ~35 ms frames, half overlap. ----
+(defn on-tyler-stretch-frame [(rate : I32)] : I32 (/ (* rate 35) 1000))
+(defn on-tyler-stretch-synth-hop [(frame : I32)] : I32 (/ frame 2))
+;; how far the reader moves in the source per output hop: slower speed = smaller step = longer output
+(defn on-tyler-stretch-analysis-hop [(synth-hop : I32) (speed : I32)] : I32
+  (/ (* synth-hop (on-tyler-speed-clamp speed)) 1000))
+;; the window searched around each expected position for the best-matching waveform (~10 ms)
+(defn on-tyler-stretch-search [(rate : I32)] : I32 (/ (* rate 10) 1000))
+;; output length for a source of len frames
+(defn on-tyler-stretch-out-frames [(len : I32) (speed : I32)] : I32
+  (/ (* len 1000) (on-tyler-speed-clamp speed)))
+;; triangular overlap-add weight, permille; two half-overlapped frames always sum to 1000
+(defn on-tyler-ola-weight [(i : I32) (frame : I32)] : I32
+  (let [half (/ frame 2)]
+    (if (< i half)
+      (/ (* i 1000) half)
+      (/ (* (- frame i) 1000) half))))
+
+;; A seek measured on the scene clock (source ms) lands this far into the played (slowed) buffer.
+(defn on-tyler-seek-to-played-ms [(scene-ms : I32) (speed : I32)] : I32
+  (/ (* scene-ms 1000) (on-tyler-speed-clamp speed)))
+
+;; ---- the deck: one row of buttons, top centre, clear of the touch stick (left) and the look area (right) ----
+;; button codes: 0 none, 1 restart scene, 2 back a beat, 3 pause/play, 4 forward a beat, 5 slower, 6 faster,
+;; 7 keep pitch on/off. Coordinates in permille of the screen, y down.
+(defn on-tyler-deck-button-count [] : I32 7)
+(defn on-tyler-deck-left [] : I32 220)
+(defn on-tyler-deck-button-width [] : I32 80)
+(defn on-tyler-deck-row-top [] : I32 20)
+(defn on-tyler-deck-row-bottom [] : I32 110)
+
+(defn on-tyler-deck-button-at [(x : I32) (y : I32)] : I32
+  (cond
+    ((< y (on-tyler-deck-row-top)) 0)
+    ((> y (on-tyler-deck-row-bottom)) 0)
+    ((< x (on-tyler-deck-left)) 0)
+    ((>= x (+ (on-tyler-deck-left) (* (on-tyler-deck-button-count) (on-tyler-deck-button-width)))) 0)
+    (true (+ 1 (/ (- x (on-tyler-deck-left)) (on-tyler-deck-button-width))))))
+
+;; ---- subtitles: up from the bottom corner to just below the middle, where nothing covers them.
+;; Returns the baseline of the first line in the HUD's virtual 720-high space, y up. ----
+(defn on-tyler-subtitle-y [] : I32 300)
