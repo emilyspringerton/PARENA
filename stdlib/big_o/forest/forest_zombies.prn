@@ -238,6 +238,7 @@
   (do (set-z-st! i (zs-dead))
       (set-z-timer! i 900)            ; 15 s, then the slot spawns a new one
       (set-z-dna! i (fz-dna-amount))
+      (fc-maybe-drop! (z-x i))         ; quest bigo.230: sometimes a crystal pops out (forest_crystals.prn)
       (fg! (g-kills) (+ (fg (g-kills)) 1))))
 
 ;; walking over a body that still has its DNA takes it all

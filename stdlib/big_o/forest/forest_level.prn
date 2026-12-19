@@ -15,13 +15,14 @@
 ;;        the first step after level-enter, so the host has finished the load (LEVEL_LOADED/SHOWN come first).
 ;;   3301 FOREST_ZOMBIE_ENGAGED (a = zombie slot, b = depth tier), forest_zombies.prn, each zombie's first lunge.
 ;;   3304 FOREST_DNA_PICKED_UP (a = zombie slot, b = DNA base, c = amount), forest_zombies.prn: the host credits it.
+;;   3305 FOREST_CRYSTAL_LANDED / 3306 FOREST_CRYSTAL_PICKED_UP (a = suffix, b = depth), forest_crystals.prn.
 ;; REFLUX in: none yet. level-poll only keeps the host-held cursor honest and counts overtaken rows.
 ;;
 ;; Text: every on-screen string comes from fo-text, one lookup by id. PARENA has no translation module yet (the
 ;; Steam slice needs 22 languages); when it exists, fo-text is the one function that changes.
 ;;
-;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, zombies at 262144, the 960x540
-;; RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
+;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, zombies at 262144, crystals at
+;; 266240, the 960x540 RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
 
 (defn fo-g-base [] : I32 135168)
 (defn fo-font-base [] : I32 196608)
@@ -57,6 +58,10 @@
 (defn g-dna [] : I32 20)        ; DNA strands picked up this entry (the host keeps the real count, in the phone)
 (defn g-pop [] : I32 21)        ; ticks left of the "+N DNA" pop over the walker
 (defn g-pop-amt [] : I32 22)    ; its N
+(defn g-drops [] : I32 23)      ; crystals dropped this entry
+(defn g-crystals [] : I32 24)   ; crystals picked up this entry (the host keeps the real count, in the phone)
+(defn g-crystal-pop [] : I32 25) ; ticks left of the crystal's name over the walker
+(defn g-crystal-pop-suffix [] : I32 26)
 
 (defn min-i [(a : I32) (b : I32)] : I32 (if (< a b) a b))
 (defn max-i [(a : I32) (b : I32)] : I32 (if (> a b) a b))
@@ -69,6 +74,7 @@
 (defn txt-out [] : I32 4)
 (defn txt-hp [] : I32 5)
 (defn txt-dna [] : I32 6)
+(defn txt-crystals [] : I32 7)
 (defn fo-text [(id : I32)] : String
   (case id
     0 "THE FOREST"
@@ -78,6 +84,13 @@
     4 "YOU BLACK OUT..."
     5 "HP"
     6 "DNA"
+    7 "CRYSTALS"
+    20 "CRYSTAL OF THE BEAR"
+    21 "CRYSTAL OF THE OWL"
+    22 "CRYSTAL OF THE WOLF"
+    23 "CRYSTAL OF THE HAWK"
+    24 "CRYSTAL OF THE FOX"
+    25 "CRYSTAL OF THE TOAD"
     ""))
 
 ;; ---- drawing: 0xAABBGGRR, R first in memory (the host uploads the bytes as GL_RGBA) ----------------------------
@@ -197,6 +210,10 @@
 (defn draw-hud! [] : Unit
   (do (draw-text (fo-text (txt-dna)) 20 46 2 (rgb 120 255 140))
       (draw-int (fg (g-dna)) 76 46 2 (rgb 230 236 210))
+      (draw-text (fo-text (txt-crystals)) 20 72 2 (rgb 190 170 255))
+      (draw-int (fg (g-crystals)) 156 72 2 (rgb 230 236 210))
+      (when (> (fg (g-crystal-pop)) 0)
+        (draw-text-c (fo-text (fc-name-id (fg (g-crystal-pop-suffix)))) 150 2 (fc-colour (fg (g-crystal-pop-suffix)))))
       (when (> (fg (g-pop)) 0)
         (let [y (- (+ (horizon) -40) (/ (- 60 (fg (g-pop))) 2))]
           (draw-glyph (glyph-idx 43) (- (/ (fo-w) 2) 28) y 2 (rgb 120 255 140))
@@ -237,6 +254,10 @@
     (fg! (g-blackouts) 0)
     (fg! (g-dna) 0)
     (fg! (g-pop) 0)
+    (fg! (g-drops) 0)
+    (fg! (g-crystals) 0)
+    (fg! (g-crystal-pop) 0)
+    (fc-enter!)
     (fz-enter!)
     0))
 
@@ -259,6 +280,7 @@
   (do
     (when (> (fg (g-hurt)) 0) (fg! (g-hurt) (- (fg (g-hurt)) 1)))
     (when (> (fg (g-pop)) 0) (fg! (g-pop) (- (fg (g-pop)) 1)))
+    (when (> (fg (g-crystal-pop)) 0) (fg! (g-crystal-pop) (- (fg (g-crystal-pop)) 1)))
     (if (> (fg (g-out)) 0)
         (do (fg! (g-out) (- (fg (g-out)) 1))
             (when (= (fg (g-out)) 0)
@@ -282,7 +304,8 @@
       (fg! (g-announced) 1)
       (reflux-dispatch (act-forest-entered) (fg (g-depth)) (fg (g-entries)) 0))
     (fo-tick-player!)
-    (fz-tick!)))
+    (fz-tick!)
+    (fc-tick!)))
 
 (defn level-render [] : Unit
   (do (draw-sky!)
@@ -290,6 +313,7 @@
       (draw-pines! 190 9 (+ (horizon) 12) 170 (rgb 22 52 34) (rgb 44 32 24))
       (draw-ground!)
       (fz-draw!)
+      (fc-draw!)
       (draw-walker!)
       (draw-pines! 230 20 (+ (horizon) 175) 130 (rgb 10 28 16) (rgb 30 20 14)) ; undergrowth: tops below the feet
       (draw-hud!)))

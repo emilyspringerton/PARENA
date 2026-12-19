@@ -1,0 +1,128 @@
+;; stdlib/big_o/forest/forest_crystals.prn -- crystals in the forest (quest bigo.230 "It Glints").
+;;
+;; The Hammer World hook (BIG_O/docs/CORE_LOOP_AND_LOOT.md): enemies sometimes drop a crystal on the ground. A crystal
+;; carries a suffix ("of the Bear", "of the Owl", ...), the one language gear and clones share when enchanting
+;; (quests bigo.280 Enchanter, bigo.290 Bred for It). The drop rate and the suffix are the rules below (fc-drop-pct,
+;; fc-roll-suffix); everything else here is the crystal's fall, its glint and the pick-up.
+;;
+;; REFLUX out (forest family only; the host turns them into its own rows, SHANKPIT forest_loot_host.c):
+;;   3305 FOREST_CRYSTAL_LANDED   (a = suffix id 0-5, b = depth tier): it came to rest. The host dispatches 3321
+;;        LOOT_CRYSTAL_DROPPED with the same payload (quest bigo.230's event).
+;;   3306 FOREST_CRYSTAL_PICKED_UP (a = suffix id, b = depth tier): the walker took it. The host adds it to the
+;;        phone's crystals (Phone.crystals[suffix]), what quest bigo.260 Homeward carries back to the lab.
+;;
+;; Names: fo-text ids 20-25, the module's one text lookup. PARENA's translation module (quest bigo.420) does not exist
+;; yet; when it does, the ids become keys and nothing here changes.
+;;
+;; Memory: 4 crystal slots of 32 bytes at 266240.
+
+(defn act-forest-crystal-landed [] : I32 3305)     ; REFLUX_ACTION_FOREST_CRYSTAL_LANDED
+(defn act-forest-crystal-picked-up [] : I32 3306)  ; REFLUX_ACTION_FOREST_CRYSTAL_PICKED_UP
+
+(defn fc-slots [] : I32 4)
+(defn fc-base [(i : I32)] : I32 (+ 266240 (shl i 5)))
+
+(defn cs-none [] : I32 0)
+(defn cs-falling [] : I32 1)
+(defn cs-landed [] : I32 2)
+
+(defn c-st [(i : I32)] : I32 (load32 (fc-base i)))
+(defn set-c-st! [(i : I32) (v : I32)] : Unit (store32! (fc-base i) v))
+(defn c-x [(i : I32)] : F32 (loadf32 (+ (fc-base i) 4)))
+(defn set-c-x! [(i : I32) (v : F32)] : Unit (storef32! (+ (fc-base i) 4) v))
+(defn c-y [(i : I32)] : F32 (loadf32 (+ (fc-base i) 8)))           ; height above the ground, pixels
+(defn set-c-y! [(i : I32) (v : F32)] : Unit (storef32! (+ (fc-base i) 8) v))
+(defn c-vx [(i : I32)] : F32 (loadf32 (+ (fc-base i) 12)))
+(defn set-c-vx! [(i : I32) (v : F32)] : Unit (storef32! (+ (fc-base i) 12) v))
+(defn c-vy [(i : I32)] : F32 (loadf32 (+ (fc-base i) 16)))          ; up is positive
+(defn set-c-vy! [(i : I32) (v : F32)] : Unit (storef32! (+ (fc-base i) 16) v))
+(defn c-suffix [(i : I32)] : I32 (load32 (+ (fc-base i) 20)))
+(defn set-c-suffix! [(i : I32) (v : I32)] : Unit (store32! (+ (fc-base i) 20) v))
+(defn c-bounces [(i : I32)] : I32 (load32 (+ (fc-base i) 24)))
+(defn set-c-bounces! [(i : I32) (v : I32)] : Unit (store32! (+ (fc-base i) 24) v))
+(defn c-age [(i : I32)] : I32 (load32 (+ (fc-base i) 28)))          ; ticks since it dropped (the glint's clock)
+(defn set-c-age! [(i : I32) (v : I32)] : Unit (store32! (+ (fc-base i) 28) v))
+
+;; ---- the rules ---------------------------------------------------------------------------------------------------
+(defn fc-suffixes [] : I32 6)
+;; percent chance a zombie drops a crystal: a quarter at the edge, more the deeper you go, never past 60
+(defn fc-drop-pct [(depth : I32)] : I32 (min-i 60 (+ 25 (* 10 (- depth 1)))))
+;; which suffix: Bear and Owl (the two the design names) are common, the other four rarer; out of 100
+(defn fc-roll-suffix [(r : I32)] : I32
+  (cond (< r 25) 0 (< r 50) 1 (< r 63) 2 (< r 76) 3 (< r 88) 4 true 5))
+
+;; ---- names (the translation seam: fo-text ids 20-25) -------------------------------------------------------------
+(defn fc-name-id [(suffix : I32)] : I32 (+ 20 suffix))
+(defn fc-colour [(suffix : I32)] : I32
+  (case suffix 0 (rgb 220 120 60) 1 (rgb 170 140 255) 2 (rgb 150 200 255) 3 (rgb 255 220 90) 4 (rgb 255 140 60)
+    (rgb 120 230 160)))
+
+;; ---- drop, fall, land, pick up -----------------------------------------------------------------------------------
+(defn fc-free-slot [] : I32
+  (loop [i 0] (if (>= i (fc-slots)) -1 (if (= (c-st i) (cs-none)) i (recur (+ i 1))))))
+
+;; a zombie went down at x: maybe a crystal pops out of it
+(defn fc-maybe-drop! [(x : F32)] : Unit
+  (when (< (mod (fz-rand) 100) (fc-drop-pct (fg (g-depth))))
+    (let [i (fc-free-slot) suffix (fc-roll-suffix (mod (fz-rand) 100))]
+      (when (>= i 0)
+        (set-c-st! i (cs-falling))
+        (set-c-x! i x)
+        (set-c-y! i 34.0)
+        (set-c-vx! i (* 0.9 (f32 (fg (g-facing)))))
+        (set-c-vy! i 3.2)
+        (set-c-suffix! i suffix)
+        (set-c-bounces! i 0)
+        (set-c-age! i 0)
+        (fg! (g-drops) (+ (fg (g-drops)) 1))))))
+
+(defn fc-tick-falling! [(i : I32)] : Unit
+  (do
+    (set-c-vy! i (- (c-vy i) 0.22))
+    (set-c-x! i (+ (c-x i) (c-vx i)))
+    (set-c-y! i (+ (c-y i) (c-vy i)))
+    (when (<= (c-y i) 0.0)
+      (set-c-y! i 0.0)
+      (if (< (c-bounces i) 1)
+          (do (set-c-bounces! i 1)                  ; one little bounce, then it rests
+              (set-c-vy! i (* (- 0.0 (c-vy i)) 0.35))
+              (set-c-vx! i (* (c-vx i) 0.5)))
+          (do (set-c-st! i (cs-landed))
+              (set-c-vx! i 0.0)
+              (set-c-vy! i 0.0)
+              (reflux-dispatch (act-forest-crystal-landed) (c-suffix i) (fg (g-depth)) 0))))))
+
+(defn fc-tick-landed! [(i : I32)] : Unit
+  (when (and (= (fg (g-out)) 0) (< (fabs (- (f32 (fg (g-px))) (c-x i))) 20.0))
+    (reflux-dispatch (act-forest-crystal-picked-up) (c-suffix i) (fg (g-depth)) 0)
+    (fg! (g-crystals) (+ (fg (g-crystals)) 1))
+    (fg! (g-crystal-pop) 120)
+    (fg! (g-crystal-pop-suffix) (c-suffix i))
+    (set-c-st! i (cs-none))))
+
+(defn fc-tick! [] : Unit
+  (dotimes [i (fc-slots)]
+    (when (!= (c-st i) (cs-none)) (set-c-age! i (+ (c-age i) 1)))
+    (cond (= (c-st i) (cs-falling)) (fc-tick-falling! i)
+          (= (c-st i) (cs-landed)) (fc-tick-landed! i)
+          true unit)))
+
+(defn fc-enter! [] : Unit
+  (dotimes [i (fc-slots)] (set-c-st! i (cs-none))))
+
+;; ---- drawing: a small faceted diamond, and on the ground a glint every second ------------------------------------
+(defn fc-draw! [] : Unit
+  (dotimes [i (fc-slots)]
+    (when (!= (c-st i) (cs-none))
+      (let [sx (+ (/ (fo-w) 2) (i32 (- (c-x i) (f32 (fg (g-px))))))
+            cy (- (+ (horizon) 32) (i32 (c-y i)))
+            col (fc-colour (c-suffix i))
+            ph (mod (c-age i) 60)]
+        (when (and (> sx -20) (< sx (+ (fo-w) 20)))
+          (dotimes [r 7] (fill-rect (- sx r) (+ (- cy 14) r) (+ (* r 2) 1) 1 col))      ; upper facet
+          (dotimes [r 7] (fill-rect (- sx (- 6 r)) (+ (- cy 7) r) (+ (* (- 6 r) 2) 1) 1 col)) ; lower facet
+          (fill-rect (- sx 2) (- cy 11) 2 3 (rgb 255 255 255))
+          (when (and (= (c-st i) (cs-landed)) (< ph 12))                                 ; the glint
+            (let [n (- 6 (abs-i (- ph 6)))]
+              (fill-rect (+ sx 4) (- (- cy 16) n) 1 (+ (* n 2) 1) (rgb 255 255 240))
+              (fill-rect (- (+ sx 4) n) (- cy 16) (+ (* n 2) 1) 1 (rgb 255 255 240)))))))))
