@@ -15,6 +15,7 @@
 ;;        the first step after level-enter, so the host has finished the load (LEVEL_LOADED/SHOWN come first).
 ;;   3301 FOREST_ZOMBIE_ENGAGED (a = zombie slot, b = depth tier), forest_zombies.prn, each zombie's first lunge.
 ;;   3304 FOREST_DNA_PICKED_UP (a = zombie slot, b = DNA base, c = amount), forest_zombies.prn: the host credits it.
+;;   3303 FOREST_TREES_GENERATED (a = trees, b = grove seed, c = depth tier), grove.prn, after 3300 and on a depth change.
 ;;   3305 FOREST_CRYSTAL_LANDED / 3306 FOREST_CRYSTAL_PICKED_UP (a = suffix, b = depth), forest_crystals.prn.
 ;; REFLUX in: none yet. level-poll only keeps the host-held cursor honest and counts overtaken rows.
 ;;
@@ -22,7 +23,7 @@
 ;; Steam slice needs 22 languages); when it exists, fo-text is the one function that changes.
 ;;
 ;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, zombies at 262144, crystals at
-;; 266240, the 960x540 RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
+;; 266240, the grove at 270336, the 960x540 RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
 
 (defn fo-g-base [] : I32 135168)
 (defn fo-font-base [] : I32 196608)
@@ -296,21 +297,23 @@
               (fg! (g-facing) dir)
               (fg! (g-px) (+ (fg (g-px)) (* dir 3)))))))))
 
-;; one 60 Hz step: announce the entry once, then the walker, then the zombies
+;; one 60 Hz step: announce the entry once and grow the grove (grove.prn), then the walker, the zombies, the crystals
 (defn level-tick [] : Unit
   (do
     (fg! (g-ticks) (+ (fg (g-ticks)) 1))
     (when (= (fg (g-announced)) 0)
       (fg! (g-announced) 1)
-      (reflux-dispatch (act-forest-entered) (fg (g-depth)) (fg (g-entries)) 0))
+      (reflux-dispatch (act-forest-entered) (fg (g-depth)) (fg (g-entries)) 0)
+      (gr-grow! (fg (g-seed)) (fg (g-depth))))
+    (when (!= (gr-depth) (fg (g-depth))) (gr-grow! (fg (g-seed)) (fg (g-depth)))) ; the depth tier moved: regrow
     (fo-tick-player!)
     (fz-tick!)
     (fc-tick!)))
 
 (defn level-render [] : Unit
   (do (draw-sky!)
-      (draw-pines! 150 4 (- (horizon) 10) 120 (rgb 34 44 56) (rgb 30 34 40))
-      (draw-pines! 190 9 (+ (horizon) 12) 170 (rgb 22 52 34) (rgb 44 32 24))
+      (gr-draw-row! (fg (g-px)) 150 4 (- (horizon) 10) 150 (rgb 30 34 40) (rgb 34 44 56))   ; grove.prn (quest bigo.490)
+      (gr-draw-row! (fg (g-px)) 190 9 (+ (horizon) 12) 210 (rgb 44 32 24) (rgb 22 52 34))
       (draw-ground!)
       (fz-draw!)
       (fc-draw!)

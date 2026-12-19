@@ -1,0 +1,140 @@
+;; stdlib/big_o/forest/grove.prn -- seeded procedural trees for the forest (BIG_O DevQuest 22, quest bigo.490 "Grove").
+;;
+;; No modelled tree assets: every tree is grown from a seed when the forest is entered (or its depth changes), kept as a
+;; small record in level memory, and drawn from that record every frame. Same seed, same tree; a different seed, a
+;; different tree. Deeper is older and stranger: more levels of branching, wider splits, a twist to one side, bigger
+;; clumps of leaves.
+;;
+;; A tree is grown breadth first: a trunk, then every segment below the deepest level splits into 2-4 children (shorter,
+;; thinner, fanned out), and a segment that cannot split (deepest level, or no room left) ends in a leaf clump.
+;; Coordinates are tree units: x across (-1500..1500), y up from the root (0..2500); a tree is about 1000 units tall.
+;;
+;; REFLUX out: 3303 FOREST_TREES_GENERATED (a = trees grown, b = grove seed & 0x7fffffff, c = depth tier), once per
+;; growth (each entry, and again when the depth tier changes).
+;;
+;; Memory (the budget make test-grove checks): the header at 270336 (seed, depth, trees, rng), then 8 tree records of
+;; 2048 bytes from 270400: +0 seed, +4 segments, +8 leaf clumps, +12 deepest level; segments at +16 (48 max, 8 words:
+;; x0 y0 x1 y1 width level angle length); leaf clumps at +1552 (40 max, 3 words: x y r). Ends at 286784.
+
+(defn act-forest-trees-generated [] : I32 3303)  ; REFLUX_ACTION_FOREST_TREES_GENERATED
+
+(defn gr-hdr [] : I32 270336)
+(defn gr-trees [] : I32 8)
+(defn gr-max-seg [] : I32 48)
+(defn gr-max-leaf [] : I32 40)
+(defn gr-tree [(t : I32)] : I32 (+ 270400 (shl t 11)))
+(defn gr-seg [(t : I32) (i : I32)] : I32 (+ (+ (gr-tree t) 16) (shl i 5)))
+(defn gr-leaf [(t : I32) (i : I32)] : I32 (+ (+ (gr-tree t) 1552) (* i 12)))
+
+(defn gr-seed [] : I32 (load32 (gr-hdr)))
+(defn gr-depth [] : I32 (load32 (+ (gr-hdr) 4)))
+(defn gr-count [] : I32 (load32 (+ (gr-hdr) 8)))
+
+;; the grove's own LCG (header +12), so growing trees never moves the zombies' or crystals' rng
+(defn gr-rand [(n : I32)] : I32
+  (let [s (+ (* (load32 (+ (gr-hdr) 12)) 1103515245) 12345)]
+    (store32! (+ (gr-hdr) 12) s)
+    (mod (bit-and (shr s 16) 32767) n)))
+
+(defn gr-abs [(v : I32)] : I32 (if (< v 0) (- 0 v) v))
+
+;; sin of k steps of 1/32 turn, x1000, k = 0..8
+(defn gr-sin8 [(k : I32)] : I32
+  (if (<= k 0) 0 (if (= k 1) 195 (if (= k 2) 383 (if (= k 3) 556 (if (= k 4) 707
+    (if (= k 5) 831 (if (= k 6) 924 (if (= k 7) 981 1000)))))))))
+;; an angle of 0 points straight up; negative leans left
+(defn gr-dx [(a : I32)] : I32 (if (< a 0) (- 0 (gr-sin8 (- 0 a))) (gr-sin8 a)))
+(defn gr-dy [(a : I32)] : I32 (gr-sin8 (- 8 (gr-abs a))))
+
+(defn gr-add-seg! [(t : I32) (x0 : I32) (y0 : I32) (a : I32) (len : I32) (w : I32) (lvl : I32)] : Unit
+  (let [n (load32 (+ (gr-tree t) 4)) p (gr-seg t n)]
+    (store32! p x0)
+    (store32! (+ p 4) y0)
+    (store32! (+ p 8) (+ x0 (/ (* (gr-dx a) len) 1000)))
+    (store32! (+ p 12) (+ y0 (/ (* (gr-dy a) len) 1000)))
+    (store32! (+ p 16) w)
+    (store32! (+ p 20) lvl)
+    (store32! (+ p 24) a)
+    (store32! (+ p 28) len)
+    (store32! (+ (gr-tree t) 4) (+ n 1))))
+
+(defn gr-add-leaf! [(t : I32) (x : I32) (y : I32) (r : I32)] : Unit
+  (let [n (load32 (+ (gr-tree t) 8))]
+    (when (< n (gr-max-leaf))
+      (store32! (gr-leaf t n) x)
+      (store32! (+ (gr-leaf t n) 4) y)
+      (store32! (+ (gr-leaf t n) 8) r)
+      (store32! (+ (gr-tree t) 8) (+ n 1)))))
+
+;; one tree from its seed at a depth tier (1 = the edge)
+(defn gr-grow-tree! [(t : I32) (seed : I32) (depth : I32)] : Unit
+  (let [deepest (min-i 6 (+ 3 (/ depth 2)))
+        spread (min-i 4 (+ 2 (/ depth 3)))
+        jit (min-i 3 (+ 1 (/ depth 2)))
+        twist (if (>= depth 4) (- (* 2 (bit-and seed 1)) 1) 0)]
+    (store32! (+ (gr-hdr) 12) seed)
+    (store32! (gr-tree t) seed)
+    (store32! (+ (gr-tree t) 4) 0)
+    (store32! (+ (gr-tree t) 8) 0)
+    (store32! (+ (gr-tree t) 12) deepest)
+    (gr-add-seg! t 0 0 (- (gr-rand 3) 1) (+ 280 (gr-rand 120)) (+ 50 (gr-rand 20)) 0)
+    (loop [i 0]
+      (when (< i (load32 (+ (gr-tree t) 4)))
+        (let [p (gr-seg t i)
+              x1 (load32 (+ p 8)) y1 (load32 (+ p 12)) w (load32 (+ p 16)) lvl (load32 (+ p 20))
+              a (load32 (+ p 24)) len (load32 (+ p 28))
+              k (+ (+ 2 (if (= (gr-rand 3) 0) 1 0)) (if (and (>= depth 3) (= (gr-rand 2) 0)) 1 0))]
+          (if (and (< lvl deepest) (<= (+ (load32 (+ (gr-tree t) 4)) k) (gr-max-seg)))
+            (dotimes [j k]
+              (let [off (/ (* (- (* 2 j) (- k 1)) spread) (- k 1))
+                    ca (max-i -7 (min-i 7 (+ (+ (+ a off) (- (gr-rand (+ (* 2 jit) 1)) jit)) twist)))]
+                (gr-add-seg! t x1 y1 ca (/ (* len (+ 55 (gr-rand 25))) 100) (max-i 4 (/ (* w 62) 100)) (+ lvl 1))))
+            (gr-add-leaf! t x1 y1 (+ (+ 60 (gr-rand 50)) (* depth 5)))))
+        (recur (+ i 1))))))
+
+(defn gr-mix [(base : I32) (depth : I32)] : I32
+  (bit-and (+ (* base 1000003) (+ (* depth 7919) 17)) 2147483647))
+
+;; grow the whole grove for this level seed and depth, and say so
+(defn gr-grow! [(base : I32) (depth : I32)] : Unit
+  (let [seed (gr-mix base depth)]
+    (store32! (gr-hdr) seed)
+    (store32! (+ (gr-hdr) 4) depth)
+    (dotimes [t (gr-trees)]
+      (gr-grow-tree! t (bit-and (+ seed (* (+ t 1) 40503)) 2147483647) depth))
+    (store32! (+ (gr-hdr) 8) (gr-trees))
+    (reflux-dispatch (act-forest-trees-generated) (gr-trees) seed depth)))
+
+;; ---- drawing ------------------------------------------------------------------------------------------------------
+;; tree t with its root at screen (bx, by), sc pixels per 1000 units; dir -1 draws it mirrored
+(defn gr-draw-tree! [(t : I32) (bx : I32) (by : I32) (sc : I32) (dir : I32) (trunk : I32) (leaf : I32)] : Unit
+  (do
+    (dotimes [i (load32 (+ (gr-tree t) 4))]
+      (let [p (gr-seg t i)
+            x0 (+ bx (/ (* (* dir (load32 p)) sc) 1000)) y0 (- by (/ (* (load32 (+ p 4)) sc) 1000))
+            x1 (+ bx (/ (* (* dir (load32 (+ p 8))) sc) 1000)) y1 (- by (/ (* (load32 (+ p 12)) sc) 1000))
+            th (max-i 1 (/ (* (load32 (+ p 16)) sc) 1000))
+            st (max-i 1 (/ th 2))
+            n (+ (/ (max-i (gr-abs (- x1 x0)) (gr-abs (- y1 y0))) st) 1)]
+        (dotimes [s (+ n 1)]
+          (fill-rect (- (+ x0 (/ (* (- x1 x0) s) n)) (/ th 2)) (- (+ y0 (/ (* (- y1 y0) s) n)) (/ th 2)) th th trunk))))
+    (dotimes [i (load32 (+ (gr-tree t) 8))]
+      (let [q (gr-leaf t i)
+            cx (+ bx (/ (* (* dir (load32 q)) sc) 1000)) cy (- by (/ (* (load32 (+ q 4)) sc) 1000))
+            r (max-i 2 (/ (* (load32 (+ q 8)) sc) 1000))]
+        (dotimes [k (+ (* 2 r) 1)]
+          (let [row (- k r) half (min-i r (* 2 (- r (gr-abs row))))]
+            (fill-rect (- cx half) (+ cy row) (+ (* 2 half) 1) 1 leaf)))))))
+
+;; one parallax row of grown trees (replaces the flat pines of quest bigo.200): which tree, where, how tall and which
+;; way it faces all hash from the row position, so a spot keeps its tree while the walker moves
+(defn gr-draw-row! [(px : I32) (spacing : I32) (scroll16 : I32) (base-y : I32) (size : I32) (trunk : I32) (leaf : I32)] : Unit
+  (when (> (gr-count) 0)
+    (let [off (/ (* px scroll16) 16)
+          first (- (/ off spacing) 1)]
+      (dotimes [k (+ (/ 960 spacing) 3)]
+        (let [i (+ first k)
+              h (bit-and (shr (+ (* (+ i (* size 7919)) 1103515245) 12345) 8) 65535)
+              x (+ (- (* i spacing) off) (mod h (/ spacing 2)))]
+          (gr-draw-tree! (mod (shr h 3) (gr-count)) x base-y (+ size (mod (shr h 5) (/ size 3)))
+                         (if (= (bit-and h 4) 0) 1 -1) trunk leaf))))))
