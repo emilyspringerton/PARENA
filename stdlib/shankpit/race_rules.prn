@@ -15,7 +15,7 @@
 (export race-mode-count race-max-racers race-min-racers race-lobby-ms race-lobby-go race-grid-ms race-countdown-ms
         race-countdown-light race-laps race-session-ms race-dnf-grace-ms race-should-end race-results-ms
         race-points race-elim-cut race-cars-collide race-recover-ms race-stuck-ms race-next-track
-        race-car-manual-default)
+        race-car-manual-default race-cab-near race-menu-bots-default race-menu-bots-max race-menu-port)
 
 (defn race-mode-count [] : I32 4)
 (defn race-max-racers [] : I32 8)
@@ -79,3 +79,14 @@
 
 ;; the gearbox a car is handed: humans and bots both start on the automatic (G toggles)
 (defn race-car-manual-default [] : I32 0)
+;; ---- the BEDROCK RACERS arcade cabinet in the CONSTRUCT hub ----
+;; at the machine: within 2.2 m across its front and 2.6 m out from it (offsets in cm, cabinet-relative)
+(defn race-cab-near [(dx_cm : I32) (dy_cm : I32) (dz_cm : I32)] : I32
+  (if (or (> dx_cm 260) (< dx_cm -260)) 0
+    (if (or (> dz_cm 220) (< dz_cm -220)) 0
+      (if (or (> dy_cm 300) (< dy_cm -300)) 0 1))))
+;; the race the cabinet sets up: how many bots join (a field of 6 with you), at most a full grid less you
+(defn race-menu-bots-default [] : I32 5)
+(defn race-menu-bots-max [] : I32 (- (race-max-racers) 1))
+;; the loopback port a cabinet-hosted race listens on (the public server keeps 6969)
+(defn race-menu-port [] : I32 6977)
