@@ -1,0 +1,81 @@
+;; stdlib/shankpit/race_rules.prn -- BEDROCK RACERS' game loop and modes as a PARENA mod.
+;;
+;; Founder real-time, 2026-12-19: "we need ... a game loop lobby all of it ... lets start with multiple game modes like
+;; we have with brawlpit but lets make sure its server authoritative from the beginning". SHANKPIT's race director
+;; (packages/simulation/race_director.h, run by shank_server --race) owns the clock and the cars; every decision about
+;; WHEN the race moves on and WHO is out is here.
+;;
+;; Phases: 0 LOBBY (racers gather) -> 1 GRID (cars placed, held) -> 2 COUNTDOWN (the lights; engines rev, cars held)
+;;         -> 3 RACING -> 4 RESULTS -> the next track, back to LOBBY.
+;; Modes:  0 CIRCUIT     -- first past the flag after the track's laps; points for the finishing order
+;;         1 ELIMINATION -- each time the leader completes a lap, the car in last place is out; last car running wins
+;;         2 TIME TRIAL  -- a timed session: cars pass through each other, the best single lap wins
+;;         3 PRACTICE    -- open session, no end, lap times only
+(module shankpit/race-rules)
+(export race-mode-count race-max-racers race-min-racers race-lobby-ms race-lobby-go race-grid-ms race-countdown-ms
+        race-countdown-light race-laps race-session-ms race-dnf-grace-ms race-should-end race-results-ms
+        race-points race-elim-cut race-cars-collide race-recover-ms race-stuck-ms race-next-track
+        race-car-manual-default)
+
+(defn race-mode-count [] : I32 4)
+(defn race-max-racers [] : I32 8)
+
+;; ---- LOBBY ----
+(defn race-min-racers [(mode : I32)] : I32 (if (= mode 1) 2 1))
+;; how long the lobby stays open after the first racer arrives, so the bot pool and friends can join
+(defn race-lobby-ms [(mode : I32)] : I32 (if (>= mode 2) 2500 6000))
+(defn race-lobby-go [(mode : I32) (racers : I32) (open_ms : I32)] : I32
+  (if (< racers (race-min-racers mode)) 0
+    (if (>= racers (race-max-racers)) 1
+      (if (>= open_ms (race-lobby-ms mode)) 1 0))))
+
+;; ---- GRID and the lights ----
+(defn race-grid-ms [] : I32 2500)
+(defn race-countdown-ms [] : I32 3000)
+;; which light is lit with ms_left to go: 3, 2, 1, then 0 = GO
+(defn race-countdown-light [(ms_left : I32)] : I32
+  (if (> ms_left 2000) 3 (if (> ms_left 1000) 2 (if (> ms_left 0) 1 0))))
+
+;; ---- the race ----
+;; laps to run: the track's own count in a circuit; in elimination one lap per car to drop (at least 2); the timed
+;; modes have no lap target (0)
+(defn race-laps [(mode : I32) (track_laps : I32) (racers : I32)] : I32
+  (if (= mode 0) track_laps
+    (if (= mode 1) (if (< racers 3) 2 (- racers 1)) 0)))
+;; a session clock for the timed modes (ms; 0 = none)
+(defn race-session-ms [(mode : I32)] : I32 (if (= mode 2) 180000 0))
+;; once somebody has taken the flag, how long the rest have to finish
+(defn race-dnf-grace-ms [] : I32 25000)
+;; does the race end now? (practice never does)
+(defn race-should-end [(mode : I32) (race_ms : I32) (running : I32) (finished : I32) (since_first_finish_ms : I32)] : I32
+  (if (= mode 3) 0
+    (if (= mode 2) (if (>= race_ms (race-session-ms mode)) 1 (if (= running 0) 1 0))
+      (if (= running 0) 1
+        (if (and (= mode 1) (<= running 1) (> race_ms 3000)) 1
+          (if (and (> finished 0) (>= since_first_finish_ms (race-dnf-grace-ms))) 1
+            (if (>= race_ms 900000) 1 0)))))))
+
+(defn race-results-ms [] : I32 9000)
+
+;; championship points for a finishing position (1-based)
+(defn race-points [(pos : I32)] : I32
+  (if (= pos 1) 25 (if (= pos 2) 18 (if (= pos 3) 15 (if (= pos 4) 12
+    (if (= pos 5) 10 (if (= pos 6) 8 (if (= pos 7) 6 (if (= pos 8) 4 0)))))))))
+
+;; elimination: the leader has just completed lap `lap` with `running` cars still in -- drop the last one?
+(defn race-elim-cut [(mode : I32) (lap : I32) (running : I32)] : I32
+  (if (and (= mode 1) (>= lap 1) (> running 1)) 1 0))
+
+;; cars bounce off each other in the races, pass through each other in the timed modes
+(defn race-cars-collide [(mode : I32)] : I32 (if (>= mode 2) 0 1))
+
+;; ---- recovery ----
+;; off the track (past race-track-offtrack-dist) this long, or stuck/upside down this long: put back on the line
+(defn race-recover-ms [] : I32 2500)
+(defn race-stuck-ms [] : I32 4000)
+
+;; the rotation
+(defn race-next-track [(track : I32) (count : I32)] : I32 (if (>= (+ track 1) count) 0 (+ track 1)))
+
+;; the gearbox a car is handed: humans and bots both start on the automatic (G toggles)
+(defn race-car-manual-default [] : I32 0)

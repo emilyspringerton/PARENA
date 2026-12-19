@@ -1,0 +1,47 @@
+;; stdlib/shankpit/race_tracks.prn -- BEDROCK RACERS' tracks as a PARENA mod.
+;;
+;; Founder real-time, 2026-12-19: "we need levels (lets start with 3) ... we have a stadium level with a dirt track we
+;; can start there". A track is a closed CENTRELINE (a loop of points, driven in order, the start/finish line at
+;; point 0 facing point 1), a half-width, the scene it is laid in, a default lap count, and what the ground is made
+;; of at a given distance from the line. SHANKPIT packages/simulation/race_director.h reads it for the grid, lap and
+;; position tracking, off-track recovery and the tyres' surface; the bots drive the same line.
+;;
+;;   0 STADIUM DIRT  -- SCENE_STADIUM (1): the stadium's own dirt rally loop (physics.h stadium_rally_loop, the road
+;;                      the terrain is carved for), 2.2 km of dirt with a gravel shoulder and grass run-off, 3 laps.
+;;   1 TARMAC RING   -- SCENE_RACE_TRACK (8): the walled square ring, driven on its octagonal racing line through
+;;                      the existing checkpoint volumes (physics.h checkpoint_triggers), tarmac, 5 laps.
+;;   2 CITY CIRCUIT  -- SCENE_CITY (4): the outer streets of the procedural city, measured clear of every building
+;;                      (at least 38 units from the line), with a jog through the east blocks; tarmac, 2 laps.
+;;
+;; Coordinates are SHANKPIT world units (I32). Surface ids are rally_rules.prn's (0 tarmac 1 dirt 2 gravel 3 grass).
+(module shankpit/race-tracks)
+(export race-track-count race-track-scene race-track-point-count race-track-x race-track-z race-track-half-width
+        race-track-laps race-track-surface race-track-offtrack-dist)
+
+(defn race-track-count [] : I32 3)
+
+(defn race-track-scene [(track : I32)] : I32 (if (= track 0) 1 (if (= track 1) 8 (if (= track 2) 4 1))))
+(defn race-track-point-count [(track : I32)] : I32 (if (= track 0) 11 (if (= track 1) 8 (if (= track 2) 6 0))))
+(defn race-track-half-width [(track : I32)] : I32 (if (= track 0) 64 (if (= track 1) 52 (if (= track 2) 34 50))))
+(defn race-track-laps [(track : I32)] : I32 (if (= track 0) 3 (if (= track 1) 5 (if (= track 2) 2 3))))
+(defn race-track-0-x [(i : I32)] : I32 (if (= i 0) 680 (if (= i 1) 620 (if (= i 2) 360 (if (= i 3) -90 (if (= i 4) -430 (if (= i 5) -690 (if (= i 6) -720 (if (= i 7) -500 (if (= i 8) -120 (if (= i 9) 300 (if (= i 10) 620 0))))))))))))
+(defn race-track-1-x [(i : I32)] : I32 (if (= i 0) 150 (if (= i 1) 106 (if (= i 2) 0 (if (= i 3) -106 (if (= i 4) -150 (if (= i 5) -106 (if (= i 6) 0 (if (= i 7) 106 0)))))))))
+(defn race-track-2-x [(i : I32)] : I32 (if (= i 0) -994 (if (= i 1) 994 (if (= i 2) 994 (if (= i 3) 710 (if (= i 4) 710 (if (= i 5) -994 0)))))))
+(defn race-track-x [(track : I32) (i : I32)] : I32
+  (if (= track 0) (race-track-0-x i) (if (= track 1) (race-track-1-x i) (race-track-2-x i))))
+(defn race-track-0-z [(i : I32)] : I32 (if (= i 0) -180 (if (= i 1) 250 (if (= i 2) 610 (if (= i 3) 700 (if (= i 4) 560 (if (= i 5) 250 (if (= i 6) -210 (if (= i 7) -600 (if (= i 8) -730 (if (= i 9) -640 (if (= i 10) -420 0))))))))))))
+(defn race-track-1-z [(i : I32)] : I32 (if (= i 0) 0 (if (= i 1) 106 (if (= i 2) 150 (if (= i 3) 106 (if (= i 4) 0 (if (= i 5) -106 (if (= i 6) -150 (if (= i 7) -106 0)))))))))
+(defn race-track-2-z [(i : I32)] : I32 (if (= i 0) -994 (if (= i 1) -994 (if (= i 2) 142 (if (= i 3) 142 (if (= i 4) 994 (if (= i 5) 994 0)))))))
+(defn race-track-z [(track : I32) (i : I32)] : I32
+  (if (= track 0) (race-track-0-z i) (if (= track 1) (race-track-1-z i) (race-track-2-z i))))
+;; the ground at dist units from the centreline: the stadium loop is a dirt road with a gravel shoulder in grass; the
+;; ring and the city are paved wall to wall
+(defn race-track-surface [(track : I32) (dist : I32)] : I32
+  (if (= track 0)
+    (if (<= dist 64) 1 (if (<= dist 86) 2 3))
+    0))
+
+;; how far off the line (units) counts as lost: past this for the recovery time, the car is put back on the track
+(defn race-track-offtrack-dist [(track : I32)] : I32
+  (if (= track 0) 240 (if (= track 1) 150 120)))
+

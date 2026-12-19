@@ -1,0 +1,51 @@
+;; stdlib/shankpit/racebot_rules.prn -- how a BEDROCK RACERS bot drives, as a PARENA mod.
+;;
+;; Founder real-time, 2026-12-19: "in terms of bots just like how shankpit queue works currently those are like real
+;; players". A race bot is its own process (SHANKPIT apps/racebot, bin/shank_racebot): it connects over UDP like any
+;; client, reads PACKET_RACE_STATE, and sends ordinary UserCmds -- the server cannot tell it from a person. The C side
+;; measures the track ahead (the heading to a lookahead point, the sharpest turn inside the braking window); every
+;; decision about what to do with those measurements is here.
+;;
+;; Units: km/h, degrees (x10 where noted), permille for pedals/steer (-1000..1000), world units for distance.
+(module shankpit/racebot-rules)
+(export racebot-lookahead racebot-brake-window racebot-corner-kmh racebot-throttle-pm racebot-brake-pm
+        racebot-steer-pm racebot-handbrake racebot-skill-pm racebot-unstick-ms racebot-reverse-ms)
+
+;; aim at a point further down the line the faster the car goes (units)
+(defn racebot-lookahead [(kmh : I32)] : I32 (+ 28 (/ (* kmh 6) 10)))
+
+;; look this far ahead for the next corner to brake for (units): roughly the stopping distance from kmh, plus margin
+(defn racebot-brake-window [(kmh : I32)] : I32 (+ 50 (/ (* kmh kmh) 110)))
+
+;; the speed to take a corner of turn_deg (the heading change across it) at, on a surface of grip_pm, for a bot of
+;; skill_pm: 190 km/h for a kink, ~55 for a hairpin, scaled by the grip and by how brave the bot is
+(defn racebot-corner-kmh [(turn_deg : I32) (grip_pm : I32) (skill_pm : I32)] : I32
+  (let [base (if (<= turn_deg 8) 200 (if (>= turn_deg 120) 50 (- 200 (/ (* (- turn_deg 8) 150) 112))))]
+    (/ (* (/ (* base (+ 400 (/ (* grip_pm 600) 1000))) 1000) skill_pm) 1000)))
+
+;; full throttle under the target, lift near it, nothing above it
+(defn racebot-throttle-pm [(kmh : I32) (target_kmh : I32)] : I32
+  (if (< kmh (- target_kmh 6)) 1000 (if (< kmh target_kmh) 450 0)))
+;; brake in proportion to how far over the target the car is
+(defn racebot-brake-pm [(kmh : I32) (target_kmh : I32)] : I32
+  (if (<= kmh (+ target_kmh 4)) 0
+    (if (>= kmh (+ target_kmh 40)) 1000 (/ (* (- kmh (+ target_kmh 4)) 1000) 36))))
+
+;; steer toward the lookahead point: err_ddeg is the heading error in tenths of a degree (+ = the point is right)
+(defn racebot-steer-pm [(err_ddeg : I32)] : I32
+  (let [s (/ (* err_ddeg 1000) 220)]
+    (if (> s 1000) 1000 (if (< s -1000) -1000 s))))
+
+;; the handbrake for a hairpin: a big heading error at speed
+(defn racebot-handbrake [(err_ddeg : I32) (kmh : I32)] : I32
+  (if (and (> kmh 35) (or (> err_ddeg 650) (< err_ddeg -650))) 1 0))
+
+;; each bot slot is a slightly different driver, so a field of bots spreads out instead of running nose to tail
+(defn racebot-skill-pm [(slot : I32)] : I32
+  (let [s (- slot (* (/ slot 8) 8))]
+    (if (= s 0) 1000 (if (= s 1) 975 (if (= s 2) 955 (if (= s 3) 990
+      (if (= s 4) 940 (if (= s 5) 965 (if (= s 6) 925 985)))))))))
+
+;; stuck (barely moving under throttle) this long -> back out for racebot-reverse-ms
+(defn racebot-unstick-ms [] : I32 1500)
+(defn racebot-reverse-ms [] : I32 1100)
