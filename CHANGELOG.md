@@ -1,3 +1,22 @@
+## 2026-12-20
+- stdlib/shankpit/rally_rules.prn: BEDROCK RACERS' clutch, engine braking and stalling (founder: "can we implement a real clutch with engine breaking? i want it to stall out if you fuck up the clutch etc real sim racing"). 13 new rules:
+  - `rally-engine-drag-nm` (friction and pumping that grow with the revs; this is the engine braking now)
+  - `rally-engine-inertia-gm2` 180
+  - `rally-idle-assist-nm` (up to 90 by 200 rpm under idle)
+  - `rally-stall-rpm` 480
+  - the starter: `rally-crank-ticks` 45 and `rally-crank-pedal-permille` 900
+  - `rally-bump-start-rpm` 750
+  - `rally-clutch-capacity-nm` 485
+  - `rally-clutch-engage-permille` (bites at 720, full at 180, square law)
+  - pedal speed: `rally-clutch-press-milli` 9000 and `rally-clutch-release-milli` 2500
+  - `rally-clutch-shift-pedal-permille` 600
+  - `rally-overrev-rpm` 9800
+
+  Integrated in SHANKPIT `packages/common/rally_car.h`.
+- New `stdlib/ecowar/rts_rules.prn`: all rules of the ECOWAR RTS (Industry vs Forest). Covers unit and building stats, damage
+  counters, harvesting, placement, art stages, the Forest AI and the win check. ECOWAR compiles it to wasm with
+  `scripts/build_rules_wasm.sh` and tests it in `web/rules_test.mjs`.
+
 ## 2026-12-19
 - rally_rules.prn, second feel pass (founder: "half of the time it feels like the power is coming out the back instead of the front", "on the dirt stadium course i have like no torque"). Two constants that were hardcoded in C are now rules. `rally-power-side-cost-permille` 350 (was 700): full throttle used up 45% of the cornering grip, and now uses 19%. `rally-yaw-headroom-permille` 1150 (was 1600): how far past its grip the body may rotate. Under power on dirt the nose had run up to 28 degrees ahead of the path, which read as being pushed from behind; it now stays within 4.5 degrees, and the handbrake keeps its own swing. The no-torque half is a C fix in SHANKPIT's rally_car.h.
 - BEDROCK RACERS feel pass (founder: "responsive to input but muddy feeeling i cant tell if its steering the correct direction"). rally_rules.prn: the steering rack's speed is now a rule, `rally-steer-on-milli` 8000 and `rally-steer-off-milli` 12000. It was hardcoded in C at 4.0 on and 7.0 off, so the turn kept building after the key went down and kept going after it came up. race_rules.prn: the chase camera's rules, `race-cam-dist-cu` and `race-cam-height-cu` (pulling back with speed), `race-cam-aim-ahead-cu`, `race-cam-aim-height-cu` and `race-cam-follow-milli`.
@@ -10,10 +29,6 @@
 - feat(big_o): **crystals in the forest** (quest bigo.230 "It Glints"; `stdlib/big_o/forest/forest_crystals.prn`): drop and suffix rules, fall/bounce/glint, claims 3305/3306. Names are still English (no translation module yet).
 
 
-## 2026-12-20
-- New `stdlib/ecowar/rts_rules.prn`: all rules of the ECOWAR RTS (Industry vs Forest). Covers unit and building stats, damage
-  counters, harvesting, placement, art stages, the Forest AI and the win check. ECOWAR compiles it to wasm with
-  `scripts/build_rules_wasm.sh` and tests it in `web/rules_test.mjs`.
 ## 2026-12-18
 - feat(big_o): **DNA in the forest** (quest bigo.220 "Harvest"). A zombie you put down keeps its DNA on the body (its strain's base, 1 strand, 1 in 4 bodies 2; drawn as a bobbing vial). Walking over it takes it, counts it on the HUD ("DNA n", a "+n DNA" pop) and dispatches REFLUX 3304 FOREST_DNA_PICKED_UP (slot, base, amount): only a claim, since the module may dispatch only the forest family. SHANKPIT's host relay credits it. 21071 bytes.
 - feat(big_o): **zombies in BIG_O's forest level** (quest bigo.210 "Something Stirs"; new `stdlib/big_o/forest/forest_zombies.prn`). Six zombie slots inside the WASM level, each with hunger, aggression, decay and a mood that are SHANKPIT's `zombie_values.c` `zombie_tick_dt` ported in F32, operation for operation, including the hunger fix of SHANKPIT 2481b9c (hunger only rises; seeing the player never feeds a zombie). Hungry, angry zombies sense farther through the same `zombie-alertness-formula` the C side calls (`stdlib/shankpit/ai_brain_rules.prn`, now also in the forest manifest). They hunt, close in and lunge (hp, a knock back, a blackout at 0 that returns you to the edge); the walker swings with Space or J (three hits). Each zombie's first lunge dispatches REFLUX 3301 FOREST_ZOMBIE_ENGAGED (slot, depth). Randomness is the level's seeded LCG; the reaction delay is a uniform window around the C mean (no Box-Muller in the module). Module 19387 bytes, still 3 imports. SHANKPIT `make test-forest-zombies` 14/14 replays every zombie step through the C function and matches bit for bit.

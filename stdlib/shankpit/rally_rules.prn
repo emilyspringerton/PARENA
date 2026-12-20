@@ -20,7 +20,10 @@
         rally-inertia-permille rally-cda-milli rally-brake-g-permille rally-engine-brake-nm
         rally-steer-lock-mdeg rally-handbrake-rear-grip-permille rally-slide-recovery-permille
         rally-steer-on-milli rally-steer-off-milli rally-power-side-cost-permille
-        rally-yaw-headroom-permille)
+        rally-yaw-headroom-permille
+        rally-engine-drag-nm rally-engine-inertia-gm2 rally-idle-assist-nm rally-stall-rpm rally-crank-ticks
+        rally-crank-pedal-permille rally-bump-start-rpm rally-clutch-capacity-nm rally-clutch-engage-permille
+        rally-clutch-press-milli rally-clutch-release-milli rally-clutch-shift-pedal-permille rally-overrev-rpm)
 
 ;; ---- the chassis ----
 (defn rally-mass-kg [] : I32 1230)
@@ -35,7 +38,8 @@
 (defn rally-cda-milli [] : I32 760)
 ;; the brakes can ask for 1.15 g; the tyres decide how much of that arrives
 (defn rally-brake-g-permille [] : I32 1150)
-;; engine braking at the wheels' input shaft, off throttle, in gear
+;; engine braking at the wheels' input shaft, off throttle, in gear. Kept for old hosts: since the clutch (2026-12-20) the
+;; host asks rally-engine-drag-nm, which grows with the revs.
 (defn rally-engine-brake-nm [] : I32 55)
 
 ;; ---- the gearbox: 0 = reverse, 1..5 forward ----
@@ -137,3 +141,60 @@
 ;; how much of a slide the car takes out of itself per tick once the driver stops asking for it (a self-aligning
 ;; feel): a permille of the grip budget spent on straightening the car up rather than on holding the line
 (defn rally-slide-recovery-permille [] : I32 180)
+
+;; ---- the clutch, engine braking, stalling (founder real-time 2026-12-20: "can we implement a real clutch with engine
+;; braking? i want it to stall out if you fuck up the clutch etc real sim racing") ----
+;;
+;; The engine is its own spinning mass, joined to the gearbox by a dry clutch. The driver's pedal sets how hard the
+;; clutch plates are squeezed (pedal 0 = foot off = fully engaged, 1000 = floored = free). While the plates slip, the
+;; clutch passes at most its squeeze in torque and the engine and the wheels turn at different speeds; once they meet,
+;; they lock and turn together. Let the clutch bite with too few revs and the car pulls the engine under its stall speed:
+;; it dies. Touching the clutch control hands the clutch (and the box) to the driver for good; until then the host keeps
+;; the old self-slipping launch and nothing stalls.
+
+;; What a shut throttle costs the engine: friction plus pumping, growing with the revs (N*m at the crank). Off the
+;; throttle in gear this is the engine braking; it is also what stops a stalled engine turning. 27 at 1000 rpm, 54 at
+;; 4000, 81 at 7000 -- a 2.0 turbo four's motoring torque.
+(defn rally-engine-drag-nm [(rpm : I32)] : I32
+  (+ 18 (/ (* 9 (if (> rpm 0) rpm 0)) 1000)))
+
+;; the crank, flywheel and clutch disc's inertia in g*m^2 (0.18 kg*m^2: a light rally flywheel, so it revs and dies quickly)
+(defn rally-engine-inertia-gm2 [] : I32 180)
+
+;; the ECU's idle control: extra torque when the revs sag under idle, up to 90 N*m by 200 rpm under -- it holds idle
+;; (about 60 rpm under, against the engine's own drag), it lets a slow, careful clutch creep away in first, and it is
+;; nowhere near enough to save a dumped one (the clutch grabs with up to 485)
+(defn rally-idle-assist-nm [(rpm : I32)] : I32
+  (if (>= rpm (rally-idle-rpm)) 0
+    (if (<= rpm (- (rally-idle-rpm) 200)) 90
+      (/ (* 90 (- (rally-idle-rpm) rpm)) 200))))
+
+;; under this the engine dies
+(defn rally-stall-rpm [] : I32 480)
+;; the starter: hold the clutch past this, and after this many ticks the engine fires (0.72 s)
+(defn rally-crank-pedal-permille [] : I32 900)
+(defn rally-crank-ticks [] : I32 45)
+;; a dead engine turned this fast by a rolling car, clutch out, fires again: a bump start
+(defn rally-bump-start-rpm [] : I32 750)
+
+;; the most torque the fully clamped clutch passes before it slips (1.35 x the engine's 360 peak)
+(defn rally-clutch-capacity-nm [] : I32 485)
+
+;; how much of that the pedal allows, in thousandths: nothing above the bite (pedal 720), everything below 180, a square
+;; law between, so the first bite is gentle and the last of the travel grabs
+(defn rally-clutch-engage-permille [(pedal_pm : I32)] : I32
+  (if (>= pedal_pm 720) 0
+    (if (<= pedal_pm 180) 1000
+      (/ (* (- 720 pedal_pm) (- 720 pedal_pm)) 292))))
+
+;; how fast the foot moves the pedal, thousandths of its travel per second: in fast (full in 110 ms), out slower
+;; (full out 400 ms, about 240 ms across the bite) -- a key held and let go is a quick, clean release, not a dump; a pad's
+;; stick can let it out as slowly as the driver likes
+(defn rally-clutch-press-milli [] : I32 9000)
+(defn rally-clutch-release-milli [] : I32 2500)
+
+;; with the clutch past this the sequential box changes at once (no dog-box cut): the clutch is in
+(defn rally-clutch-shift-pedal-permille [] : I32 600)
+
+;; how far the wheels may force the engine past the limiter (a missed downshift) before the host holds it
+(defn rally-overrev-rpm [] : I32 9800)
