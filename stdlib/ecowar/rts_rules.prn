@@ -1,0 +1,201 @@
+;; stdlib/ecowar/rts_rules.prn -- ECOWAR the RTS: every rule of the game, in PARENA.
+;;
+;; Founder real-time, 2026-12-20: seven art sheets (terrain, an industry faction, a forest faction, effects)
+;; -> "yea lets build it out as ECOWAR" -> "use PARENA". Industry (beetle harvesters, otter sleds, goose
+;; tanks, gatling/mortar/tesla/railgun towers) against the Forest (worker bees, drone bees, treants,
+;; acid/lightning/crystal/hive trees). Each side mines, builds, and tries to burn the other's HQ.
+;;
+;; This file owns the decisions: what every unit and building IS (hp, speed, range, damage, cost, build
+;; time), who beats whom, how far along a building looks, how full a crystal field looks, when an
+;; explosion is finished, where a tile lands on screen, what the Forest AI builds next and when it attacks,
+;; and who has won. ECOWAR/web/ecowar.mjs owns state and drawing and calls these every tick. Compiled to
+;; WebAssembly (parena build -> LLVM IR -> llc wasm32 -> wasm-ld, ECOWAR/scripts/build_rules_wasm.sh).
+;;
+;; Written for the LLVM backend's v0 boundary (docs/LLVM_BACKEND_NORTHSTAR.md): scalar I32/Bool only,
+;; one-expression bodies, and `if` lowers to `select` -- BOTH branches run -- so nothing recurses and no
+;; branch divides by something that can be zero (wasm traps on i32 division by zero; see pos1).
+;;
+;; Units: positions and ranges in centi-tiles (100 = one tile), speed in milli-tiles per tick, time in
+;; ticks (20 a second), money in plain credits.
+;;
+;; Kinds:  INDUSTRY  0 harvester (beetle)  1 sled (otter)  2 tank (goose)  3 HQ (factory)
+;;                   4 gatling  5 mortar  6 tesla  7 railgun
+;;         FOREST    8 worker bee  9 drone bee  10 treant  11 HQ (grove)
+;;                   12 acid tree  13 lightning tree  14 crystal tree  15 hive tree
+;;         FIELDS    20 ore  21 scrap  22 acid crystal  23 glow fungus
+
+(module ecowar/rts-rules)
+(export kind-faction kind-is-building kind-is-tower kind-is-flying kind-is-vehicle kind-is-hq
+        kind-hp kind-speed kind-range kind-damage kind-cooldown kind-cost kind-build-ticks
+        kind-splash kind-carry kind-chain kind-sight
+        trains-at can-harvest damage-mult hit-damage in-range
+        building-stage field-stage field-start fx-frame
+        harvest-ticks unload-range place-ok hive-spawn-ticks start-credits
+        forest-next-build forest-attack-now winner
+        iso-x iso-y target-score)
+
+;; ---- helpers ----------------------------------------------------------------------------------------------
+;; pos1 -- never below 1: the divisor guard. Because `if` evaluates both arms, a guarded `(/ a b)` still
+;; divides when b is 0; dividing by (pos1 b) instead never can.
+(defn pos1 [(x : I32)] : I32 (if (< x 1) 1 x))
+(defn imin [(a : I32) (b : I32)] : I32 (if (< a b) a b))
+(defn imax [(a : I32) (b : I32)] : I32 (if (> a b) a b))
+
+;; ---- what each kind is ------------------------------------------------------------------------------------
+;; 0 = industry, 1 = forest, 2 = a resource field.
+(defn kind-faction [(k : I32)] : I32
+  (if (< k 8) 0 (if (< k 20) 1 2)))
+
+(defn kind-is-hq [(k : I32)] : Bool (or (= k 3) (= k 11)))
+(defn kind-is-tower [(k : I32)] : Bool (or (and (>= k 4) (<= k 7)) (and (>= k 12) (<= k 15))))
+(defn kind-is-building [(k : I32)] : Bool (or (kind-is-hq k) (kind-is-tower k)))
+(defn kind-is-flying [(k : I32)] : Bool (or (= k 8) (= k 9)))
+(defn kind-is-vehicle [(k : I32)] : Bool (or (= k 0) (or (= k 1) (= k 2))))
+
+(defn kind-hp [(k : I32)] : I32
+  (if (= k 0) 120 (if (= k 1) 90 (if (= k 2) 320 (if (= k 3) 1500
+  (if (= k 4) 400 (if (= k 5) 380 (if (= k 6) 360 (if (= k 7) 340
+  (if (= k 8) 80 (if (= k 9) 70 (if (= k 10) 420 (if (= k 11) 1500
+  (if (= k 12) 420 (if (= k 13) 360 (if (= k 14) 340 (if (= k 15) 500
+  0)))))))))))))))))
+
+;; milli-tiles per tick (sled crosses a tile in ~11 ticks, a treant in ~38)
+(defn kind-speed [(k : I32)] : I32
+  (if (= k 0) 45 (if (= k 1) 90 (if (= k 2) 32
+  (if (= k 8) 60 (if (= k 9) 85 (if (= k 10) 26 0)))))))
+
+(defn kind-range [(k : I32)] : I32
+  (if (= k 1) 300 (if (= k 2) 450 (if (= k 4) 500 (if (= k 5) 750 (if (= k 6) 450 (if (= k 7) 900
+  (if (= k 9) 320 (if (= k 10) 380 (if (= k 12) 520 (if (= k 13) 480 (if (= k 14) 850
+  0))))))))))))
+
+(defn kind-damage [(k : I32)] : I32
+  (if (= k 1) 9 (if (= k 2) 38 (if (= k 4) 7 (if (= k 5) 45 (if (= k 6) 26 (if (= k 7) 90
+  (if (= k 9) 10 (if (= k 10) 34 (if (= k 12) 18 (if (= k 13) 24 (if (= k 14) 80
+  0))))))))))))
+
+(defn kind-cooldown [(k : I32)] : I32
+  (if (= k 1) 12 (if (= k 2) 40 (if (= k 4) 6 (if (= k 5) 60 (if (= k 6) 24 (if (= k 7) 90
+  (if (= k 9) 12 (if (= k 10) 34 (if (= k 12) 22 (if (= k 13) 22 (if (= k 14) 85
+  0))))))))))))
+
+(defn kind-cost [(k : I32)] : I32
+  (if (= k 0) 50 (if (= k 1) 60 (if (= k 2) 150
+  (if (= k 4) 100 (if (= k 5) 140 (if (= k 6) 150 (if (= k 7) 200
+  (if (= k 8) 45 (if (= k 9) 60 (if (= k 10) 160
+  (if (= k 12) 110 (if (= k 13) 140 (if (= k 14) 190 (if (= k 15) 170
+  0)))))))))))))))
+
+;; ticks to train a unit at the HQ, or to raise a tower from pad to finished
+(defn kind-build-ticks [(k : I32)] : I32
+  (if (= k 0) 60 (if (= k 1) 70 (if (= k 2) 140
+  (if (= k 4) 160 (if (= k 5) 200 (if (= k 6) 200 (if (= k 7) 260
+  (if (= k 8) 55 (if (= k 9) 70 (if (= k 10) 150
+  (if (= k 12) 170 (if (= k 13) 200 (if (= k 14) 260 (if (= k 15) 240
+  1)))))))))))))))
+
+;; area damage radius (centi-tiles): goose shells, mortar rounds, acid
+(defn kind-splash [(k : I32)] : I32
+  (if (= k 2) 60 (if (= k 5) 110 (if (= k 12) 90 0))))
+
+;; how many extra targets an arc jumps to: tesla and lightning tree
+(defn kind-chain [(k : I32)] : I32
+  (if (= k 6) 2 (if (= k 13) 3 0)))
+
+(defn kind-carry [(k : I32)] : I32
+  (if (= k 0) 20 (if (= k 8) 15 0)))
+
+(defn kind-sight [(k : I32)] : I32
+  (imax 500 (+ (kind-range k) 150)))
+
+;; ---- who trains what, who mines what ----------------------------------------------------------------------
+(defn trains-at [(hq : I32) (u : I32)] : Bool
+  (or (and (= hq 3) (and (>= u 0) (<= u 2)))
+      (and (= hq 11) (and (>= u 8) (<= u 10)))))
+
+;; Industry mines ore and scrap; the Forest gathers acid crystal and glow fungus.
+(defn can-harvest [(u : I32) (field : I32)] : Bool
+  (or (and (= u 0) (or (= field 20) (= field 21)))
+      (and (= u 8) (or (= field 22) (= field 23)))))
+
+;; ---- combat -----------------------------------------------------------------------------------------------
+;; percent: lightning and gatling shred bees; mortar, tanks and treants break buildings; acid and crystal
+;; eat metal; big slow guns can barely track a bee.
+(defn damage-mult [(a : I32) (t : I32)] : I32
+  (if (kind-is-flying t)
+      (if (or (= a 6) (= a 13)) 175 (if (= a 4) 150 (if (= a 5) 30
+      (if (or (= a 7) (= a 14)) 60 (if (= a 2) 40 (if (= a 10) 50 100))))))
+  (if (kind-is-building t)
+      (if (= a 5) 160 (if (or (= a 2) (= a 10)) 140 (if (= a 12) 120 100)))
+  (if (kind-is-vehicle t)
+      (if (= a 12) 150 (if (or (= a 14) (= a 7)) 130 100))
+  100))))
+
+(defn hit-damage [(a : I32) (t : I32)] : I32
+  (imax 1 (/ (* (kind-damage a) (damage-mult a t)) 100)))
+
+(defn in-range [(dx : I32) (dy : I32) (r : I32)] : Bool
+  (<= (+ (* dx dx) (* dy dy)) (* r r)))
+
+;; Towers and units pick the highest score in range: close, hurt, and dangerous first; HQs last.
+(defn target-score [(dist : I32) (hp : I32) (max-hp : I32) (k : I32)] : I32
+  (- (+ (- 2000 dist) (- 1000 (/ (* hp 1000) (pos1 max-hp))))
+     (if (kind-is-hq k) 1500 (if (= (kind-damage k) 0) 400 0))))
+
+;; ---- how things look --------------------------------------------------------------------------------------
+;; 0 pad, 1 frame, 2 built, 3 burning, 4 ruin (both factions' building art has these five stages)
+(defn building-stage [(built-pct : I32) (hp-pct : I32) (alive : Bool)] : I32
+  (if (not alive) 4 (if (< built-pct 34) 0 (if (< built-pct 100) 1 (if (< hp-pct 35) 3 2)))))
+
+;; 0 full, 1 half, 2 low; -1 when mined out
+(defn field-stage [(left : I32) (start : I32)] : I32
+  (if (<= left 0) -1 (if (> (* left 3) (* start 2)) 0 (if (> (* left 3) start) 1 2))))
+
+(defn field-start [(field : I32)] : I32
+  (if (= field 20) 600 (if (= field 21) 400 (if (= field 22) 600 (if (= field 23) 400 0)))))
+
+;; which frame of a 5-frame effect at this age (4 ticks a frame); -1 when it's over
+(defn fx-frame [(age : I32) (frames : I32)] : I32
+  (if (>= age (* frames 4)) -1 (/ age 4)))
+
+;; ---- economy ----------------------------------------------------------------------------------------------
+(defn harvest-ticks [(u : I32)] : I32 (if (= u 8) 5 6))     ;; ticks per credit mined
+(defn unload-range [] : I32 160)
+(defn start-credits [] : I32 250)
+(defn hive-spawn-ticks [] : I32 400)
+
+;; a tower goes within 6 tiles of something you own, and not on top of it
+(defn place-ok [(nearest-own : I32) (nearest-any : I32) (walkable : Bool)] : Bool
+  (and walkable (and (<= nearest-own 600) (>= nearest-any 110))))
+
+;; ---- the Forest AI ----------------------------------------------------------------------------------------
+;; What the Forest builds next (a kind), or -1 to save up. Workers first, then a tower ring that grows with
+;; the clock, drones as the screen, treants as the hammer; one hive at most.
+(defn forest-tower-cap [(tick : I32)] : I32 (imin 7 (+ 2 (/ tick 1400))))
+(defn forest-tower-pick [(towers : I32) (hives : I32)] : I32
+  (if (and (= (mod towers 4) 3) (< hives 1)) 15
+  (if (= (mod towers 3) 0) 12 (if (= (mod towers 3) 1) 13 14))))
+
+(defn forest-next-build [(credits : I32) (workers : I32) (drones : I32) (treants : I32)
+                         (towers : I32) (hives : I32) (tick : I32)] : I32
+  (if (< workers 3) (if (>= credits 45) 8 -1)
+  (if (and (< towers (forest-tower-cap tick)) (>= credits (kind-cost (forest-tower-pick towers hives))))
+      (forest-tower-pick towers hives)
+  (if (and (< workers 6) (>= credits 45)) 8
+  (if (and (< drones (+ 3 (/ tick 2000))) (>= credits 60)) 9
+  (if (>= credits 160) 10
+  -1))))))
+
+;; Attack when the army is big enough for the hour and the last wave was a minute ago -- and never before
+;; 2:30, so a new player gets to build before the first wave lands.
+(defn forest-attack-now [(army : I32) (tick : I32) (last-wave : I32)] : Bool
+  (and (>= tick 3000) (and (>= army (+ 4 (/ tick 2400))) (>= (- tick last-wave) 1200))))
+
+;; 0 still fighting, 1 Industry won, 2 Forest won
+(defn winner [(industry-hq : I32) (forest-hq : I32)] : I32
+  (if (<= forest-hq 0) 1 (if (<= industry-hq 0) 2 0)))
+
+;; ---- the isometric view -----------------------------------------------------------------------------------
+;; tile (x, y) in centi-tiles -> screen offset in pixels, for a diamond tile half-w wide and half-h tall
+(defn iso-x [(x : I32) (y : I32) (half-w : I32)] : I32 (/ (* (- x y) half-w) 100))
+(defn iso-y [(x : I32) (y : I32) (half-h : I32)] : I32 (/ (* (+ x y) half-h) 100))
