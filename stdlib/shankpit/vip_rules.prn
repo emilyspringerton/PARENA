@@ -1,0 +1,156 @@
+;; stdlib/shankpit/vip_rules.prn -- PROTECT THE VIP, a SHANKPIT game mode, as a PARENA mod.
+;;
+;; Founder real-time, 2026-12-20: "can you work on something totally new in SHANKPIT engine? protect the VIP mode? give
+;; it a full game treatment use shankpit fps server for server authoritative have it be 6 v 6 build out special levels
+;; in the shankpit engine using the destructable terrain thoughtfully".
+;;
+;; Two teams of six. Each round one team ESCORTS: one of them is the VIP (a pistol, more health, a little slower), and
+;; the others get the VIP to either extraction zone and hold it there. The other team are the ASSASSINS: kill the VIP,
+;; or run out the clock. One life per round. The sides swap at half time; first to seven round wins takes the match,
+;; and a 6-6 goes to a decider round. Every player but the VIP carries a BREACH CHARGE: planted on brick, wood, glass or
+;; (slowly) concrete it opens a hole a team can walk through -- the maps (vip_maps.prn) are built so that the breaches
+;; are the tactics. The walls stand again every round.
+;;
+;; SHANKPIT packages/simulation/vip_director.h runs it on shank_server --vip; EVERY number and decision that shapes
+;; the game is here. Retune, run scripts/gen_vip_rules.sh in SHANKPIT, and the server and every client follow.
+;;
+;; Roles: 0 VIP, 1 ESCORT, 2 ASSASSIN.  Weapons are SHANKPIT's (protocol.h): 0 KNIFE 1 MAGNUM 2 AR 3 SHOTGUN 4 SNIPER
+;; 5 KATANA 6 MISSILE 7 FLASHLIGHT 8 HAMMER 9 SPRAYCAN.  Times in ms, distances in world units (centi-units where a
+;; fraction matters).
+(module shankpit/vip-rules)
+(export vip-team-size vip-rounds-to-win vip-half-rounds vip-max-rounds
+        vip-warmup-ms vip-freeze-ms vip-round-ms vip-round-end-ms vip-halftime-ms vip-match-end-ms
+        vip-health vip-shield vip-speed-permille vip-weapon-allowed vip-spawn-weapon
+        vip-breach-charges vip-breach-fuse-ms vip-breach-reach-cu vip-breach-damage vip-breach-radius-cu
+        vip-breach-plant-ms
+        vip-extract-hold-ms vip-extract-decay-ms
+        vip-round-outcome vip-escort-team vip-decider-escort-team vip-match-winner
+        vip-points-kill vip-points-vip-kill vip-points-extract vip-points-escort-extract vip-points-breach
+        vip-bot-engage-cu vip-bot-aim-error-mdeg vip-bot-reaction-ms vip-bot-follow-cu vip-bot-breachers
+        vip-bot-burst-ms vip-bot-hold-zone-cu vip-bot-retarget-ms vip-bot-vip-lead-cells vip-bot-vip-push-cu
+        vip-bot-holders-per-zone)
+
+;; ---- the match ----
+(defn vip-team-size [] : I32 6)
+(defn vip-rounds-to-win [] : I32 7)
+;; the sides swap after this many rounds
+(defn vip-half-rounds [] : I32 6)
+;; 6 + 6 + the decider
+(defn vip-max-rounds [] : I32 13)
+
+;; ---- the clock (ms) ----
+;; waiting for the server to fill (bots take the empty seats when it runs out)
+(defn vip-warmup-ms [] : I32 10000)
+;; everyone frozen on their spawn, the VIP named, the plan made
+(defn vip-freeze-ms [] : I32 5000)
+;; a round: the VIP's run takes 15-25 s unopposed on every map, so two minutes is a fight, not a sprint
+(defn vip-round-ms [] : I32 120000)
+(defn vip-round-end-ms [] : I32 6000)
+(defn vip-halftime-ms [] : I32 8000)
+(defn vip-match-end-ms [] : I32 15000)
+
+;; ---- the VIP ----
+;; more health than anyone, and the standard vest (the shield regenerates to 100 like everyone's): worth two magazines
+(defn vip-health [] : I32 260)
+(defn vip-shield [] : I32 100)
+;; a little slower than everyone else: the escort can keep up and screen
+(defn vip-speed-permille [] : I32 880)
+
+;; what a role may hold (reloads come from an unlimited reserve, so the loadout IS this list). The VIP: the magnum and
+;; the knife. Escorts are a close-quarters screen: the shotgun. Assassins work the long sightlines: the sniper. Everyone
+;; else carries the rifle, the magnum, the blades and the hammer (a slow, honest way through brick). Nobody carries the
+;; rocket launcher (the breach charge is the demolition tool), the flashlight or the spray can.
+(defn vip-weapon-allowed [(role : I32) (weapon : I32)] : Bool
+  (if (= role 0)
+    (or (= weapon 1) (= weapon 0))
+    (or (or (= weapon 0) (= weapon 1))
+        (or (or (= weapon 2) (= weapon 5))
+            (or (= weapon 8) (if (= role 1) (= weapon 3) (= weapon 4)))))))
+
+;; the weapon in hand when the round starts
+(defn vip-spawn-weapon [(role : I32)] : I32
+  (if (= role 0) 1 2))
+
+;; ---- breach charges ----
+(defn vip-breach-charges [(role : I32)] : I32 (if (= role 0) 0 1))
+;; long enough to step back and around a corner, short enough to commit to
+(defn vip-breach-fuse-ms [] : I32 2500)
+;; how far from the eye the wall may be to plant on it (centi-units)
+(defn vip-breach-reach-cu [] : I32 650)
+;; holding USE this long plants it (a tap does nothing: no accidental charges)
+(defn vip-breach-plant-ms [] : I32 400)
+;; the blast: a rocket's damage over a little more than a rocket's radius. Brick takes the rocket multiplier (x5 in
+;; brick_rules.prn): a door-sized hole through one cell of brick or wood; concrete absorbs half, so a charge only
+;; craters it -- concrete is where a team holds, brick is where a team breaks through
+(defn vip-breach-damage [] : I32 150)
+(defn vip-breach-radius-cu [] : I32 900)
+
+;; ---- extraction ----
+;; the VIP must stand in a zone this long, continuously-ish: leaving it bleeds the timer back at vip-extract-decay-ms
+;; per second of absence, so a step out is not a full reset but a camping escort cannot fake it
+(defn vip-extract-hold-ms [] : I32 3000)
+(defn vip-extract-decay-ms [] : I32 2000)
+
+;; ---- who won the round ----
+;; 0 = not yet, 1 = escorts, 2 = assassins. extracted: the VIP held a zone long enough. The VIP dying ends it, the
+;; assassins all dying ends it, the escort side all dying (VIP included) ends it, and so does the clock.
+(defn vip-round-outcome [(vip_alive : I32) (extracted : I32) (escorts_alive : I32) (assassins_alive : I32)
+                         (ms_left : I32)] : I32
+  (if (> extracted 0) 1
+    (if (= vip_alive 0) 2
+      (if (= assassins_alive 0) 1
+        (if (= escorts_alive 0) 2
+          (if (<= ms_left 0) 2 0))))))
+
+;; which team (0 red, 1 blue) escorts in round r (1-based), given who escorted first. The decider round goes to
+;; vip-decider-escort-team.
+(defn vip-escort-team [(round : I32) (first_escort : I32)] : I32
+  (if (<= round (vip-half-rounds)) first_escort (- 1 first_escort)))
+;; the decider: the team with more kills over the match escorts (the team that fought better gets the harder, more
+;; interesting job); level kills go to blue, who escorted second
+(defn vip-decider-escort-team [(kills_red : I32) (kills_blue : I32)] : I32
+  (if (> kills_red kills_blue) 0 1))
+
+;; -1 = play on, 0 red, 1 blue, 2 a draw (only if the decider itself cannot be played: never in practice)
+(defn vip-match-winner [(red : I32) (blue : I32) (rounds_played : I32)] : I32
+  (if (>= red (vip-rounds-to-win)) 0
+    (if (>= blue (vip-rounds-to-win)) 1
+      (if (>= rounds_played (vip-max-rounds)) (if (> red blue) 0 (if (> blue red) 1 2)) -1))))
+
+;; ---- points (the scoreboard and the MVP) ----
+(defn vip-points-kill [] : I32 1)
+(defn vip-points-vip-kill [] : I32 4)
+;; the VIP who walks out
+(defn vip-points-extract [] : I32 4)
+;; every escort still standing when the VIP walks out
+(defn vip-points-escort-extract [] : I32 1)
+;; a charge that opened a wall
+(defn vip-points-breach [] : I32 1)
+
+;; ---- the bots (they fill every empty seat) ----
+;; how far a bot will take a fight it can see (centi-units): the rifle's useful range
+(defn vip-bot-engage-cu [] : I32 26000)
+;; aim error at the moment of the shot (thousandths of a degree), by skill 0..2
+(defn vip-bot-aim-error-mdeg [(skill : I32)] : I32
+  (if (= skill 0) 5500 (if (= skill 1) 3200 1800)))
+;; from first sight to first shot
+(defn vip-bot-reaction-ms [(skill : I32)] : I32
+  (if (= skill 0) 520 (if (= skill 1) 340 220)))
+;; bursts: fire this long, then re-aim for half as long
+(defn vip-bot-burst-ms [] : I32 450)
+;; an escort keeps within this of the VIP (centi-units), spread round it
+(defn vip-bot-follow-cu [] : I32 2400)
+;; an assassin holding an extraction stands this far out from its centre
+(defn vip-bot-hold-zone-cu [] : I32 3000)
+;; how many bots per side go and plant the map's authored breach for their side each round
+(defn vip-bot-breachers [] : I32 1)
+;; how often a bot reconsiders its job
+(defn vip-bot-retarget-ms [] : I32 1500)
+;; the VIP bot's discipline: it walks only once an escort is this many nav cells (4 units each) ahead of it on the
+;; route -- the screen meets the guns, not the VIP
+(defn vip-bot-vip-lead-cells [] : I32 9)
+;; with an enemy in sight the VIP backs off and lets the escort fight -- unless it is this close to the zone (centi-
+;; units), where it pushes in
+(defn vip-bot-vip-push-cu [] : I32 4500)
+;; assassins standing on each extraction (the rest hunt): the zone is watched, but the fight is out on the map
+(defn vip-bot-holders-per-zone [] : I32 2)
