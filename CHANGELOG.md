@@ -13,6 +13,7 @@
   - `rally-overrev-rpm` 9800
 
   Integrated in SHANKPIT `packages/common/rally_car.h`.
+- rally_rules.prn: `rally-yaw-headroom-permille` takes the speed in km/h. It is 1900 up to 25, easing to the old 1150 by 55 (founder: "less understear at low speeds ... if you brake down you still like cant control the vehicle"). At 30 km/h on full lock the path radius is 7.0 m on tarmac (was 7.8, tyre limit 6.8). The power-on test is unchanged at speed. Hosts must pass the speed: SHANKPIT `rally_car.h` does.
 - New `stdlib/ecowar/rts_rules.prn`: all rules of the ECOWAR RTS (Industry vs Forest). Covers unit and building stats, damage
   counters, harvesting, placement, art stages, the Forest AI and the win check. ECOWAR compiles it to wasm with
   `scripts/build_rules_wasm.sh` and tests it in `web/rules_test.mjs`.

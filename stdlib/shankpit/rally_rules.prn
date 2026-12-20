@@ -127,7 +127,15 @@
 ;; how much faster than its grip can bend the path the car may rotate (thousandths): the room a rally car has to be thrown
 ;; past its grip. 1600 (hardcoded) let the nose run 20-28 degrees ahead of the path under power on dirt -- the body
 ;; rotating round a path that lags, which reads as being pushed from behind. The handbrake keeps its own extra swing.
-(defn rally-yaw-headroom-permille [] : I32 1150)
+;; Founder 2026-12-20: "less understeer at low speeds ... if you brake down you still like cant control the vehicle". The
+;; flat 1150 also capped the slow corners, where a rally car is thrown round: from 20 to 60 km/h the nose could not get
+;; ahead of the grip and the car pushed wide even after braking down. Now 1900 up to 25 km/h (a hairpin pivots), easing
+;; to the old 1150 by 55 km/h, so the power-on fix above still holds once the car is moving.
+(defn rally-yaw-headroom-permille [(kmh : I32)] : I32
+  (if (<= kmh 25) 1900
+    (if (>= kmh 55) 1150
+      (rally-lerp 1900 1150 kmh 25 55))))
+
 
 (defn rally-steer-lock-mdeg [(kmh : I32)] : I32
   (if (<= kmh 20) 34000
