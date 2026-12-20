@@ -1,0 +1,89 @@
+;; stdlib/shankpit/mission_rules.prn -- BIG_O's missions in the world, as a PARENA mod. First one: Act I, Mission 1,
+;; "Clean Up Your Math" (BIG_O docs/a1m1.md, Dr. Thorne's disciplinary reprimand).
+;;
+;; Founder real-time, 2026-12-20: "we have a sandbox world but we don't have anything that's going on in it right now.
+;; We have missions, but we need to wire them all up." The mission's rulebook already existed (SHANKPIT
+;; packages/simulation/mission.c: the night-shift clock, the smock, the PIN, the drive, the escape) but only as phone
+;; menu buttons. SHANKPIT packages/simulation/mission_director.h now runs it on shank_server --mission, in a real level
+;; (mission_maps.prn), with a supervisor and lab techs walking it -- and every number that shapes the play is here.
+;;
+;; THE NIGHT: the brief arrives at your basement terminal. Take the service elevator up. Get a Level-2 smock from the
+;; laundry chute; Sector-2 is smock-only. Stand behind the supervisor at the Room 404 terminal and read his 8-digit PIN
+;; over his shoulder (hold USE) -- the techs on the floor may see you lean in. When he goes on break, put the drive in;
+;; it copies at 10% a minute. If he comes back to a foreign drive, it is over. Swap it at 100%, grab a mop (the service
+;; elevator is janitor-only -- and a janitor on the lab floor is noticed), ride down and upload at the centrifuge.
+;;
+;; Times in ms unless named _min (night-shift minutes: 23:00 is minute 0, 03:00 is 240), distances in centi-units.
+(module shankpit/mission-rules)
+(export mis-ms-per-minute mis-briefing-ms mis-result-ms mis-max-crew
+        mis-interact-cu mis-surf-cu mis-surf-hold-ms mis-surf-behind-permille mis-surf-look-permille
+        mis-observe-every-min mis-observe-gap-ms mis-gear-linger-ms
+        mis-sup-on-duty mis-sup-walk-permille mis-sup-arrive-cu
+        mis-tech-sight-cu mis-tech-cone-permille
+        mis-tech-count mis-tech-vigilance mis-tech-arrogance mis-tech-walk-permille mis-tech-pause-ms
+        mis-xp-complete mis-witness-seed)
+
+;; ---- the clock ----
+;; the BIG_O clock: one world minute is one real second, so the 23:00-03:00 window is four real minutes
+(defn mis-ms-per-minute [] : I32 1000)
+;; the brief on screen in the basement before the clock starts (you can already walk)
+(defn mis-briefing-ms [] : I32 9000)
+;; MISSION COMPLETE / FAILED on screen, then a fresh night
+(defn mis-result-ms [] : I32 12000)
+;; the crew: witness_sim.h tracks three players (the brief is written for one; co-op shares one mission)
+(defn mis-max-crew [] : I32 3)
+
+;; ---- hands ----
+;; USE at a point within this of it
+(defn mis-interact-cu [] : I32 1000)
+;; shoulder-surfing: this close to the supervisor, behind him, looking at his screen, for this long
+(defn mis-surf-cu [] : I32 1600)
+(defn mis-surf-hold-ms [] : I32 2500)
+;; "behind": the cosine between his facing and the line from him to you is below this (-0.5 = the 120 degrees at his back)
+(defn mis-surf-behind-permille [] : I32 -500)
+;; "looking at the screen": the cosine between your facing and the line from you to the terminal is above this
+(defn mis-surf-look-permille [] : I32 600)
+
+;; ---- being seen ----
+;; the techs look round at whoever is on the floor every this many night minutes (and the moment you walk in)
+(defn mis-observe-every-min [] : I32 6)
+;; and whenever a tech who could not see you a moment ago now can -- they turned round, you walked into view -- at most
+;; once in this long per person (a wrong costume or a swung knife in plain sight is noticed, not just on the cadence)
+(defn mis-observe-gap-ms [] : I32 3000)
+;; swinging the knife counts as carrying field gear for this long afterwards
+(defn mis-gear-linger-ms [] : I32 3000)
+
+;; ---- the supervisor ----
+;; his shift: at the terminal 23:00-23:30, break to 00:05, terminal to 01:00, break to 01:35, terminal to 02:25, break to
+;; the end. Each break is about 35 s real -- minus his walk -- and the copy needs 10: one clean try a break, if you are
+;; ready when he stands up.
+(defn mis-sup-on-duty [(m : I32)] : I32
+  (if (< m 30) 1
+    (if (< m 65) 0
+      (if (< m 120) 1
+        (if (< m 155) 0
+          (if (< m 205) 1 0))))))
+;; a tired man's walk (of the run speed)
+(defn mis-sup-walk-permille [] : I32 450)
+;; he is "at" a spot within this
+(defn mis-sup-arrive-cu [] : I32 250)
+
+;; ---- the lab techs: the witnesses ----
+;; A tech is a witness to what you do only if they can see you: within this range, facing your way (the cosine between
+;; their facing and the line to you above the cone), with nothing but air or glass between. Room 404's front is glass on
+;; purpose -- the floor sees in -- so the lean-in over the supervisor's shoulder is timed for when the techs are at the
+;; far benches or have their backs to you. The HUD shows how many can see you.
+(defn mis-tech-sight-cu [] : I32 9000)
+(defn mis-tech-cone-permille [] : I32 -150)
+(defn mis-tech-count [] : I32 3)
+;; witness_sim NPC vigilance / arrogance (0-100) for tech k
+(defn mis-tech-vigilance [(k : I32)] : I32 (if (= k 0) 55 (if (= k 1) 35 70)))
+(defn mis-tech-arrogance [(k : I32)] : I32 (if (= k 0) 30 (if (= k 1) 55 20)))
+(defn mis-tech-walk-permille [] : I32 400)
+;; how long a tech stands at a bench before moving on (k = tech, n = the stop number, so it varies)
+(defn mis-tech-mix [(x : I32)] : I32 (- x (* 5 (/ x 5))))
+(defn mis-tech-pause-ms [(k : I32) (n : I32)] : I32 (+ 2500 (* 900 (mis-tech-mix (+ (* k 3) (* n 7))))))
+
+;; ---- the payout ----
+(defn mis-xp-complete [] : I32 500)
+(defn mis-witness-seed [] : I32 404)
