@@ -23,7 +23,9 @@
         rally-yaw-headroom-permille
         rally-engine-drag-nm rally-engine-inertia-gm2 rally-idle-assist-nm rally-stall-rpm rally-crank-ticks
         rally-crank-pedal-permille rally-bump-start-rpm rally-clutch-capacity-nm rally-clutch-engage-permille
-        rally-clutch-press-milli rally-clutch-release-milli rally-clutch-shift-pedal-permille rally-overrev-rpm)
+        rally-clutch-press-milli rally-clutch-release-milli rally-clutch-shift-pedal-permille rally-overrev-rpm
+        rally-susp-step-milli rally-susp-travel-milli rally-susp-sag-milli rally-susp-spring-milli rally-susp-damp-milli
+        rally-susp-bump-milli)
 
 ;; ---- the chassis ----
 (defn rally-mass-kg [] : I32 1230)
@@ -221,3 +223,12 @@
 
 ;; how far the wheels may force the engine past the limiter (a missed downshift) before the host holds it
 (defn rally-overrev-rpm [] : I32 9800)
+
+;; ---- LONG-TRAVEL SUSPENSION (BIG_O's street cars, founder 2026-12-21: "make sure the suspension allows you driving over
+;; stuff"). World units (0.5 m) in thousandths, per 16 ms tick. The race cars keep the stiff, flat setup they were timed on.
+(defn rally-susp-step-milli [] : I32 2400)     ;; the tallest thing the wheels climb instead of hitting (1.2 m)
+(defn rally-susp-travel-milli [] : I32 800)    ;; how far the body sinks before the bump stops
+(defn rally-susp-sag-milli [] : I32 1000)      ;; how far the springs stand compressed at rest: gravity 0.15 = sag x spring
+(defn rally-susp-spring-milli [] : I32 150)
+(defn rally-susp-damp-milli [] : I32 450)      ;; critical would be 775: it bobs once and settles
+(defn rally-susp-bump-milli [] : I32 900)      ;; a body under a wheel

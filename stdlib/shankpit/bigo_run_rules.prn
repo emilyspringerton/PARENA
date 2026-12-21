@@ -45,7 +45,14 @@
         bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
         bigo-ult-radius bigo-ult-damage bigo-ult-ms
         bigo-score bigo-pickup-radius bigo-pack-noise-m bigo-pack-noise-lock-ms
-        bigo-director-kill-memory-ms bigo-director-bonus)
+        bigo-director-kill-memory-ms bigo-director-bonus
+        bigo-heat-star bigo-heat-max bigo-heat-zombie-seen bigo-heat-citizen
+        bigo-heat-man bigo-heat-ultimate bigo-heat-ally-seen bigo-heat-cool-delay-ms bigo-heat-cool-per-s
+        bigo-heat-xp-pct bigo-witness-m bigo-men-count bigo-men-gap-ms bigo-men-hp bigo-men-sight-m bigo-men-range-m
+        bigo-men-cooldown-ms bigo-men-damage bigo-men-hit-pct bigo-men-react-ms bigo-men-xp bigo-men-flow
+        bigo-citizens bigo-panic-m bigo-zombie-tough-pct
+        bigo-ram-min-kmh bigo-ram-damage bigo-ram-slow-pct bigo-ram-hull bigo-ram-gap-ms bigo-car-soak-pct
+        bigo-car-hull bigo-car-block-pct bigo-car-max bigo-car-wreck-ms bigo-car-eject-damage)
 
 ;; ---- experience ------------------------------------------------------------------------------------------------
 ;; XP from level n to n+1: 6, 10, 15, 21 ... a level a minute or so early, slower as the run goes on
@@ -232,4 +239,56 @@
 ;; the run's climb: extra zombies the director keeps near you on top of its own day/night target, one more every 15 s
 ;; survived (the slot cap, 40, is the ceiling: by day that is reached at about 6.5 minutes). First played without it, a
 ;; standing hero at level 7 was never touched after the second minute.
-(defn bigo-director-bonus [(seconds : I32)] : I32 (/ seconds 15))
+(defn bigo-director-bonus [(seconds : I32)] : I32 (/ seconds 10))   ;; was / 15: "this version is too easy"
+
+;; ---- THE CITY ANSWERS (founder 2026-12-21: "this version is too easy lets evolve towards building this as a GTA3 style
+;; city that responds to you ... the men should try to kill you if you cause too much chaos") ----
+;; HEAT 0..600 is what the city has SEEN you do (BIG_O: "if they don't see it, it isn't real"); five stars stand on it.
+;;   1 star  The Men search for you      2+  they shoot on sight, more of them and faster every star
+;; It only cools after a quiet spell out of The Men's sight, and much faster with the pack switched off (H).
+(defn bigo-heat-star [(star : I32)] : I32
+  (cond ((<= star 0) 0) ((= star 1) 50) ((= star 2) 120) ((= star 3) 220) ((= star 4) 350) ((= star 5) 500) (true 9999)))
+(defn bigo-heat-max [] : I32 600)
+(defn bigo-heat-zombie-seen [(witnesses : I32)] : I32 (if (> witnesses 3) 3 witnesses))
+(defn bigo-heat-citizen [(seen : I32)] : I32 (if (> seen 0) 45 12))
+(defn bigo-heat-man [] : I32 50)
+(defn bigo-heat-ultimate [(tier : I32)] : I32 (* tier 12))
+(defn bigo-heat-ally-seen [] : I32 2)               ;; a second, with a zombie of yours beside you in front of people
+(defn bigo-heat-cool-delay-ms [] : I32 5000)
+(defn bigo-heat-cool-per-s [(quiet : I32)] : I32 (if (> quiet 0) 14 4))
+(defn bigo-heat-xp-pct [(stars : I32)] : I32 (+ 100 (* stars 15)))   ;; why you would run hot
+(defn bigo-witness-m [] : I32 60)
+
+(defn bigo-men-count [(stars : I32)] : I32
+  (cond ((<= stars 1) 2) ((= stars 2) 3) ((= stars 3) 5) ((= stars 4) 6) (true 8)))
+(defn bigo-men-gap-ms [(stars : I32)] : I32 (- 1500 (* stars 120)))
+(defn bigo-men-hp [] : I32 160)
+(defn bigo-men-sight-m [] : I32 95)
+(defn bigo-men-range-m [] : I32 70)
+(defn bigo-men-cooldown-ms [(stars : I32)] : I32 (- 1400 (* stars 100)))
+(defn bigo-men-damage [(stars : I32)] : I32 (+ 4 stars))
+(defn bigo-men-hit-pct [] : I32 70)
+(defn bigo-men-react-ms [] : I32 700)
+(defn bigo-men-xp [] : I32 5)
+(defn bigo-men-flow [] : I32 15)
+(defn bigo-citizens [] : I32 8)
+(defn bigo-panic-m [(stars : I32)] : I32 (if (> stars 0) 30 0))
+
+;; the horde hardens after the first 30 seconds: +2/3 % a second, to 4x at eight minutes
+(defn bigo-zombie-tough-pct [(seconds : I32)] : I32
+  (if (<= seconds 30) 100
+    (if (> (+ 100 (/ (* (- seconds 30) 2) 3)) 400) 400 (+ 100 (/ (* (- seconds 30) 2) 3)))))
+
+;; ---- THE CARS (founder: "the city should have the bedrock racer cars and it should let you drive them through the
+;; zombie horde") ---- target kinds: 1 zombie, 2 giant bug, 3 a person
+(defn bigo-ram-min-kmh [] : I32 15)
+(defn bigo-ram-damage [(kmh : I32)] : I32 (if (< kmh 15) 0 (* kmh 5)))
+(defn bigo-ram-slow-pct [(kind : I32)] : I32 (if (= kind 2) 35 3))
+(defn bigo-ram-hull [(kind : I32)] : I32 (if (= kind 2) 25 2))
+(defn bigo-ram-gap-ms [] : I32 400)
+(defn bigo-car-soak-pct [] : I32 70)                ;; of every hit on the driver, the bodywork takes this much
+(defn bigo-car-hull [] : I32 300)
+(defn bigo-car-block-pct [] : I32 70)               ;; how many streets have a car parked in them
+(defn bigo-car-max [] : I32 8)
+(defn bigo-car-wreck-ms [] : I32 12000)
+(defn bigo-car-eject-damage [] : I32 25)

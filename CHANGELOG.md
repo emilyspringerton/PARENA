@@ -1,3 +1,7 @@
+## 2026-12-21
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O heat, The Men, citizens, the hardening horde and the cars (founder: "a GTA3 style city that responds to you"). The director wants one more zombie every 10 s (was 15).
+- stdlib/shankpit/rally_rules.prn: `rally-susp-*`, a long-travel suspension for street cars. Race cars do not use it.
+
 ## 2026-12-20
 - PROTECT THE VIP, SHANKPIT's new 6v6 mode (founder: "protect the VIP mode? ... 6 v 6 build out special levels ... using the destructable terrain thoughtfully"), as PARENA mods.
   - `stdlib/shankpit/vip_rules.prn`: team size, rounds, the clock, the VIP (260 health, magnum or knife, 88% speed), per-role weapon lists (escort shotgun, assassin sniper), breach charges (0.4 s plant, 2.5 s fuse, 150 damage over 9 units), extraction (3 s, bleeds back), the round outcome, sides and the decider, points, and the bots' numbers.
