@@ -136,6 +136,21 @@
     (if (>= kmh 55) 1150
       (rally-lerp 1900 1150 kmh 25 55))))
 
+;; extra cornering grip at low speed (thousandths of the surface's grip; sideways only -- braking and traction are
+;; unchanged). Founder 2026-12-21: "at slower speeds it still feels like i have a lot of understeer ... the vehicle
+;; should be easier to steer, i guess it depends somewhat on the terrain dirt vs tarmac". After the headroom fix above
+;; the path already bent as tight as the tyres allow (v^2 / mu g), so what was left was the tyre limit itself: 30 km/h
+;; on full lock was 7 m on tarmac and 9-10 m on dirt, 14 m on dirt with the throttle down. Slow corners now get more
+;; side grip, more on dirt and gravel (a loose-surface car is thrown round a hairpin), fading out by 70 km/h so the
+;; quick corners and the power-on check above are untouched. Effective low-speed grip: tarmac 1.31, dirt 1.06, gravel
+;; 0.97, grass 0.67, sand 0.56 -- dirt still turns wider than tarmac, just no longer like a boat.
+(defn rally-low-speed-grip-permille [(kmh : I32) (surface : I32)] : I32
+  (let [peak (if (= surface 0) 1250
+               (if (< surface 3) 1400 1200))]
+    (if (<= kmh 30) peak
+      (if (>= kmh 70) 1000
+        (rally-lerp peak 1000 kmh 30 70)))))
+
 
 (defn rally-steer-lock-mdeg [(kmh : I32)] : I32
   (if (<= kmh 20) 34000
