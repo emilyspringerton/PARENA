@@ -277,8 +277,21 @@ static void test_click_move(void) {
     CHECK(click_move_ahead_milli(10000, 1000) == 13000 && click_move_ahead_milli(10000, -500) == 8500 && click_move_ahead_milli(10000, 0) == 10000, "ahead = hero + dir * 3 units");
 }
 
+static void test_mouse_drag(void) {
+    CHECK(mouse_drag_holds(0, 0) == 0 && mouse_drag_holds(1, 0) == 1 && mouse_drag_holds(0, 1) == 1, "either button holds the camera");
+    CHECK(mouse_drag_steers(1, 0) == 0, "left turns the camera alone");
+    CHECK(mouse_drag_steers(0, 1) == 1 && mouse_drag_steers(1, 1) == 1, "right turns the hero too");
+    CHECK(mouse_drag_runs(1, 0) == 0 && mouse_drag_runs(0, 1) == 0 && mouse_drag_runs(1, 1) == 1, "only both run");
+    CHECK(mouse_drag_is_click(7, 0) == 1 && mouse_drag_is_click(8, 0) == 0 && mouse_drag_is_click(0, 1) == 0, "click vs drag vs chord");
+    CHECK(mouse_drag_exit_pitch_mdeg(0) == -35000 && mouse_drag_exit_pitch_mdeg(-20000) == -20000, "a level view looks down, a lowered one is kept");
+    CHECK(mouse_drag_key_turn_mdeg(1, 100) == -16000 && mouse_drag_key_turn_mdeg(-1, 100) == 16000 && mouse_drag_key_turn_mdeg(0, 100) == 0, "160 deg/s, right is negative");
+    CHECK(mouse_drag_key_turn_mdeg(1, 9000) == -40000, "a stall turns a quarter second at most");
+    { int t = 0, n = 0; while (t < mouse_drag_max_arm_milli() && n < 50) { t = zoom_cam_wheel_target_milli(t, -1, mouse_drag_step_permille(), 0, mouse_drag_max_arm_milli()); n++; }
+      CHECK(t == 90000 && n == 11, "first person to 90 units in 11 notches"); }
+}
+
 int main(void) {
-    test_ease(); test_zoom(); test_follow(); test_click_move();
+    test_ease(); test_zoom(); test_follow(); test_click_move(); test_mouse_drag();
     printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "ok", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

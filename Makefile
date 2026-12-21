@@ -1824,10 +1824,10 @@ test-js-target: .parena-bootstrap
 
 # test-camera-unify -- BACKLOG SECTION 636 (UNIFY-0/4): the shared REDGARDEN+SHANKPIT camera mods
 # (WoW wheel zoom with first-person at full zoom-in, client-side click-to-move decisions, third-person follow options).
-# Compiles the four stdlib/camera/*.prn with the real compiler and round-trips them from C. Headless (no SDL).
+# Compiles the five stdlib/camera/*.prn with the real compiler and round-trips them from C. Headless (no SDL).
 test-camera-unify: .parena-bootstrap
 	./.parena-bootstrap build stdlib/camera/ease.prn stdlib/camera/zoom_cam_mod.prn stdlib/camera/click_move_mod.prn \
-		stdlib/camera/camera_follow_mod.prn -o tests/test_camera_unify_gen.c
+		stdlib/camera/camera_follow_mod.prn stdlib/camera/mouse_drag_mod.prn -o tests/test_camera_unify_gen.c
 	$(CC) -std=c99 -Wall -Wextra -pedantic -Werror -DPARENA_NO_GRAPHICS -I runtime -I tests \
 		-DCAMERA_UNIFY_INCLUDE_GEN='"test_camera_unify_gen.c"' tests/test_camera_unify.c -o /tmp/test_camera_unify_bin -lm
 	/tmp/test_camera_unify_bin

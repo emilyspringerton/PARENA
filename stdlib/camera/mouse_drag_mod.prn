@@ -1,0 +1,41 @@
+;; stdlib/camera/mouse_drag_mod.prn -- World-of-Warcraft mouse steering for a third-person view, as SURVIVAL plays it
+;; (stdlib/shankpit_survival/sv_camera.prn). Founder 2026-12-21: "make shankpit work like wow or GFD for movement ... zoom out more
+;; with the mouse wheel and then move the camera with leftclick and move the char and camera with right click just like how GFD works
+;; in the survival wasm"; the scheme itself, founder 2026-12-02: "left click should rotate just the camera and right click should
+;; rotate the player and the camera holding both runs".
+;;
+;;   left drag    turns the camera alone; the hero keeps its heading (look behind yourself while running)
+;;   right drag   turns the camera, and the hero faces where the camera looks
+;;   both         the hero also runs forward
+;;   a press that barely moved and was never both buttons is a click, not a drag
+;;
+;; Buttons are 0 / 1. Angles mdeg (degrees x1000), arms milli (units x1000), as in the other camera mods.
+(module camera/mouse-drag-mod)
+(export mouse-drag-max-arm-milli mouse-drag-step-permille mouse-drag-start-pitch-mdeg mouse-drag-level-pitch-mdeg
+        mouse-drag-click-px mouse-drag-holds mouse-drag-steers mouse-drag-runs mouse-drag-is-click
+        mouse-drag-exit-pitch-mdeg mouse-drag-key-turn-mdeg mouse-drag-turn-done-mdeg)
+
+;; the wheel: out to 90 units at 1.5x a notch (SURVIVAL's numbers; it was 20 units at 1.15x)
+(defn mouse-drag-max-arm-milli [] : I32 90000)
+(defn mouse-drag-step-permille [] : I32 1500)
+;; leaving first person with a level view looks down at the hero, or a zoomed-out camera sits on the ground behind it
+(defn mouse-drag-start-pitch-mdeg [] : I32 -35000)
+(defn mouse-drag-level-pitch-mdeg [] : I32 -10000)
+(defn mouse-drag-exit-pitch-mdeg [(pitch : I32)] : I32
+  (if (> pitch (mouse-drag-level-pitch-mdeg)) (mouse-drag-start-pitch-mdeg) pitch))
+;; |dx| + |dy| under this over the whole press is a click
+(defn mouse-drag-click-px [] : I32 8)
+
+;; a drag holds the camera: the follow lets go of it
+(defn mouse-drag-holds [(l : I32) (r : I32)] : I32 (if (or (> l 0) (> r 0)) 1 0))
+(defn mouse-drag-steers [(l : I32) (r : I32)] : I32 (if (> r 0) 1 0))
+(defn mouse-drag-runs [(l : I32) (r : I32)] : I32 (if (and (> l 0) (> r 0)) 1 0))
+(defn mouse-drag-is-click [(moved-px : I32) (chord : I32)] : I32
+  (if (and (= chord 0) (< moved-px (mouse-drag-click-px))) 1 0))
+
+;; keyboard turning: dir -1 left, 1 right; 160 degrees a second. Yaw grows to the left. dt is clamped to a quarter second.
+(defn mouse-drag-key-turn-mdeg [(dir : I32) (dt-ms : I32)] : I32
+  (let [dt (cam-ease-clamp 0 250 dt-ms)]
+    (if (> dir 0) (- 0 (* dt 160)) (if (< dir 0) (* dt 160) 0))))
+;; after a keyboard turn the camera finishes swinging in behind the hero, until it is this close
+(defn mouse-drag-turn-done-mdeg [] : I32 500)

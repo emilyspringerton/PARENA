@@ -53,6 +53,18 @@ int cam_follow_pitch_ease_mdeg(int, int, int);
 int cam_follow_wall_damp_mdeg(int, int);
 int cam_follow_focus_y_step_milli(int, int, int, int);
 int cam_follow_smooth_step_milli(int, int, int, int);
+int mouse_drag_max_arm_milli();
+int mouse_drag_step_permille();
+int mouse_drag_start_pitch_mdeg();
+int mouse_drag_level_pitch_mdeg();
+int mouse_drag_exit_pitch_mdeg(int);
+int mouse_drag_click_px();
+int mouse_drag_holds(int, int);
+int mouse_drag_steers(int, int);
+int mouse_drag_runs(int, int);
+int mouse_drag_is_click(int, int);
+int mouse_drag_key_turn_mdeg(int, int);
+int mouse_drag_turn_done_mdeg();
 
 int cam_ease_abs(int n __attribute__((unused))) {
     if ((n < 0)) {
@@ -170,8 +182,8 @@ int zoom_cam_wheel_target_milli(int target_milli __attribute__((unused)), int cl
     int step __attribute__((unused)) = cam_ease_clamp(1010, 2000, ((step_permille <= 0) ? zoom_cam_step_permille() : step_permille));
     int n __attribute__((unused)) = cam_ease_clamp(-8, 8, clicks);
     int __loop_result_0 __attribute__((unused));
-    int t = cam_ease_clamp(lo, hi, target_milli);
-    int k = n;
+    int t __attribute__((unused)) = cam_ease_clamp(lo, hi, target_milli);
+    int k __attribute__((unused)) = n;
     while (1) {
         if ((k == 0)) {
         __loop_result_0 = t;
@@ -308,8 +320,8 @@ int click_move_isqrt(int n __attribute__((unused))) {
     return 0;
     } else {
     int __loop_result_1 __attribute__((unused));
-    int lo = 0;
-    int hi = 46341;
+    int lo __attribute__((unused)) = 0;
+    int hi __attribute__((unused)) = 46341;
     while (1) {
         if (((hi - lo) <= 1)) {
         __loop_result_1 = lo;
@@ -506,5 +518,82 @@ int cam_follow_smooth_step_milli(int smoothing_opt __attribute__((unused)), int 
     } else {
     return cam_ease_step(cur, target, dt_ms, tau);
     }
+}
+
+int mouse_drag_max_arm_milli(void) {
+    return 90000;
+}
+
+int mouse_drag_step_permille(void) {
+    return 1500;
+}
+
+int mouse_drag_start_pitch_mdeg(void) {
+    return -35000;
+}
+
+int mouse_drag_level_pitch_mdeg(void) {
+    return -10000;
+}
+
+int mouse_drag_exit_pitch_mdeg(int pitch __attribute__((unused))) {
+    if ((pitch > mouse_drag_level_pitch_mdeg())) {
+    return mouse_drag_start_pitch_mdeg();
+    } else {
+    return pitch;
+    }
+}
+
+int mouse_drag_click_px(void) {
+    return 8;
+}
+
+int mouse_drag_holds(int l __attribute__((unused)), int r __attribute__((unused))) {
+    if (((l > 0) || (r > 0))) {
+    return 1;
+    } else {
+    return 0;
+    }
+}
+
+int mouse_drag_steers(int l __attribute__((unused)), int r __attribute__((unused))) {
+    if ((r > 0)) {
+    return 1;
+    } else {
+    return 0;
+    }
+}
+
+int mouse_drag_runs(int l __attribute__((unused)), int r __attribute__((unused))) {
+    if (((l > 0) && (r > 0))) {
+    return 1;
+    } else {
+    return 0;
+    }
+}
+
+int mouse_drag_is_click(int moved_px __attribute__((unused)), int chord __attribute__((unused))) {
+    if (((chord == 0) && (moved_px < mouse_drag_click_px()))) {
+    return 1;
+    } else {
+    return 0;
+    }
+}
+
+int mouse_drag_key_turn_mdeg(int dir __attribute__((unused)), int dt_ms __attribute__((unused))) {
+    int dt __attribute__((unused)) = cam_ease_clamp(0, 250, dt_ms);
+    if ((dir > 0)) {
+    return (0 - (dt * 160));
+    } else {
+    if ((dir < 0)) {
+    return (dt * 160);
+    } else {
+    return 0;
+    }
+    }
+}
+
+int mouse_drag_turn_done_mdeg(void) {
+    return 500;
 }
 
