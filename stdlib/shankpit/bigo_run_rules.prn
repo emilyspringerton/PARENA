@@ -2,27 +2,53 @@
 ;;
 ;; Founder 2026-12-21: "this is the megabonkification of shankpit ... there needs to be powerups ... look in the founding
 ;; documentation for DEADWEIGHT ... all the different attachments and ultimates ... we can have a backpack that has
-;; lazers cannons generators just slap deadweight 2 right into it as the roguelike upgrade element fuze the games
-;; together into a fun action roguelike that is a complete product delivered as an arcade machine in the construct".
+;; lazers cannons generators". Then, after playing the first build: "the backpack system doesnt totally make sense lets
+;; not have it do it spacially like just railgun gets powered automatically lazer powered automatically cannon
+;; automatically the generator etc can be a power up like increased weapon damage add some more powerups that make
+;; sense but also remember we want to evolve this into a game where we are also cloning the zombies that we are
+;; fighting and fighting with pets ... lets be really careful with the game loop right now its fun".
 ;;
-;; THE LOOP. You drop into the city with a gun and a backpack: D2's own 6x6 grid, holding a Generator wired to a Pulse
-;; Laser. The backpack is the real D2 circuit (packages/d2, vendored from DEADWEIGHT_2): every second the host runs D2's
-;; own dw2_ship_tick on it, and each shot D2 fires becomes a shot at a real zombie -- a laser at the nearest, a railgun
-;; slug through a line of them, a siege shell into the thickest crowd. A Mender's heal heals you. Kills give XP; a
-;; level gives three parts to choose from, and the part is packed where D2's own circuit says it does the most. Kills
-;; also fill FLOW (DEADWEIGHT's 100/200/300 resource), spent on the Ultimate you drafted at the start of the run. Rooftop
-;; SHRINES give a part outright. You die; the run ends; the city is a new seed.
+;; THE LOOP (unchanged). You drop into the city with a gun and a backpack that fights on its own. Kills give XP; a level
+;; offers three power-ups; kills fill FLOW (DEADWEIGHT's 100/200/300), spent on the Ultimate drafted at the start.
+;; Rooftop SHRINES give a power-up outright. You die; the run ends; the city is a new seed.
+;;
+;; THE BACKPACK (no grid any more). Three weapons, each powered by itself and firing on its own clock:
+;;   0 PULSE LASER   a beam at the nearest zombie; each level one more beam (the next nearest)
+;;   1 RAILGUN       a slug down a line of them, carrying on through each
+;;   2 SIEGE CANNON  a shell into the thickest crowd
+;; and D2's other parts as power-ups:
+;;   3 GENERATOR +damage   4 AMPLIFIER faster fire   5 TITANIUM BEAM +range   6 BULWARK PLATE armour
+;;   7 MENDER heals you    8 BATTERY +Flow           9 AETHER ORE +XP         10 CRYO-VENT hits slow them
+;;   11 CLONE VAT: zombies you cloned fight beside you (the first pet -- where BIG_O's cloning lab is going)
+;;   12 CRYPT: the zombies you kill rise again, yours, for a while -- more of them each level
+;;
+;; THE GIANT ZOMBIE BUGS (founder 2026-12-21: "we have parena code for a nn for zombie bug brain for molt and everything
+;; can we add those enemies to the game"). From the second minute the city sends Giant Zombie Bugs: witness_ai's own,
+;; their every move decided by the hand-written 8x8 network in stdlib/shankpit/giant_bug_brain.prn (hunger, pain, swarm,
+;; MOLT PRESSURE ... -> attack / flee / swarm). In BIG_O they are feral (no The Men holds their key): they hunt you, and
+;; they EAT the horde -- each meal makes them stronger and faster and fills their molt. When the molt fills the bug
+;; sheds its shell: the next instar, bigger, tougher, hitting harder. Kill them early.
+;; The starting kit is a level-1 Pulse Laser: 105 damage at the nearest zombie within 110 m once a second, exactly what
+;; the D2 Generator + Pulse Laser fired in the build the founder played. Change it carefully.
 ;;
 ;; The host is packages/simulation/bigo_run.c. Every number that decides how a run plays is here.
 (module shankpit/bigo-run-rules)
 (export bigo-xp-to-next bigo-xp-per-kill bigo-xp-per-crate bigo-flow-per-kill bigo-flow-max bigo-flow-per-shrine
-        bigo-shot-damage-pct bigo-shot-range bigo-cannon-radius bigo-rail-width bigo-mender-heal-pct
-        bigo-armor-soak-pct bigo-pack-hit-pct bigo-pack-hit-min-row bigo-offer-weight bigo-ult-radius bigo-ult-damage bigo-ult-ms
+        bigo-weapon-cooldown-ms bigo-weapon-damage bigo-weapon-range bigo-laser-beams bigo-rail-width
+        bigo-rail-carry-pct bigo-cannon-radius bigo-cannon-shells bigo-cannon-splash-pct bigo-item-max-level
+        bigo-offer-weight bigo-generator-damage-pct bigo-amplifier-cooldown-pct bigo-titanium-range-pct
+        bigo-bulwark-soak-pct bigo-mender-hp-per-s bigo-battery-flow-pct bigo-aether-xp-pct bigo-cryo-slow-pct
+        bigo-cryo-ms bigo-clone-count bigo-clone-bite bigo-clone-bite-ms bigo-clone-reach bigo-clone-speed
+        bigo-ally-hp bigo-ally-regrow-ms bigo-ally-chew bigo-crypt-rise-pct bigo-crypt-cap bigo-crypt-life-ms
+        bigo-crypt-hp bigo-crypt-bite bigo-bug-start-s bigo-bug-max bigo-bug-gap-ms bigo-bug-spawn-m bigo-bug-hp
+        bigo-bug-molt-s bigo-bug-meal-molt-pct bigo-bug-molt-strength-pct bigo-bug-xp bigo-bug-flow
+        bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
+        bigo-ult-radius bigo-ult-damage bigo-ult-ms
         bigo-score bigo-pickup-radius bigo-pack-noise-m bigo-pack-noise-lock-ms
         bigo-director-kill-memory-ms bigo-director-bonus)
 
 ;; ---- experience ------------------------------------------------------------------------------------------------
-;; XP from level n to n+1: 6, 10, 15, 21 ... a level a minute or so early, slower as the backpack fills
+;; XP from level n to n+1: 6, 10, 15, 21 ... a level a minute or so early, slower as the run goes on
 (defn bigo-xp-to-next [(level : I32)] : I32 (+ 6 (+ (* level 3) (/ (* level level) 4))))
 (defn bigo-xp-per-kill [(zombie-class : I32)] : I32
   (cond ((= zombie-class 3) 4)      ;; BRUTE
@@ -35,68 +61,133 @@
 (defn bigo-flow-max [] : I32 300)
 (defn bigo-flow-per-shrine [] : I32 50)
 
-;; ---- the backpack's shots in the world ---------------------------------------------------------------------------
-;; kind is D2's: 1 laser, 2 rail, 3 cannon. D2 deals 7 / 30 / 45 a shot against a ship's 15-45 HP cells; zombies carry
-;; 60 (shambler) to 300 (alpha). The percentage turns a D2 shot into zombie damage: a laser one-shots a shambler or a
-;; walker (105), a slug (240) kills a brute and carries on, a shell flattens a crowd. First played (2026-12-21) at
-;; laser 600 / rail 500, the starting laser needed three shots a walker and a standing hero fell at 19-26 s.
-(defn bigo-shot-damage-pct [(kind : I32)] : I32
-  (cond ((= kind 1) 1500)
-        ((= kind 2) 800)
-        ((= kind 3) 400)
+;; ---- the weapons ------------------------------------------------------------------------------------------------
+;; Each fires on its own clock (the Amplifier shortens it). Level 1-5.
+;; The laser keeps the played build's cadence (1 s) and the rail and cannon keep theirs (a 30 W gun on one 10 W
+;; Generator: every 3 s); a level brings the clocks down, the laser's beams and the cannon's shells up.
+;; THE CURVE IS GENTLE ON PURPOSE. In the D2 build the founder played, the parts a level gave mostly did nothing (an
+;; unwired Generator, a Conductor; a second laser no Generator fed): over 90 s of the headless night sandbox the pack
+;; fired 89 single shots and the run reached 81 kills. The first cut of this table made every pick count at full value
+;; and the same sandbox ran to 289 kills, 164 by the first minute against 65 -- a different, much easier game. These
+;; numbers keep the first minute close to what was played and let the growth show in the second and third, when the
+;; director's climb (bigo-director-bonus) comes for you. Check `make test-bigo-run`'s sandbox line after any change.
+(defn bigo-weapon-cooldown-ms [(weapon : I32) (level : I32)] : I32
+  (cond ((= weapon 0) (- 1075 (* level 75)))          ;; 1000, 925, 850, 775, 700
+        ((= weapon 1) (- 3300 (* level 300)))         ;; 3000, 2700, 2400, 2100, 1800
+        ((= weapon 2) (- 3200 (* level 200)))         ;; 3000 ... 2200
+        (true 1000)))
+;; damage a hit (a cannon's at the centre of the blast). Laser 105 one-shots a shambler or walker; a slug kills a brute.
+(defn bigo-weapon-damage [(weapon : I32) (level : I32)] : I32
+  (cond ((= weapon 0) (+ 95 (* level 10)))            ;; 105 at level 1
+        ((= weapon 1) (+ 210 (* level 30)))           ;; 240
+        ((= weapon 2) (+ 110 (* level 30)))           ;; 140 (first cut 180: every shell wiped a crowd, 3.6 kills/s by 60 s)
         (true 0)))
-;; how far each reaches (units; a block is 120)
-(defn bigo-shot-range [(kind : I32)] : I32
-  (cond ((= kind 1) 110)
-        ((= kind 2) 170)
-        ((= kind 3) 150)
+;; reach (metres; a block is 180). Each kills what is coming at you, not what is still a street away: first played with the
+;; Railgun at 170 m (D2's number, which never mattered while an unpowered Railgun never fired), an idle hero with one
+;; was never touched -- the slug killed the horde ten seconds out, as fast as the director sent it.
+(defn bigo-weapon-range [(weapon : I32)] : I32
+  (cond ((= weapon 0) 110)
+        ((= weapon 1) 115)
+        ((= weapon 2) 110)
         (true 0)))
-;; a shell's blast, and how close to a slug's line a zombie must be to be pierced
-(defn bigo-cannon-radius [] : I32 22)
+;; how many zombies the laser hits each pulse, nearest first: 1, 1, 2, 2, 3
+(defn bigo-laser-beams [(level : I32)] : I32 (/ (+ level 1) 2))
+;; how close to the slug's line a zombie must be, and what the slug keeps going through each (D2's own 0.8)
 (defn bigo-rail-width [] : I32 4)
-;; a Mender mends the pack's hull (2 a second per 10 W, D2's own number) and the pack's hull is your health: this many
-;; percent of what it mended is what you get back
-(defn bigo-mender-heal-pct [] : I32 150)
+(defn bigo-rail-carry-pct [] : I32 80)
+;; the shell's blast grows a little each level; at level 5 two shells (the two thickest crowds)
+(defn bigo-cannon-radius [(level : I32)] : I32 (+ 16 (* level 2)))
+(defn bigo-cannon-shells [(level : I32)] : I32 (if (>= level 5) 2 1))
+;; outside the inner half of the blast a zombie takes this percent (D2's splash, 0.5)
+(defn bigo-cannon-splash-pct [] : I32 50)
 
-;; ---- the backpack takes the hits from behind ----------------------------------------------------------------------
-;; A zombie's hit lands on the backpack's stern (row 5, D2's back row) as well as on you. If the cell it lands on is
-;; armour (a Bulwark, Titanium, Aether) you take only this percent of the hit: pack plates at the back.
-(defn bigo-armor-soak-pct [] : I32 45)
-;; ... and the cell takes this percent of the hit as damage (a part can be shot off your back)
-(defn bigo-pack-hit-pct [] : I32 60)
-;; only the back half of the pack is in reach: rows 3-5 (row 0 is the bow). The bow -- the starting Generator and
-;; laser -- is never torn off; first played (2026-12-21) the horde ripped the Generator out at 15 s and the pack went
-;; silent. What goes on the back rows is what takes the hits: put armour there.
-(defn bigo-pack-hit-min-row [] : I32 3)
+;; ---- the power-ups (D2's parts, no wiring) ----------------------------------------------------------------------
+(defn bigo-item-max-level [(item : I32)] : I32 (if (= item 11) 3 5))
+;; GENERATOR: every weapon (and a clone's bite) hits this percent as hard
+(defn bigo-generator-damage-pct [(level : I32)] : I32 (+ 100 (* level 12)))
+;; AMPLIFIER: every weapon's clock is this percent as long
+(defn bigo-amplifier-cooldown-pct [(level : I32)] : I32 (- 100 (* level 8)))
+;; TITANIUM BEAM: every weapon reaches this percent as far
+(defn bigo-titanium-range-pct [(level : I32)] : I32 (+ 100 (* level 10)))
+;; BULWARK PLATE: this percent of every hit you take is turned aside
+(defn bigo-bulwark-soak-pct [(level : I32)] : I32 (* level 12))
+;; MENDER: health back every second
+(defn bigo-mender-hp-per-s [(level : I32)] : I32 level)
+;; BATTERY: Flow from a kill, percent
+(defn bigo-battery-flow-pct [(level : I32)] : I32 (+ 100 (* level 25)))
+;; AETHER ORE: XP from a kill or a crate, percent
+(defn bigo-aether-xp-pct [(level : I32)] : I32 (+ 100 (* level 15)))
+;; CRYO-VENT: a zombie your weapons hit moves this percent slower for a while
+(defn bigo-cryo-slow-pct [(level : I32)] : I32 (* level 10))
+(defn bigo-cryo-ms [] : I32 1500)
+;; CLONE VAT: a zombie grown in your vat walks with you and bites what comes near. One per level (three at most). It
+;; hunts what comes within reach of you and bites every so often; the horde and the bugs bite back, and a clone that
+;; falls is regrown by the vat.
+(defn bigo-clone-count [(level : I32)] : I32 level)
+(defn bigo-clone-bite [(level : I32)] : I32 (+ 50 (* level 25)))
+(defn bigo-clone-bite-ms [] : I32 900)
+(defn bigo-clone-reach [] : I32 35)
+(defn bigo-clone-speed [] : I32 16)
+;; your zombies' health (a vat clone; a risen one has bigo-crypt-hp), how soon the vat regrows a fallen clone, and what
+;; each enemy zombie within 3 m of one of yours bites off it a second
+(defn bigo-ally-hp [] : I32 220)
+(defn bigo-ally-regrow-ms [] : I32 8000)
+(defn bigo-ally-chew [] : I32 10)
+;; CRYPT: a zombie killed within 60 m of you rises again as yours this percent of the time, up to this many at once,
+;; for this long. They bite like a clone and fall like one; they do not come back.
+(defn bigo-crypt-rise-pct [(level : I32)] : I32 (+ 10 (* level 8)))   ;; 18, 26, 34, 42, 50
+(defn bigo-crypt-cap [(level : I32)] : I32 (* level 2))
+(defn bigo-crypt-life-ms [] : I32 20000)
+(defn bigo-crypt-hp [] : I32 140)
+(defn bigo-crypt-bite [(level : I32)] : I32 (+ 40 (* level 10)))
+
+;; ---- the Giant Zombie Bugs ----------------------------------------------------------------------------------------
+;; none before 45 s; then one, and one more every 75 s survived, four at most; a new one no sooner than 20 s after the
+;; last, 130 m off on a street -- beyond the laser's reach, where it can feed on the horde and molt before it comes
+(defn bigo-bug-start-s [] : I32 45)
+(defn bigo-bug-max [(seconds : I32)] : I32
+  (if (< seconds 45) 0 (if (> (+ 1 (/ (- seconds 45) 75)) 4) 4 (+ 1 (/ (- seconds 45) 75)))))
+(defn bigo-bug-gap-ms [] : I32 20000)
+(defn bigo-bug-spawn-m [] : I32 130)
+;; health by instar (a shambler has 60, an alpha 300): the starting laser needs nine pulses for a hatchling. First
+;; played at 600, a hatchling walking in died in about 3 s to a laser and a Railgun.
+(defn bigo-bug-hp [(instar : I32)] : I32 (cond ((= instar 1) 900) ((= instar 2) 1600) (true 2600)))
+;; seconds of growth to the next molt, by instar; each zombie it eats is this percent of a molt more
+(defn bigo-bug-molt-s [(instar : I32)] : I32 (if (= instar 1) 35 50))
+(defn bigo-bug-meal-molt-pct [] : I32 25)
+;; each molt adds this percent of the base strength (its bite: 18 x strength)
+(defn bigo-bug-molt-strength-pct [] : I32 40)
+;; what one is worth dead, by instar
+(defn bigo-bug-xp [(instar : I32)] : I32 (cond ((= instar 1) 10) ((= instar 2) 18) (true 30)))
+(defn bigo-bug-flow [(instar : I32)] : I32 (cond ((= instar 1) 30) ((= instar 2) 50) (true 80)))
+;; how far a bug hears the loud backpack (its own sense is 40 m)
+(defn bigo-bug-perception-m [] : I32 160)
+;; a dead bug's shell stays this long
+(defn bigo-bug-corpse-ms [] : I32 4000)
+;; a bug's bite on one of your zombies (within 5 m), a second, by instar
+(defn bigo-bug-ally-bite [(instar : I32)] : I32 (* instar 30))
 
 ;; ---- what a level offers ----------------------------------------------------------------------------------------
-;; Weight of a D2 item (its catalog index) in a level's offer of three, by player level. Weapons and power early; the
-;; heavy machinery (Quantum Core, Siege Cannon, Railgun) and the circuit parts once there is a circuit to improve.
-;; 0 = never offered (split pieces, the 2R/4R resistors).
-(defn bigo-offer-weight [(item : I32) (level : I32)] : I32
-  (cond ((= item 0) 30)                              ;; Generator
-        ((= item 1) 14)                              ;; Conductor
-        ((= item 2) (if (>= level 3) 12 4))          ;; Splitter
-        ((= item 3) (if (>= level 4) 14 3))          ;; Railgun
-        ((= item 4) 12)                              ;; Bulwark Plate
-        ((= item 5) (if (>= level 2) 10 0))          ;; Titanium Beam
-        ((= item 6) (if (>= level 5) 6 0))           ;; Aether Ore
-        ((= item 7) 28)                              ;; Pulse Laser
-        ((= item 8) (if (>= level 5) 14 2))          ;; Siege Cannon
-        ((= item 9) (if (>= level 3) 10 2))          ;; Amplifier
-        ((= item 10) 10)                             ;; Mender
-        ((= item 11) (if (>= level 4) 6 0))          ;; Aegis Emitter
-        ((= item 12) 0)
-        ((= item 13) 0)
-        ((= item 14) 0)
-        ((= item 15) (if (>= level 4) 6 0))          ;; Capacitor
-        ((= item 16) (if (>= level 3) 8 0))          ;; Battery
-        ((= item 17) 0)                              ;; Transistor (needs a gate circuit the auto-packer does not build)
-        ((= item 18) 0)                              ;; Delayer
-        ((= item 19) (if (>= level 7) 8 0))          ;; Quantum Core (runs hot: bring a Cryo-Vent)
-        ((= item 20) (if (>= level 7) 8 0))          ;; Cryo-Vent
-        ((= item 21) (if (>= level 3) 8 0))          ;; Xeno-Biomass
-        (true 0)))
+;; Weight of an item in a level's offer of three, by player level and the level you already have it at (0 = not yet).
+;; A maxed item is never offered. A weapon you don't have is the big pick once it is offered at all: the Railgun from level
+;; 3, the Cannon from level 4 -- the first levels are the laser alone, the loop that was played (a Railgun at level 2 let
+;; an idle hero go untouched for 100 s; in the D2 build an early Railgun had no power and did nothing).
+(defn bigo-offer-weight [(item : I32) (level : I32) (have : I32)] : I32
+  (if (>= have (bigo-item-max-level item)) 0
+    (cond ((= item 0) 26)                                   ;; Pulse Laser: more beams
+          ((= item 1) (if (= have 0) (if (>= level 2) 22 0) 16))   ;; Railgun (offer level 2 = player level 3)
+          ((= item 2) (if (= have 0) (if (>= level 3) 22 0) 16))   ;; Siege Cannon
+          ((= item 3) 18)                                   ;; Generator
+          ((= item 4) 14)                                   ;; Amplifier
+          ((= item 5) 10)                                   ;; Titanium Beam
+          ((= item 6) 12)                                   ;; Bulwark Plate
+          ((= item 7) 10)                                   ;; Mender
+          ((= item 8) 8)                                    ;; Battery
+          ((= item 9) 8)                                    ;; Aether Ore
+          ((= item 10) (if (>= level 2) 10 0))              ;; Cryo-Vent
+          ((= item 11) (if (>= level 3) 12 0))              ;; Clone Vat
+          ((= item 12) (if (>= level 3) 12 0))              ;; Crypt
+          (true 0))))
 
 ;; ---- ultimates ---------------------------------------------------------------------------------------------------
 ;; From DEADWEIGHT's sixteen, the six whose effect reads in a zombie city, each with its three Flow tiers.
@@ -104,7 +195,7 @@
 ;;   1 GLACIAL PRISON   freezes every zombie in the radius for ms; at 300 they shatter when it ends
 ;;   2 UNBREAKABLE WILL you take no damage for ms; at 200 it also heals; at 300 what hits you dies
 ;;   3 REQUIEM          true damage to every zombie in the radius; at 300, "the great equalizer": all of them
-;;   4 WISH             heals damage% of your health; at 300 it also rebuilds every broken part of the backpack
+;;   4 WISH             heals damage% of your health (300: all of it)
 ;;   5 MONSOON          throws every zombie in the radius away from you and hurts them
 (defn bigo-ult-radius [(ult : I32) (tier : I32)] : I32
   (cond ((= ult 0) (* tier 8))
