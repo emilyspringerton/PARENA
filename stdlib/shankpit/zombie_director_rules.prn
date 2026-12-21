@@ -1,0 +1,76 @@
+;; stdlib/shankpit/zombie_director_rules.prn -- the BIG_O zombie sandbox's DIRECTOR: how many zombies the
+;; player should be fighting, where they come from, and how hard they come.
+;;
+;; Founder 2026-12-21: "we need a map auto chunking system as we evolve our bigo zombie sandbox ... first the
+;; zombies need to attack the player, there needs to be more zombies, and we need to start chunking the map so
+;; we can add more enemies closer to the player etc it needs to be more like an action roguelike right now there
+;; is no gameplay loop lets start with more aggressive zombies and more of them".
+;;
+;; Measured before this (real client, `shank_lobby --zombies`, the live nextown level, 2023 boxes): the game
+;; opens at 08:00 with TWO zombies in the whole city, and a game hour is a real minute, so the night horde (12)
+;; is a quarter of an hour away. Standing still for a minute, nothing came.
+;;
+;; The host (packages/simulation/witness_ai.c, zombie_chunks.c) cuts the world into 32 m chunks as the player
+;; walks, measures each chunk's built-up density once (the share of sample points inside a building box), and
+;; asks these rules four things: how many zombies near the player, how fast to top them up, how many a given
+;; chunk can hold, and how far a zombie can sense / how long it remembers / how far it shouts to the pack.
+;; Geometry (chunk maths, ring distances, spot finding) stays C; every number that decides how the game plays
+;; is here.
+;;
+;; Phases are day_night_clock.h's DncPhase: 0 dawn, 1 day, 2 dusk, 3 night.
+(module shankpit/zombie-director-rules)
+(export zombie-director-target)
+(export zombie-director-spawn-gap-ms)
+(export zombie-director-chunk-capacity)
+(export zombie-director-kill-memory-ms)
+(export zombies-sense-floor-m)
+(export zombies-lock-memory-ms)
+(export zombies-pack-alert-m)
+
+;; zombie-director-target -- live zombies wanted within the director's reach of the player (4 chunks, 128 m).
+;; Day is no longer a lull: 14 by day, 18 at dawn, 24 at dusk, 34 at night. On top of that the pressure
+;; climbs one zombie per two minutes survived, up to +6: the longer a run lasts, the harder it gets.
+;; The host clamps to its slot cap (WITNESS_AI_MAX_ZOMBIES, 40).
+(defn zombie-director-target [(phase : I32) (minutes-survived : I32)] : I32
+  (let [base (if (= phase 3) 34
+               (if (= phase 2) 24
+                 (if (= phase 0) 18 14)))
+        ramp (if (> minutes-survived 12) 6 (/ minutes-survived 2))]
+    (+ base ramp)))
+
+;; zombie-director-spawn-gap-ms -- time between director spawns. Far below target (a fresh run, a cleared
+;; street) it refills fast; near target it trickles. The old sandbox spawned one body every 2.5 s at best.
+(defn zombie-director-spawn-gap-ms [(deficit : I32)] : I32
+  (if (>= deficit 10) 250
+    (if (>= deficit 4) 600 1400)))
+
+;; zombie-director-chunk-capacity -- how many live zombies one 32 m chunk may hold. Built-up blocks (shops,
+;; lofts, the half-built city) hide more of them than open street: density is the percentage of the chunk's
+;; sample points inside a building. Every zombie the player killed out of this chunk in the last few minutes
+;; takes one off, so a street you cleared stays quieter for a while and pushing on is the way to more fight.
+(defn zombie-director-chunk-capacity [(density-pct : I32) (recent-kills : I32)] : I32
+  (let [cap (if (>= density-pct 40) 5
+              (if (>= density-pct 15) 4 2))
+        left (- cap recent-kills)]
+    (if (< left 0) 0 left)))
+
+;; zombie-director-kill-memory-ms -- how long a kill keeps its chunk quieter (the recent-kills input above).
+;; Three minutes: long enough that a cleared street reads as cleared, short enough that the city refills.
+(defn zombie-director-kill-memory-ms [(phase : I32)] : I32
+  (if (= phase 3) 120000 180000))
+
+;; zombies-sense-floor-m -- the smallest radius at which a sandbox zombie notices the player, whatever its
+;; mood. Before: 20 m + alertness, so a calm zombie across the street did not see you. Now a zombie hears you
+;; across a block by day (38 m) and further at night (55 m).
+(defn zombies-sense-floor-m [(phase : I32)] : I32
+  (if (= phase 3) 55
+    (if (= phase 2) 46 38)))
+
+;; zombies-lock-memory-ms -- how long a zombie keeps chasing after losing you (was 6 s everywhere).
+(defn zombies-lock-memory-ms [(phase : I32)] : I32
+  (if (= phase 3) 14000 10000))
+
+;; zombies-pack-alert-m -- when one zombie locks on, every zombie within this radius of it locks on too.
+;; A horde, not a queue of individuals.
+(defn zombies-pack-alert-m [(phase : I32)] : I32
+  (if (= phase 3) 40 28))
