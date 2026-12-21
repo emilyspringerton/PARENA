@@ -1,0 +1,144 @@
+;; stdlib/shankpit/bigo_run_rules.prn -- BIG_O's run: the action-roguelike loop on top of the zombie city.
+;;
+;; Founder 2026-12-21: "this is the megabonkification of shankpit ... there needs to be powerups ... look in the founding
+;; documentation for DEADWEIGHT ... all the different attachments and ultimates ... we can have a backpack that has
+;; lazers cannons generators just slap deadweight 2 right into it as the roguelike upgrade element fuze the games
+;; together into a fun action roguelike that is a complete product delivered as an arcade machine in the construct".
+;;
+;; THE LOOP. You drop into the city with a gun and a backpack: D2's own 6x6 grid, holding a Generator wired to a Pulse
+;; Laser. The backpack is the real D2 circuit (packages/d2, vendored from DEADWEIGHT_2): every second the host runs D2's
+;; own dw2_ship_tick on it, and each shot D2 fires becomes a shot at a real zombie -- a laser at the nearest, a railgun
+;; slug through a line of them, a siege shell into the thickest crowd. A Mender's heal heals you. Kills give XP; a
+;; level gives three parts to choose from, and the part is packed where D2's own circuit says it does the most. Kills
+;; also fill FLOW (DEADWEIGHT's 100/200/300 resource), spent on the Ultimate you drafted at the start of the run. Rooftop
+;; SHRINES give a part outright. You die; the run ends; the city is a new seed.
+;;
+;; The host is packages/simulation/bigo_run.c. Every number that decides how a run plays is here.
+(module shankpit/bigo-run-rules)
+(export bigo-xp-to-next bigo-xp-per-kill bigo-xp-per-crate bigo-flow-per-kill bigo-flow-max bigo-flow-per-shrine
+        bigo-shot-damage-pct bigo-shot-range bigo-cannon-radius bigo-rail-width bigo-mender-heal-pct
+        bigo-armor-soak-pct bigo-pack-hit-pct bigo-pack-hit-min-row bigo-offer-weight bigo-ult-radius bigo-ult-damage bigo-ult-ms
+        bigo-score bigo-pickup-radius bigo-pack-noise-m bigo-pack-noise-lock-ms
+        bigo-director-kill-memory-ms bigo-director-bonus)
+
+;; ---- experience ------------------------------------------------------------------------------------------------
+;; XP from level n to n+1: 6, 10, 15, 21 ... a level a minute or so early, slower as the backpack fills
+(defn bigo-xp-to-next [(level : I32)] : I32 (+ 6 (+ (* level 3) (/ (* level level) 4))))
+(defn bigo-xp-per-kill [(zombie-class : I32)] : I32
+  (cond ((= zombie-class 3) 4)      ;; BRUTE
+        ((= zombie-class 4) 8)      ;; ALPHA
+        (true 1)))
+(defn bigo-xp-per-crate [] : I32 3)
+
+;; ---- flow (DEADWEIGHT: "you need 100 flow to pop off but you can build up to 300") -------------------------------
+(defn bigo-flow-per-kill [(zombie-class : I32)] : I32 (if (>= zombie-class 3) 20 6))
+(defn bigo-flow-max [] : I32 300)
+(defn bigo-flow-per-shrine [] : I32 50)
+
+;; ---- the backpack's shots in the world ---------------------------------------------------------------------------
+;; kind is D2's: 1 laser, 2 rail, 3 cannon. D2 deals 7 / 30 / 45 a shot against a ship's 15-45 HP cells; zombies carry
+;; 60 (shambler) to 300 (alpha). The percentage turns a D2 shot into zombie damage: a laser one-shots a shambler or a
+;; walker (105), a slug (240) kills a brute and carries on, a shell flattens a crowd. First played (2026-12-21) at
+;; laser 600 / rail 500, the starting laser needed three shots a walker and a standing hero fell at 19-26 s.
+(defn bigo-shot-damage-pct [(kind : I32)] : I32
+  (cond ((= kind 1) 1500)
+        ((= kind 2) 800)
+        ((= kind 3) 400)
+        (true 0)))
+;; how far each reaches (units; a block is 120)
+(defn bigo-shot-range [(kind : I32)] : I32
+  (cond ((= kind 1) 110)
+        ((= kind 2) 170)
+        ((= kind 3) 150)
+        (true 0)))
+;; a shell's blast, and how close to a slug's line a zombie must be to be pierced
+(defn bigo-cannon-radius [] : I32 22)
+(defn bigo-rail-width [] : I32 4)
+;; a Mender mends the pack's hull (2 a second per 10 W, D2's own number) and the pack's hull is your health: this many
+;; percent of what it mended is what you get back
+(defn bigo-mender-heal-pct [] : I32 150)
+
+;; ---- the backpack takes the hits from behind ----------------------------------------------------------------------
+;; A zombie's hit lands on the backpack's stern (row 5, D2's back row) as well as on you. If the cell it lands on is
+;; armour (a Bulwark, Titanium, Aether) you take only this percent of the hit: pack plates at the back.
+(defn bigo-armor-soak-pct [] : I32 45)
+;; ... and the cell takes this percent of the hit as damage (a part can be shot off your back)
+(defn bigo-pack-hit-pct [] : I32 60)
+;; only the back half of the pack is in reach: rows 3-5 (row 0 is the bow). The bow -- the starting Generator and
+;; laser -- is never torn off; first played (2026-12-21) the horde ripped the Generator out at 15 s and the pack went
+;; silent. What goes on the back rows is what takes the hits: put armour there.
+(defn bigo-pack-hit-min-row [] : I32 3)
+
+;; ---- what a level offers ----------------------------------------------------------------------------------------
+;; Weight of a D2 item (its catalog index) in a level's offer of three, by player level. Weapons and power early; the
+;; heavy machinery (Quantum Core, Siege Cannon, Railgun) and the circuit parts once there is a circuit to improve.
+;; 0 = never offered (split pieces, the 2R/4R resistors).
+(defn bigo-offer-weight [(item : I32) (level : I32)] : I32
+  (cond ((= item 0) 30)                              ;; Generator
+        ((= item 1) 14)                              ;; Conductor
+        ((= item 2) (if (>= level 3) 12 4))          ;; Splitter
+        ((= item 3) (if (>= level 4) 14 3))          ;; Railgun
+        ((= item 4) 12)                              ;; Bulwark Plate
+        ((= item 5) (if (>= level 2) 10 0))          ;; Titanium Beam
+        ((= item 6) (if (>= level 5) 6 0))           ;; Aether Ore
+        ((= item 7) 28)                              ;; Pulse Laser
+        ((= item 8) (if (>= level 5) 14 2))          ;; Siege Cannon
+        ((= item 9) (if (>= level 3) 10 2))          ;; Amplifier
+        ((= item 10) 10)                             ;; Mender
+        ((= item 11) (if (>= level 4) 6 0))          ;; Aegis Emitter
+        ((= item 12) 0)
+        ((= item 13) 0)
+        ((= item 14) 0)
+        ((= item 15) (if (>= level 4) 6 0))          ;; Capacitor
+        ((= item 16) (if (>= level 3) 8 0))          ;; Battery
+        ((= item 17) 0)                              ;; Transistor (needs a gate circuit the auto-packer does not build)
+        ((= item 18) 0)                              ;; Delayer
+        ((= item 19) (if (>= level 7) 8 0))          ;; Quantum Core (runs hot: bring a Cryo-Vent)
+        ((= item 20) (if (>= level 7) 8 0))          ;; Cryo-Vent
+        ((= item 21) (if (>= level 3) 8 0))          ;; Xeno-Biomass
+        (true 0)))
+
+;; ---- ultimates ---------------------------------------------------------------------------------------------------
+;; From DEADWEIGHT's sixteen, the six whose effect reads in a zombie city, each with its three Flow tiers.
+;;   0 FINAL SPARK      a beam down your aim: wider and longer each tier (radius = half-width; reach is 4x the radius + 150)
+;;   1 GLACIAL PRISON   freezes every zombie in the radius for ms; at 300 they shatter when it ends
+;;   2 UNBREAKABLE WILL you take no damage for ms; at 200 it also heals; at 300 what hits you dies
+;;   3 REQUIEM          true damage to every zombie in the radius; at 300, "the great equalizer": all of them
+;;   4 WISH             heals damage% of your health; at 300 it also rebuilds every broken part of the backpack
+;;   5 MONSOON          throws every zombie in the radius away from you and hurts them
+(defn bigo-ult-radius [(ult : I32) (tier : I32)] : I32
+  (cond ((= ult 0) (* tier 8))
+        ((= ult 1) (+ 30 (* tier 30)))
+        ((= ult 3) (if (= tier 3) 400 (+ 60 (* tier 40))))
+        ((= ult 5) (+ 30 (* tier 25)))
+        (true 0)))
+(defn bigo-ult-damage [(ult : I32) (tier : I32)] : I32
+  (cond ((= ult 0) (* tier 300))
+        ((= ult 3) (if (= tier 3) 9999 (* tier 40)))
+        ((= ult 4) (if (= tier 3) 100 (* tier 35)))
+        ((= ult 5) (* tier 30))
+        (true 0)))
+(defn bigo-ult-ms [(ult : I32) (tier : I32)] : I32
+  (cond ((= ult 1) (+ 2000 (* tier 2000)))
+        ((= ult 2) (if (= tier 3) 8000 (* tier 3000)))
+        (true 600)))
+
+;; ---- scoring, pickups ----------------------------------------------------------------------------------------------
+;; a run's score: a point a second survived, ten a kill, fifty a level
+(defn bigo-score [(seconds : I32) (kills : I32) (level : I32)] : I32 (+ seconds (+ (* kills 10) (* level 50))))
+;; how close you must come to a crate or shrine to take it
+(defn bigo-pickup-radius [] : I32 7)
+;; the pack is loud: every second (its tick) it calls the horde within this many metres onto you (Megabonk: everything
+;; comes to you), and they stay locked on this long -- a tick a second keeps them coming. The reach grows with the time
+;; survived: 60 m at the start (the street you're on), +1 m a second, 220 m by the third minute. First played at a flat
+;; 200 m, the whole director population locked on at second one and a starting pack was overrun in 19 s.
+(defn bigo-pack-noise-m [(seconds : I32)] : I32 (if (> seconds 160) 220 (+ 60 seconds)))
+(defn bigo-pack-noise-lock-ms [] : I32 4000)
+;; how long the zombie director keeps a street you cleared quiet in a run (the sandbox: three minutes, so pushing on is
+;; the way to more fight). First played at three minutes, a hero holding one crossing emptied the city by 95 s and
+;; stood alone for the rest of the run. A short lull, then the street refills: waves.
+(defn bigo-director-kill-memory-ms [] : I32 25000)
+;; the run's climb: extra zombies the director keeps near you on top of its own day/night target, one more every 15 s
+;; survived (the slot cap, 40, is the ceiling: by day that is reached at about 6.5 minutes). First played without it, a
+;; standing hero at level 7 was never touched after the second minute.
+(defn bigo-director-bonus [(seconds : I32)] : I32 (/ seconds 15))

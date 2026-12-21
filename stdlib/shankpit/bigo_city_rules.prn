@@ -1,0 +1,115 @@
+;; stdlib/shankpit/bigo_city_rules.prn -- BIG_O's procedural city: the numbers and choices behind every block.
+;;
+;; Founder 2026-12-21: "it needs to be all procedurally generated via seed maybe you can take the city that i as a
+;; human built and take some of the soul into your fractal algos ... we make the city like a biome that we are
+;; basically trapped in it can repeat forever in all directions like ikea but a city ... there needs to be like some
+;; terrainification like in megabonk they trace a route and then have the terrain go up or down so there is some
+;; verticality ... but they can always reach the top of the level still because of the way the routes are planned
+;; ... if there are issues like the streets being way too wide ... its not a matter of rebuilding the whole city its
+;; tweaking the algo".
+;;
+;; So the city is a function, not a file: (seed, block x, block z) -> that block. The host
+;; (packages/world/bigo_city.c) owns the geometry -- hashing, noise, box emission, the route guarantee -- and asks these
+;; rules everything that decides how the city looks and plays. Tuning the city (narrower streets, taller towers, more
+;; parks) is an edit here and `make regen-bigo-city`, never a rebuild of the city.
+;;
+;; Units are engine units: a player is 6.47 tall and jumps about 9.
+;;
+;; THE ROUTE GUARANTEE (host side, named here because these numbers feed it): the street grid's intersections sit on
+;; terraces, level = round(smooth noise). The noise is built so neighbouring intersections differ by at most one
+;; level (its slope stays under one level per intersection: that is what bigo-city-noise-period is for), and every
+;; street between two levels is a ramp with a flat landing at each end. Every intersection is therefore walkable from
+;; every other; every block's ground sits at its lowest corner and opens onto that corner's low landing; every
+;; landmark tower has a switchback of ramps to its roof. The top of the level is always reachable on foot.
+;;
+;; Districts: 0 DOWNTOWN (towers), 1 LOFTS (the founder's loft buildings), 2 MARKET (shops, awnings, a plaza),
+;; 3 CIVIC (the founder's municipal buildings), 4 PARK (grass, trees), 5 INDUSTRIAL (warehouses, containers).
+(module shankpit/bigo-city-rules)
+(export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace bigo-city-levels
+        bigo-city-noise-period bigo-city-radius bigo-city-detail-ring bigo-city-recenter
+        bigo-city-district bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
+        bigo-city-crates bigo-city-prefab-scale-permille)
+
+;; ---- the grid ------------------------------------------------------------------------------------------------
+;; A block is 180 across (the founder's lofts are 157 long at their phi^2 scale and must fit inside the pavement)
+;; and a street 28 (about 8 m: two lanes and a kerb). nextown's streets were laid 200+ wide and
+;; its blocks 2000 across; the racers' SCENE_CITY uses 230 + 54. Smaller blocks are what make a city feel like
+;; corners and alleys instead of a car park.
+(defn bigo-city-block [] : I32 180)
+(defn bigo-city-street [] : I32 28)
+;; the pavement ring inside a block, flush with its ground (there are no kerbs to trip on: the physics has no step-up)
+(defn bigo-city-sidewalk [] : I32 8)
+;; the gap left between two lots of one block: an alley zombies come out of
+(defn bigo-city-alley [] : I32 9)
+
+;; ---- terrain ---------------------------------------------------------------------------------------------------
+;; One terrace is 14 high (two people): too high to jump, so a level change is always a ramp or a drop.
+(defn bigo-city-terrace [] : I32 14)
+;; levels 0..4: the city's ground spans 0..56 before a single building goes up
+(defn bigo-city-levels [] : I32 4)
+;; intersections per noise cell. The host checks 1.5 * (levels + 0.5) / period < 1, which is what keeps neighbours
+;; within one level of each other (the route guarantee); 8 gives 0.84.
+(defn bigo-city-noise-period [] : I32 8)
+
+;; ---- streaming -------------------------------------------------------------------------------------------------
+;; blocks generated around the player's block in each direction: 3 -> a 7 x 7 neighbourhood, a kilometre of city,
+;; under the engine's 2048-box level cap
+(defn bigo-city-radius [] : I32 3)
+;; blocks within this ring of the player get full buildings (walk-in lofts and courthouses); further out, shells of
+;; the same footprint and height, so a roof is a roof at any distance
+(defn bigo-city-detail-ring [] : I32 1)
+;; the city is rebuilt around the player once they are MORE than this many blocks from its centre, so there are always
+;; two blocks of city between them and the edge
+(defn bigo-city-recenter [] : I32 1)
+
+;; ---- districts -------------------------------------------------------------------------------------------------
+;; blocks per district cell: districts are patches 3 blocks across, so a walk crosses one every few corners
+(defn bigo-city-district-period [] : I32 3)
+;; v: the district noise, 0..99. Weighted toward the founder's own buildings: lofts and civic are a third of the city.
+(defn bigo-city-district [(v : I32)] : I32
+  (cond ((< v 16) 0)
+        ((< v 38) 1)
+        ((< v 54) 2)
+        ((< v 68) 3)
+        ((< v 80) 4)
+        (true 5)))
+
+;; lots in a block (1..4): towers and civic buildings want a whole block or half; shops and lofts pack in.
+;; roll: 0..99
+(defn bigo-city-lots [(district : I32) (roll : I32)] : I32
+  (cond ((= district 0) (if (< roll 35) 1 (if (< roll 75) 2 4)))
+        ((= district 1) (if (< roll 30) 2 4))
+        ((= district 2) 4)
+        ((= district 3) (if (< roll 50) 1 2))
+        ((= district 4) 1)
+        (true (if (< roll 50) 2 4))))
+
+;; a building's height above its ground, roll 0..99. Downtown climbs to 150; a market stall is one storey.
+(defn bigo-city-height [(district : I32) (roll : I32)] : I32
+  (cond ((= district 0) (+ 60 roll))
+        ((= district 1) (+ 34 (/ (* roll 40) 100)))
+        ((= district 2) (+ 14 (/ (* roll 10) 100)))
+        ((= district 3) (+ 30 (/ (* roll 20) 100)))
+        ((= district 4) 0)
+        (true (+ 20 (/ (* roll 16) 100)))))
+
+;; 1 = this block's tallest building gets a switchback of ramps to its roof and a SHRINE on top (a part for the
+;; backpack). Downtown is where the high ground is; about one block in three there, fewer elsewhere.
+(defn bigo-city-landmark [(district : I32) (roll : I32)] : I32
+  (cond ((= district 0) (if (< roll 40) 1 0))
+        ((= district 1) (if (< roll 22) 1 0))
+        ((= district 3) (if (< roll 25) 1 0))
+        ((= district 5) (if (< roll 15) 1 0))
+        (true 0)))
+
+;; scrap crates on the ground of a block (XP when you walk through them): markets and industry are full of junk
+(defn bigo-city-crates [(district : I32) (roll : I32)] : I32
+  (cond ((= district 2) (if (< roll 60) 2 1))
+        ((= district 5) (if (< roll 50) 2 1))
+        ((= district 4) (if (< roll 50) 1 0))
+        (true (if (< roll 30) 1 0))))
+
+;; The founder's loft and municipal buildings are authored at phi^3 (4.236) in nextown: a storey 34 tall, five
+;; people. In the generated city they stand at phi^2 (2.618) -- the founder's own first scale ("scale up by double using
+;; phi"): a storey of 21, a loft 157 x 53, a courthouse 157 x 164: one whole block.
+(defn bigo-city-prefab-scale-permille [] : I32 2618)
