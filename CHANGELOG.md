@@ -1,4 +1,5 @@
 ## 2026-12-22
+- stdlib/shankpit/apoc_rules.prn: APOCALYPSE_CITY, SHANKPIT's shooter with REDGARDEN's heroes: three abilities for each of eight, levels, the rival bot.
 - stdlib/shankpit/bigo_war_rules.prn: BIG_O WAR, your horde against mine: waves, what a kill sends, splices a horde can carry, cores, the neutral dead.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O heat heals like the shield (`bigo-heat-cool-*`), `bigo-heat-gunfire`, `bigo-crow-*`. `bigo-heat-cool-per-s` is gone.
 - stdlib/shankpit/anim_rules.prn: `crow-*`, how SHANKPIT's crows beat their wings and glide.

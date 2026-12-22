@@ -1,0 +1,121 @@
+;; stdlib/shankpit/apoc_rules.prn -- APOCALYPSE_CITY: BIG_O's guns, REDGARDEN's heroes, your horde against theirs.
+;;
+;; Founder 2026-12-22: "i want a hybrid of both games i want the shooter but lets bring in the heroes too! adding 3 additional
+;; abilities is already supported in our UI system ... add this to SHANKPIT as a second game mode after play".
+;;
+;; The war underneath (waves, DNA, cores) is bigo_war_rules.prn. These are the heroes: eight of REDGARDEN's, with their own
+;; ability names. REDGARDEN is seen from above and plays in small numbers; the reach and power here are for a shooter, so a
+;; kit keeps its idea (the Duck pulls, Doc Wheel heals, Beleth's bomb has a fuse) and not its figures.
+;;
+;; hero: 0 The Unicorn, 1 The Duck, 2 Doc Wheel, 3 The Morrigan, 4 Gary, 5 Beleth, 6 Michael, 7 Gunnr
+;; slot: 0 Q, 1 E, 2 F
+(module shankpit/apoc-rules)
+(export apoc-heroes apoc-kind apoc-cooldown-ms apoc-power apoc-range apoc-radius apoc-ms apoc-extra
+        apoc-power-hero-pct apoc-level-kills apoc-level-max apoc-level-power-pct apoc-respawn-ms apoc-hero-kill-worth
+        apoc-base-heal-units apoc-base-heal-ps apoc-bot-aim-mdeg apoc-bot-think-ms apoc-bot-cast-gap-ms apoc-bot-burst-ms apoc-bot-rest-ms)
+
+(defn apoc-heroes [] : I32 8)
+(defn pick3 [(slot : I32) (q : I32) (e : I32) (f : I32)] : I32 (if (= slot 0) q (if (= slot 1) e f)))
+
+;; 1 bolt, 2 dash, 3 pull, 4 zone, 5 burst, 6 heal, 7 shield, 8 blink to your front line, 9 veil, 10 bomb on a fuse
+(defn apoc-kind [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 2 6 7)
+  (if (= hero 1) (pick3 slot 3 9 3)
+  (if (= hero 2) (pick3 slot 6 8 6)
+  (if (= hero 3) (pick3 slot 1 2 4)
+  (if (= hero 4) (pick3 slot 1 1 5)
+  (if (= hero 5) (pick3 slot 1 5 10)
+  (if (= hero 6) (pick3 slot 5 7 6)
+  (if (= hero 7) (pick3 slot 5 4 1)
+    0)))))))))
+
+(defn apoc-cooldown-ms [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 6000 14000 24000)
+  (if (= hero 1) (pick3 slot 7000 16000 26000)
+  (if (= hero 2) (pick3 slot 9000 18000 30000)
+  (if (= hero 3) (pick3 slot 4500 9000 24000)
+  (if (= hero 4) (pick3 slot 3500 11000 17000)
+  (if (= hero 5) (pick3 slot 4500 10000 25000)
+  (if (= hero 6) (pick3 slot 5000 15000 22000)
+  (if (= hero 7) (pick3 slot 3500 18000 20000)
+    0)))))))))
+
+;; damage, or health and shield given; to a player's body only apoc-power-hero-pct of it. A zone's is a second
+(defn apoc-power [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 70 45 100)
+  (if (= hero 1) (pick3 slot 40 0 120)
+  (if (= hero 2) (pick3 slot 40 0 100)
+  (if (= hero 3) (pick3 slot 90 60 60)
+  (if (= hero 4) (pick3 slot 80 260 30)
+  (if (= hero 5) (pick3 slot 50 20 320)
+  (if (= hero 6) (pick3 slot 130 80 75)
+  (if (= hero 7) (pick3 slot 85 50 220)
+    0)))))))))
+
+;; how far it can be aimed, units; 0 at yourself
+(defn apoc-range [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 0 0 0)
+  (if (= hero 1) (pick3 slot 60 0 110)
+  (if (= hero 2) (pick3 slot 0 0 0)
+  (if (= hero 3) (pick3 slot 120 0 70)
+  (if (= hero 4) (pick3 slot 200 400 90)
+  (if (= hero 5) (pick3 slot 110 80 110)
+  (if (= hero 6) (pick3 slot 22 0 0)
+  (if (= hero 7) (pick3 slot 16 0 130)
+    0)))))))))
+
+;; how wide it lands, units (a bolt's: how near is near enough)
+(defn apoc-radius [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 8 0 0)
+  (if (= hero 1) (pick3 slot 24 0 60)
+  (if (= hero 2) (pick3 slot 45 0 120)
+  (if (= hero 3) (pick3 slot 4 10 26)
+  (if (= hero 4) (pick3 slot 3 3 34)
+  (if (= hero 5) (pick3 slot 9 28 40)
+  (if (= hero 6) (pick3 slot 16 0 40)
+  (if (= hero 7) (pick3 slot 14 28 6)
+    0)))))))))
+
+;; how long: a dash, a zone, a veil, a fuse, and the slow or stun it leaves
+(defn apoc-ms [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 260 0 0)
+  (if (= hero 1) (pick3 slot 0 4000 0)
+  (if (= hero 2) (pick3 slot 0 0 0)
+  (if (= hero 3) (pick3 slot 0 420 5000)
+  (if (= hero 4) (pick3 slot 0 0 2600)
+  (if (= hero 5) (pick3 slot 4000 1900 1800)
+  (if (= hero 6) (pick3 slot 0 0 0)
+  (if (= hero 7) (pick3 slot 0 5000 1500)
+    0)))))))))
+
+;; 1 stuns, 2 finishes (double at the last of their health), 3 both, 4 rots
+(defn apoc-extra [(hero : I32) (slot : I32)] : I32
+  (if (= hero 0) (pick3 slot 0 0 0)
+  (if (= hero 1) (pick3 slot 0 0 0)
+  (if (= hero 2) (pick3 slot 0 0 0)
+  (if (= hero 3) (pick3 slot 2 1 2)
+  (if (= hero 4) (pick3 slot 0 0 1)
+  (if (= hero 5) (pick3 slot 4 1 0)
+  (if (= hero 6) (pick3 slot 0 0 0)
+  (if (= hero 7) (pick3 slot 0 0 3)
+    0)))))))))
+
+;; a player's body takes this much of an ability's power, percent: nobody dies to one key
+(defn apoc-power-hero-pct [] : I32 30)
+;; your kills make your abilities stronger, against the horde; the guns stay the guns
+(defn apoc-level-kills [] : I32 15)
+(defn apoc-level-max [] : I32 20)
+(defn apoc-level-power-pct [(level : I32)] : I32 (+ 100 (* level 20)))
+(defn apoc-respawn-ms [] : I32 6000)
+;; killing the other player sends this many of your dead at them
+(defn apoc-hero-kill-worth [] : I32 6)
+;; standing this near your own core gives health back, this much a second
+(defn apoc-base-heal-units [] : I32 40)
+(defn apoc-base-heal-ps [] : I32 12)
+;; the rival, when nobody is in the seat: how far off its aim wanders (thousandths of a degree), how often it changes its mind,
+;; how long it holds the trigger and lets it go
+(defn apoc-bot-aim-mdeg [] : I32 3500)
+(defn apoc-bot-think-ms [] : I32 350)
+(defn apoc-bot-cast-gap-ms [] : I32 1500)
+(defn apoc-bot-burst-ms [] : I32 900)
+(defn apoc-bot-rest-ms [] : I32 500)
