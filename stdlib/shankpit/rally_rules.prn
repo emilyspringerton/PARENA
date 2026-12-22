@@ -24,7 +24,8 @@
         rally-engine-drag-nm rally-engine-inertia-gm2 rally-idle-assist-nm rally-stall-rpm rally-crank-ticks
         rally-crank-pedal-permille rally-bump-start-rpm rally-clutch-capacity-nm rally-clutch-engage-permille
         rally-clutch-press-milli rally-clutch-release-milli rally-clutch-shift-pedal-permille rally-overrev-rpm
-        rally-susp-step-milli rally-susp-travel-milli rally-susp-sag-milli rally-susp-spring-milli rally-susp-damp-milli
+        rally-susp-step-milli rally-susp-travel-milli rally-susp-gravity-milli rally-susp-droop-milli rally-street-grip-permille rally-street-headroom-permille
+        rally-street-power-cost-permille rally-susp-spring-milli rally-susp-damp-milli
         rally-susp-bump-milli)
 
 ;; ---- the chassis ----
@@ -228,7 +229,27 @@
 ;; stuff"). World units (0.5 m) in thousandths, per 16 ms tick. The race cars keep the stiff, flat setup they were timed on.
 (defn rally-susp-step-milli [] : I32 2400)     ;; the tallest thing the wheels climb instead of hitting (1.2 m)
 (defn rally-susp-travel-milli [] : I32 800)    ;; how far the body sinks before the bump stops
-(defn rally-susp-sag-milli [] : I32 1000)      ;; how far the springs stand compressed at rest: gravity 0.15 = sag x spring
+;; GRAVITY for a sprung car (founder 2026-12-22: "lower the gravity when you are in a car so car jumps work better"). Every
+;; other car falls at 150 -- six times what a runner does -- so a crest never let go of one. 12 is about half a runner's.
+(defn rally-susp-gravity-milli [] : I32 12)
+(defn rally-susp-droop-milli [] : I32 350)     ;; how far the wheels reach down and still grip before the car counts as flying
 (defn rally-susp-spring-milli [] : I32 150)
 (defn rally-susp-damp-milli [] : I32 450)      ;; critical would be 775: it bobs once and settles
 (defn rally-susp-bump-milli [] : I32 900)      ;; a body under a wheel
+
+;; ---- THE STREET SETUP (BIG_O's cars only; the race cars keep the setup they were timed on) ----
+;; Founder 2026-12-22: "its almost perfect but as you accelerate you loose a little too much traction too quickly you get
+;; understeer almost right away it needs to be a little more curvy curvy". Measured at 30 km/h on full lock: a second of
+;; coasting bent the path 98 degrees, a second of throttle 54. The low-speed grip was fading from 30 km/h, exactly where
+;; the throttle takes you, and the drive took a fifth of the side grip on top. So the grip holds further up and fades
+;; slower, the nose may lead for longer, and the throttle takes less from the sides.
+(defn rally-street-grip-permille [(kmh : I32) (surface : I32)] : I32
+  (let [peak (if (= surface 0) 1400 (if (< surface 3) 1550 1300))]
+    (if (<= kmh 50) peak
+      (if (>= kmh 120) 1100
+        (rally-lerp peak 1100 kmh 50 120)))))
+(defn rally-street-headroom-permille [(kmh : I32)] : I32
+  (if (<= kmh 45) 1500
+    (if (>= kmh 100) 1200
+      (rally-lerp 1500 1200 kmh 45 100))))
+(defn rally-street-power-cost-permille [] : I32 200)

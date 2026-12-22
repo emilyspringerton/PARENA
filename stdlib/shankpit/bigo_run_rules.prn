@@ -52,11 +52,16 @@
         bigo-men-cooldown-ms bigo-men-damage bigo-men-hit-pct bigo-men-react-ms bigo-men-xp bigo-men-flow
         bigo-citizens bigo-panic-m bigo-zombie-tough-pct
         bigo-ram-min-kmh bigo-ram-damage bigo-ram-slow-pct bigo-ram-hull bigo-ram-gap-ms bigo-car-soak-pct
-        bigo-car-hull bigo-car-block-pct bigo-car-max bigo-car-wreck-ms bigo-car-eject-damage)
+        bigo-car-hull bigo-car-block-pct bigo-car-max bigo-car-wreck-ms bigo-car-eject-damage
+        bigo-car-shot-pct bigo-crash-min-kmh bigo-crash-damage bigo-bump-share-pct bigo-blast-m bigo-blast-damage
+        bigo-blast-hero-pct bigo-blast-car-pct bigo-heat-blast
+        bigo-men-cars bigo-men-car-gap-ms bigo-men-car-kmh bigo-men-car-ram-pct)
 
 ;; ---- experience ------------------------------------------------------------------------------------------------
-;; XP from level n to n+1: 6, 10, 15, 21 ... a level a minute or so early, slower as the run goes on
-(defn bigo-xp-to-next [(level : I32)] : I32 (+ 6 (+ (* level 3) (/ (* level level) 4))))
+;; XP from level n to n+1: 20, 24, 29, 34, 40 ... Founder 2026-12-22: "leveling up in the beginning of the game happens too
+;; quickly". It was 6, 9, 13, 17, 22 -- the first card after six kills and a card every ten seconds of the first minute. The
+;; early levels now cost two to three times as much; by level 20 the two curves are within a fifth of each other.
+(defn bigo-xp-to-next [(level : I32)] : I32 (+ 20 (+ (* level 4) (/ (* level level) 4))))
 (defn bigo-xp-per-kill [(zombie-class : I32)] : I32
   (cond ((= zombie-class 3) 4)      ;; BRUTE
         ((= zombie-class 4) 8)      ;; ALPHA
@@ -291,4 +296,30 @@
 (defn bigo-car-block-pct [] : I32 70)               ;; how many streets have a car parked in them
 (defn bigo-car-max [] : I32 8)
 (defn bigo-car-wreck-ms [] : I32 12000)
-(defn bigo-car-eject-damage [] : I32 25)
+(defn bigo-car-eject-damage [] : I32 45)            ;; thrown out of a car as it blows up (was 25, when it only died)
+
+;; ---- CARS BLOW UP (founder 2026-12-22: "make it so cars can blow up if you shoot them or if you drive them into things
+;; with too much force") ---- The hull is 300. Under 150 it smokes, under 75 it burns and goes up in five seconds
+;; (vehicle_burn_rules.prn); at nothing it goes up at once.
+;; what a gun takes off the hull, percent of its damage on a body: a magnum five shots to a fireball, four to a fire
+(defn bigo-car-shot-pct [] : I32 150)
+;; a crash is speed lost in one instant. Under the minimum it is a scrape; a wall at 70 costs half the hull, at 110 all of it
+(defn bigo-crash-min-kmh [] : I32 35)
+(defn bigo-crash-damage [(kmh : I32)] : I32 (if (< kmh 35) 0 (* (- kmh 35) 4)))
+;; car against car: the closing speed's crash, this percent to each
+(defn bigo-bump-share-pct [] : I32 60)
+;; the blast: reach in metres of the city's scale, damage at its middle (40 percent of that at the rim), what of it a hero on
+;; foot and another car take. Two cars parked together go up together.
+(defn bigo-blast-m [] : I32 24)
+(defn bigo-blast-damage [] : I32 320)
+(defn bigo-blast-hero-pct [] : I32 35)
+(defn bigo-blast-car-pct [] : I32 100)
+(defn bigo-heat-blast [] : I32 15)                 ;; people saw you blow up a car
+
+;; ---- THE MEN DRIVE (founder: "some enemies should drive cars and try to kill you (the men)") ---- from two stars, black
+;; cars come down the streets to run you over, shooting. How many at once, how long until the next, how fast they push, and
+;; what a hit costs you on foot, percent of the speed in km/h
+(defn bigo-men-cars [(stars : I32)] : I32 (cond ((<= stars 1) 0) ((<= stars 3) 1) ((= stars 4) 2) (true 3)))
+(defn bigo-men-car-gap-ms [(stars : I32)] : I32 (- 22000 (* stars 3000)))
+(defn bigo-men-car-kmh [(stars : I32)] : I32 (+ 65 (* stars 9)))
+(defn bigo-men-car-ram-pct [] : I32 70)
