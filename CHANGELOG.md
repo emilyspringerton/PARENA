@@ -1,3 +1,6 @@
+## 2026-12-22
+- stdlib/shankpit/bigo_city_rules.prn: BIG_O's city streams detail by apparent size (`bigo-city-refresh-m`, `-slack-m`, `-open-m`, `-keep-m`, `-core-size`, `-facade-size`, `-min-angle`) instead of by block ring; `bigo-city-detail-ring` and `bigo-city-recenter` are gone.
+
 ## 2026-12-21
 - stdlib/camera/mouse_drag_mod.prn: WoW mouse steering for third person (left drag camera, right drag hero + camera, both run, click vs drag, keyboard turn, 90-unit zoom), from SURVIVAL's scheme, for SHANKPIT. `make test-camera-unify` covers it.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O heat, The Men, citizens, the hardening horde and the cars (founder: "a GTA3 style city that responds to you"). The director wants one more zombie every 10 s (was 15).

@@ -26,7 +26,8 @@
 ;; 3 CIVIC (the founder's municipal buildings), 4 PARK (grass, trees), 5 INDUSTRIAL (warehouses, containers).
 (module shankpit/bigo-city-rules)
 (export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace bigo-city-levels
-        bigo-city-noise-period bigo-city-radius bigo-city-detail-ring bigo-city-recenter
+        bigo-city-noise-period bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
+        bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
         bigo-city-crates bigo-city-prefab-scale-permille)
 
@@ -55,12 +56,22 @@
 ;; blocks generated around the player's block in each direction: 3 -> a 7 x 7 neighbourhood, a kilometre of city,
 ;; under the engine's 2048-box level cap
 (defn bigo-city-radius [] : I32 3)
-;; blocks within this ring of the player get full buildings (walk-in lofts and courthouses); further out, shells of
-;; the same footprint and height, so a roof is a roof at any distance
-(defn bigo-city-detail-ring [] : I32 1)
-;; the city is rebuilt around the player once they are MORE than this many blocks from its centre, so there are always
-;; two blocks of city between them and the edge
-(defn bigo-city-recenter [] : I32 1)
+;; Detail follows the player, not the block grid (founder 2026-12-22: "it snaps in a lot of detailed geometry right in
+;; front of your face"). The city is refreshed every time they have moved this far, at any speed.
+(defn bigo-city-refresh-m [] : I32 16)
+;; the 7 x 7 window moves on once they are this far outside its centre block (so pacing a corner does not flip it)
+(defn bigo-city-slack-m [] : I32 24)
+;; A founder building this near is OPEN: walk-in, its real rooms. An open one stays open out to keep-m.
+(defn bigo-city-open-m [] : I32 130)
+(defn bigo-city-keep-m [] : I32 165)
+;; Sizes are the side of a square with the area of the box's biggest face, in metres of city.
+;; An open building always has everything this big and up (floors, walls, stairs); smaller things are filled in.
+(defn bigo-city-core-size [] : I32 12)
+;; A closed building is a shell wearing its own walls and windows this big and up.
+(defn bigo-city-facade-size [] : I32 20)
+;; ...both in order of size / distance, the biggest on screen first, down to this many thousandths (40 = 2.3 degrees),
+;; until the engine's box cap is full.
+(defn bigo-city-min-angle [] : I32 40)
 
 ;; ---- districts -------------------------------------------------------------------------------------------------
 ;; blocks per district cell: districts are patches 3 blocks across, so a walk crosses one every few corners
