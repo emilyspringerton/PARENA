@@ -1,0 +1,67 @@
+;; stdlib/shankpit/bigo_war_rules.prn -- BIG_O WAR: your horde fights my horde.
+;;
+;; Founder 2026-12-22: "how do we evolve it into a multi player pvp wehere your horder fights my horde" and "so there are 3
+;; teams nueuteral and the pvpers it can be a bit like dota".
+;;
+;; Two sides, one avenue, and the city's own dead between them. Each side's core sends a wave down the avenue every half
+;; minute. What a player kills comes back as part of their next wave, and the DNA they harvest decides WHAT it is. Break
+;; the other core and it is over. The strains themselves (health, speed, bite, 3 / 6 / 9 strands) are bigo_run_rules.prn's:
+;; a red zombie is the same red zombie in both modes.
+;;
+;; Distances in units (0.5 m). The host is packages/simulation/bigo_war.c.
+(module shankpit/bigo-war-rules)
+(export war-core-hp war-base-crossing war-wave-ms war-first-wave-ms war-wave-size war-kills-per-extra war-wave-extra-max
+        war-strain-share-pct war-neutral-target war-neutral-gap-ms war-neutral-strain-pct war-neutral-spread-units
+        war-unit-hp war-unit-speed-cu war-unit-bite war-core-bite war-bite-ms war-reach-units war-sight-units
+        war-max-ms war-frost-ms war-frost-slow-pct war-rot-ms war-rot-tick-ms war-rot-damage war-siege-units war-splice-room war-wave-hp-pct)
+
+;; A core only takes a player's shots while their own horde stands this close to it. Simulated without it (2026-12-22): walking
+;; past everybody and shooting the core won 10 matches of 10 in 58 s. The horde is the weapon; the player gets it there.
+(defn war-siege-units [] : I32 60)
+(defn war-core-hp [] : I32 1500)
+;; the cores stand on crossings (-n, 0) and (n, 0): 2 is 416 m apart, on one straight avenue
+(defn war-base-crossing [] : I32 2)
+
+;; ---- the waves ----
+(defn war-first-wave-ms [] : I32 10000)
+(defn war-wave-ms [] : I32 30000)
+;; 5 to begin with, one more every two minutes: nobody can sit it out
+(defn war-wave-size [(seconds : I32)] : I32 (+ 5 (/ seconds 120)))
+;; and tougher by the minute, percent of the first wave's health. Without it two good players held each other for the whole
+;; ten minutes and neither core was touched. +50 % a minute was still too little; it has to build until one side cracks.
+(defn war-wave-hp-pct [(seconds : I32)] : I32 (+ 100 (+ seconds (/ (* seconds seconds) 300))))
+;; every second kill of yours walks in your next wave, twenty of them at most (at three and eight, 45 % more kills than the
+;; other player was worth two bodies a wave, and won nothing)
+(defn war-kills-per-extra [] : I32 2)
+(defn war-wave-extra-max [] : I32 20)
+;; how much of a wave a colour takes, by how often you have spliced it (3, 6, 9 strands)
+(defn war-strain-share-pct [(spliced : I32)] : I32 (if (> spliced 2) 60 (if (> spliced 1) 40 (if (> spliced 0) 20 0))))
+
+;; how many splices a horde can carry, all colours together. The newest pushes out the oldest: with no limit everybody had
+;; every colour at its best within minutes, and which one you hunted meant nothing.
+(defn war-splice-room [] : I32 4)
+
+;; ---- the city's own dead: on nobody's side ----
+(defn war-neutral-target [(seconds : I32)] : I32 (if (> seconds 300) 24 (+ 14 (/ seconds 30))))
+(defn war-neutral-gap-ms [] : I32 900)
+;; most of them carry a strain: the DNA is what you come for
+(defn war-neutral-strain-pct [] : I32 60)
+;; how far from the middle crossing they turn up
+(defn war-neutral-spread-units [] : I32 260)
+
+;; ---- a body (before its strain) ----
+(defn war-unit-hp [] : I32 60)
+(defn war-unit-speed-cu [] : I32 1400)     ;; hundredths of a unit a second: 7 m/s
+(defn war-unit-bite [] : I32 12)
+(defn war-core-bite [] : I32 10)
+(defn war-bite-ms [] : I32 800)
+(defn war-reach-units [] : I32 5)
+(defn war-sight-units [] : I32 45)
+(defn war-frost-ms [] : I32 1500)
+(defn war-frost-slow-pct [] : I32 45)
+(defn war-rot-ms [] : I32 4000)
+(defn war-rot-tick-ms [] : I32 1000)
+(defn war-rot-damage [] : I32 6)
+
+;; ten minutes; then the healthier core has it, then the player with more kills
+(defn war-max-ms [] : I32 600000)
