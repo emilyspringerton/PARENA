@@ -1,4 +1,5 @@
 ## 2026-12-22
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O's backpack is back (three weapons, ten power-ups, levels, the early XP curve); the cards are powers now (`bigo-offer-powers`). stdlib/shankpit/bigo_rival_rules.prn, new: the enemy scientists, their hordes and `rival-plan`, the rule that plays them.
 - stdlib/shankpit/level_manager_rules.prn: `lm-st-loading-min` (6) and `lm-loading`: SHANKPIT boots BRAWLPIT minimized, behind the world.
 - stdlib/shankpit/apoc_rules.prn: APOCALYPSE_CITY, SHANKPIT's shooter with REDGARDEN's heroes: three abilities for each of eight, levels, the rival bot.
 - stdlib/shankpit/bigo_war_rules.prn: BIG_O WAR, your horde against mine: waves, what a kill sends, splices a horde can carry, cores, the neutral dead.

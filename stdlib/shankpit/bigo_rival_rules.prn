@@ -1,0 +1,83 @@
+;; stdlib/shankpit/bigo_rival_rules.prn -- the enemy SCIENTISTS of BIG_O: how many come, what they can do, and what they decide.
+;;
+;; Founder 2026-12-22: "we need to add an enemy type scientist they are an actor level api in shankpit its basically this is
+;; the multiplayer is there are enemy scientists that have their own zombie hordes".
+;;
+;; A scientist does what you do: walks the city, harvests DNA, and breeds a horde -- all of one strain, their own. The body
+;; is an ACTOR (packages/simulation/bigo_rivals.h): it is handed an observation and answers with an action, and every action is
+;; checked against the rules below. Who answers is a seat. The network opponent of a multiplayer match would sit in it; until
+;; then rival-plan, at the bottom of this file, does.
+(module shankpit/bigo-rival-rules)
+(export rival-seats rival-gap-ms rival-spawn-m rival-hp rival-strain rival-strain-cost rival-start-horde
+        rival-cap rival-hordes-max rival-lost-m rival-foe-bias-pct rival-raise-m rival-raise-ms rival-harvest-m rival-ray-m rival-ray-ms rival-ray-damage rival-ray-body-damage
+        rival-ray-hit-pct rival-think-ms rival-see-m rival-standoff-m rival-xp rival-flow rival-dna-drop rival-corpse-ms
+        rival-walk-pct rival-plan)
+
+;; ---- coming and going ----------------------------------------------------------------------------------------------
+;; how many are in the city at once, by seconds survived: none for the first 75 s (the street, then the bugs at 45 s, then
+;; them), one to three minutes and a half, then two, three from six minutes
+(defn rival-seats [(seconds : I32)] : I32 (cond ((< seconds 75) 0) ((< seconds 210) 1) ((< seconds 360) 2) (true 3)))
+(defn rival-gap-ms [] : I32 35000)        ;; a dead one's seat stays empty this long
+(defn rival-spawn-m [] : I32 120)
+;; a body like yours, and more of it the longer the run: the pack's laser one-shots a walker, so this is six pulses and up
+(defn rival-hp [(seconds : I32)] : I32 (if (> seconds 600) 1700 (+ 500 (* seconds 2))))
+;; what the n-th one breeds, by a roll 0..99: FROST, ROT, JITTER, and CLIMBERS after four minutes. No titans: a horde of
+;; them is not a horde, it is a wall
+(defn rival-strain [(roll : I32) (seconds : I32)] : I32
+  (if (< seconds 240) (cond ((< roll 34) 1) ((< roll 67) 2) (true 3))
+      (cond ((< roll 27) 1) ((< roll 54) 2) ((< roll 80) 3) (true 5))))
+;; how much of the cap one zombie of a strain takes
+(defn rival-strain-cost [(strain : I32)] : I32 (if (= strain 5) 2 1))
+(defn rival-start-horde [] : I32 3)
+;; how many they can hold: five, one more for each three strands harvested, twelve at most
+(defn rival-cap [(dna : I32)] : I32 (if (> (+ 5 (/ dna 3)) 12) 12 (+ 5 (/ dna 3))))
+
+;; ...and all of theirs together: the city's bodies are forty, and the street needs its own
+(defn rival-hordes-max [] : I32 24)
+;; left this far behind you, they and what they have turn up nearer
+(defn rival-lost-m [] : I32 300)
+;; another scientist counts as this much farther than you: they come for you first, and for each other if one is close
+(defn rival-foe-bias-pct [] : I32 160)
+
+;; ---- what a scientist can do ---------------------------------------------------------------------------------------
+;; RAISE: turn a wild zombie this near into one of theirs, once in this long
+(defn rival-raise-m [] : I32 30)
+(defn rival-raise-ms [] : I32 4500)
+(defn rival-harvest-m [] : I32 5)
+;; the ray: a sidearm, at what they can see; the horde is the weapon. To you, and to any other body
+(defn rival-ray-m [] : I32 70)
+(defn rival-ray-ms [] : I32 1600)
+(defn rival-ray-damage [] : I32 8)
+(defn rival-ray-body-damage [] : I32 40)
+(defn rival-ray-hit-pct [] : I32 65)
+(defn rival-walk-pct [] : I32 80)          ;; of a full run
+(defn rival-think-ms [] : I32 250)
+(defn rival-see-m [] : I32 220)            ;; your pack is loud; each other they know by the hordes
+
+;; ---- what killing one is worth: a power (bigo-offer-powers), and
+(defn rival-xp [] : I32 25)
+(defn rival-flow [] : I32 60)
+;; strands on the ground, of their strain: three, and half of what they had harvested, nine at most
+(defn rival-dna-drop [(dna : I32)] : I32 (if (> (+ 3 (/ dna 2)) 9) 9 (+ 3 (/ dna 2))))
+(defn rival-corpse-ms [] : I32 8000)
+
+;; ---- the mind ------------------------------------------------------------------------------------------------------
+;; Where they stand while the horde works: behind it, this far from you
+(defn rival-standoff-m [] : I32 45)
+;; The plan, from what they see. Distances in metres, 999 = there is none. was = the plan they are on.
+;;   0 BREED    walk to a wild zombie and take it      1 HARVEST  walk to a strand
+;;   2 HUNT     the horde goes for the foe             3 FLEE     away, the horde between
+;;   4 ROAM     look for all of it
+;; Hurt or alone in front of you they run. A horde two thirds full goes to war, and stays at it down to two. DNA close by
+;; comes before setting out (it is what makes the horde bigger), a wild zombie next; with neither about, three will do.
+(defn rival-plan [(horde : I32) (cap : I32) (hp-pct : I32) (foe-m : I32) (dna-m : I32) (wild-m : I32) (was : I32)] : I32
+  (cond ((if (< hp-pct 35) (< foe-m 80) false) 3)
+        ((if (< horde 2) (< foe-m 60) false) 3)
+        ((if (= was 2) (if (>= horde 2) (< foe-m 220) false) false) 2)
+        ((< dna-m 40) 1)
+        ((if (>= (* horde 3) (* cap 2)) (< foe-m 220) false) 2)
+        ((if (< horde cap) (< wild-m 60) false) 0)
+        ((< dna-m 60) 1)
+        ((if (< horde cap) (< wild-m 140) false) 0)
+        ((if (>= horde 3) (< foe-m 220) false) 2)
+        (true 4)))
