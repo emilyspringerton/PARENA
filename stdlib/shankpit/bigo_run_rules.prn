@@ -13,14 +13,27 @@
 ;; Rooftop SHRINES give a power-up outright. You die; the run ends; the city is a new seed.
 ;;
 ;; THE BACKPACK (no grid any more). Three weapons, each powered by itself and firing on its own clock:
-;;   0 PULSE LASER   a beam at the nearest zombie; each level one more beam (the next nearest)
-;;   1 RAILGUN       a slug down a line of them, carrying on through each
-;;   2 SIEGE CANNON  a shell into the thickest crowd
-;; and D2's other parts as power-ups:
-;;   3 GENERATOR +damage   4 AMPLIFIER faster fire   5 TITANIUM BEAM +range   6 BULWARK PLATE armour
-;;   7 MENDER heals you    8 BATTERY +Flow           9 AETHER ORE +XP         10 CRYO-VENT hits slow them
-;;   11 CLONE VAT: zombies you cloned fight beside you (the first pet -- where BIG_O's cloning lab is going)
-;;   12 CRYPT: the zombies you kill rise again, yours, for a while -- more of them each level
+;; THE CARDS (founder 2026-12-22: "the choices are arbitrary and soulless we need to throw them all out and start from
+;; scratch they should impact how you play the game"). The thirteen parts with levels and percentages are gone. What only
+;; makes you stronger is not a choice any more: each level does it by itself (the pack section). A card is a RULE that
+;; changes what you do with your hands, and it has a PRICE. An offer is one card of each kind:
+;;   how you FIGHT (one at a time; a new one replaces it)
+;;     0 LAST ROUND     the last bullet in the magazine is a siege shell      -- the laser is gone
+;;     1 DEADEYE        stand still a moment: the next shot is a railgun slug -- moving, the pack is silent
+;;     2 SHARK          at a run the pack fires three times as fast           -- slow down and it stops
+;;     3 BUTCHER        a kill at arm's reach heals you and fills your gun    -- the pack only reaches 30 m
+;;   how you SURVIVE
+;;     4 BORROWED TIME  death waits 6 s; four kills and it lets go            -- each time takes 20 of your health for good
+;;     5 BREAKER        your shield breaking blasts everything near           -- it does not recharge; ten kills restore it
+;;     6 BLOOD PRICE    Q always works                                        -- without Flow it costs 35 health
+;;     7 COLD BLOOD     hold fire 3 s: they lose you, and you open with an ambush -- every shot wakes the whole street
+;;   what you ARE to the city
+;;     8 GRAVEDIGGER    every fifth kill rises yours and goes for what you aim at -- anyone who sees them calls The Men
+;;     9 PUBLIC ENEMY   every star is one more beam                           -- your heat never cools
+;;    10 GETAWAY        running them down mends the car, crashes barely hurt it -- on foot you bleed
+;;    11 CAR BOMB       bail out: the car drives on and goes up where it hits -- every car you leave goes up
+;;    12 METEOR         you land like a shell, the higher the harder          -- the pack is silent in the air
+;; At the wheel the pack is always the plain laser: your hands are full.
 ;;
 ;; THE GIANT ZOMBIE BUGS (founder 2026-12-21: "we have parena code for a nn for zombie bug brain for molt and everything
 ;; can we add those enemies to the game"). From the second minute the city sends Giant Zombie Bugs: witness_ai's own,
@@ -28,26 +41,29 @@
 ;; MOLT PRESSURE ... -> attack / flee / swarm). In BIG_O they are feral (no The Men holds their key): they hunt you, and
 ;; they EAT the horde -- each meal makes them stronger and faster and fills their molt. When the molt fills the bug
 ;; sheds its shell: the next instar, bigger, tougher, hitting harder. Kill them early.
-;; The starting kit is a level-1 Pulse Laser: 105 damage at the nearest zombie within 110 m once a second, exactly what
-;; the D2 Generator + Pulse Laser fired in the build the founder played. Change it carefully.
-;;
 ;; The host is packages/simulation/bigo_run.c. Every number that decides how a run plays is here.
 (module shankpit/bigo-run-rules)
 (export bigo-xp-to-next bigo-xp-per-kill bigo-xp-per-crate bigo-flow-per-kill bigo-flow-max bigo-flow-per-shrine
-        bigo-weapon-cooldown-ms bigo-weapon-damage bigo-weapon-range bigo-laser-beams bigo-rail-width
-        bigo-rail-carry-pct bigo-cannon-radius bigo-cannon-shells bigo-cannon-splash-pct bigo-item-max-level
-        bigo-offer-weight bigo-generator-damage-pct bigo-amplifier-cooldown-pct bigo-titanium-range-pct
-        bigo-bulwark-soak-pct bigo-mender-hp-per-s bigo-battery-flow-pct bigo-aether-xp-pct bigo-cryo-slow-pct
-        bigo-cryo-ms bigo-clone-count bigo-clone-bite bigo-clone-bite-ms bigo-clone-reach bigo-clone-speed
-        bigo-ally-hp bigo-ally-regrow-ms bigo-ally-chew bigo-crypt-rise-pct bigo-crypt-cap bigo-crypt-life-ms
-        bigo-crypt-hp bigo-crypt-bite bigo-bug-start-s bigo-bug-max bigo-bug-gap-ms bigo-bug-spawn-m bigo-bug-hp
+        bigo-pack-cooldown-ms bigo-pack-damage bigo-pack-beams bigo-pack-range bigo-growth-pct bigo-level-heal bigo-card-kind
+        bigo-shell-damage bigo-shell-radius bigo-shell-splash-pct bigo-shell-range
+        bigo-still-ms bigo-slug-damage bigo-slug-width bigo-slug-carry-pct bigo-slug-range
+        bigo-shark-cooldown-pct bigo-shark-kmh bigo-butcher-range bigo-butcher-cooldown-pct bigo-butcher-touch bigo-butcher-heal
+        bigo-borrowed-ms bigo-borrowed-kills bigo-borrowed-cost bigo-breaker-radius bigo-breaker-damage bigo-breaker-kills
+        bigo-blood-price bigo-blood-gap-ms bigo-cold-ms bigo-cold-touch bigo-ambush-beams bigo-ambush-damage-pct bigo-cold-noise-m
+        bigo-grave-every bigo-grave-cap bigo-ally-hp bigo-ally-bite bigo-ally-bite-ms bigo-ally-reach bigo-ally-speed bigo-ally-chew
+        bigo-getaway-hull bigo-getaway-crash-pct bigo-getaway-bleed-ms bigo-getaway-bleed-floor
+        bigo-strains bigo-strain-share bigo-strain-weight bigo-strain-hp-pct bigo-strain-speed-pct bigo-strain-bite-pct bigo-strain-size-pct bigo-strain-xp bigo-frost-ms
+        bigo-frost-slow-pct bigo-rot-ms bigo-rot-tick-ms bigo-dna-reach-dm bigo-dna-life-ms bigo-dna-need bigo-dna-max bigo-splice-frost-pct
+        bigo-splice-frost-ms bigo-splice-rot bigo-splice-rot-s bigo-splice-speed-pct bigo-splice-health bigo-splice-climb-ms
+        bigo-bomb-ms bigo-meteor-min-fall bigo-meteor-damage bigo-meteor-radius bigo-bug-start-s bigo-bug-max bigo-bug-gap-ms bigo-bug-spawn-m bigo-bug-hp
         bigo-bug-molt-s bigo-bug-meal-molt-pct bigo-bug-molt-strength-pct bigo-bug-xp bigo-bug-flow
         bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
         bigo-ult-radius bigo-ult-damage bigo-ult-ms
-        bigo-score bigo-pickup-radius bigo-shield-drop-pct bigo-shield-reach-dm bigo-pack-noise-m bigo-pack-noise-lock-ms
+        bigo-score bigo-pickup-radius bigo-shield-drop-pct bigo-launcher-drop-permille bigo-shield-reach-dm bigo-pack-noise-m bigo-pack-noise-lock-ms
         bigo-director-kill-memory-ms bigo-director-bonus
         bigo-heat-star bigo-heat-max bigo-heat-zombie-seen bigo-heat-citizen
-        bigo-heat-man bigo-heat-ultimate bigo-heat-ally-seen bigo-heat-cool-delay-ms bigo-heat-cool-per-s
+        bigo-heat-man bigo-heat-ultimate bigo-heat-ally-seen bigo-heat-cool-delay-ms bigo-heat-cool-tick-ms bigo-heat-cool-amount
+        bigo-heat-gunfire bigo-crow-sight-m bigo-crow-lose-kmh
         bigo-heat-xp-pct bigo-witness-m bigo-men-count bigo-men-gap-ms bigo-men-hp bigo-men-sight-m bigo-men-range-m
         bigo-men-cooldown-ms bigo-men-damage bigo-men-hit-pct bigo-men-react-ms bigo-men-xp bigo-men-flow
         bigo-citizens bigo-panic-m bigo-zombie-tough-pct
@@ -58,10 +74,8 @@
         bigo-men-cars bigo-men-car-gap-ms bigo-men-car-kmh bigo-men-car-ram-pct)
 
 ;; ---- experience ------------------------------------------------------------------------------------------------
-;; XP from level n to n+1: 20, 24, 29, 34, 40 ... Founder 2026-12-22: "leveling up in the beginning of the game happens too
-;; quickly". It was 6, 9, 13, 17, 22 -- the first card after six kills and a card every ten seconds of the first minute. The
-;; early levels now cost two to three times as much; by level 20 the two curves are within a fifth of each other.
-(defn bigo-xp-to-next [(level : I32)] : I32 (+ 20 (+ (* level 4) (/ (* level level) 4))))
+;; XP from level n to n+1. Tuned with the playing bot (`make sim-bigo`), see THE CURVE below.
+(defn bigo-xp-to-next [(level : I32)] : I32 (+ 40 (+ (* level 22) (* (* level level) 2))))
 (defn bigo-xp-per-kill [(zombie-class : I32)] : I32
   (cond ((= zombie-class 3) 4)      ;; BRUTE
         ((= zombie-class 4) 8)      ;; ALPHA
@@ -73,85 +87,78 @@
 (defn bigo-flow-max [] : I32 300)
 (defn bigo-flow-per-shrine [] : I32 50)
 
-;; ---- the weapons ------------------------------------------------------------------------------------------------
-;; Each fires on its own clock (the Amplifier shortens it). Level 1-5.
-;; The laser keeps the played build's cadence (1 s) and the rail and cannon keep theirs (a 30 W gun on one 10 W
-;; Generator: every 3 s); a level brings the clocks down, the laser's beams and the cannon's shells up.
-;; THE CURVE IS GENTLE ON PURPOSE. In the D2 build the founder played, the parts a level gave mostly did nothing (an
-;; unwired Generator, a Conductor; a second laser no Generator fed): over 90 s of the headless night sandbox the pack
-;; fired 89 single shots and the run reached 81 kills. The first cut of this table made every pick count at full value
-;; and the same sandbox ran to 289 kills, 164 by the first minute against 65 -- a different, much easier game. These
-;; numbers keep the first minute close to what was played and let the growth show in the second and third, when the
-;; director's climb (bigo-director-bonus) comes for you. Check `make test-bigo-run`'s sandbox line after any change.
-(defn bigo-weapon-cooldown-ms [(weapon : I32) (level : I32)] : I32
-  (cond ((= weapon 0) (- 1075 (* level 75)))          ;; 1000, 925, 850, 775, 700
-        ((= weapon 1) (- 3300 (* level 300)))         ;; 3000, 2700, 2400, 2100, 1800
-        ((= weapon 2) (- 3200 (* level 200)))         ;; 3000 ... 2200
-        (true 1000)))
-;; damage a hit (a cannon's at the centre of the blast). Laser 105 one-shots a shambler or walker; a slug kills a brute.
-(defn bigo-weapon-damage [(weapon : I32) (level : I32)] : I32
-  (cond ((= weapon 0) (+ 95 (* level 10)))            ;; 105 at level 1
-        ((= weapon 1) (+ 210 (* level 30)))           ;; 240
-        ((= weapon 2) (+ 110 (* level 30)))           ;; 140 (first cut 180: every shell wiped a crowd, 3.6 kills/s by 60 s)
-        (true 0)))
-;; reach (metres; a block is 180). Each kills what is coming at you, not what is still a street away: first played with the
-;; Railgun at 170 m (D2's number, which never mattered while an unpowered Railgun never fired), an idle hero with one
-;; was never touched -- the slug killed the horde ten seconds out, as fast as the director sent it.
-(defn bigo-weapon-range [(weapon : I32)] : I32
-  (cond ((= weapon 0) 110)
-        ((= weapon 1) 115)
-        ((= weapon 2) 110)
-        (true 0)))
-;; how many zombies the laser hits each pulse, nearest first: 1, 1, 2, 2, 3
-(defn bigo-laser-beams [(level : I32)] : I32 (/ (+ level 1) 2))
-;; how close to the slug's line a zombie must be, and what the slug keeps going through each (D2's own 0.8)
-(defn bigo-rail-width [] : I32 4)
-(defn bigo-rail-carry-pct [] : I32 80)
-;; the shell's blast grows a little each level; at level 5 two shells (the two thickest crowds)
-(defn bigo-cannon-radius [(level : I32)] : I32 (+ 16 (* level 2)))
-(defn bigo-cannon-shells [(level : I32)] : I32 (if (>= level 5) 2 1))
-;; outside the inner half of the blast a zombie takes this percent (D2's splash, 0.5)
-(defn bigo-cannon-splash-pct [] : I32 50)
+;; ---- the pack: a laser at the nearest zombie, on its own clock while you shoot -----------------------------------
+;; Level 0 is what the first played build fired: 105 (one shambler or walker) within 110 m, once a second. Every level
+;; makes it a little faster and harder and every fourth adds a beam. This is not a choice; the cards are.
+(defn bigo-pack-cooldown-ms [(level : I32)] : I32 (if (> level 16) 600 (- 1000 (* level 25))))
+(defn bigo-growth-pct [(level : I32)] : I32 (+ 100 (* level 7)))   ;; everything of yours that hits, by level
+(defn bigo-pack-damage [(level : I32)] : I32 (/ (* 105 (bigo-growth-pct level)) 100))
+(defn bigo-pack-beams [(level : I32)] : I32 (if (> level 15) 4 (+ 1 (/ level 5))))
+(defn bigo-pack-range [] : I32 110)
+;; a level patches you up
+(defn bigo-level-heal [] : I32 25)
 
-;; ---- the power-ups (D2's parts, no wiring) ----------------------------------------------------------------------
-(defn bigo-item-max-level [(item : I32)] : I32 (if (= item 11) 3 5))
-;; GENERATOR: every weapon (and a clone's bite) hits this percent as hard
-(defn bigo-generator-damage-pct [(level : I32)] : I32 (+ 100 (* level 12)))
-;; AMPLIFIER: every weapon's clock is this percent as long
-(defn bigo-amplifier-cooldown-pct [(level : I32)] : I32 (- 100 (* level 8)))
-;; TITANIUM BEAM: every weapon reaches this percent as far
-(defn bigo-titanium-range-pct [(level : I32)] : I32 (+ 100 (* level 10)))
-;; BULWARK PLATE: this percent of every hit you take is turned aside
-(defn bigo-bulwark-soak-pct [(level : I32)] : I32 (* level 12))
-;; MENDER: health back every second
-(defn bigo-mender-hp-per-s [(level : I32)] : I32 level)
-;; BATTERY: Flow from a kill, percent
-(defn bigo-battery-flow-pct [(level : I32)] : I32 (+ 100 (* level 25)))
-;; AETHER ORE: XP from a kill or a crate, percent
-(defn bigo-aether-xp-pct [(level : I32)] : I32 (+ 100 (* level 15)))
-;; CRYO-VENT: a zombie your weapons hit moves this percent slower for a while
-(defn bigo-cryo-slow-pct [(level : I32)] : I32 (* level 10))
-(defn bigo-cryo-ms [] : I32 1500)
-;; CLONE VAT: a zombie grown in your vat walks with you and bites what comes near. One per level (three at most). It
-;; hunts what comes within reach of you and bites every so often; the horde and the bugs bite back, and a clone that
-;; falls is regrown by the vat.
-(defn bigo-clone-count [(level : I32)] : I32 level)
-(defn bigo-clone-bite [(level : I32)] : I32 (+ 50 (* level 25)))
-(defn bigo-clone-bite-ms [] : I32 900)
-(defn bigo-clone-reach [] : I32 35)
-(defn bigo-clone-speed [] : I32 16)
-;; your zombies' health (a vat clone; a risen one has bigo-crypt-hp), how soon the vat regrows a fallen clone, and what
-;; each enemy zombie within 3 m of one of yours bites off it a second
-(defn bigo-ally-hp [] : I32 220)
-(defn bigo-ally-regrow-ms [] : I32 8000)
-(defn bigo-ally-chew [] : I32 10)
-;; CRYPT: a zombie killed within 60 m of you rises again as yours this percent of the time, up to this many at once,
-;; for this long. They bite like a clone and fall like one; they do not come back.
-(defn bigo-crypt-rise-pct [(level : I32)] : I32 (+ 10 (* level 8)))   ;; 18, 26, 34, 42, 50
-(defn bigo-crypt-cap [(level : I32)] : I32 (* level 2))
-(defn bigo-crypt-life-ms [] : I32 20000)
-(defn bigo-crypt-hp [] : I32 140)
-(defn bigo-crypt-bite [(level : I32)] : I32 (+ 40 (* level 10)))
+;; Measured with the bot (sim-bigo, GIVE=n, a good player, ten cities, capped at 200 s): no card lives 130 s. LAST ROUND 89,
+;; DEADEYE 56, BUTCHER 99, SHARK over 200. The founder's call, 2026-12-22: "leave it, dont rebalance". Do not even them out.
+;; ---- the cards --------------------------------------------------------------------------------------------------
+;; kind: 0 how you fight, 1 how you survive, 2 what you are to the city
+(defn bigo-card-kind [(card : I32)] : I32 (if (< card 4) 0 (if (< card 8) 1 2)))
+;; LAST ROUND: a siege shell where you aim. A magnum is empty every three seconds or so.
+(defn bigo-shell-damage [(level : I32)] : I32 (/ (* 260 (bigo-growth-pct level)) 100))
+(defn bigo-shell-radius [] : I32 24)
+(defn bigo-shell-splash-pct [] : I32 50)       ;; outside the inner half of the blast
+(defn bigo-shell-range [] : I32 110)
+;; DEADEYE: this long without moving, then the slug goes through everything on the line, keeping 80 % through each
+(defn bigo-still-ms [] : I32 700)
+(defn bigo-slug-damage [(level : I32)] : I32 (/ (* 300 (bigo-growth-pct level)) 100))
+(defn bigo-slug-width [] : I32 4)
+(defn bigo-slug-carry-pct [] : I32 80)
+(defn bigo-slug-range [] : I32 180)
+;; SHARK: the clock is a third as long above this speed (a run is about 100; the cars' km/h)
+(defn bigo-shark-cooldown-pct [] : I32 33)
+(defn bigo-shark-kmh [] : I32 70)
+;; BUTCHER: the pack's reach and clock, how close a kill must be, what it heals
+(defn bigo-butcher-range [] : I32 30)
+(defn bigo-butcher-cooldown-pct [] : I32 60)
+(defn bigo-butcher-touch [] : I32 14)
+(defn bigo-butcher-heal [] : I32 8)
+;; BORROWED TIME
+(defn bigo-borrowed-ms [] : I32 6000)
+(defn bigo-borrowed-kills [] : I32 4)
+(defn bigo-borrowed-cost [] : I32 20)
+;; BREAKER
+(defn bigo-breaker-radius [] : I32 32)
+(defn bigo-breaker-damage [(level : I32)] : I32 (/ (* 300 (bigo-growth-pct level)) 100))
+(defn bigo-breaker-kills [] : I32 10)
+;; BLOOD PRICE
+(defn bigo-blood-price [] : I32 35)
+(defn bigo-blood-gap-ms [] : I32 1500)
+;; COLD BLOOD: unseen beyond this many metres; the ambush is this many beams, each this percent of the pack's damage
+(defn bigo-cold-ms [] : I32 3000)
+(defn bigo-cold-touch [] : I32 12)
+(defn bigo-ambush-beams [] : I32 8)
+(defn bigo-ambush-damage-pct [] : I32 300)
+(defn bigo-cold-noise-m [] : I32 220)
+;; GRAVEDIGGER: they stay until they fall
+(defn bigo-grave-every [] : I32 5)
+(defn bigo-grave-cap [] : I32 6)
+(defn bigo-ally-hp [] : I32 260)
+(defn bigo-ally-bite [(level : I32)] : I32 (/ (* 80 (bigo-growth-pct level)) 100))
+(defn bigo-ally-bite-ms [] : I32 900)
+(defn bigo-ally-reach [] : I32 35)             ;; they look after you this far out; what you aim at, they go further for
+(defn bigo-ally-speed [] : I32 24)
+(defn bigo-ally-chew [] : I32 10)              ;; each zombie within 3 m of one bites this off it a second
+;; GETAWAY: hull back for each one run down; what a crash costs the car; on foot a health every so often, down to a floor
+(defn bigo-getaway-hull [] : I32 20)
+(defn bigo-getaway-crash-pct [] : I32 25)
+(defn bigo-getaway-bleed-ms [] : I32 2000)
+(defn bigo-getaway-bleed-floor [] : I32 25)
+;; CAR BOMB: it goes up at the first thing it meets, or after this long
+(defn bigo-bomb-ms [] : I32 3000)
+;; METEOR: by metres fallen (a jump is 18)
+(defn bigo-meteor-min-fall [] : I32 8)
+(defn bigo-meteor-damage [(fall : I32) (level : I32)] : I32 (/ (* (* (if (> fall 60) 60 fall) 8) (bigo-growth-pct level)) 100))
+(defn bigo-meteor-radius [(fall : I32)] : I32 (+ 12 (/ (if (> fall 60) 60 fall) 3)))
 
 ;; ---- the Giant Zombie Bugs ----------------------------------------------------------------------------------------
 ;; none before 45 s; then one, and one more every 75 s survived, four at most; a new one no sooner than 20 s after the
@@ -178,28 +185,6 @@
 (defn bigo-bug-corpse-ms [] : I32 4000)
 ;; a bug's bite on one of your zombies (within 5 m), a second, by instar
 (defn bigo-bug-ally-bite [(instar : I32)] : I32 (* instar 30))
-
-;; ---- what a level offers ----------------------------------------------------------------------------------------
-;; Weight of an item in a level's offer of three, by player level and the level you already have it at (0 = not yet).
-;; A maxed item is never offered. A weapon you don't have is the big pick once it is offered at all: the Railgun from level
-;; 3, the Cannon from level 4 -- the first levels are the laser alone, the loop that was played (a Railgun at level 2 let
-;; an idle hero go untouched for 100 s; in the D2 build an early Railgun had no power and did nothing).
-(defn bigo-offer-weight [(item : I32) (level : I32) (have : I32)] : I32
-  (if (>= have (bigo-item-max-level item)) 0
-    (cond ((= item 0) 26)                                   ;; Pulse Laser: more beams
-          ((= item 1) (if (= have 0) (if (>= level 2) 22 0) 16))   ;; Railgun (offer level 2 = player level 3)
-          ((= item 2) (if (= have 0) (if (>= level 3) 22 0) 16))   ;; Siege Cannon
-          ((= item 3) 18)                                   ;; Generator
-          ((= item 4) 14)                                   ;; Amplifier
-          ((= item 5) 10)                                   ;; Titanium Beam
-          ((= item 6) 12)                                   ;; Bulwark Plate
-          ((= item 7) 10)                                   ;; Mender
-          ((= item 8) 8)                                    ;; Battery
-          ((= item 9) 8)                                    ;; Aether Ore
-          ((= item 10) (if (>= level 2) 10 0))              ;; Cryo-Vent
-          ((= item 11) (if (>= level 3) 12 0))              ;; Clone Vat
-          ((= item 12) (if (>= level 3) 12 0))              ;; Crypt
-          (true 0))))
 
 ;; ---- ultimates ---------------------------------------------------------------------------------------------------
 ;; From DEADWEIGHT's sixteen, the six whose effect reads in a zombie city, each with its three Flow tiers.
@@ -242,6 +227,10 @@
 ;; 4 one of The Men, who drop at the queue mode's own 25 %. Zombies die 80 a minute, so 4 % is about three a minute.
 (defn bigo-shield-drop-pct [(kind : I32)] : I32 (if (= kind 1) 4 (if (= kind 2) 40 (if (= kind 4) 25 0))))
 ;; how close you must be to take one, in tenths of a unit: the queue's reach on foot, the width of the car in a car
+;; THE ROCKET LAUNCHER (founder 2026-12-22: "you have to find it and it binds to 0 ... it can either spawn on rooftops or
+;; randomly drop"). Out of a thousand dead: 1 a zombie, 2 a giant bug, 4 a Man, 5 a titan. None drop once you have it.
+(defn bigo-launcher-drop-permille [(kind : I32)] : I32
+  (if (= kind 1) 4 (if (= kind 2) 120 (if (= kind 4) 40 (if (= kind 5) 60 0)))))
 (defn bigo-shield-reach-dm [(car : I32)] : I32 (if (> car 0) 60 25))
 ;; how long the zombie director keeps a street you cleared quiet in a run (the sandbox: three minutes, so pushing on is
 ;; the way to more fight). First played at three minutes, a hero holding one crossing emptied the city by 95 s and
@@ -250,13 +239,18 @@
 ;; the run's climb: extra zombies the director keeps near you on top of its own day/night target, one more every 15 s
 ;; survived (the slot cap, 40, is the ceiling: by day that is reached at about 6.5 minutes). First played without it, a
 ;; standing hero at level 7 was never touched after the second minute.
-(defn bigo-director-bonus [(seconds : I32)] : I32 (/ seconds 10))   ;; was / 15: "this version is too easy"
+(defn bigo-director-bonus [(seconds : I32)] : I32 (- (/ seconds 10) 10))   ;; was / 15: "this version is too easy"
 
 ;; ---- THE CITY ANSWERS (founder 2026-12-21: "this version is too easy lets evolve towards building this as a GTA3 style
 ;; city that responds to you ... the men should try to kill you if you cause too much chaos") ----
 ;; HEAT 0..600 is what the city has SEEN you do (BIG_O: "if they don't see it, it isn't real"); five stars stand on it.
 ;;   1 star  The Men search for you      2+  they shoot on sight, more of them and faster every star
-;; It only cools after a quiet spell out of The Men's sight, and much faster with the pack switched off (H).
+;; It heals itself like the shield does (founder 2026-12-22: "it doesnt make sense that you have to hit H for laying low it
+;; should almost be like shield regen where when you arent 'seen' (cutting off LOS on the birds) your decorum fixes itself
+;; ... think about how the stars work in GTA 3"). The clock runs from the last moment The Men or a crow had eyes on you, you
+;; fired, or you did something they saw. Four seconds later it falls once a second: 4, 8, 12 ... 40 at most. One star is
+;; gone in about 9 s, five in about 21. Any of those things starts it over. Under one star nobody is looking for you, so
+;; eyes alone do not hold it.
 (defn bigo-heat-star [(star : I32)] : I32
   (cond ((<= star 0) 0) ((= star 1) 50) ((= star 2) 120) ((= star 3) 220) ((= star 4) 350) ((= star 5) 500) (true 9999)))
 (defn bigo-heat-max [] : I32 600)
@@ -265,8 +259,13 @@
 (defn bigo-heat-man [] : I32 50)
 (defn bigo-heat-ultimate [(tier : I32)] : I32 (* tier 12))
 (defn bigo-heat-ally-seen [] : I32 2)               ;; a second, with a zombie of yours beside you in front of people
-(defn bigo-heat-cool-delay-ms [] : I32 5000)
-(defn bigo-heat-cool-per-s [(quiet : I32)] : I32 (if (> quiet 0) 14 4))
+(defn bigo-heat-cool-delay-ms [] : I32 4000)
+(defn bigo-heat-cool-tick-ms [] : I32 1000)
+(defn bigo-heat-cool-amount [(tick : I32)] : I32 (if (> tick 8) 40 (* 4 (+ tick 1))))   ;; tick 0 is the first
+(defn bigo-heat-gunfire [] : I32 2)                 ;; at most once a second, firing your gun in front of people
+;; A crow sees this far, if nothing is in the way: a roof, a wall, a doorway hides you. A car this fast outruns their eyes.
+(defn bigo-crow-sight-m [] : I32 35)
+(defn bigo-crow-lose-kmh [] : I32 70)
 (defn bigo-heat-xp-pct [(stars : I32)] : I32 (+ 100 (* stars 15)))   ;; why you would run hot
 (defn bigo-witness-m [] : I32 60)
 
@@ -287,8 +286,7 @@
 
 ;; the horde hardens after the first 30 seconds: +2/3 % a second, to 4x at eight minutes
 (defn bigo-zombie-tough-pct [(seconds : I32)] : I32
-  (if (<= seconds 30) 100
-    (if (> (+ 100 (/ (* (- seconds 30) 2) 3)) 400) 400 (+ 100 (/ (* (- seconds 30) 2) 3)))))
+  (if (<= seconds 60) 100 (if (> seconds 560) 600 (+ 100 (- seconds 60)))))
 
 ;; ---- THE CARS (founder: "the city should have the bedrock racer cars and it should let you drive them through the
 ;; zombie horde") ---- target kinds: 1 zombie, 2 giant bug, 3 a person
@@ -329,3 +327,43 @@
 (defn bigo-men-car-gap-ms [(stars : I32)] : I32 (- 22000 (* stars 3000)))
 (defn bigo-men-car-kmh [(stars : I32)] : I32 (+ 65 (* stars 9)))
 (defn bigo-men-car-ram-pct [] : I32 70)
+
+;; ---- THE STRAINS (founder 2026-12-22: "this is about collecting DNA from different zombie types so the horde should have
+;; certain specializations blue ones with a slow green ones should apply a dot some should be bigger and more powerful
+;; yellow ones should be fast red ones should climb and hunt you down even if you go in buildings") -------------------
+;; A strain rides on top of a body (shambler, walker, runner, brute, alpha):
+;;   0 none   1 FROST blue: a bite slows you   2 ROT green: a bite rots you for a while   3 JITTER yellow: fast, frail
+;;   4 TITAN orange: big, slow, hits hard      5 CLIMBER red: up the wall, through it, and it never loses you
+;; A dead one leaves a strand; walk over it to harvest it. Enough of one colour splices it into YOU (three times at most).
+(defn bigo-strains [] : I32 6)
+;; how much of the horde is a strain, percent: none for 15 s, then more and more, to 60
+(defn bigo-strain-share [(seconds : I32)] : I32
+  (if (< seconds 25) 0 (if (> (+ 20 (/ seconds 5)) 60) 60 (+ 20 (/ seconds 5)))))
+;; the mix: TITANs come from 45 s, CLIMBERs from 60 s
+(defn bigo-strain-weight [(strain : I32) (seconds : I32)] : I32
+  (if (= strain 1) 28 (if (= strain 2) 26 (if (= strain 3) 24
+    (if (= strain 4) (if (< seconds 45) 0 10) (if (= strain 5) (if (< seconds 60) 0 14) 0))))))
+(defn bigo-strain-hp-pct [(strain : I32)] : I32 (if (= strain 3) 60 (if (= strain 4) 400 (if (= strain 5) 120 100))))
+(defn bigo-strain-speed-pct [(strain : I32)] : I32 (if (= strain 3) 175 (if (= strain 4) 80 (if (= strain 5) 120 100))))
+(defn bigo-strain-bite-pct [(strain : I32)] : I32 (if (= strain 3) 70 (if (= strain 4) 200 (if (= strain 2) 60 100))))
+(defn bigo-strain-size-pct [(strain : I32)] : I32 (if (= strain 4) 180 (if (= strain 3) 85 100)))
+(defn bigo-strain-xp [(strain : I32)] : I32 (if (= strain 4) 4 (if (= strain 5) 2 (if (> strain 0) 1 0))))
+;; what their bites do to you
+(defn bigo-frost-ms [] : I32 2200)
+(defn bigo-frost-slow-pct [] : I32 40)
+(defn bigo-rot-ms [] : I32 4000)
+(defn bigo-rot-tick-ms [] : I32 400)            ;; one health each: ten a bite, and the shield does not stop it
+;; the harvest
+(defn bigo-dna-reach-dm [(car : I32)] : I32 (if (> car 0) 60 40))
+(defn bigo-dna-life-ms [] : I32 25000)
+(defn bigo-dna-need [(spliced : I32)] : I32 (+ 3 (* spliced 3)))    ;; 3, then 6, then 9
+(defn bigo-dna-max [] : I32 3)
+;; what they do in you, by times spliced. FROST: what your pack hits is slowed. ROT: what your pack hits rots (a second, for
+;; three). JITTER: you run faster. TITAN: more of you. CLIMBER: hold jump against a wall and you go up it, this long
+(defn bigo-splice-frost-pct [(n : I32)] : I32 (if (> n 0) (+ 20 (* n 15)) 0))
+(defn bigo-splice-frost-ms [] : I32 2000)
+(defn bigo-splice-rot [(n : I32) (level : I32)] : I32 (/ (* (* n 12) (bigo-growth-pct level)) 100))
+(defn bigo-splice-rot-s [] : I32 3)
+(defn bigo-splice-speed-pct [(n : I32)] : I32 (* n 8))
+(defn bigo-splice-health [] : I32 20)
+(defn bigo-splice-climb-ms [(n : I32)] : I32 (* n 1200))

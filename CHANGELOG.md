@@ -1,4 +1,8 @@
 ## 2026-12-22
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O heat heals like the shield (`bigo-heat-cool-*`), `bigo-heat-gunfire`, `bigo-crow-*`. `bigo-heat-cool-per-s` is gone.
+- stdlib/shankpit/anim_rules.prn: `crow-*`, how SHANKPIT's crows beat their wings and glide.
+- stdlib/shankpit/shield_regen_rules.prn: `spray-heal-*`, SHANKPIT's spray can heals its holder.
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O's thirteen new cards, the laser's growth, zombie strains and their DNA, the launcher's drop chance, a gentler first minute and a slower XP curve. The old power-up rules are gone. stdlib/shankpit/bigo_city_rules.prn: `bigo-city-roof-shield-pct`, `bigo-city-roof-launcher-pct`.
 - stdlib/shankpit/bigo_run_rules.prn: `bigo-shield-drop-pct`, `bigo-shield-reach-dm`, BIG_O shield packs.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O cars that blow up (`bigo-crash-*`, `bigo-blast-*`, `bigo-car-shot-pct`), The Men's cars (`bigo-men-car*`), a slower early XP curve. stdlib/shankpit/rally_rules.prn: street-car gravity, droop, grip, headroom and power cost (`rally-susp-gravity-milli`, `rally-street-*`); `rally-susp-sag-milli` is gone. Race cars do not use them.
 - stdlib/shankpit/bigo_city_rules.prn: BIG_O's city streams detail by apparent size (`bigo-city-refresh-m`, `-slack-m`, `-open-m`, `-keep-m`, `-core-size`, `-facade-size`, `-min-angle`) instead of by block ring; `bigo-city-detail-ring` and `bigo-city-recenter` are gone.

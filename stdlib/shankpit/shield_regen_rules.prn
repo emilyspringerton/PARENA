@@ -30,7 +30,8 @@
 (export shield-max shield-regen-delay-ms shield-regen-interval-ms shield-regen-ramp-cap
         sh-clamp sh-ceil-div sh-regen-delay-ticks sh-regen-interval-ticks
         sh-regen-tick-index sh-regen-ticks-landed sh-regen-tick-amount sh-regen-total
-        sh-shield-at sh-regen-in-ms sh-regen-waiting?)
+        sh-shield-at sh-regen-in-ms sh-regen-waiting?
+        spray-heal-every-ms spray-heal-amount spray-heal-to)
 
 ;; The bar the engine already draws (protocol.h's PlayerState.shield tops out at 100), and the reason
 ;; regen has a ceiling at all.
@@ -113,3 +114,13 @@
 ;; body is still paying for the last hit.
 (defn sh-regen-waiting? [(since-ms : I32)] : I32
   (if (< since-ms (shield-regen-delay-ms)) 1 0))
+
+;; THE SPRAY CAN HEALS (founder 2026-12-22: "make it so that 9 (spray can) regenerates health when you spray"). Holding
+;; the trigger gives 1 health every 125 ms, 8 a second. Health, not shield, and never past the body's own maximum; a body
+;; already above it keeps what it has. It lives here because every host of the weapon code links this module.
+(defn spray-heal-every-ms [] : I32 125)
+(defn spray-heal-amount [] : I32 1)
+(defn spray-heal-to [(health : I32) (max-health : I32)] : I32
+  (if (<= health 0) health
+    (if (>= health max-health) health
+      (if (> (+ health (spray-heal-amount)) max-health) max-health (+ health (spray-heal-amount))))))

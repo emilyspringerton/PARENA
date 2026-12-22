@@ -26,7 +26,8 @@
 (export anim-state-count anim-state-select anim-state-loops anim-state-additive
         anim-state-blend-ms anim-speed-band anim-melee-ticks anim-eye-height-mm
         anim-walk-speed-milli anim-run-speed-milli anim-jump-start-ticks
-        anim-melee-kind-light anim-melee-kind-katana anim-melee-kind-hammer)
+        anim-melee-kind-light anim-melee-kind-katana anim-melee-kind-hammer
+        crow-cycle-ms crow-beat-ms crow-glide-decideg crow-wing-decideg crow-wingspan-dm)
 
 ;; ---- the clip set, in the order this module and the C table both use ------------------------------
 ;; 0 IDLE 1 WALK 2 RUN 3 CROUCH_IDLE 4 CROUCH_WALK 5 JUMP_START 6 IN_AIR 7 SLIDE
@@ -111,3 +112,21 @@
 ;; a change to either one is a failing check rather than a quiet mismatch.
 (defn anim-eye-height-mm [(crouching : I32)] : I32
   (if (= crouching 1) 1650 2590))
+
+;; ---- the crows ------------------------------------------------------------------------------------
+;; Founder 2026-12-22: "the birds can we make them like crows or something instead of the same horde model". The host draws
+;; the bird; this is how it flies: six wingbeats of 300 ms, then a glide with the wings held a little up, every 3.6 s.
+;; The angle is in tenths of a degree above level, at the shoulder. Each beat starts and ends on the glide angle, so
+;; there is no jump between the two. The host offsets the clock per bird so a flock does not beat in step.
+(defn crow-cycle-ms [] : I32 3600)
+(defn crow-beat-ms [] : I32 300)
+(defn crow-glide-decideg [] : I32 80)
+(defn crow-half-beat [(t : I32)] : I32 (/ (* (* t (- 150 t)) 14) 225))   ;; 0 .. 350 .. 0 over 150 ms
+(defn crow-wing-decideg [(ms : I32)] : I32
+  (let [c (mod ms (crow-cycle-ms))
+        t (mod c (crow-beat-ms))]
+    (if (>= c 1800) (crow-glide-decideg)
+      (if (< t 150) (+ (crow-glide-decideg) (crow-half-beat t))
+        (- (crow-glide-decideg) (crow-half-beat (- t 150)))))))
+;; Drawn at 2.4 m across, more than twice a real crow: they circle 13-22 m up and must read as birds from the street.
+(defn crow-wingspan-dm [] : I32 24)

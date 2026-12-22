@@ -29,7 +29,7 @@
         bigo-city-noise-period bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
-        bigo-city-crates bigo-city-prefab-scale-permille)
+        bigo-city-crates bigo-city-roof-shield-pct bigo-city-roof-launcher-pct bigo-city-prefab-scale-permille)
 
 ;; ---- the grid ------------------------------------------------------------------------------------------------
 ;; A block is 180 across (the founder's lofts are 157 long at their phi^2 scale and must fit inside the pavement)
@@ -119,6 +119,12 @@
         ((= district 5) (if (< roll 50) 2 1))
         ((= district 4) (if (< roll 50) 1 0))
         (true (if (< roll 30) 1 0))))
+
+;; What waits on a roof (founder 2026-12-22: "shield powerups should also randomly spawn on rooftops"; the rocket launcher
+;; "can either spawn on rooftops or randomly drop"). Percent, by how you get up there: 0 a landmark's stairs, 1 a warehouse's
+;; stack of containers, 2 no way up at all (a jump off something higher, or a climber's DNA in you).
+(defn bigo-city-roof-shield-pct [(way : I32)] : I32 (if (= way 0) 60 (if (= way 1) 45 20)))
+(defn bigo-city-roof-launcher-pct [(way : I32)] : I32 (if (= way 0) 30 (if (= way 1) 12 5)))
 
 ;; The founder's loft and municipal buildings are authored at phi^3 (4.236) in nextown: a storey 34 tall, five
 ;; people. In the generated city they stand at phi^2 (2.618) -- the founder's own first scale ("scale up by double using
