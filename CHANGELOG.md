@@ -1,4 +1,5 @@
 ## 2026-12-22
+- stdlib/shankpit/bigo_run_rules.prn: `bigo-shield-drop-pct`, `bigo-shield-reach-dm`, BIG_O shield packs.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O cars that blow up (`bigo-crash-*`, `bigo-blast-*`, `bigo-car-shot-pct`), The Men's cars (`bigo-men-car*`), a slower early XP curve. stdlib/shankpit/rally_rules.prn: street-car gravity, droop, grip, headroom and power cost (`rally-susp-gravity-milli`, `rally-street-*`); `rally-susp-sag-milli` is gone. Race cars do not use them.
 - stdlib/shankpit/bigo_city_rules.prn: BIG_O's city streams detail by apparent size (`bigo-city-refresh-m`, `-slack-m`, `-open-m`, `-keep-m`, `-core-size`, `-facade-size`, `-min-angle`) instead of by block ring; `bigo-city-detail-ring` and `bigo-city-recenter` are gone.
 

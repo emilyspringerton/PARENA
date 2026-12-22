@@ -8,7 +8,7 @@
 ;; sense but also remember we want to evolve this into a game where we are also cloning the zombies that we are
 ;; fighting and fighting with pets ... lets be really careful with the game loop right now its fun".
 ;;
-;; THE LOOP (unchanged). You drop into the city with a gun and a backpack that fights on its own. Kills give XP; a level
+;; THE LOOP. You drop into the city with a gun and a backpack that fires when you do (on its own in a car). Kills give XP; a level
 ;; offers three power-ups; kills fill FLOW (DEADWEIGHT's 100/200/300), spent on the Ultimate drafted at the start.
 ;; Rooftop SHRINES give a power-up outright. You die; the run ends; the city is a new seed.
 ;;
@@ -44,7 +44,7 @@
         bigo-bug-molt-s bigo-bug-meal-molt-pct bigo-bug-molt-strength-pct bigo-bug-xp bigo-bug-flow
         bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
         bigo-ult-radius bigo-ult-damage bigo-ult-ms
-        bigo-score bigo-pickup-radius bigo-pack-noise-m bigo-pack-noise-lock-ms
+        bigo-score bigo-pickup-radius bigo-shield-drop-pct bigo-shield-reach-dm bigo-pack-noise-m bigo-pack-noise-lock-ms
         bigo-director-kill-memory-ms bigo-director-bonus
         bigo-heat-star bigo-heat-max bigo-heat-zombie-seen bigo-heat-citizen
         bigo-heat-man bigo-heat-ultimate bigo-heat-ally-seen bigo-heat-cool-delay-ms bigo-heat-cool-per-s
@@ -237,6 +237,12 @@
 ;; 200 m, the whole director population locked on at second one and a starting pack was overrun in 19 s.
 (defn bigo-pack-noise-m [(seconds : I32)] : I32 (if (> seconds 160) 220 (+ 60 seconds)))
 (defn bigo-pack-noise-lock-ms [] : I32 4000)
+;; SHIELD PACKS, the queue mode's (founder 2026-12-22: "can they sometimes drop shield powerups just like regular shankpit
+;; multiplayer queue mode?"). The chance a dead one leaves a pack; it fills your shield. kind: 1 a zombie, 2 a giant bug,
+;; 4 one of The Men, who drop at the queue mode's own 25 %. Zombies die 80 a minute, so 4 % is about three a minute.
+(defn bigo-shield-drop-pct [(kind : I32)] : I32 (if (= kind 1) 4 (if (= kind 2) 40 (if (= kind 4) 25 0))))
+;; how close you must be to take one, in tenths of a unit: the queue's reach on foot, the width of the car in a car
+(defn bigo-shield-reach-dm [(car : I32)] : I32 (if (> car 0) 60 25))
 ;; how long the zombie director keeps a street you cleared quiet in a run (the sandbox: three minutes, so pushing on is
 ;; the way to more fight). First played at three minutes, a hero holding one crossing emptied the city by 95 s and
 ;; stood alone for the rest of the run. A short lull, then the street refills: waves.
