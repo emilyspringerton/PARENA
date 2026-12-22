@@ -37,8 +37,8 @@
 ;;     6 BLOOD PRICE    Q always works                                        -- without Flow it costs 35 health
 ;;     7 COLD BLOOD     hold fire 3 s: they lose you, and you open with an ambush -- every shot wakes the whole street
 ;;   what you ARE to the city
-;;     8 GRAVEDIGGER    every fifth kill rises yours and goes for what you aim at -- anyone who sees them calls The Men
-;;     9 PUBLIC ENEMY   every star is one more beam                           -- your heat never cools
+;;     8 GRAVEDIGGER    every fifth kill rises yours and goes for what you aim at -- every squad of The Men has one more
+;;     9 PUBLIC ENEMY   each of The Men after you is one more beam            -- they come now, and twice as often
 ;;    10 GETAWAY        running them down mends the car, crashes barely hurt it -- on foot you bleed
 ;;    11 CAR BOMB       bail out: the car drives on and goes up where it hits -- every car you leave goes up
 ;;    12 METEOR         you land like a shell, the higher the harder          -- the pack is silent in the air
@@ -75,16 +75,14 @@
         bigo-ult-radius bigo-ult-damage bigo-ult-ms
         bigo-score bigo-pickup-radius bigo-shield-drop-pct bigo-launcher-drop-permille bigo-shield-reach-dm bigo-pack-noise-m bigo-pack-noise-lock-ms
         bigo-director-kill-memory-ms bigo-director-bonus
-        bigo-heat-star bigo-heat-max bigo-heat-zombie-seen bigo-heat-citizen
-        bigo-heat-man bigo-heat-ultimate bigo-heat-ally-seen bigo-heat-cool-delay-ms bigo-heat-cool-tick-ms bigo-heat-cool-amount
-        bigo-heat-gunfire bigo-crow-sight-m bigo-crow-lose-kmh
-        bigo-heat-xp-pct bigo-witness-m bigo-men-count bigo-men-gap-ms bigo-men-hp bigo-men-sight-m bigo-men-range-m
-        bigo-men-cooldown-ms bigo-men-damage bigo-men-hit-pct bigo-men-react-ms bigo-men-xp bigo-men-flow
-        bigo-citizens bigo-panic-m bigo-zombie-tough-pct
+        bigo-men-level bigo-men-squad bigo-men-every-ms bigo-men-max bigo-men-gap-ms bigo-men-hp bigo-men-sight-m
+        bigo-men-range-m bigo-men-cooldown-ms bigo-men-damage bigo-men-hit-pct bigo-men-react-ms bigo-men-xp bigo-men-flow
+        bigo-public-beams
+        bigo-citizens bigo-zombie-tough-pct
         bigo-ram-min-kmh bigo-ram-damage bigo-ram-slow-pct bigo-ram-hull bigo-ram-gap-ms bigo-car-soak-pct
         bigo-car-hull bigo-car-block-pct bigo-car-max bigo-car-wreck-ms bigo-car-eject-damage
         bigo-car-shot-pct bigo-crash-min-kmh bigo-crash-damage bigo-bump-share-pct bigo-blast-m bigo-blast-damage
-        bigo-blast-hero-pct bigo-blast-car-pct bigo-heat-blast
+        bigo-blast-hero-pct bigo-blast-car-pct
         bigo-men-cars bigo-men-car-gap-ms bigo-men-car-kmh bigo-men-car-ram-pct)
 
 ;; ---- experience ------------------------------------------------------------------------------------------------
@@ -348,48 +346,31 @@
 ;; standing hero at level 7 was never touched after the second minute.
 (defn bigo-director-bonus [(seconds : I32)] : I32 (- (/ seconds 10) 10))   ;; was / 15: "this version is too easy"
 
-;; ---- THE CITY ANSWERS (founder 2026-12-21: "this version is too easy lets evolve towards building this as a GTA3 style
-;; city that responds to you ... the men should try to kill you if you cause too much chaos") ----
-;; HEAT 0..600 is what the city has SEEN you do (BIG_O: "if they don't see it, it isn't real"); five stars stand on it.
-;;   1 star  The Men search for you      2+  they shoot on sight, more of them and faster every star
-;; It heals itself like the shield does (founder 2026-12-22: "it doesnt make sense that you have to hit H for laying low it
-;; should almost be like shield regen where when you arent 'seen' (cutting off LOS on the birds) your decorum fixes itself
-;; ... think about how the stars work in GTA 3"). The clock runs from the last moment The Men or a crow had eyes on you, you
-;; fired, or you did something they saw. Four seconds later it falls once a second: 4, 8, 12 ... 40 at most. One star is
-;; gone in about 9 s, five in about 21. Any of those things starts it over. Under one star nobody is looking for you, so
-;; eyes alone do not hold it.
-(defn bigo-heat-star [(star : I32)] : I32
-  (cond ((<= star 0) 0) ((= star 1) 50) ((= star 2) 120) ((= star 3) 220) ((= star 4) 350) ((= star 5) 500) (true 9999)))
-(defn bigo-heat-max [] : I32 600)
-(defn bigo-heat-zombie-seen [(witnesses : I32)] : I32 (if (> witnesses 3) 3 witnesses))
-(defn bigo-heat-citizen [(seen : I32)] : I32 (if (> seen 0) 45 12))
-(defn bigo-heat-man [] : I32 50)
-(defn bigo-heat-ultimate [(tier : I32)] : I32 (* tier 12))
-(defn bigo-heat-ally-seen [] : I32 2)               ;; a second, with a zombie of yours beside you in front of people
-(defn bigo-heat-cool-delay-ms [] : I32 4000)
-(defn bigo-heat-cool-tick-ms [] : I32 1000)
-(defn bigo-heat-cool-amount [(tick : I32)] : I32 (if (> tick 8) 40 (* 4 (+ tick 1))))   ;; tick 0 is the first
-(defn bigo-heat-gunfire [] : I32 2)                 ;; at most once a second, firing your gun in front of people
-;; A crow sees this far, if nothing is in the way: a roof, a wall, a doorway hides you. A car this fast outruns their eyes.
-(defn bigo-crow-sight-m [] : I32 35)
-(defn bigo-crow-lose-kmh [] : I32 70)
-(defn bigo-heat-xp-pct [(stars : I32)] : I32 (+ 100 (* stars 15)))   ;; why you would run hot
-(defn bigo-witness-m [] : I32 60)
-
-(defn bigo-men-count [(stars : I32)] : I32
-  (cond ((<= stars 1) 2) ((= stars 2) 3) ((= stars 3) 5) ((= stars 4) 6) (true 8)))
-(defn bigo-men-gap-ms [(stars : I32)] : I32 (- 1500 (* stars 120)))
-(defn bigo-men-hp [] : I32 160)
+;; ---- THE MEN COME ---- (founder 2026-12-22: "take out the whole the men part this isnt a stealth game it turns out the men can
+;; just be a hard enemy that comes and tries to silence you not this stealth based system"). Nothing you do calls them and
+;; nothing hides you: from the first minute they come on the run's clock, a squad at a time, know where you are and shoot.
+;; Their LEVEL 1..5 is that clock, one more every minute; 0 = they are not here yet. public = you hold PUBLIC ENEMY
+(defn bigo-men-level [(seconds : I32) (public : I32)] : I32
+  (cond ((< seconds 60) (if (> public 0) 1 0)) ((> seconds 300) 5) (true (/ seconds 60))))
+;; how many in a squad; graves = you hold GRAVEDIGGER
+(defn bigo-men-squad [(level : I32) (graves : I32)] : I32
+  (+ (if (> graves 0) 1 0) (cond ((<= level 1) 1) ((<= level 3) 2) ((= level 4) 3) (true 4))))
+;; from one squad to the next, and how many are on foot at once at most
+(defn bigo-men-every-ms [(level : I32) (public : I32)] : I32 (/ (- 44000 (* level 4000)) (if (> public 0) 2 1)))
+(defn bigo-men-max [(level : I32)] : I32 (+ level 2))
+(defn bigo-men-gap-ms [] : I32 900)                 ;; between two of a squad (and two citizens)
+(defn bigo-men-hp [(level : I32)] : I32 (+ 200 (* level 40)))
 (defn bigo-men-sight-m [] : I32 95)
 (defn bigo-men-range-m [] : I32 70)
-(defn bigo-men-cooldown-ms [(stars : I32)] : I32 (- 1400 (* stars 100)))
-(defn bigo-men-damage [(stars : I32)] : I32 (+ 4 stars))
+(defn bigo-men-cooldown-ms [(level : I32)] : I32 (- 1400 (* level 100)))
+(defn bigo-men-damage [(level : I32)] : I32 (+ 4 level))
 (defn bigo-men-hit-pct [] : I32 70)
 (defn bigo-men-react-ms [] : I32 700)
-(defn bigo-men-xp [] : I32 5)
-(defn bigo-men-flow [] : I32 15)
+(defn bigo-men-xp [(level : I32)] : I32 (+ 6 (* level 2)))
+(defn bigo-men-flow [] : I32 25)
+;; PUBLIC ENEMY: one more beam for each of The Men after you
+(defn bigo-public-beams [(men : I32)] : I32 (if (> men 5) 5 men))
 (defn bigo-citizens [] : I32 8)
-(defn bigo-panic-m [(stars : I32)] : I32 (if (> stars 0) 30 0))
 
 ;; the horde hardens after the first 30 seconds: +2/3 % a second, to 4x at eight minutes
 (defn bigo-zombie-tough-pct [(seconds : I32)] : I32
@@ -425,14 +406,13 @@
 (defn bigo-blast-damage [] : I32 320)
 (defn bigo-blast-hero-pct [] : I32 35)
 (defn bigo-blast-car-pct [] : I32 100)
-(defn bigo-heat-blast [] : I32 15)                 ;; people saw you blow up a car
 
-;; ---- THE MEN DRIVE (founder: "some enemies should drive cars and try to kill you (the men)") ---- from two stars, black
-;; cars come down the streets to run you over, shooting. How many at once, how long until the next, how fast they push, and
-;; what a hit costs you on foot, percent of the speed in km/h
-(defn bigo-men-cars [(stars : I32)] : I32 (cond ((<= stars 1) 0) ((<= stars 3) 1) ((= stars 4) 2) (true 3)))
-(defn bigo-men-car-gap-ms [(stars : I32)] : I32 (- 22000 (* stars 3000)))
-(defn bigo-men-car-kmh [(stars : I32)] : I32 (+ 65 (* stars 9)))
+;; ---- THE MEN DRIVE (founder: "some enemies should drive cars and try to kill you (the men)") ---- from their second level,
+;; black cars come down the streets to run you over. How many at once, how long until the next, how fast they push, and what
+;; a hit costs you on foot, percent of the speed in km/h
+(defn bigo-men-cars [(level : I32)] : I32 (cond ((<= level 1) 0) ((<= level 3) 1) ((= level 4) 2) (true 3)))
+(defn bigo-men-car-gap-ms [(level : I32)] : I32 (- 22000 (* level 3000)))
+(defn bigo-men-car-kmh [(level : I32)] : I32 (+ 65 (* level 9)))
 (defn bigo-men-car-ram-pct [] : I32 70)
 
 ;; ---- THE STRAINS (founder 2026-12-22: "this is about collecting DNA from different zombie types so the horde should have

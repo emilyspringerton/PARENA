@@ -1,4 +1,5 @@
 ## 2026-12-22
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O's heat is gone (`bigo-heat-*`, `bigo-crow-*`, `bigo-witness-m`, `bigo-panic-m`). The Men come on the run's clock: `bigo-men-level`, `-squad`, `-every-ms`, `-max`; the other `bigo-men-*` go by that level instead of stars. New `bigo-public-beams`.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O's backpack is back (three weapons, ten power-ups, levels, the early XP curve); the cards are powers now (`bigo-offer-powers`). stdlib/shankpit/bigo_rival_rules.prn, new: the enemy scientists, their hordes and `rival-plan`, the rule that plays them.
 - stdlib/shankpit/level_manager_rules.prn: `lm-st-loading-min` (6) and `lm-loading`: SHANKPIT boots BRAWLPIT minimized, behind the world.
 - stdlib/shankpit/apoc_rules.prn: APOCALYPSE_CITY, SHANKPIT's shooter with REDGARDEN's heroes: three abilities for each of eight, levels, the rival bot.
