@@ -348,10 +348,11 @@
 
 ;; ---- THE MEN COME ---- (founder 2026-12-22: "take out the whole the men part this isnt a stealth game it turns out the men can
 ;; just be a hard enemy that comes and tries to silence you not this stealth based system"). Nothing you do calls them and
-;; nothing hides you: from the first minute they come on the run's clock, a squad at a time, know where you are and shoot.
-;; Their LEVEL 1..5 is that clock, one more every minute; 0 = they are not here yet. public = you hold PUBLIC ENEMY
+;; nothing hides you: from 1:30 they come on the run's clock, a squad at a time, know where you are and shoot.
+;; Their LEVEL 1..5 is that clock, one more every minute; 0 = they are not here yet. public = you hold PUBLIC ENEMY.
+;; (First cut 1:00: with the first scientist at 1:15 it ended 15 of 28 bot runs between 73 and 90 s, 7 at 1:30.)
 (defn bigo-men-level [(seconds : I32) (public : I32)] : I32
-  (cond ((< seconds 60) (if (> public 0) 1 0)) ((> seconds 300) 5) (true (/ seconds 60))))
+  (cond ((< seconds 90) (if (> public 0) 1 0)) ((> seconds 330) 5) (true (/ (- seconds 30) 60))))
 ;; how many in a squad; graves = you hold GRAVEDIGGER
 (defn bigo-men-squad [(level : I32) (graves : I32)] : I32
   (+ (if (> graves 0) 1 0) (cond ((<= level 1) 1) ((<= level 3) 2) ((= level 4) 3) (true 4))))
