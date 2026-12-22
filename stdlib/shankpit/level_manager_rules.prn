@@ -12,19 +12,21 @@
 ;;
 ;; States: 0 NONE (nothing loaded), 1 LOADING (the host instantiates this frame), 2 FG (the level in the
 ;; foreground, running), 3 BG (the world in the foreground, the level suspended), 4 SOURCE (the view-source
-;; overlay over a suspended level), 5 SOURCE_NONE (the overlay, no level). Boot is LOADING.
+;; overlay over a suspended level), 5 SOURCE_NONE (the overlay, no level), 6 LOADING_MIN (the host instantiates
+;; this frame, and the level lands in BG: minimized). Boot is LOADING_MIN (founder 2026-12-22: "SHANKPIT starts
+;; with brawlpit on top can we start with brawlpit minimized"); every later load is asked for, so it is LOADING.
 ;; Commands: 1 TOGGLE (Shift+M), 2 SOURCE (Ctrl+Shift+J; Cmd+Option+J on macOS), 3 CLOSE (Shift+X), 4 LOAD_OK,
 ;; 5 LOAD_FAIL, 6 TRAP, 7 OVERLAY_CLOSED, 8 SUSPEND (the game leaves the world for its menu). A command that does not apply leaves the state as it is, and the host
 ;; then passes the key on to whoever owns input, so Shift+X still reaches a level that is playing.
 ;;
 ;; Scalar-only I32, no FFI, no state, total: every input has an answer.
 (module shankpit/level-manager)
-(export lm-st-none lm-st-loading lm-st-fg lm-st-bg lm-st-source lm-st-source-none
+(export lm-st-none lm-st-loading lm-st-fg lm-st-bg lm-st-source lm-st-source-none lm-st-loading-min
         lm-cmd-toggle lm-cmd-source lm-cmd-close lm-cmd-load-ok lm-cmd-load-fail lm-cmd-trap lm-cmd-overlay-closed
         lm-cmd-suspend lm-cmd-arcade-play lm-cmd-arcade-enter
         lm-arcade-near lm-arcade-prompt lm-arcade-use-cmd lm-arcade-screen lm-arcade-light lm-arcade-pulse
         lm-arcade-attract-phase lm-arcade-range-cm
-        lm-chord lm-next lm-announce lm-close-reason lm-loaded lm-ticks lm-owns-input lm-world-input lm-banner
+        lm-chord lm-next lm-announce lm-close-reason lm-loaded lm-loading lm-ticks lm-owns-input lm-world-input lm-banner
         lm-max-steps lm-tick-us lm-dt-cap-us lm-acc-add lm-steps lm-acc-left lm-dom-key
         lm-compile-now lm-swap-on)
 
@@ -35,6 +37,7 @@
 (defn lm-st-bg [] : I32 3)
 (defn lm-st-source [] : I32 4)
 (defn lm-st-source-none [] : I32 5)
+(defn lm-st-loading-min [] : I32 6)
 
 (defn lm-cmd-toggle [] : I32 1)
 (defn lm-cmd-source [] : I32 2)
@@ -103,6 +106,15 @@
         ((= cmd (lm-cmd-arcade-enter)) (lm-st-none))
         (true (lm-st-loading))))
 
+;; the boot load: the same load, minimized. The player asking for the level first (Shift+M, F at the machine)
+;; makes it an ordinary one, which lands in front.
+(defn lm-next-loading-min [(cmd : I32)] : I32
+  (cond ((= cmd (lm-cmd-load-ok)) (lm-st-bg))
+        ((= cmd (lm-cmd-load-fail)) (lm-st-none))
+        ((= cmd (lm-cmd-arcade-enter)) (lm-st-none))
+        ((or (= cmd (lm-cmd-toggle)) (= cmd (lm-cmd-arcade-play))) (lm-st-loading))
+        (true (lm-st-loading-min))))
+
 (defn lm-next-fg [(cmd : I32)] : I32
   (cond ((or (= cmd (lm-cmd-toggle)) (or (= cmd (lm-cmd-suspend)) (= cmd (lm-cmd-arcade-enter)))) (lm-st-bg))
         ((= cmd (lm-cmd-source)) (lm-st-source))
@@ -119,6 +131,7 @@
     ((and (= cmd (lm-cmd-trap)) (= (lm-loaded s) 1)) (lm-st-none))
     ((= s (lm-st-none)) (lm-next-none cmd))
     ((= s (lm-st-loading)) (lm-next-loading cmd))
+    ((= s (lm-st-loading-min)) (lm-next-loading-min cmd))
     ((= s (lm-st-fg)) (lm-next-fg cmd))
     ((= s (lm-st-bg)) (lm-next-bg cmd))
     ;; closing the overlay is an ENTRY into the level: where a newer compiled module swaps in (T0 step 6)
@@ -142,14 +155,20 @@
 ;; LEVEL_CLOSED payload b: 1 the level trapped, 0 the player closed it
 (defn lm-close-reason [(cmd : I32)] : I32 (if (= cmd (lm-cmd-trap)) 1 0))
 
+;; the host instantiates the level this frame (LOADING, LOADING_MIN)
+(defn lm-loading [(s : I32)] : I32
+  (if (or (= s (lm-st-loading)) (= s (lm-st-loading-min))) 1 0))
+
 ;; the host steps the level this frame / the level gets keyboard and mouse and the world gets none
 (defn lm-ticks [(s : I32)] : I32 (if (= s (lm-st-fg)) 1 0))
 (defn lm-owns-input [(s : I32)] : I32 (if (= s (lm-st-fg)) 1 0))
 
 ;; the world reads its own keys, mouse and pad, and may grab the mouse: only when nothing is in front of it.
 ;; Not in FG (the level has them), not under the view-source overlay (the editor has them, with a visible
-;; cursor), not on the one LOADING frame (the level is about to be in front).
-(defn lm-world-input [(s : I32)] : I32 (if (or (= s (lm-st-none)) (= s (lm-st-bg))) 1 0))
+;; cursor), not on the one LOADING frame (the level is about to be in front). LOADING_MIN never comes in front,
+;; so the world keeps its input through it.
+(defn lm-world-input [(s : I32)] : I32
+  (if (or (= s (lm-st-none)) (or (= s (lm-st-bg)) (= s (lm-st-loading-min)))) 1 0))
 
 ;; the world-view hint: 0 none, 1 "Shift+M resume / Shift+X close" (a suspended level), 2 "Shift+M play"
 (defn lm-banner [(s : I32)] : I32
@@ -281,7 +300,7 @@
 (defn lm-arcade-prompt [(in-hub : I32) (near : I32) (state : I32) (failed : I32)] : I32
   (cond
     ((or (= in-hub 0) (= near 0)) 0)
-    ((= state (lm-st-loading)) 2)
+    ((= (lm-loading state) 1) 2)
     ((= state (lm-st-bg)) 4)
     ((and (= state (lm-st-none)) (!= failed 0)) 3)
     ((= state (lm-st-none)) 1)
@@ -296,7 +315,7 @@
 ;; 4 the game is running in front (the world is not drawn then; kept for a flat view)
 (defn lm-arcade-screen [(state : I32) (failed : I32)] : I32
   (cond
-    ((= state (lm-st-loading)) 1)
+    ((= (lm-loading state) 1) 1)
     ((= state (lm-st-bg)) 3)
     ((= state (lm-st-fg)) 4)
     ((and (= state (lm-st-none)) (!= failed 0)) 2)
