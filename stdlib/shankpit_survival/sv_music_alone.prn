@@ -1,0 +1,14 @@
+;; stdlib/shankpit_survival/sv_music_alone.prn -- Kikoryu's music with no Hamr World around it (scripts/build_kikoryu_music_native.sh),
+;; for a C game that wants the soundtrack: SHANKPIT's BIG_O plays Meadow until a run gets going, then Zombie Night.
+;; Founder 2026-12-23: "can we steal some of the music from GFD it should start playing the meadow theme and then when it gets
+;; going transition to the zombie night music it should be in PARENA shakpit survival".
+;;
+;; It stands in for what sv_music.prn asks of the game: no zone, so the host picks the track (sp_music_track, sp_music_restart), and
+;; the host says when something is near (sp_music_near), which brings Zombie Night's chase stem in over a bar.
+
+(defn min-i [(a : I32) (b : I32)] : I32 (if (< a b) a b))
+(defn max-i [(a : I32) (b : I32)] : I32 (if (> a b) a b))
+
+(defn svm-zone-track [] : I32 (svm-i (mi-req)))
+(defn svm-zombie-near? [] : Bool (= (svm-i (mi-host)) 1))
+(defn sp-music-near [(on : I32)] : Unit (svm-i! (mi-host) (if (= on 0) 0 1)))

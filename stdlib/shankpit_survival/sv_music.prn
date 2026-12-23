@@ -85,6 +85,8 @@
 (defn mi-hold [] : I32 12)    ; samples the chase stem stays after the last zombie
 (defn mi-init [] : I32 13)    ; 1 once set up
 (defn mi-decks [] : I32 14)   ; decks started, ever: each play of a track gets its own DJ set
+(defn mi-soon [] : I32 15)    ; 1 = a new track starts at the next bar, not the next phrase end
+(defn mi-host [] : I32 16)    ; the host's word that something is near (sv_music_alone.prn)
 ;; master F64 slots: 0-3 the combs' stores, 4 the chase gain, 5-6 the delay's feedback low-pass, 8-9 the stinger's phases,
 ;; 32-35 this sample's sums (left, right, reverb send, delay send)
 (defn svm-xf-len [] : I32 44100)   ; 2 s
@@ -495,7 +497,7 @@
 (defn svm-root [(d : I32)] : I32 (svm-di d (dk-root)))
 (defn svm-third [(d : I32)] : I32 (svm-di d (dk-third)))
 
-;; one step: section and chord changes, the lines, the bass and FM patterns, the drums. 1 = a phrase begins here
+;; one step: section and chord changes, the lines, the bass and FM patterns, the drums. 1 = a phrase begins here, 2 = a bar
 (defn svm-step! [(d : I32) (eff : I32)] : I32
   (let [t (svm-di d (dk-track))
         T (svm-di d (dk-total))
@@ -576,7 +578,7 @@
                   (let [h (svm-grid-hit? t 67 k sib)]
                     (when (> h 0) (svm-hit! d (+ 7 k) (if (= k 2) 0.6 1.0)))))
                 (svm-d! d (dk-static) (if (< (svm-noise!) -0.6) 1.0 0.0))))
-          (if (or (= m 0) (and (>= m S) (= (mod (- m S) (* 8 spb)) 0))) 1 0))))))
+          (cond (or (= m 0) (and (>= m S) (= (mod (- m S) (* 8 spb)) 0))) 1 (= sib 0) 2 :else 0))))))
 
 ;; the clock: the next sample's step (swing delays the odd sixteenths), stepping when it changes
 (defn svm-clock! [(d : I32)] : I32
@@ -767,7 +769,7 @@
                     (* (case ty 5 0.14 0.3) (* (- n l) (syn-decay t (case ty 3 0.06 5 0.02 0.01)))))))]
         (do (svm-d! d b (+ t (svm-dt))) (* (svm-d d (+ b 1)) out))))))
 
-;; ---- a deck's sample: everything mixed, sends out; adds g x it to the master sums. Returns 1 when a phrase begins
+;; ---- a deck's sample: everything mixed, sends out; adds g x it to the master sums. Returns 1 when a phrase begins, 2 a bar
 (defn svm-deck! [(d : I32) (g : F64)] : I32
   (let [t (svm-di d (dk-track))]
     (if (= t 0) 0
@@ -878,14 +880,8 @@
                        (* 0.3 (* nz (syn-decay (/ (f64 n) (svm-rate)) 0.35)))))))]
         (do (if (>= (+ n 1) end) (svm-i! (mi-sting) 0) (svm-i! (mi-st) (+ n 1))) out)))))
 
-;; the title and end screens play Kikoryu; in a run, the zone's biome (sp_zone) picks: meadow 2 Meadow, swamp 3 Swamp Town, the town
-;; 4 New Handington, everything else (the city's zombie street included) 6 Zombie Night
-(defn svm-zone-track [] : I32 (if (= (gi (g-phase)) 1) (case (gi (g-sv-biome)) 1 2 2 3 11 4 6) 1))
-(defn svm-zombie-near? [] : Bool
-  (loop [p 1]
-    (cond (> p (sv-pool)) false
-          (and (alive? p) (< (len2 (- (p-x p) (p-x 0)) (- (p-z p) (p-z 0))) 45.0)) true
-          :else (recur (+ p 1)))))
+;; which track the game wants and whether a zombie is near (the chase stem) are the game's to answer: svm-zone-track and
+;; svm-zombie-near?, in sv_music_zone.prn for Hamr World, in sv_music_alone.prn for a host that has only the music.
 
 (defn svm-init! [] : Unit
   (when (= (svm-i (mi-init)) 0)
@@ -919,8 +915,9 @@
                     (if (>= (+ xf 1) (svm-xf-len))
                       (do (svm-i! (mi-a) B) (svm-deck-start! A 0) (svm-i! (mi-xf) -1))
                       (svm-i! (mi-xf) (+ xf 1)))
-                    ;; a new track starts at the next phrase end of this one (at once from silence): a 2 s equal-power crossfade
-                    (and (!= (svm-i (mi-req)) (svm-di A (dk-track))) (or (= ph 1) (= (svm-di A (dk-track)) 0)))
+                    ;; a new track starts at the next phrase end of this one (at once from silence; at the next bar if the host
+                    ;; is in a hurry, sp_music_soon): a 2 s equal-power crossfade
+                    (and (!= (svm-i (mi-req)) (svm-di A (dk-track))) (or (= ph 1) (or (and (= ph 2) (= (svm-i (mi-soon)) 1)) (= (svm-di A (dk-track)) 0))))
                     (do (svm-deck-start! B (svm-i (mi-req))) (svm-i! (mi-xf) 0))
                     :else (do))))
               ;; the chase gain follows over a bar
@@ -967,6 +964,13 @@
 (defn sp-music-track [(t : I32)] : Unit
   (do (svm-init!)
       (if (= t 255) (svm-i! (mi-auto) 1) (do (svm-i! (mi-auto) 0) (svm-i! (mi-req) (if (and (>= t 0) (<= t 6)) t 0))))))
+;; 1 = change tracks at the next bar: a fight does not wait 16 s for the phrase
+(defn sp-music-soon [(on : I32)] : Unit (do (svm-init!) (svm-i! (mi-soon) (if (= on 0) 0 1))))
+;; track t from its first bar, now, fading in from silence; what the hall and the delay still hold rings on
+(defn sp-music-restart [(t : I32)] : Unit
+  (do (sp-music-track t)
+      (svm-deck-start! 0 0) (svm-deck-start! 1 0) (svm-i! (mi-a) 0) (svm-i! (mi-xf) -1)
+      (svm-i! (mi-hold) 0) (svm-i! (mi-sting) 0) (svm-g! 4 0.0)))
 (defn sp-music-volume [(v : I32)] : Unit (do (svm-init!) (svm-i! (mi-vol) (min-i 100 (max-i 0 v)))))
 (defn sp-music-sting [(k : I32)] : Unit
   (when (and (>= k 1) (<= k 3)) (do (svm-i! (mi-sting) k) (svm-i! (mi-st) 0) (svm-g! 8 0.0) (svm-g! 9 0.0))))

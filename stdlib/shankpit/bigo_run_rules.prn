@@ -77,6 +77,7 @@
         bigo-throw-hero-damage bigo-throw-jitter-pct
         bigo-titan-grab bigo-titan-gap-ms bigo-titan-lift-ms bigo-titan-hull bigo-titan-hero-damage bigo-titan-radius-dm bigo-titan-flight-ms bigo-titan-arc-dm
         bigo-jet-fuel bigo-jet-burn bigo-jet-fill bigo-jet-push bigo-jet-climb bigo-jet-fall bigo-jet-kick bigo-throw-steer
+        bigo-music-near-m bigo-music-going bigo-music-chase
         bigo-bomb-ms bigo-meteor-min-fall bigo-meteor-damage bigo-meteor-radius bigo-bug-start-s bigo-bug-max bigo-bug-gap-ms bigo-bug-spawn-m bigo-bug-hp
         bigo-bug-molt-s bigo-bug-meal-molt-pct bigo-bug-molt-strength-pct bigo-bug-xp bigo-bug-flow
         bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
@@ -550,3 +551,13 @@
 (defn bigo-jet-fall [] : I32 350)              ;; empty and held, they still break a fall to this, as hers do
 (defn bigo-jet-kick [] : I32 620)              ;; off the ground: a start that clears a kerb and the ground's own grip
 (defn bigo-throw-steer [] : I32 22)            ;; metres a second a thrown body may bend its fall after whoever it was thrown at
+;; THE MUSIC (founder 2026-12-23: "it should start playing the meadow theme and then when it gets going transition to the zombie
+;; night music"). The tracks are GFD's (stdlib/shankpit_survival/sv_music.prn). A run opens on Meadow and has gotten going, for good,
+;; when the horde is on you, you are killing it, The Men are out, or it has simply been a while; but a phrase of Meadow is heard first.
+(defn bigo-music-near-m [] : I32 45)
+(defn bigo-music-going [(seconds : I32) (near : I32) (kills : I32) (men : I32)] : I32
+  (if (< seconds 16) 0
+    (if (or (or (>= near 5) (>= kills 8)) (or (> men 0) (>= seconds 75))) 1 0)))
+;; Zombie Night's drums and its lead: while it is a fight. Someone is close (GFD's own rule: one, within 45 m), The Men are out, or you
+;; killed something this second: shot down at range nobody gets close, and that is no time to go quiet. The music holds them 16 s more
+(defn bigo-music-chase [(near : I32) (men : I32) (kills : I32)] : I32 (if (or (> near 0) (or (> men 0) (> kills 0))) 1 0))

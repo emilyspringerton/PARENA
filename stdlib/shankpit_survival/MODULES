@@ -53,6 +53,7 @@ stdlib/mixforge/sampler.prn
 stdlib/media/synth.prn
 stdlib/shankpit_survival/sv_song.prn
 stdlib/shankpit_survival/sv_music.prn
+stdlib/shankpit_survival/sv_music_zone.prn
 stdlib/shankpit_survival/sv_cast.prn
 stdlib/shankpit_survival/sv_abilityfx.prn
 stdlib/shankpit_survival/sv_spellfx.prn

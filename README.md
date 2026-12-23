@@ -521,6 +521,8 @@ from that block, and the wasm output is unchanged.
 scripts/build_hamr_world_native.sh hw.o                            # host (x86-64)
 scripts/build_hamr_world_native.sh hw.o aarch64-linux-android26    # Android arm64 (armv7a-linux-androideabi26 too)
 tests/hamr_world_native_test.sh                                     # native vs wasm, bit for bit
+scripts/build_kikoryu_music_native.sh km.o [triple]                 # only its soundtrack (sv_music.prn), Windows too: SHANKPIT's BIG_O
+tests/kikoryu_music_native_test.sh                                  # sample for sample what Hamr World plays
 ```
 
 The exports are the wasm module's, as C functions (`sp_init`, `sp_frame`, `sp_key`, `sp_pointer`, `sp_zone`, …). The host

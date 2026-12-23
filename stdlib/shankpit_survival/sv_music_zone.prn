@@ -1,0 +1,11 @@
+;; stdlib/shankpit_survival/sv_music_zone.prn -- what Hamr World tells its music (sv_music.prn): the zone's track, and whether a
+;; zombie is near. Apart from the music so the music can also be built alone (sv_music_alone.prn).
+
+;; the title and end screens play Kikoryu; in a run, the zone's biome (sp_zone) picks: meadow 2 Meadow, swamp 3 Swamp Town, the town
+;; 4 New Handington, everything else (the city's zombie street included) 6 Zombie Night
+(defn svm-zone-track [] : I32 (if (= (gi (g-phase)) 1) (case (gi (g-sv-biome)) 1 2 2 3 11 4 6) 1))
+(defn svm-zombie-near? [] : Bool
+  (loop [p 1]
+    (cond (> p (sv-pool)) false
+          (and (alive? p) (< (len2 (- (p-x p) (p-x 0)) (- (p-z p) (p-z 0))) 45.0)) true
+          :else (recur (+ p 1)))))
