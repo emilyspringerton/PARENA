@@ -1,0 +1,177 @@
+;; stdlib/shankpit/bigo_duck_rules.prn -- THE DUCK, BIG_O's raid boss: every number and choice of his.
+;;
+;; Founder 2026-12-23: "if you get a bunch of clones theres a power spike where you are kind of uncontested i want to bring in
+;; DUCK the hero from apocalpyse city bring him in as a raid boss have him have a fear mechanic where both hordes are feared by
+;; duck periodically and he walks around putting down dragon eggs so he is trying to basically fear you into the eggs to hatch
+;; the baby dragons; this should be like a serious raid boss have it drop one of the three legendary katanas" / "the first time
+;; you max your horde that should trigger duck basically".
+;;
+;; WHO HE IS: TYLER/multiverse_heroes.md 103, "A Duck, Reportedly Telekinetic". Nobody has ever confirmed what he can do, and he
+;; has never broken character; so nothing here explains him, or whose the eggs are. "It has legs and uses them, unhurried, the way
+;; something with the power of telekinesis doesn't need to hurry" (x00): HE ONLY EVER WALKS. He moves everybody else.
+;; His three abilities are the ones he has in REDGARDEN and APOCALYPSE_CITY: the yank, the smoke bomb, total telekinesis.
+;;
+;; THE EGGS   he walks round you and puts them down. Whoever treads on one hatches it. Shot, or cut, it breaks and nothing comes.
+;; THE QUACK  he draws himself up, and everybody within the ring runs: you, your horde, the city's. Away from him, and a little
+;;            towards the nearest egg. You keep your eyes, and can lean against it. Get out of the ring first, stand with clean ground
+;;            behind you, or have a sword up as it comes.
+;; THE YANK   a line on the ground, then whoever is on it is brought to him. Step off it, or put a wall between.
+;; UNDER 65%  he is gone in smoke, there again on your other side, and the eggs he puts down float round behind you.
+;; UNDER 30%  every egg goes up and comes down in a ring about you, and he quacks. Break a gap in it.
+;;
+;; The host (packages/simulation/bigo_duck.c) walks him, keeps the eggs and does the damage. Pure and total over I32.
+;; Metres are the city's (you are seven tall and run 55 a second).
+(module shankpit/bigo-duck-rules)
+(export duck-comes duck-warn-ms duck-arrive-m duck-size-pct duck-hp duck-hit-cap duck-phase
+        duck-walk-dm duck-orbit-m duck-orbit-deg duck-far-m duck-lost-ms
+        duck-lay-ms duck-lay-gap-ms duck-lay-count duck-lay-behind duck-lay-behind-m duck-float-ms
+        duck-egg-most duck-egg-hp duck-egg-tread-dm duck-egg-crack-ms duck-egg-cold-ms duck-egg-hp-left
+        duck-quack-first-ms duck-quack-gap-ms duck-quack-wind-ms duck-quack-m duck-fear-ms duck-horde-fear-ms duck-fear-bend
+        duck-fear-lean-pct duck-fear-speed-pct duck-parry-ms
+        duck-yank-gap-ms duck-yank-wind-ms duck-yank-lock-pct duck-yank-min-m duck-yank-m duck-yank-wide-dm duck-yank-to-m duck-yank-ms duck-yank-damage
+        duck-peck-gap-ms duck-peck-wind-ms duck-peck-m duck-peck-damage duck-peck-clone
+        duck-smoke-ms duck-smoke-to-m duck-smoke-cloud-ms duck-smoke-eggs
+        duck-lift-gap-ms duck-lift-ms duck-lift-ring-m duck-lift-least duck-lift-quack-ms duck-lift-clone
+        duck-choose
+        whelp-hp whelp-size-pct whelp-most whelp-breath-gap-ms whelp-breath-wind-ms whelp-breath-m whelp-breath-damage whelp-stand-dm
+        whelp-spit-m whelp-spit-dm whelp-spit-ms whelp-spit-lead-pct whelp-spit-wide-dm whelp-spit-damage
+        duck-bow-ms duck-xp duck-flow duck-packs duck-score duck-blade)
+
+;; ---- when ------------------------------------------------------------------------------------------------------------------
+;; the first time your horde is as big as it gets, and once a run
+(defn duck-comes [(horde : I32) (most : I32) (came : I32)] : I32
+  (if (and (= came 0) (and (> most 0) (>= horde most))) 1 0))
+;; between the word that somebody is coming and him, and how far off he turns up
+(defn duck-warn-ms [] : I32 6000)
+(defn duck-arrive-m [] : I32 78)
+
+;; ---- how much of him there is ------------------------------------------------------------------------------------------------
+(defn duck-size-pct [] : I32 300)
+;; by how long the run has gone on when he comes. Twelve of yours biting, a rifle and a backpack do about 350 a second
+(defn duck-hp [(secs : I32)] : I32
+  (if (> secs 600) 90000 (+ 36000 (* secs 90))))
+;; the most he can lose at a time, whatever hits him and however many do
+(defn duck-hit-cap [] : I32 700)
+;; 0, then 1 under 65 in the hundred, 2 under 30
+(defn duck-phase [(hp : I32) (most : I32)] : I32
+  (if (<= (* hp 100) (* most 30)) 2 (if (<= (* hp 100) (* most 65)) 1 0)))
+
+;; ---- walking: tenths of a metre a second. Unhurried ------------------------------------------------------------------------------
+(defn duck-walk-dm [] : I32 135)
+;; he goes round you, this far off, by this much at a time
+(defn duck-orbit-m [] : I32 21)
+(defn duck-orbit-deg [] : I32 48)
+;; further off than this for this long (or up where he cannot walk) and he is simply there, in smoke
+(defn duck-far-m [] : I32 82)
+(defn duck-lost-ms [] : I32 7000)
+
+;; ---- the eggs --------------------------------------------------------------------------------------------------------------------
+(defn duck-lay-ms [] : I32 950)
+(defn duck-lay-gap-ms [(phase : I32)] : I32 (if (= phase 0) 3600 (if (= phase 1) 3300 2900)))
+(defn duck-lay-count [(phase : I32)] : I32 (if (= phase 2) 3 2))
+;; from the second phase one of them goes round behind you: 1 yes. How far behind, and how long it is in the air
+(defn duck-lay-behind [(phase : I32) (k : I32)] : I32 (if (and (> phase 0) (= k 1)) 1 0))
+(defn duck-lay-behind-m [] : I32 15)
+(defn duck-float-ms [] : I32 1400)
+(defn duck-egg-most [] : I32 22)
+(defn duck-egg-hp [] : I32 50)
+(defn duck-egg-tread-dm [] : I32 34)
+;; trodden on, it cracks for this long: broken before that, nothing comes out
+(defn duck-egg-crack-ms [] : I32 750)
+;; nobody came: it goes cold
+(defn duck-egg-cold-ms [] : I32 80000)
+(defn duck-egg-hp-left [(hp : I32) (hit : I32)] : I32 (if (> hit hp) 0 (- hp hit)))
+
+;; ---- the quack ---------------------------------------------------------------------------------------------------------------------
+(defn duck-quack-first-ms [] : I32 11000)
+(defn duck-quack-gap-ms [(phase : I32)] : I32 (if (= phase 0) 19000 (if (= phase 1) 16500 14000)))
+(defn duck-quack-wind-ms [(phase : I32)] : I32 (if (= phase 0) 2100 (if (= phase 1) 1800 1600)))
+(defn duck-quack-m [] : I32 62)
+;; how long you run, and how long they do
+(defn duck-fear-ms [(phase : I32)] : I32 (if (= phase 0) 2100 (if (= phase 1) 2400 2600)))
+(defn duck-horde-fear-ms [] : I32 4200)
+;; away from him, bent towards an egg that is `off` degrees from there and `dist` metres on: the bend, in degrees, same sign as off
+(defn duck-fear-bend [(off : I32) (dist : I32)] : I32
+  (if (or (> dist 48) (or (> off 55) (< off -55))) 0
+    (if (> off 38) 38 (if (< off -38) -38 off))))
+;; what your own legs still count for against it, and how fast it runs you
+(defn duck-fear-lean-pct [] : I32 60)
+(defn duck-fear-speed-pct [] : I32 62)
+;; a sword raised this short a while before it, towards him, and it goes past you
+(defn duck-parry-ms [] : I32 650)
+
+;; ---- the yank -----------------------------------------------------------------------------------------------------------------------
+(defn duck-yank-gap-ms [(phase : I32)] : I32 (if (= phase 0) 9500 (if (= phase 1) 8000 6800)))
+(defn duck-yank-wind-ms [] : I32 1150)
+;; the line follows you for this much of that, then it stays where it is
+(defn duck-yank-lock-pct [] : I32 55)
+(defn duck-yank-min-m [] : I32 17)
+(defn duck-yank-m [] : I32 95)
+(defn duck-yank-wide-dm [] : I32 38)
+(defn duck-yank-to-m [] : I32 9)
+(defn duck-yank-ms [] : I32 700)
+(defn duck-yank-damage [] : I32 24)
+
+;; ---- the bill --------------------------------------------------------------------------------------------------------------------------
+(defn duck-peck-gap-ms [] : I32 1700)
+(defn duck-peck-wind-ms [] : I32 480)
+(defn duck-peck-m [] : I32 12)
+(defn duck-peck-damage [(phase : I32)] : I32 (+ 34 (* phase 8)))
+(defn duck-peck-clone [] : I32 110)
+
+;; ---- the smoke bomb: as he passes 65 and 30, and when you have got away from him ----------------------------------------------------------
+(defn duck-smoke-ms [] : I32 1300)
+(defn duck-smoke-to-m [] : I32 26)
+(defn duck-smoke-cloud-ms [] : I32 5200)
+(defn duck-smoke-eggs [(phase : I32)] : I32 (if (= phase 0) 0 (if (= phase 1) 3 4)))
+
+;; ---- total telekinesis, under 30 ----------------------------------------------------------------------------------------------------------
+(defn duck-lift-gap-ms [] : I32 26000)
+(defn duck-lift-ms [] : I32 1900)
+(defn duck-lift-ring-m [] : I32 18)
+;; he had this many about him all along
+(defn duck-lift-least [] : I32 9)
+;; and the quack comes this long after they are down: time to break two or three
+(defn duck-lift-quack-ms [] : I32 2600)
+;; your horde goes up with the eggs, and comes down: what that costs each
+(defn duck-lift-clone [] : I32 100)
+
+;; what he does next: 0 walk, 1 lay, 2 quack, 3 yank, 4 peck, 5 lift. The *-in are ms until each is ready (<= 0: it is). near: the
+;; nearest thing he can peck, dist: you, sees: he sees you
+(defn duck-choose [(phase : I32) (dist : I32) (near : I32) (sees : I32) (quack-in : I32) (yank-in : I32) (peck-in : I32) (lay-in : I32) (lift-in : I32) (eggs : I32)] : I32
+  (if (and (= phase 2) (<= lift-in 0)) 5
+    (if (and (<= quack-in 0) (< dist (duck-quack-m))) 2
+      (if (and (<= peck-in 0) (<= near (duck-peck-m))) 4
+        (if (and (<= yank-in 0) (and (= sees 1) (and (>= dist (duck-yank-min-m)) (<= dist (duck-yank-m))))) 3
+          (if (and (<= lay-in 0) (< eggs (duck-egg-most))) 1 0))))))
+
+;; ---- what comes out --------------------------------------------------------------------------------------------------------------------
+;; a baby. It bites like a zombie, and breathes on whoever is near. It pays nothing: you should not have trodden on it
+(defn whelp-hp [(secs : I32)] : I32 (if (> secs 600) 640 (+ 220 (/ (* secs 7) 10))))
+(defn whelp-size-pct [] : I32 66)
+(defn whelp-most [] : I32 12)
+(defn whelp-breath-gap-ms [] : I32 2200)
+(defn whelp-breath-wind-ms [] : I32 520)
+(defn whelp-breath-m [] : I32 15)
+(defn whelp-breath-damage [] : I32 17)
+;; it keeps this far off (tenths of a unit), where its fire reaches and its face is not in yours
+(defn whelp-stand-dm [] : I32 85)
+;; further off than its breath carries, up to this, it spits: a ball of fire that goes where you were going, so fast (tenths of a
+;; metre a second), for so long, so wide. Change your mind, or have something between you
+(defn whelp-spit-m [] : I32 60)
+(defn whelp-spit-dm [] : I32 400)
+(defn whelp-spit-ms [] : I32 1900)
+(defn whelp-spit-lead-pct [] : I32 60)
+(defn whelp-spit-wide-dm [] : I32 21)
+(defn whelp-spit-damage [] : I32 15)
+
+;; ---- when he has had enough --------------------------------------------------------------------------------------------------------------
+(defn duck-bow-ms [] : I32 2600)
+;; two levels and a half; full Flow; shield packs; score
+(defn duck-xp [(need : I32)] : I32 (/ (* need 5) 2))
+(defn duck-flow [] : I32 300)
+(defn duck-packs [] : I32 4)
+(defn duck-score [] : I32 4000)
+;; which katana, 1 MASAMUNE 2 MURAMASA 3 MIKAZUKI (sword_legend_rules.prn), from a number that could be anything
+(defn duck-blade [(any : I32)] : I32 (duck-third (if (< any 0) (- 0 (/ any 2)) any)))
+(defn duck-third [(n : I32)] : I32 (+ 1 (- n (* (/ n 3) 3))))

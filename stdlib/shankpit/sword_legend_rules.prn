@@ -1,0 +1,25 @@
+;; stdlib/shankpit/sword_legend_rules.prn -- the three legendary katanas: what each does that a katana does not.
+;;
+;; Founder 2026-12-23: "have it drop one of the three legendary katanas". Their names and their characters are REDGARDEN's own
+;; (README.md, the items): MASAMUNE heals for 15 in the hundred of the damage it does, "the benevolent half of the same
+;; legendary-blade pairing"; MURAMASA is its cursed half, all damage and nothing else; MIKAZUKI is the quick one, and its name
+;; is the crescent moon. In every mode and in anybody's hands; the fight itself is sword_rules.prn.
+;;
+;; blade: 0 a katana, 1 MASAMUNE, 2 MURAMASA, 3 MIKAZUKI. Pure and total over I32.
+(module shankpit/sword-legend-rules)
+(export legend-damage-pct legend-steal-pct legend-thirst legend-thirst-floor legend-wind-pct legend-reach-pct legend-extra-grade)
+
+(defn legend-damage-pct [(blade : I32)] : I32
+  (if (= blade 1) 125 (if (= blade 2) 210 (if (= blade 3) 115 100))))
+;; of what it does to somebody, this much comes back to you
+(defn legend-steal-pct [(blade : I32)] : I32 (if (= blade 1) 15 0))
+;; MURAMASA does not go back without blood: a cut that finds nobody takes this much health, and stops at the floor
+(defn legend-thirst [(blade : I32)] : I32 (if (= blade 2) 4 0))
+(defn legend-thirst-floor [] : I32 10)
+;; how long the wind-up is
+(defn legend-wind-pct [(blade : I32)] : I32 (if (= blade 3) 68 100))
+;; a cut on the beat (grade 1 near the line, 2 dead on) reaches this far: MIKAZUKI's is a crescent of light
+(defn legend-reach-pct [(blade : I32) (grade : I32)] : I32
+  (if (= blade 3) (if (= grade 2) 230 (if (= grade 1) 150 100)) 100))
+;; how well timed a cut must be to come back a second time
+(defn legend-extra-grade [(blade : I32)] : I32 (if (= blade 3) 1 2))
