@@ -1,0 +1,103 @@
+;; stdlib/shankpit/run_tape_rules.prn -- the RUN TAPE: how a BIG_O run is written down, and how it is played back.
+;;
+;; Founder 2026-12-23: "can we rig it up so that the runs get recorded as data so we can watch them again in the client ... so we
+;; can start to work with them as data for ML and also we can start to capture clips for the trailer ... Build recording mode into
+;; the client first ... it should be done via PARENA mods".
+;;
+;; A tape is what the world WAS, not a list of keys to press again: every body, car, shot and card, a few times a second, and the
+;; player's hands every tick. So it still plays when the game's numbers have changed since, and a learner reads what was seen
+;; (the world), what was done (the hands) and what came of it (score, kills, health) without running the game.
+;;
+;; The host (packages/simulation/run_tape.c, bigo_tape.c) holds the state and the file; every decision is here: the clock, how
+;; often, how exact, how a number becomes bytes, what is between two samples, which tapes to keep. Pure and total over I32, so
+;; the C client, a WASM viewer and a server all read the same bytes the same way.
+(module shankpit/run-tape-rules)
+(export tape-version tape-zero-ms tape-world-ms tape-flush-ms tape-tail-ms tape-worth-ms tape-keep-mb
+        tape-scale tape-zig tape-unzig tape-byte-count tape-byte tape-gather
+        tape-between tape-blend tape-turn tape-jumped
+        tape-buttons tape-over
+        tape-rows tape-top tape-act-started tape-act-saved tape-act-played)
+
+(defn tape-version [] : I32 1)
+
+;; ---- the clock -----------------------------------------------------------------------------------------------------
+;; A tape's own milliseconds. It starts at one minute and not at zero, because all over the game a time of 0 means "never", and
+;; things that began a little before the tape did still need a time of their own.
+(defn tape-zero-ms [] : I32 60000)
+
+;; ---- how often -----------------------------------------------------------------------------------------------------
+;; The player's row is written every tick of the simulation: a hand is quick, and it is what a learner copies. The world is
+;; written this often, and drawn smoothly in between.
+(defn tape-world-ms [] : I32 50)
+;; to the disk this often: what a crash, or a phone closing the app, can take
+(defn tape-flush-ms [] : I32 2000)
+;; it rolls on this long after you die: the fall is the end of the story
+(defn tape-tail-ms [] : I32 4000)
+
+;; ---- which to keep -------------------------------------------------------------------------------------------------
+;; less play than this is somebody changing their mind
+(defn tape-worth-ms [] : I32 3000)
+;; all of them together, in megabytes; past it the oldest go
+(defn tape-keep-mb [] : I32 512)
+
+;; ---- how exact -----------------------------------------------------------------------------------------------------
+;; steps to one of a thing: 0 a whole number, 1 a place (a 256th of a unit), 2 an angle (a 64th of a degree), 3 a share or a speed
+;; (a 1024th), 4 a direction (a 16384th)
+(defn tape-scale [(kind : I32)] : I32
+  (cond ((= kind 1) 256) ((= kind 2) 64) ((= kind 3) 1024) ((= kind 4) 16384) (true 1)))
+
+;; ---- a number into bytes ---------------------------------------------------------------------------------------------
+;; Only what changed is written, as its difference from last time. Most differences are small and either way round: zig folds the
+;; sign into the lowest bit (0 -1 1 -2 2 ... -> 0 1 2 3 4 ...), then seven bits go in each byte, the lowest first, and the top bit
+;; says there is more.
+;; (the top bit by hand: shifting into the sign is not defined in every language this is compiled to)
+(defn tape-top-bit [(on : I32)] : I32 (if (= on 0) 0 (- -2147483647 1)))
+(defn tape-zig [(v : I32)] : I32
+  (bit-xor (+ (shl (bit-and v 1073741823) 1) (tape-top-bit (bit-and v 1073741824))) (shr v 31)))
+(defn tape-unzig [(u : I32)] : I32 (bit-xor (bit-and (shr u 1) 2147483647) (- 0 (bit-and u 1))))
+(defn tape-byte-count [(u : I32)] : I32
+  (cond ((< u 0) 5) ((< u 128) 1) ((< u 16384) 2) ((< u 2097152) 3) ((< u 268435456) 4) (true 5)))
+;; byte i of u
+(defn tape-byte [(u : I32) (i : I32)] : I32
+  (+ (bit-and (shr u (* 7 i)) (if (= i 4) 15 127)) (if (< i (- (tape-byte-count u) 1)) 128 0)))
+;; and back: what is gathered so far, with byte i in its place
+(defn tape-gather [(sofar : I32) (byte : I32) (i : I32)] : I32
+  (bit-or sofar (if (= i 4) (+ (shl (bit-and byte 7) 28) (tape-top-bit (bit-and byte 8))) (shl (bit-and byte 127) (* 7 i)))))
+
+;; ---- between two samples ---------------------------------------------------------------------------------------------
+;; how far now is from one to the next, 0..1024. Two samples far apart (the game hung) are not one slow movement: it stays where it
+;; was and moves over the last two sample times.
+(defn tape-between [(now : I32) (was : I32) (next : I32)] : I32
+  (let [from (if (> (- next was) (* 2 (tape-world-ms))) (- next (* 2 (tape-world-ms))) was)]
+    (cond ((<= now from) 0) ((>= now next) 1024) (true (/ (* (- now from) 1024) (- next from))))))
+(defn tape-blend [(a : I32) (b : I32) (at : I32)] : I32 (+ a (/ (* (- b a) at) 1024)))
+;; an angle goes the short way round. scale: steps to a degree
+(defn tape-turn [(a : I32) (b : I32) (at : I32) (scale : I32)] : I32
+  (let [full (* 360 scale)
+        d (mod (- b a) full)
+        e (cond ((> d (/ full 2)) (- d full)) ((< d (- 0 (/ full 2))) (+ d full)) (true d))]
+    (+ a (/ (* e at) 1024))))
+;; 1 = it did not walk there: another body in the same slot, a throw's end, a new spawn. d: how far on one axis, in steps
+(defn tape-jumped [(d : I32) (scale : I32)] : I32
+  (if (or (> d (* 24 scale)) (< d (* -24 scale))) 1 0))
+
+;; ---- for the learner ---------------------------------------------------------------------------------------------------
+;; the buttons under the player's fingers, a bit each: 1 jump, 2 crouch, 4 fire, 8 reload, 16 use, 32 ability (the horde), 64 second
+;; fire, 128 scent, 256 jets
+(defn tape-buttons [(jump : I32) (crouch : I32) (fire : I32) (reload : I32) (use : I32) (ability : I32) (second : I32) (scent : I32) (jets : I32)] : I32
+  (+ (+ (+ (if (!= jump 0) 1 0) (if (!= crouch 0) 2 0)) (+ (if (!= fire 0) 4 0) (if (!= reload 0) 8 0)))
+     (+ (+ (if (!= use 0) 16 0) (if (!= ability 0) 32 0)) (+ (+ (if (!= second 0) 64 0) (if (!= scent 0) 128 0)) (if (!= jets 0) 256 0)))))
+;; the tape is done: dead this long (0 = alive)
+(defn tape-over [(dead-ms : I32)] : I32 (if (>= dead-ms (tape-tail-ms)) 1 0))
+
+;; ---- the list --------------------------------------------------------------------------------------------------------
+(defn tape-rows [] : I32 7)
+;; the first row shown after moving by d
+(defn tape-top [(top : I32) (d : I32) (count : I32)] : I32
+  (let [t (+ top d) last (if (> count (tape-rows)) (- count (tape-rows)) 0)]
+    (cond ((< t 0) 0) ((> t last) last) (true t))))
+
+;; ---- what it says on REFLUX (reflux_runtime.h, REFLUX_ACTION_RUN_TAPE_*) ---------------------------------------------
+(defn tape-act-started [] : I32 3390)
+(defn tape-act-saved [] : I32 3391)
+(defn tape-act-played [] : I32 3392)
