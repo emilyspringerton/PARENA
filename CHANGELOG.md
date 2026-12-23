@@ -1,3 +1,6 @@
+## 2026-12-23
+- stdlib/shankpit/bigo_run_rules.prn: BIG_O, your own horde: biomatter (`bigo-biomatter`, `bigo-lump-*`), what rises and how strong (`bigo-brood-*`), whom each fights (`bigo-brood-want`, `bigo-city-turns`), throws (`bigo-throw-*`), a TITAN and a car (`bigo-titan-*`), the launcher's jets (`bigo-jet-*`).
+
 ## 2026-12-22
 - feat(shankpit): `bigo_run_rules.prn`: `bigo-cold-touch` removed; COLD BLOOD readies an ambush and no longer hides you.
 - stdlib/shankpit/bigo_run_rules.prn: BIG_O's heat is gone (`bigo-heat-*`, `bigo-crow-*`, `bigo-witness-m`, `bigo-panic-m`). The Men come on the run's clock: `bigo-men-level`, `-squad`, `-every-ms`, `-max`; the other `bigo-men-*` go by that level instead of stars. New `bigo-public-beams`.

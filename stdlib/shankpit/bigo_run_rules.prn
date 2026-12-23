@@ -69,6 +69,14 @@
         bigo-strains bigo-strain-share bigo-strain-weight bigo-strain-hp-pct bigo-strain-speed-pct bigo-strain-bite-pct bigo-strain-size-pct bigo-strain-xp bigo-frost-ms
         bigo-frost-slow-pct bigo-rot-ms bigo-rot-tick-ms bigo-dna-reach-dm bigo-dna-life-ms bigo-dna-need bigo-dna-max bigo-splice-frost-pct
         bigo-splice-frost-ms bigo-splice-rot bigo-splice-rot-s bigo-splice-speed-pct bigo-splice-health bigo-splice-climb-ms
+        bigo-biomatter bigo-lump-reach-dm bigo-lump-life-ms bigo-lump-merge-m bigo-lump-near-m bigo-brood-price bigo-brood-max
+        bigo-brood-hp bigo-brood-bite bigo-brood-rot bigo-brood-reach-pct bigo-brood-power-pct bigo-brood-score
+        bigo-brood-leash-m bigo-brood-want bigo-city-turns
+        bigo-throw-gap-ms bigo-throw-lift-ms bigo-throw-grab-m bigo-throw-fetch-m bigo-throw-min-m bigo-throw-max-m bigo-throw-cargo
+        bigo-throw-want bigo-throw-flight-ms bigo-throw-arc-dm bigo-throw-radius-dm bigo-throw-damage bigo-throw-cost bigo-throw-down-ms
+        bigo-throw-hero-damage bigo-throw-jitter-pct
+        bigo-titan-grab bigo-titan-gap-ms bigo-titan-lift-ms bigo-titan-hull bigo-titan-hero-damage bigo-titan-radius-dm bigo-titan-flight-ms bigo-titan-arc-dm
+        bigo-jet-fuel bigo-jet-burn bigo-jet-fill bigo-jet-push bigo-jet-climb bigo-jet-fall bigo-jet-kick bigo-throw-steer
         bigo-bomb-ms bigo-meteor-min-fall bigo-meteor-damage bigo-meteor-radius bigo-bug-start-s bigo-bug-max bigo-bug-gap-ms bigo-bug-spawn-m bigo-bug-hp
         bigo-bug-molt-s bigo-bug-meal-molt-pct bigo-bug-molt-strength-pct bigo-bug-xp bigo-bug-flow
         bigo-bug-perception-m bigo-bug-corpse-ms bigo-bug-ally-bite
@@ -454,3 +462,91 @@
 (defn bigo-splice-speed-pct [(n : I32)] : I32 (* n 8))
 (defn bigo-splice-health [] : I32 20)
 (defn bigo-splice-climb-ms [(n : I32)] : I32 (* n 1200))
+
+;; ---- YOUR OWN HORDE (founder 2026-12-23: "a generic resource biomatter that allows us to raise our own zombie horde", then
+;; "when you hit e with the hammer it just raises your hoarde and it's power depends on the DNA that you have collected") ----
+;; BIOMATTER lies where a body fell; walk over it. kind: 1 a zombie, 2 a giant bug, 4 one of The Men, 5 a scientist
+(defn bigo-biomatter [(kind : I32) (strain : I32)] : I32
+  (if (= kind 1) (if (= strain 4) 6 2) (if (= kind 2) 10 (if (= kind 4) 4 (if (= kind 5) 12 0)))))
+(defn bigo-lump-reach-dm [(car : I32)] : I32 (if (> car 0) 90 70))
+(defn bigo-lump-life-ms [] : I32 40000)
+(defn bigo-lump-merge-m [] : I32 6)            ;; two that fall this close are one bigger lump
+(defn bigo-lump-near-m [] : I32 120)           ;; farther off than this nobody will come for it
+;; E raises as many as your biomatter pays for, at once, up to so many walking
+(defn bigo-brood-price [] : I32 6)
+(defn bigo-brood-max [] : I32 12)
+;; a strain's own body, speed and bite on top of these
+(defn bigo-brood-hp [] : I32 160)
+(defn bigo-brood-bite [(level : I32)] : I32 (/ (* 60 (bigo-growth-pct level)) 100))
+(defn bigo-brood-rot [(level : I32)] : I32 (/ (* 14 (bigo-growth-pct level)) 100))   ;; ROT's bite goes on, a second
+(defn bigo-brood-reach-pct [(strain : I32)] : I32 (if (= strain 5) 200 100))         ;; CLIMBER hunts twice as far from you
+;; the more DNA of its strain you have collected, the more body and bite it has: 8 in 100 a strand, up to two and a half times
+(defn bigo-brood-power-pct [(strands : I32)] : I32 (if (> strands 18) 250 (+ 100 (/ (* strands 25) 3))))
+;; which strain rises next: the one with the most DNA collected for each of it already walking. The highest wins, so the
+;; horde is made up as your harvest is. Nothing collected: a plain one
+(defn bigo-brood-score [(strands : I32) (walking : I32)] : I32 (/ (* strands 1000) (+ walking 1)))
+;; THEIR OWN AI (founder 2026-12-23: "the horde needs their own AI to fight the city horde"). Each one looks over everything
+;; within its leash of you, several times a second, and goes for what it wants most. The strains want different things.
+(defn bigo-brood-leash-m [(strain : I32)] : I32 (/ (* 65 (bigo-brood-reach-pct strain)) 100))
+;; how much one of yours wants one of them. kind: 1 a zombie, 2 a bug, 4 The Men, 5 a scientist. dist: from it to them, hero:
+;; from you to them, in metres; on-it: how many of yours are at them already; marked: already under this strain's bite
+;; (frozen for FROST, rotting for ROT); mine: 1 = the one it is fighting now
+(defn bigo-brood-want [(strain : I32) (kind : I32) (dist : I32) (hero : I32) (on-it : I32) (marked : I32) (mine : I32)] : I32
+  (+ (- 2000 (* dist (if (= strain 3) 5 10)))                       ;; the near ones; JITTER does not mind the way
+     (+ (if (< hero 15) 300 0)                                      ;; whoever is on you
+        (+ (- 0 (* on-it (if (= kind 1) 200 60)))                   ;; one each, but gang up on the big ones
+           (+ (if (= marked 1) -350 0)                              ;; FROST and ROT spread it round
+              (+ (if (= mine 1) 150 0)                              ;; and see it through
+                 (if (= strain 3) (* hero 6)                        ;; JITTER meets them far out
+                   (if (= strain 4) (if (= kind 1) 0 900)           ;; TITAN goes for the big ones
+                     (if (= strain 5) (if (> kind 3) 700 0)         ;; CLIMBER hunts The Men and the scientists
+                       0)))))))))
+;; and the city fights back: does a zombie turn on one of yours, ally metres off, when you are hero metres off? One that was just
+;; bitten does unless you are right in its face; the others when yours is a good deal nearer than you
+(defn bigo-city-turns [(ally : I32) (hero : I32) (bitten : I32)] : I32
+  (if (= bitten 1) (if (and (< ally 30) (> hero 7)) 1 0) (if (and (< ally 20) (< (* ally 4) (* hero 3))) 1 0)))
+;; THE THROW (founder 2026-12-23: "RED zombies should be able to pick up allied zombies and THROW them into the opponents horde
+;; (the enemy horde can do that too)"). Both sides, the same rules: a CLIMBER with nothing in its hands takes hold of one of
+;; its own, holds it over its head a moment (that is when to shoot it), and throws it where the other side stands thickest.
+(defn bigo-throw-gap-ms [] : I32 6000)
+(defn bigo-throw-lift-ms [] : I32 750)
+(defn bigo-throw-grab-m [] : I32 8)            ;; within its arms' reach, about
+(defn bigo-throw-fetch-m [] : I32 28)          ;; one of yours walks this far to fetch one to throw
+(defn bigo-throw-min-m [] : I32 11)
+(defn bigo-throw-max-m [] : I32 48)
+;; what it would rather have in its hands, 0 = not that one: not a TITAN (too big), not another CLIMBER
+(defn bigo-throw-cargo [(strain : I32)] : I32
+  (if (= strain 4) 0 (if (= strain 5) 0 (if (= strain 0) 1 (if (= strain 3) 2 3)))))
+;; how good a landing place: how many of them stand there and how far off it is; 0 = not worth it. One alone only when it is far
+(defn bigo-throw-want [(crowd : I32) (dist : I32)] : I32
+  (if (and (< crowd 2) (< dist 20)) 0 (+ (* crowd 100) (- 50 dist))))
+(defn bigo-throw-flight-ms [(dist : I32)] : I32 (+ 450 (* dist 14)))
+(defn bigo-throw-arc-dm [(dist : I32)] : I32 (+ 30 (* dist 2)))
+(defn bigo-throw-radius-dm [] : I32 60)
+;; the landing: on everyone within the radius, by the run's level; what it costs the one thrown; how long they lie there
+(defn bigo-throw-damage [(level : I32)] : I32 (/ (* 90 (bigo-growth-pct level)) 100))
+(defn bigo-throw-cost [] : I32 25)
+(defn bigo-throw-down-ms [] : I32 1300)
+(defn bigo-throw-hero-damage [] : I32 12)      ;; you, if you stand where one lands
+(defn bigo-throw-jitter-pct [] : I32 170)      ;; a JITTER lands clawing; FROST freezes and ROT rots whoever it lands on
+;; THE CAR (founder 2026-12-23: "make it so if a titan catches you in a car it picks up the car and throws it!")
+;; dm: how far the car's middle is from it, in tenths; kmh: faster than this it cannot get a grip, and you may run it down
+(defn bigo-titan-grab [(dm : I32) (kmh : I32)] : I32 (if (and (< dm 105) (< kmh 60)) 1 0))
+(defn bigo-titan-gap-ms [] : I32 7000)
+(defn bigo-titan-lift-ms [] : I32 1000)
+(defn bigo-titan-hull [] : I32 110)            ;; what the landing takes off the car; three and it is a wreck
+(defn bigo-titan-hero-damage [] : I32 15)
+(defn bigo-titan-radius-dm [] : I32 85)
+(defn bigo-titan-flight-ms [(dist : I32)] : I32 (+ 700 (* dist 13)))
+(defn bigo-titan-arc-dm [(dist : I32)] : I32 (+ 60 (* dist 3)))
+;; THE JETS (founder 2026-12-23: "the rocket launcher also gives you a jet pack ... right click ... similar in resource
+;; depletion to as phara in overwatch but multiply the resource by 1.618"). Pharah's hover jets burn 50 percent a second, fill
+;; at 45 percent a second and only on the ground. In thousandths of her percent: her tank is 100000, yours 161800: 3.2 s of it
+(defn bigo-jet-fuel [] : I32 161800)
+(defn bigo-jet-burn [] : I32 50)               ;; a millisecond
+(defn bigo-jet-fill [] : I32 45)
+(defn bigo-jet-push [] : I32 160)              ;; thousandths of a unit a tick, each tick, against gravity's 75
+(defn bigo-jet-climb [] : I32 380)             ;; the fastest they lift you
+(defn bigo-jet-fall [] : I32 350)              ;; empty and held, they still break a fall to this, as hers do
+(defn bigo-jet-kick [] : I32 620)              ;; off the ground: a start that clears a kerb and the ground's own grip
+(defn bigo-throw-steer [] : I32 22)            ;; metres a second a thrown body may bend its fall after whoever it was thrown at
