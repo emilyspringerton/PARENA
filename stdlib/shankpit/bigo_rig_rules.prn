@@ -1,0 +1,131 @@
+;; stdlib/shankpit/bigo_rig_rules.prn -- BIG RIG, the boss of BIG_O's parking lots: every number and choice of his.
+;;
+;; Founder 2026-12-23: "can we design a giant stompy trucky boss for the giant open parkinglot area / he should be giant and
+;; stompy and have a ton of HP but he shouldnt really chase you out of his area too far but his area is huge".
+;;
+;; HE IS a semi that got up. One to a lot (a PARK district: 624 metres a side), and he kneels in the middle of it like one more
+;; wreck until you come close or shoot him. Then the horn, and he stands: 50 metres of him.
+;; HE IS SLOW and you are not. Everything he does he shows you first, and everything can be got away from on foot:
+;;   the STOMP   a foot goes up over you, comes down, and the ground runs out from it in a ring. Run from the foot, jump the ring.
+;;   the GUN     it spins up, then its fire walks after you, slower than you run. Trees and walls stop it.
+;;   the LEAP    only when he is hurt: he crouches, and comes down where you were standing when he left the ground.
+;; HE KEEPS TO HIS LOT. He will step into the street round it and no further. Get well clear and he goes back to the middle,
+;; and mends. So there is always a way out, and no way to wear him down from round a corner.
+;; Whatever is under his feet is flat: zombies of any side, yours, cars. He is nobody's friend.
+;;
+;; The host (packages/simulation/bigo_rig.c) walks him, holds his state and does the damage. Pure and total over I32.
+(module shankpit/bigo-rig-rules)
+(export rig-seek-m rig-forget-m rig-wake-m rig-leash-m rig-lose-m rig-lose-ms rig-mend-after-ms rig-mend-permille
+        rig-hp rig-hit-cap rig-mad rig-rise-ms
+        rig-step-ms rig-step-m rig-turn-deg rig-close-m rig-foot-dm rig-foot-damage rig-foot-hull
+        rig-stomp-wind-ms rig-stomp-lift-pct rig-stomp-reach-m rig-stomp-damage rig-ring-m rig-ring-speed rig-ring-damage rig-ring-clear-dm
+        rig-gun-wind-ms rig-gun-ms rig-gun-gap-ms rig-gun-damage rig-gun-chase-m rig-gun-wide-dm rig-gun-m
+        rig-leap-wind-ms rig-leap-air-ms rig-leap-arc-m rig-leap-min-m rig-leap-m rig-leap-damage rig-leap-radius-m
+        rig-choose rig-rest-ms rig-ram-damage rig-ram-hull rig-ram-min-kmh
+        rig-fall-ms rig-xp rig-flow rig-packs rig-score rig-wreck-ms rig-shake-permille)
+
+;; ---- his lot -------------------------------------------------------------------------------------------------------
+;; he is there once you are this near his lot's edge, and is forgotten (whole again, next time) past the second number
+(defn rig-seek-m [] : I32 480)
+(defn rig-forget-m [] : I32 900)
+;; asleep, he wakes when you are this near him; a shot wakes him from anywhere
+(defn rig-wake-m [] : I32 120)
+;; how far past the edge of his lot his middle may go: into the street, not over it
+(defn rig-leash-m [] : I32 24)
+;; you this far past the edge for this long and he has lost you: he walks home
+(defn rig-lose-m [] : I32 150)
+(defn rig-lose-ms [] : I32 3500)
+;; not hurt for this long, with nobody to fight, he mends: thousandths of him a second
+(defn rig-mend-after-ms [] : I32 9000)
+(defn rig-mend-permille [] : I32 25)
+
+;; ---- how much of him there is -----------------------------------------------------------------------------------------
+;; a ton. By how long the run has gone on when he wakes: a rifle does 130 a second to his body with the reloads, three times
+;; that through his windscreen, and the backpack grows with you
+(defn rig-hp [(secs : I32)] : I32
+  (if (> secs 520) 40000 (+ 14000 (* secs 50))))
+;; the most one hit can take: an Ultimate that kills anything does not kill him
+(defn rig-hit-cap [] : I32 900)
+;; half of him gone and he is MAD: quicker feet, a second foot after the first, and he leaps
+(defn rig-mad [(hp : I32) (most : I32)] : I32 (if (<= (* hp 2) most) 1 0))
+;; getting up off his knees
+(defn rig-rise-ms [] : I32 2600)
+
+;; ---- walking ---------------------------------------------------------------------------------------------------------
+;; one foot at a time, and he only moves when a foot does: 21 metres a second, 32 when he is mad. You run 55.
+(defn rig-step-ms [(mad : I32)] : I32 (if (= mad 1) 620 800))
+(defn rig-step-m [(mad : I32)] : I32 (if (= mad 1) 40 34))
+(defn rig-turn-deg [(mad : I32)] : I32 (if (= mad 1) 46 34))
+;; he comes this close, no closer
+(defn rig-close-m [] : I32 26)
+;; a foot, from its middle to its edge; what an ordinary step does to you if you are under it; to a car
+(defn rig-foot-dm [] : I32 78)
+(defn rig-foot-damage [] : I32 30)
+(defn rig-foot-hull [] : I32 400)
+
+;; ---- the stomp --------------------------------------------------------------------------------------------------------
+(defn rig-stomp-wind-ms [(mad : I32)] : I32 (if (= mad 1) 850 1150))
+;; the foot is up and over you for this much of it, then it falls
+(defn rig-stomp-lift-pct [] : I32 82)
+;; how far from under his hips it can come down
+(defn rig-stomp-reach-m [] : I32 30)
+(defn rig-stomp-damage [] : I32 55)
+;; the ring: how far it runs, how fast, what it does, and how high your feet must be for it to go under them (a jump is 18 m)
+(defn rig-ring-m [(kind : I32)] : I32 (if (= kind 3) 130 90))
+(defn rig-ring-speed [] : I32 85)
+(defn rig-ring-damage [(kind : I32)] : I32 (if (= kind 3) 30 22))
+(defn rig-ring-clear-dm [] : I32 15)
+
+;; ---- the gun ------------------------------------------------------------------------------------------------------------
+(defn rig-gun-wind-ms [(mad : I32)] : I32 (if (= mad 1) 750 1000))
+(defn rig-gun-ms [(mad : I32)] : I32 (if (= mad 1) 3400 2600))
+(defn rig-gun-gap-ms [] : I32 90)
+(defn rig-gun-damage [] : I32 4)
+;; how fast its fire follows you, metres a second; how wide each round's bite is where it strikes
+(defn rig-gun-chase-m [(mad : I32)] : I32 (if (= mad 1) 46 38))
+(defn rig-gun-wide-dm [] : I32 42)
+(defn rig-gun-m [] : I32 260)
+
+;; ---- the leap -----------------------------------------------------------------------------------------------------------
+(defn rig-leap-wind-ms [] : I32 950)
+(defn rig-leap-air-ms [] : I32 1400)
+(defn rig-leap-arc-m [] : I32 62)
+(defn rig-leap-min-m [] : I32 48)
+(defn rig-leap-m [] : I32 190)
+(defn rig-leap-damage [] : I32 70)
+(defn rig-leap-radius-m [] : I32 22)
+
+;; ---- which one ----------------------------------------------------------------------------------------------------------
+;; 0 = walk, 1 the stomp, 2 the gun, 3 the leap. dist: to you, metres. sees: a clear line. *-in: milliseconds until he can again
+(defn rig-choose [(dist : I32) (mad : I32) (sees : I32) (stomp-in : I32) (gun-in : I32) (leap-in : I32)] : I32
+  (cond ((and (< dist 44) (<= stomp-in 0)) 1)
+        ((and (= mad 1) (and (<= leap-in 0) (and (>= dist (rig-leap-min-m)) (<= dist (rig-leap-m))))) 3)
+        ((and (= sees 1) (and (<= gun-in 0) (and (> dist 40) (<= dist (rig-gun-m))))) 2)
+        (true 0)))
+;; the breath after it
+(defn rig-rest-ms [(kind : I32) (mad : I32)] : I32
+  (cond ((= kind 1) (if (= mad 1) 1500 2400))
+        ((= kind 2) (if (= mad 1) 4200 5600))
+        ((= kind 3) 10000)
+        (true 0)))
+
+;; ---- cars ------------------------------------------------------------------------------------------------------------------
+;; you drive one into his foot: slower than this is a nudge
+(defn rig-ram-min-kmh [] : I32 40)
+(defn rig-ram-damage [(kmh : I32)] : I32 (* kmh 6))
+(defn rig-ram-hull [(kmh : I32)] : I32 (+ 40 kmh))
+
+;; ---- what he pays --------------------------------------------------------------------------------------------------------------
+;; when he has hit the ground, not before: the world stops for a card, and he is worth watching
+(defn rig-fall-ms [] : I32 3200)
+;; two levels and a half, all the Flow, shield packs, the rocket launcher if you have none, and a choice of two powers
+(defn rig-xp [(need : I32)] : I32 (/ (* need 5) 2))
+(defn rig-flow [] : I32 300)
+(defn rig-packs [] : I32 3)
+(defn rig-score [] : I32 2500)
+;; what is left of him lies there this long
+(defn rig-wreck-ms [] : I32 60000)
+
+;; how much the ground shakes under you, thousandths: force (1000 = a stomp) at dist metres
+(defn rig-shake-permille [(force : I32) (dist : I32)] : I32
+  (if (>= dist 180) 0 (/ (* force (- 180 dist)) 180)))
