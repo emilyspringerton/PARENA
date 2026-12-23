@@ -35,7 +35,7 @@
 ;;     4 BORROWED TIME  death waits 6 s; four kills and it lets go            -- each time takes 20 of your health for good
 ;;     5 BREAKER        your shield breaking blasts everything near           -- it does not recharge; ten kills restore it
 ;;     6 BLOOD PRICE    Q always works                                        -- without Flow it costs 35 health
-;;     7 COLD BLOOD     hold fire 3 s: they lose you, and you open with an ambush -- every shot wakes the whole street
+;;     7 COLD BLOOD     hold fire 3 s: the next shot is an ambush, eight beams  -- every shot wakes the whole street
 ;;   what you ARE to the city
 ;;     8 GRAVEDIGGER    every fifth kill rises yours and goes for what you aim at -- every squad of The Men has one more
 ;;     9 PUBLIC ENEMY   each of The Men after you is one more beam            -- they come now, and twice as often
@@ -63,7 +63,7 @@
         bigo-still-ms bigo-slug-damage bigo-slug-width bigo-slug-carry-pct bigo-slug-range
         bigo-shark-cooldown-pct bigo-shark-kmh bigo-butcher-range bigo-butcher-cooldown-pct bigo-butcher-touch bigo-butcher-heal
         bigo-borrowed-ms bigo-borrowed-kills bigo-borrowed-cost bigo-breaker-radius bigo-breaker-damage bigo-breaker-kills
-        bigo-blood-price bigo-blood-gap-ms bigo-cold-ms bigo-cold-touch bigo-ambush-beams bigo-ambush-damage-pct bigo-cold-noise-m
+        bigo-blood-price bigo-blood-gap-ms bigo-cold-ms bigo-ambush-beams bigo-ambush-damage-pct bigo-cold-noise-m
         bigo-grave-every bigo-grave-cap bigo-ally-hp bigo-ally-bite bigo-ally-bite-ms bigo-ally-reach bigo-ally-speed bigo-ally-chew
         bigo-getaway-hull bigo-getaway-crash-pct bigo-getaway-bleed-ms bigo-getaway-bleed-floor
         bigo-strains bigo-strain-share bigo-strain-weight bigo-strain-hp-pct bigo-strain-speed-pct bigo-strain-bite-pct bigo-strain-size-pct bigo-strain-xp bigo-frost-ms
@@ -238,9 +238,8 @@
 ;; BLOOD PRICE
 (defn bigo-blood-price [] : I32 35)
 (defn bigo-blood-gap-ms [] : I32 1500)
-;; COLD BLOOD: unseen beyond this many metres; the ambush is this many beams, each this percent of the pack's damage
+;; COLD BLOOD: this long without a shot readies the ambush; it is this many beams, each this percent of the pack's damage
 (defn bigo-cold-ms [] : I32 3000)
-(defn bigo-cold-touch [] : I32 12)
 (defn bigo-ambush-beams [] : I32 8)
 (defn bigo-ambush-damage-pct [] : I32 300)
 (defn bigo-cold-noise-m [] : I32 220)
