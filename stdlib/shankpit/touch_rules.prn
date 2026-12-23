@@ -12,11 +12,17 @@
 ;;   above it              JUMP   (centre 880,540 radius 90)
 ;;   left of FIRE          CROUCH (centre 700,860 radius 80)
 ;;   above CROUCH          USE    (centre 720,600 radius 75) = the F key: play the arcade cabinet, pick up, open
+;;   left of USE           GUARD  (centre 585,745 radius 70) = the right mouse button: the katana's guard, a gun's other
+;;                         fire, the rocket launcher's jet
 ;;   anywhere else right   LOOK   drag = turn
+;;   a drag that starts on FIRE or GUARD turns you as well: it is how a thumb aims while it fires, and which way it goes
+;;   is the side the katana cuts from or guards
+;;   a tap on a slot of the action bar (the host knows where they are) is that slot's number key, unless a button is there
 ;; Everything is I32 and total: no state, no allocation. Retune here and `make regen-touch-rules`.
 (module shankpit/touch-rules)
 (export touch-region-none touch-region-move touch-region-look touch-region-fire touch-region-jump
-        touch-region-crouch touch-region-use touch-region-at touch-back-action touch-back-to-world touch-back-escape touch-stick-axis-permille touch-axis-key-down
+        touch-region-crouch touch-region-use touch-region-guard touch-region-at touch-region-turns touch-drag-turns touch-slot-wins
+        touch-tap-hold-ms touch-back-action touch-back-to-world touch-back-escape touch-stick-axis-permille touch-axis-key-down
         touch-look-delta-px touch-stick-radius-px
         touch-race-none touch-race-gas touch-race-brake touch-race-handbrake touch-race-reset touch-race-role
         touch-race-steer-permille)
@@ -28,6 +34,7 @@
 (defn touch-region-jump [] : I32 4)
 (defn touch-region-crouch [] : I32 5)
 (defn touch-region-use [] : I32 6)
+(defn touch-region-guard [] : I32 7)
 
 (defn touch-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
 
@@ -46,7 +53,31 @@
     (if (touch-in-circle x_permille y_permille 880 540 90) 4
       (if (touch-in-circle x_permille y_permille 700 860 80) 5
         (if (touch-in-circle x_permille y_permille 720 600 75) 6
-          (if (< x_permille 400) 1 2))))))
+          (if (touch-in-circle x_permille y_permille 585 745 70) 7
+            (if (< x_permille 400) 1 2)))))))
+
+;; Which controls turn you when the finger on them drags: LOOK always did; FIRE and GUARD too (JUMP, CROUCH and USE are
+;; taps, a thumb sliding off them should not swing the view).
+(defn touch-region-turns [(region : I32)] : I32
+  (cond
+    ((= region 2) 1)
+    ((= region 3) 1)
+    ((= region 7) 1)
+    (true 0)))
+
+;; ...but a thumb pressing a button is never quite still: on FIRE and GUARD the first 12 permille of the screen it goes
+;; from where it landed turn nothing. LOOK has no such slack (nothing else is meant there).
+(defn touch-drag-turns [(region : I32) (dx_permille : I32) (dy_permille : I32)] : I32
+  (if (= (touch-region-turns region) 0) 0
+    (if (= region 2) 1
+      (if (> (+ (* dx_permille dx_permille) (* dy_permille dy_permille)) 144) 1 0))))
+
+;; A finger that lands on a slot of the action bar: the slot's, if there is no button there (CROUCH hangs over the last).
+(defn touch-slot-wins [(region : I32)] : I32
+  (if (<= region 2) 1 0))
+
+;; A tap can be over between two frames. FIRE and a slot count as held for at least this long.
+(defn touch-tap-hold-ms [] : I32 60)
 
 ;; The phone's Back key (founder 2026-11-29: "brawlpit level over the top and no way to escape"). A phone has no
 ;; Shift+M, so Back is the way out: with a level (BRAWLPIT) in front it hands the screen back to the world, the

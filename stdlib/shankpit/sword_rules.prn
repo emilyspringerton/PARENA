@@ -1,0 +1,195 @@
+;; stdlib/shankpit/sword_rules.prn -- the katana as a sword: four cuts, a guard with a side to it, and a blade that does the hitting.
+;;
+;; Founder 2026-12-23: "we have the katana on 6 can we make it work like a real sword? can we have real sword combat like mount
+;; and blade?"
+;;
+;; A CUT has a side. How you move as you press picks it: the mouse to the left and the blow comes from your left, up and it
+;; comes down from overhead, down and it is a thrust. Standing still, the way you step picks it, and otherwise left and right
+;; take turns. Hold and it stays wound up; let go and it is cut.
+;; THE BLADE HITS, not a cone in front of you: it is a line that sweeps through the air, and what it touches, where it touches,
+;; how fast it is going there, is the damage. Turn into the cut, step into it, and it is faster. Caught at the start or the end
+;; of the swing it is a scratch. It goes on through what it kills, and slower through what it does not. A wall you stand against
+;; stops it; one that only the tip meets throws sparks, and the cut goes on.
+;; THE GUARD (right mouse) has a side too, picked the same way. The right side stops the blow dead and opens them up; no side
+;; at all takes half; the wrong side takes nothing off it. Just in time is a parry: free, and they reel. Holding it tires you.
+;; Claws and teeth come from everywhere, so any side of it keeps them off, from the front.
+;; Guarding while wound up takes the cut back: a feint.
+;; THE SWING TIMER ("make it like a wow swing timer and if you swing when it hits the timer you get a bonus or an extra slashy",
+;; "it should sync up with the beat of the music"): a bar that fills with the music and reaches its line on the beat. Click, or
+;; let a held cut go, as it gets there: the blade is up at once, the blow is worth more, and dead on it comes back the other way
+;; by itself, a second cut for nothing.
+;;
+;; The host (SHANKPIT packages/simulation/sword.h) keeps the clock, sweeps the line and does the damage; what you see
+;; (ink_guns.c, bigo_bodies.c) is drawn from the same angles. Sides: 0 left, 1 right, 2 over, 3 thrust, 4 the middle (a guard
+;; only). Angles are tenths of a degree in your own view: + right, + up. Lengths are tenths of a metre. Pure and total over I32.
+(module shankpit/sword-rules)
+(export sword-pick sword-pick-min sword-pick-ms sword-keep-pct
+        sword-wind-ms sword-hold-ms sword-cut-ms sword-recover-ms sword-feint-ms sword-ease
+        sword-yaw sword-pitch sword-reach-in
+        sword-from-dm sword-tip-dm sword-body-dm sword-wall-pct
+        sword-base sword-ref-speed sword-speed-pct sword-closing-pct sword-zone-pct
+        sword-power-after sword-power-min sword-stagger-ms sword-shove-pct
+        sword-guard-side sword-guard-yaw sword-guard-pitch sword-guard-arc sword-guard-takes-pct sword-parry-ms sword-parry-stun-ms
+        sword-riposte-ms sword-riposte-pct sword-tire-hit sword-tire-bite sword-tire-hold sword-rest-after-ms sword-rest-rate sword-broken-ms
+        sword-foe-pct sword-foe-damage-pct sword-foe-wind-pct sword-foe-read-pct sword-foe-react-ms sword-foe-rest-ms sword-foe-hold-ms sword-foe-side
+        sword-gen-pct
+        sword-combo-style sword-combo-grows sword-combo-wind-pct sword-combo-hold-ms sword-combo-floors sword-combo-lost
+        sword-timer-beats sword-timer-grade sword-timer-snap-ms sword-timer-scale-pct sword-extra sword-extra-side sword-extra-ms sword-extra-power)
+
+(defn sword-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
+(defn sword-clamp [(lo : I32) (hi : I32) (x : I32)] : I32 (if (< x lo) lo (if (> x hi) hi x)))
+
+;; ---- which side ------------------------------------------------------------------------------------------------------------
+;; how the view has just moved, in hundredths of a degree (+ right, + up), as a running sum that keeps this much of itself each
+;; tick; less than the least is standing still
+(defn sword-keep-pct [] : I32 78)
+(defn sword-pick-min [(guarding : I32)] : I32 (if (= guarding 1) 160 90))
+;; a flick this soon after the press still counts: a thumb presses first and drags after
+(defn sword-pick-ms [] : I32 260)
+;; -1: nothing was meant. strafe -1, 0, 1 is the way the feet go; last is the side of the cut before
+(defn sword-pick [(mx : I32) (my : I32) (least : I32) (strafe : I32) (last : I32) (guarding : I32)] : I32
+  (if (< (if (> (sword-abs mx) (sword-abs my)) (sword-abs mx) (sword-abs my)) least)
+    (cond
+      ((= guarding 1) -1)
+      ((< strafe 0) 0)
+      ((> strafe 0) 1)
+      ((= last 1) 0)
+      (true 1))
+    (if (>= (sword-abs mx) (sword-abs my))
+      (if (< mx 0) 0 1)
+      (if (> my 0) 2 3))))
+
+;; ---- the clock --------------------------------------------------------------------------------------------------------------
+(defn sword-wind-ms [(side : I32)] : I32 (cond ((= side 2) 360) ((= side 3) 300) (true 280)))
+(defn sword-hold-ms [] : I32 4000)                     ;; nobody holds it up for ever: then it comes down by itself
+(defn sword-cut-ms [(side : I32)] : I32 (cond ((= side 2) 250) ((= side 3) 190) (true 270)))
+;; how: 0 it went all the way round, 1 it stuck in somebody, 2 it hit a wall, 3 it was guarded against
+(defn sword-recover-ms [(how : I32)] : I32 (cond ((= how 0) 210) ((= how 1) 270) ((= how 2) 430) (true 560)))
+(defn sword-feint-ms [] : I32 110)
+;; a cut starts slow, is fastest in the middle and slows again. t and the answer are thousandths
+(defn sword-ease [(t : I32)] : I32
+  (let [u (sword-clamp 0 1000 t)]
+    (/ (* (/ (* u u) 1000) (- 3000 (* 2 u))) 1000)))
+
+;; ---- where the blade points -------------------------------------------------------------------------------------------------
+;; along the cut, 0 = wound up .. 1000 = through. Tenths of a degree
+(defn sword-between [(a : I32) (b : I32) (t : I32)] : I32 (+ a (/ (* (- b a) t) 1000)))
+(defn sword-yaw [(side : I32) (t : I32)] : I32
+  (cond
+    ((= side 0) (sword-between -1150 950 t))
+    ((= side 1) (sword-between 1150 -950 t))
+    ((= side 2) (sword-between 120 -40 t))
+    (true (sword-between 90 0 t))))
+(defn sword-pitch [(side : I32) (t : I32)] : I32
+  (cond
+    ((= side 2) (sword-between 1200 -520 t))
+    ((= side 3) (sword-between -40 0 t))
+    (true (sword-between 260 -160 t))))
+;; a thrust is the arms, not the wrists: how far the hands are pushed out, tenths of a metre
+(defn sword-reach-in [(side : I32) (t : I32)] : I32 (if (= side 3) (sword-between -8 24 t) 0))
+
+;; from the shoulders: where the blade begins, where it ends. How thick a body is to it
+(defn sword-from-dm [] : I32 13)
+(defn sword-tip-dm [] : I32 47)
+(defn sword-body-dm [] : I32 11)
+;; how far along the blade a wall has to be to matter: nearer than this many percent of it and the cut stops there (stops 1),
+;; nearer than this and it scrapes (stops 0). Between buildings a sword that stops at every wall is no sword.
+(defn sword-wall-pct [(stops : I32)] : I32
+  (if (= stops 1) 38 80))
+
+;; ---- what it does --------------------------------------------------------------------------------------------------------------
+(defn sword-base [(side : I32)] : I32 (cond ((= side 2) 78) ((= side 3) 70) (true 64)))
+;; the speed that does the whole of it, metres a second at the point of contact: a good cut standing still
+(defn sword-ref-speed [(side : I32)] : I32 (cond ((= side 2) 85) ((= side 3) 34) (true 69)))
+;; twice the speed would be four times the blow; a scratch is still a scratch and nothing is more than double
+(defn sword-speed-pct [(speed : I32) (ref : I32)] : I32
+  (let [r (sword-clamp 0 200 (/ (* speed 100) (if (< ref 1) 1 ref)))]
+    (sword-clamp 15 200 (/ (* r r) 100))))
+;; closing on them adds to it (and backing off takes from it): this much of that speed, for a cut
+(defn sword-closing-pct [(side : I32)] : I32 (if (= side 3) 0 35))
+;; 0 legs, 1 body, 2 head
+(defn sword-zone-pct [(zone : I32)] : I32 (cond ((= zone 2) 200) ((= zone 0) 80) (true 100)))
+;; what is left in the blade (thousandths) after a body: most of it if that fell, and it goes on through three that did not
+(defn sword-power-after [(power : I32) (fell : I32)] : I32 (/ (* power (if (= fell 1) 92 62)) 100))
+(defn sword-power-min [] : I32 240)
+;; a cut puts them off what they were doing; how long, by what it did
+(defn sword-stagger-ms [(damage : I32)] : I32 (sword-clamp 160 700 (* damage 6)))
+(defn sword-shove-pct [(damage : I32)] : I32 (sword-clamp 10 60 (/ damage 2)))
+
+;; ---- the guard ----------------------------------------------------------------------------------------------------------------
+;; the side that stops a cut: what leaves their left comes at your right
+(defn sword-guard-side [(cut : I32)] : I32 (cond ((= cut 0) 1) ((= cut 1) 0) (true cut)))
+;; where the blade is held for it
+(defn sword-guard-yaw [(side : I32)] : I32 (cond ((= side 0) -520) ((= side 1) 520) ((= side 2) -820) ((= side 3) -300) (true -200)))
+(defn sword-guard-pitch [(side : I32)] : I32 (cond ((= side 2) 230) ((= side 3) -420) ((= side 4) 700) (true 760)))
+(defn sword-guard-arc [] : I32 80)                     ;; degrees either side of where you look
+;; how much of the blow comes through. how: 0 the right side, 1 the middle, 2 the wrong side
+(defn sword-guard-takes-pct [(how : I32)] : I32 (cond ((= how 0) 0) ((= how 1) 50) (true 100)))
+;; put up this short a while before it lands, on the right side: a parry
+(defn sword-parry-ms [] : I32 240)
+(defn sword-parry-stun-ms [] : I32 900)
+;; for this long after stopping one, your next cut winds up in this much of the time
+(defn sword-riposte-ms [] : I32 900)
+(defn sword-riposte-pct [] : I32 55)
+;; tiredness, 0 fresh .. 1000 the guard breaks. What a blow and a bite cost, and holding it (a second)
+(defn sword-tire-hit [(damage : I32) (how : I32)] : I32 (sword-clamp 80 520 (* damage (if (= how 0) 3 5))))
+(defn sword-tire-bite [(damage : I32)] : I32 (sword-clamp 70 340 (* damage 7)))
+(defn sword-tire-hold [] : I32 60)
+(defn sword-rest-after-ms [] : I32 700)
+(defn sword-rest-rate [] : I32 420)
+(defn sword-broken-ms [] : I32 1000)
+
+;; ---- the ones who carry one: some of The Men, by their level 1..5 ----------------------------------------------------------------
+(defn sword-foe-pct [(level : I32)] : I32 (sword-clamp 0 60 (+ 25 (* level 7))))
+;; their cut against yours; they wind up slower than you, to be read
+(defn sword-foe-damage-pct [(level : I32)] : I32 (+ 32 (* level 4)))
+(defn sword-foe-wind-pct [(level : I32)] : I32 (sword-clamp 130 250 (- 230 (* level 18))))
+;; how often one reads the side of your cut, and how long he needs to
+(defn sword-foe-read-pct [(level : I32)] : I32 (sword-clamp 0 72 (+ 22 (* level 9))))
+(defn sword-foe-react-ms [(level : I32)] : I32 (sword-clamp 120 400 (- 330 (* level 35))))
+;; between his cuts, and how long he may hold one back to spoil your guard (roll 0..99)
+(defn sword-foe-rest-ms [(level : I32) (roll : I32)] : I32 (+ (- 1100 (* level 110)) (* roll 7)))
+(defn sword-foe-hold-ms [(level : I32) (roll : I32)] : I32 (if (< roll 45) 0 (* level (- roll 40))))
+(defn sword-foe-side [(roll : I32)] : I32 (cond ((< roll 36) 0) ((< roll 72) 1) ((< roll 90) 2) (true 3)))
+
+;; BIG_O: the Generator in your backpack drives this too, by its level
+(defn sword-gen-pct [(level : I32)] : I32 (+ 100 (* 20 (sword-clamp 0 10 level))))
+
+;; ---- THE COMBO: the one there already is (founder: "tie it into the combo system we already have"), the knife's and the guns':
+;; its count, its style meter and its ranks D..SSS, its beat (groove_combat.h, groove_sync.h). What they are worth to a blow is that
+;; system's to say: up to half as much again for a long chain, half as much again on the beat, up to 140 of a hundred for the rank,
+;; and the same side again and again earns less. This is only what a sword puts in, and what a chain does to a sword.
+;; what: 0 a cut that lands, 1 each body after the first, 2 one falls, 3 a parry, 4 a blow guarded, 5 it was the head
+(defn sword-combo-style [(what : I32) (grade : I32) (combo : I32)] : I32
+  (let [base (cond ((= what 0) 44) ((= what 1) 12) ((= what 2) 12) ((= what 3) 110) ((= what 4) 24) (true 26))]
+    (/ (* (* base (+ 100 (* 50 grade))) (+ 100 (* 8 (sword-clamp 0 6 combo)))) 10000)))
+;; it is swordplay that makes the chain, on the beat or off it; the beat makes it worth more
+(defn sword-combo-grows [(what : I32)] : I32 (if (= what 0) 1 (if (= what 3) 1 0)))
+;; a chain gets quicker: the wind-up of the next cut, in percent
+(defn sword-combo-wind-pct [(combo : I32)] : I32 (- 100 (* 6 (sword-clamp 0 5 combo))))
+;; wound up and waiting keeps a chain alive this long
+(defn sword-combo-hold-ms [] : I32 1300)
+;; every fifth of a chain throws them on their backs
+(defn sword-combo-floors [(combo : I32)] : I32 (if (> combo 0) (if (= (* (/ combo 5) 5) combo) 1 0) 0))
+;; to be cut, or have your guard broken, ends the chain and costs this much of the meter: a rank
+(defn sword-combo-lost [] : I32 150)
+
+;; ---- THE SWING TIMER ------------------------------------------------------------------------------------------------------------
+;; how many beats one swing of it takes: the fewest there is time for a cut in (two at 120 a minute, one at 90)
+(defn sword-timer-beats [(beat_ms : I32)] : I32
+  (if (< beat_ms 1) 1 (/ (+ 639 beat_ms) beat_ms)))
+;; how far from the line, in ms (before it: below 0): 2 dead on, 1 near enough, 0 not. The ear is late, so late is let off more
+(defn sword-timer-grade [(off_ms : I32)] : I32
+  (cond
+    ((if (>= off_ms -75) (<= off_ms 105) false) 2)
+    ((if (>= off_ms -135) (<= off_ms 175) false) 1)
+    (true 0)))
+;; clicked on the line, it is up at once
+(defn sword-timer-snap-ms [] : I32 100)
+;; a short swing of it hurries the hand, so there is always time for the next
+(defn sword-timer-scale-pct [(period_ms : I32)] : I32 (sword-clamp 70 100 (/ (* period_ms 100) 790)))
+;; the second cut: when, from where, how long it takes and what is in it (thousandths)
+(defn sword-extra [(grade : I32)] : I32 (if (= grade 2) 1 0))
+(defn sword-extra-side [(side : I32)] : I32 (cond ((= side 0) 1) ((= side 1) 0) ((= side 2) 1) (true 0)))
+(defn sword-extra-ms [] : I32 210)
+(defn sword-extra-power [] : I32 700)
