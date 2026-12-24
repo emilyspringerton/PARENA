@@ -9,10 +9,11 @@
 ;; phase: 0 dawn, 1 day, 2 dusk, 3 night (world_rules.prn). Pure and total. SHANKPIT packages/simulation/bigo_story.c.
 (module shankpit/story-rules)
 (export story-city story-home-block-x story-home-block-z story-home-house story-first-hour story-wake-hour story-sleep-to
-        story-has story-secs story-zombies story-citizens story-men-idle
+        story-has story-bugs-most story-bug-nose story-secs story-zombies story-citizens story-men-idle
         story-crime story-heat-max story-stars story-star-at story-cool story-cool-after-ms story-blind-after-ms
         story-purse story-fare-cash story-crate-cash story-shrine-cash story-wallet-cash story-boss-cash story-bill story-owned
         story-good-price story-shelf story-guns story-gun-order story-heal
+        story-aside-u story-aside-kmh story-aside-cu story-car-pct story-nose story-men-eyes story-men-most story-men-blades story-blade-pct story-told-heat story-shot-excuse-u story-quiet-u story-door-men-u
         story-car-kind story-car-paint story-car-near
         traffic-cars traffic-kmh traffic-turn-kmh traffic-scared-kmh traffic-lane-cu traffic-take-kmh traffic-patience-ms traffic-scared-ms traffic-turn traffic-parked)
 
@@ -32,29 +33,65 @@
 
 ;; ---- what there is of ARCADE in it ------------------------------------------------------------------------------------------------
 ;; 0 the pack that fires for you, 1 levels and cards, 2 the scientists, 3 the giant bugs, 4 THE DUCK, 5 BIG RIG, 6 the horde's strains
-(defn story-has [(what : I32) (phase : I32)] : I32
-  (case what 3 (if (= phase 3) 1 0) 4 1 5 1 6 (if (or (= phase 2) (= phase 3)) 1 0) 0))
+;; (the bugs: at night, once you have lived here a few days)
+(defn story-has [(what : I32) (phase : I32) (day : I32)] : I32
+  (case what 3 (if (and (= phase 3) (> day 3)) 1 0) 4 1 5 1 6 (if (or (= phase 2) (= phase 3)) 1 0) 0))
+;; how many of them at once, and how far one of them knows about you
+(defn story-bugs-most [(day : I32)] : I32 (if (< day 10) 1 2))
+(defn story-bug-nose [] : I32 55)
 ;; how hard it is, as seconds of an ARCADE run: a little more every day you have lived through
 (defn story-secs [(day : I32)] : I32 (+ 45 (* 12 (if (> day 20) 20 day))))
 ;; the dead in the streets round you; the living; and those of The Men who are only cleaning up
 ;; (none at all on your first morning: somebody wants a word with you)
-(defn story-zombies [(phase : I32) (day : I32)] : I32 (case phase 0 (if (= day 1) 0 4) 1 (if (= day 1) 0 3) 2 9 18))
+(defn story-zombies [(phase : I32) (day : I32)] : I32 (case phase 0 (if (= day 1) 0 4) 1 (if (= day 1) 0 3) 2 6 11))
 (defn story-citizens [(phase : I32)] : I32 (case phase 0 7 1 11 2 9 4))
 (defn story-men-idle [(phase : I32)] : I32 (if (= phase 1) 1 2))
+
+;; how the dead find you. In ARCADE they hear you across a block and call the others; here you can walk down a street. Founder
+;; 2026-12-24: "the zombies agro too easily ... they run up to me". With a clear line, this far (units), by the hour:
+;; 0 when you stand still or go crouched, 1 when you go about upright, 2 when you have just fired (through walls), 3 in a car.
+;; Then: 4 how long one comes after you without seeing you, ms; 5 how far it calls others; 6 how fast it comes, percent; 7 does hunger
+;; bring them to you by itself, 0 no; 8 what a bite is worth, percent of ARCADE's; 9 how many
+;; looks it takes (four in a second) before it is sure of you. Behind its back all of this is less than half
+(defn story-nose [(phase : I32) (what : I32)] : I32
+  (case phase
+    3 (case what 0 12 1 24 2 75 3 24 4 4000 5 12 6 66 7 0 8 65 9 2 0)
+    2 (case what 0 9 1 18 2 60 3 18 4 3000 5 6 6 58 7 0 8 55 9 3 0)
+    (case what 0 7 1 13 2 50 3 12 4 2200 5 0 6 46 7 0 8 45 9 4 0)))
+
+;; how The Men find you. They have to see you: 0 this far on foot, 1 in a car, 2 crouched; 3 this near even from behind; 4 for so long
+;; before one is sure, ms. After dark, two thirds of it
+(defn story-men-eyes [(phase : I32) (what : I32)] : I32
+  (let [v (case what 0 62 1 44 2 30 3 14 4 900 0)]
+    (if (and (= phase 3) (< what 3)) (/ (* v 2) 3) v)))
+;; how many of them on foot at once
+(defn story-men-most [(stars : I32)] : I32 (case stars 0 0 1 1 2 2 3 4 4 5 7))
+;; and how many in a hundred of them come with a sword: nobody draws one over a wrench or two
+(defn story-men-blades [(stars : I32)] : I32 (case stars 0 0 1 0 2 0 3 30 4 45 60))
+;; and what their cuts are worth, percent of ARCADE's: you are not there to fence
+(defn story-blade-pct [] : I32 55)
+;; somebody has only told them where you were: just short of the next wrench, so that there is time to be somewhere else
+(defn story-told-heat [(stars : I32)] : I32 (- (story-star-at (+ stars 1)) 1))
+;; a shot is nobody's business when one of the dead is this near you
+(defn story-shot-excuse-u [] : I32 50)
+;; none of the dead hang about this near to your own house, to somebody who is waiting for you, or to the door you are going to
+(defn story-quiet-u [] : I32 60)
+;; a door does not open with one of The Men this near and looking at you
+(defn story-door-men-u [] : I32 34)
 
 ;; ---- heat ----------------------------------------------------------------------------------------------------------------------
 ;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it,
 ;; 5 somebody pulled out of a car
-(defn story-crime [(what : I32)] : I32 (case what 0 130 1 90 2 70 3 90 4 7 5 30 0))
+(defn story-crime [(what : I32)] : I32 (case what 0 90 1 90 2 70 3 90 4 7 5 30 0))
 (defn story-heat-max [] : I32 1500)
 ;; from how much on there are this many stars
 (defn story-star-at [(stars : I32)] : I32 (case stars 0 0 1 40 2 230 3 480 4 820 1220))
 (defn story-stars [(heat : I32)] : I32
   (cond ((< heat 40) 0) ((< heat 230) 1) ((< heat 480) 2) ((< heat 820) 3) ((< heat 1220) 4) (true 5)))
 ;; out of their sight for so long and it cools, so much a second; and after so long they only know where you were
-(defn story-cool-after-ms [] : I32 7000)
-(defn story-cool [(stars : I32)] : I32 (+ 8 (* 3 stars)))
-(defn story-blind-after-ms [] : I32 3500)
+(defn story-cool-after-ms [] : I32 4500)
+(defn story-cool [(stars : I32)] : I32 (+ 16 (* 4 stars)))
+(defn story-blind-after-ms [] : I32 2500)
 
 ;; ---- money ---------------------------------------------------------------------------------------------------------------------
 (defn story-purse [] : I32 120)
@@ -86,6 +123,13 @@
 (defn story-car-paint [] : I32 15)
 (defn story-car-near [] : I32 60)
 (defn story-heal [] : I32 100)
+;; cars here, percent of ARCADE's: 0 what a crash costs one (head on at the speed people drive at is a wing, not a life), 1 what a blast
+;; does to it, 2 the same for anything it takes from the dead or from bullets, 3 what one of The Men's cars does to you on foot
+;; people in the road get out of the way of a car: from this far off (units), faster than this, and so quickly (hundredths of a unit a tick)
+(defn story-aside-u [] : I32 30)
+(defn story-aside-kmh [] : I32 14)
+(defn story-aside-cu [] : I32 42)
+(defn story-car-pct [(what : I32)] : I32 (case what 0 35 1 40 2 60 3 40 100))
 
 ;; ---- traffic: people driving about (packages/simulation/bigo_traffic.c) ------------------------------------------------------------
 ;; how many of them near you, by the hour (0 dawn, 1 day, 2 dusk, 3 night), and how many cars are parked then
