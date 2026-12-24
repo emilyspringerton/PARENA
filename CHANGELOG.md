@@ -1,4 +1,5 @@
 ## 2026-12-24
+- stdlib/shankpit/bigo_city_rules.prn: `bigo-shelter-pct`, `bigo-dumpster-pct`.
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-highway-period/-at/-exit/-deep`: a sunken highway through BIG_O's city; the hills' base is 20 higher to make room for it.
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-street-bend`: streets between houses wind.
 - stdlib/shankpit/bigo_city_rules.prn: rows of shops with flats over them (`bigo-block-plan` 4, `bigo-rows-units`, `bigo-row-storeys`, `-brick-pct`, `-wall-pm`), three kinds of tower and their colours (`bigo-tower-style`, `bigo-tower-pm`), water tanks on brick roofs (`bigo-roof-tank-pct`).

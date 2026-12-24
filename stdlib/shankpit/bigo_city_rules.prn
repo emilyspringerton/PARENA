@@ -25,7 +25,7 @@
 ;; 6 SUBURBS (houses with yards).
 (module shankpit/bigo-city-rules)
 (export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace
-        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-street-bend bigo-highway-period bigo-highway-at bigo-highway-exit bigo-highway-deep bigo-pad-margin bigo-plinth
+        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-street-bend bigo-highway-period bigo-highway-at bigo-highway-exit bigo-highway-deep bigo-shelter-pct bigo-dumpster-pct bigo-pad-margin bigo-plinth
         bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
@@ -74,6 +74,9 @@
 (defn bigo-highway-exit [] : I32 3)
 ;; how deep it lies, units: a lorry under a bridge, and air
 (defn bigo-highway-deep [] : I32 18)
+;; how many in a hundred of the blocks of a district have a bus shelter on their pavement, and a dumpster in the alley between two buildings
+(defn bigo-shelter-pct [(district : I32)] : I32 (case district 0 55 1 40 2 60 3 55 4 0 5 25 0))
+(defn bigo-dumpster-pct [(district : I32)] : I32 (case district 0 45 1 70 2 60 3 25 4 0 5 70 0))
 ;; how far the levelled ground under a building takes to run out into the land round it
 (defn bigo-pad-margin [] : I32 13)
 ;; how far a building's walls go on below its floor, for where the ground falls away
