@@ -29,7 +29,9 @@
         bigo-city-noise-period bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
-        bigo-city-crates bigo-city-roof-shield-pct bigo-city-roof-launcher-pct bigo-city-prefab-scale-permille)
+        bigo-city-crates bigo-city-roof-shield-pct bigo-city-roof-launcher-pct bigo-city-prefab-scale-permille
+        bigo-prop-lamp-gap bigo-prop-poles bigo-prop-poles-street bigo-prop-wires bigo-prop-hydrant-pct bigo-prop-bin-pct
+        bigo-haze-far bigo-haze-pm bigo-haze-warm-pm)
 
 ;; ---- the grid ------------------------------------------------------------------------------------------------
 ;; A block is 180 across (the founder's lofts are 157 long at their phi^2 scale and must fit inside the pavement)
@@ -130,3 +132,28 @@
 ;; people. In the generated city they stand at phi^2 (2.618) -- the founder's own first scale ("scale up by double using
 ;; phi"): a storey of 21, a loft 157 x 53, a courthouse 157 x 164: one whole block.
 (defn bigo-city-prefab-scale-permille [] : I32 2618)
+
+;; ---- what stands along the pavement ----------------------------------------------------------------------------
+;; Founder 2026-12-24, a painting of the city: houses on a hill, a petrol station, power lines down the street, leafy trees, towers in
+;; a warm haze. These are to look at (SHANKPIT packages/world/bigo_props.c says where, apps/lobby/src/city_props.h draws them): no
+;; boxes, so nothing here costs the city a wall, and a car goes straight through a lamp post.
+;; units between one lamp and the next, down each side of a street
+(defn bigo-prop-lamp-gap [] : I32 72)
+;; does this district have its wires on poles? Downtown, the civic blocks and the parks have theirs underground
+(defn bigo-prop-poles [(district : I32)] : I32
+  (cond ((= district 0) 0) ((= district 3) 0) ((= district 4) 0) (true 1)))
+;; how many poles to a street, and how many wires between them
+(defn bigo-prop-poles-street [] : I32 3)
+(defn bigo-prop-wires [] : I32 3)
+;; percent of corners with a hydrant, of blocks with a bin
+(defn bigo-prop-hydrant-pct [] : I32 70)
+(defn bigo-prop-bin-pct [(district : I32)] : I32 (if (= district 4) 20 65))
+
+;; ---- the air ---------------------------------------------------------------------------------------------------
+;; how far you can see in the city's haze, in units, by how light it is (0 night .. 1000 noon): it is there by day, and the towers
+;; stand in it. The weather's own fog, when it is thicker, wins.
+(defn bigo-haze-far [(light_pm : I32)] : I32 (- 2600 (/ (* light_pm 115) 100)))
+;; its colour, thousandths of red, green, blue: dust with the sun in it
+(defn bigo-haze-pm [(ch : I32)] : I32 (case ch 0 930 1 850 690))
+;; how much of that colour is in it rather than the sky's own, thousandths, by how light it is
+(defn bigo-haze-warm-pm [(light_pm : I32)] : I32 (/ (* light_pm 820) 1000))

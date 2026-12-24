@@ -1,4 +1,5 @@
 ## 2026-12-24
+- stdlib/shankpit/bigo_city_rules.prn: what stands along BIG_O's pavements (lamps, power poles and their wires, hydrants, bins: how many, in which districts) and the city's haze (how far you see, its colour, by how light it is). Founder, with a painting of the city.
 - stdlib/shankpit/taxi_rules.prn (new): BIG_O's taxi missions: how many wait and where, how far each colour goes (red 1-2 blocks, yellow 3-4, green 5-7), the ring, the clock, the fare, and what a quick one, a real taxi and a row of them add. Founder: "add Taxi missions just like crazy taxi". stdlib/shankpit/words.prn: eleven lines for it, in 13 languages (376 phrases); stdlib/ui/glyphs.prn baked again.
 - stdlib/shankpit/touch_rules.prn: `touch-slot-wins` and `touch-card-takes` now speak for a game's ability icons and the buttons of an end screen too (same rules, notes only). stdlib/shankpit/words.prn: A NEW CITY on its own, in 13 languages (365 phrases).
 
