@@ -1,0 +1,97 @@
+;; shankpit/street_car_rules.prn -- the cars parked in BIG_O's streets: which there are, what each is like to drive, how it is
+;; painted and what it is shaped like. Founder 2026-12-23: "can we add a few new cars? also whenever we get in a car it makes it the
+;; same blue car its probably time to fix that bug".
+;;
+;; Kind 0 is the Bedrock Racers rally car, and it drives as it always did: its numbers are rally_rules.prn's. The others are that car with other weights: `street-car-pm` is thousandths of the rally car's own mass, power, grip and so
+;; on (packages/common/rally_car.h). A car keeps its kind and its paint for as long as it is there, whoever gets in.
+(module shankpit/street-car-rules)
+(export street-car-kinds street-car-pick street-car-pm street-car-hull street-car-ram-pct street-car-voice-pm street-car-top-cu
+        street-car-paint street-paint-pm street-car-wheel street-car-sign street-car-shape)
+
+;; 0 the rally car, 1 a hatchback, 2 a taxi, 3 a pickup, 4 a van, 5 a muscle car
+(defn street-car-kinds [] : I32 6)
+;; which one is parked here, from a roll of 0..99
+(defn street-car-pick [(roll : I32)] : I32
+  (cond ((< roll 18) 0) ((< roll 37) 1) ((< roll 56) 2) ((< roll 72) 3) ((< roll 85) 4) (true 5)))
+
+;; thousandths of the rally car's: 0 mass, 1 power, 2 grip in a corner, 3 how far the wheels turn, 4 drag, 5 brakes, 6 gearing
+;; (over 1000 pulls harder and runs out of revs sooner: the rally car does 211 km/h, so these are 170, 195, 185, 160 and 250)
+(defn street-car-pm [(kind : I32) (what : I32)] : I32
+  (case kind
+    1 (case what 0 740  1 600  2 1080 3 1150 4 900  5 1050 6 1240 1000)       ;; light, nimble, no legs
+    2 (case what 0 1180 1 880  2 960  3 1080 4 1050 5 950  6 1080 1000)       ;; an honest sedan
+    3 (case what 0 1550 1 1250 2 860  3 900  4 1550 5 850  6 1140 1000)       ;; heavy, strong, wide
+    4 (case what 0 1700 1 1020 2 800  3 920  4 2000 5 780  6 1320 1000)       ;; a barn door, and nothing stops it
+    5 (case what 0 1220 1 1560 2 880  3 920  4 960  5 950  6 845  1000)       ;; all engine
+    1000))
+;; what the bodywork stands; the rally car's 300 is bigo_run_rules.prn's bigo-car-hull
+(defn street-car-hull [(kind : I32)] : I32 (case kind 1 240 2 320 3 400 4 440 5 290 300))
+;; running them down: percent of the rally car's damage at a speed
+(defn street-car-ram-pct [(kind : I32)] : I32 (case kind 1 85 2 105 3 130 4 145 5 110 100))
+;; the engine note, thousandths of the rally car's pitch
+(defn street-car-voice-pm [(kind : I32)] : I32 (case kind 1 1160 2 900 3 760 4 700 5 640 1000))
+;; how tall, in hundredths of a unit from the road (a unit is half a metre)
+(defn street-car-top-cu [(kind : I32)] : I32 (case kind 1 340 2 366 3 392 4 500 5 312 390))
+
+;; ---- paint -------------------------------------------------------------------------------------------------------------
+;; what a car of this kind wears, from a roll of 0 up. 0..7 are the liveries the race gives its drivers (race_client.c)
+(defn street-car-paint [(kind : I32) (roll : I32)] : I32
+  (case kind
+    0 (mod roll 8)
+    1 (case (mod roll 6) 0 8 1 9 2 10 3 11 4 15 14)
+    2 19
+    3 (case (mod roll 5) 0 8 1 12 2 13 3 10 20)
+    4 (case (mod roll 4) 0 11 1 18 2 15 9)
+    (case (mod roll 5) 0 14 1 16 2 17 3 8 12)))
+;; thousandths; channel 0..2 the body's red, green, blue, 3..5 the stripe's or the band's
+(defn street-paint-pm [(paint : I32) (ch : I32)] : I32
+  (case paint
+    0  (case ch 0 80 1 220 2 620 3 950 4 780 100)           ;; blue, yellow
+    1  (case ch 0 850 1 120 2 100 3 950 4 950 950)          ;; red, white
+    2  (case ch 0 950 1 950 2 950 3 100 4 450 850)          ;; white, blue
+    3  (case ch 0 100 1 100 2 120 3 950 4 450 50)           ;; black, orange
+    4  (case ch 0 120 1 550 2 220 3 950 4 950 950)          ;; green, white
+    5  (case ch 0 950 1 550 2 50 3 100 4 100 120)           ;; orange, black
+    6  (case ch 0 450 1 150 2 650 3 950 4 850 250)          ;; purple, gold
+    7  (case ch 0 800 1 800 2 200 3 100 4 250 650)          ;; yellow, blue
+    8  (case ch 0 560 1 90  2 80  3 880 4 850 780)         ;; oxblood
+    9  (case ch 0 90  1 430 2 450 3 900 4 880 820)         ;; teal
+    10 (case ch 0 820 1 600 2 130 3 120 4 110 100)         ;; mustard
+    11 (case ch 0 870 1 850 2 790 3 700 4 180 120)         ;; off-white
+    12 (case ch 0 130 1 310 2 180 3 860 4 820 640)         ;; forest
+    13 (case ch 0 370 1 420 2 470 3 160 4 170 190)         ;; slate
+    14 (case ch 0 850 1 350 2 60  3 70  4 60  60)          ;; burnt orange
+    15 (case ch 0 560 1 740 2 640 3 930 4 920 880)         ;; mint
+    16 (case ch 0 90  1 90  2 105 3 840 4 130 90)          ;; black
+    17 (case ch 0 330 1 130 2 430 3 910 4 760 220)         ;; purple
+    18 (case ch 0 660 1 680 2 700 3 140 4 330 600)         ;; silver
+    19 (case ch 0 960 1 720 2 50  3 60  4 60  70)          ;; taxi
+    20 (case ch 0 160 1 290 2 560 3 860 4 860 860)         ;; blue
+    500))
+
+;; ---- shape -------------------------------------------------------------------------------------------------------------
+;; the wheels, hundredths of a unit: 0 radius, 1 how far out, 2 width, 3 the front axle, 4 the rear, 5 the arch's radius
+(defn street-car-wheel [(kind : I32) (what : I32)] : I32
+  (case kind
+    0 (case what 0 94  1 159 2 56 3 255 4 -245 106)
+    1 (case what 0 86  1 157 2 46 3 236 4 -226 98)
+    2 (case what 0 90  1 162 2 48 3 262 4 -258 101)
+    3 (case what 0 106 1 161 2 58 3 290 4 -272 116)
+    4 (case what 0 98  1 164 2 52 3 282 4 -268 114)
+    (case what 0 95  1 161 2 60 3 292 4 -268 107)))
+;; what the lamp on its roof says, front and back
+(defn street-car-sign [(kind : I32)] : String (case kind 2 "TAXI" ""))
+
+;; A car is pieces, each `colour x wide bottom top back front  nose tail side  n`, hundredths of a unit, from the road up and from the
+;; middle, the nose at +z. nose, tail and side are how far the top is drawn in from the piece's front, back and both sides, which is what
+;; slopes a windscreen. n is a cabin's windows to a side (0: none, a wall).
+;;   b body  s stripe  g cabin (body with glass let in)  k black  c chrome  d dark inside  l headlight  r tail light  o orange lamp
+;;   w a window on its own  x a chequered band down both sides  a sign (street-car-sign).  A capital is the piece twice, once a side.
+(defn street-car-shape [(kind : I32)] : String
+  (case kind
+    0 "b 0 362 58 202 -402 416 16 6 8 0  b 0 344 200 232 118 404 38 0 14 0  B 172 34 196 214 136 372 22 22 8 0  B 172 34 196 214 -364 -126 22 22 8 0  g 0 346 216 344 -332 160 104 60 38 2  b 0 262 340 354 -264 48 8 8 8 0  s 0 84 230 234 124 364 0 0 0 0  s 0 84 353 357 -258 42 0 0 0 0  s 0 354 356 366 -410 -344 4 4 4 0  K 118 10 198 358 -394 -364 0 0 0 0  k 0 376 60 112 398 430 6 0 8 0  k 0 376 60 112 -418 -386 0 6 8 0  k 0 180 124 164 408 422 0 0 0 0  L 132 60 136 180 406 421 6 0 4 0  L 36 48 238 276 338 354 0 0 6 0  L 104 48 238 276 338 354 0 0 6 0  k 0 270 230 242 334 350 0 0 0 0  K 36 54 234 282 326 340 0 0 6 0  K 104 54 234 282 326 340 0 0 6 0  R 138 58 146 184 -408 -396 0 0 0 0  S 181 3 128 172 -120 128 0 0 0 0  K 181 3 78 206 -34 -30 0 0 0 0  K 181 3 78 206 124 128 0 0 0 0  C 182 5 186 193 -18 12 0 0 0 0  K 190 26 222 246 122 146 4 4 4 0  C 96 22 56 72 -432 -404 0 0 0 0  K 150 56 26 74 -388 -384 0 0 0 0"
+    1 "b 0 350 52 196 -346 366 14 6 8 0  b 0 332 194 224 150 356 40 0 12 0  g 0 334 208 330 -338 196 118 40 40 2  b 0 250 326 340 -292 74 8 8 8 0  k 0 236 322 334 -338 -286 0 0 4 0  k 0 356 60 104 340 380 4 0 8 0  k 0 356 60 108 -362 -330 0 4 8 0  k 0 170 128 156 362 371 0 0 0 0  L 122 66 140 178 356 371 6 0 6 0  R 142 42 150 214 -350 -338 0 0 0 0  K 175 3 76 200 -34 -30 0 0 0 0  K 175 3 76 200 134 138 0 0 0 0  C 176 5 178 185 -18 10 0 0 0 0  K 184 26 214 238 128 152 4 4 4 0  k 0 92 118 146 -352 -346 0 0 0 0"
+    2 "b 0 362 56 194 -430 432 14 10 8 0  b 0 344 192 220 146 420 40 0 14 0  b 0 344 192 226 -422 -236 0 18 14 0  g 0 344 210 328 -262 170 108 74 42 2  b 0 252 324 338 -186 62 8 8 8 0  k 0 370 62 108 414 446 6 0 8 0  k 0 370 62 108 -446 -412 0 6 8 0  c 0 190 128 170 426 437 0 0 0 0  k 0 176 134 164 430 439 0 0 0 0  L 134 60 132 174 424 437 4 0 4 0  R 140 62 140 182 -436 -424 0 0 0 0  x 182 3 148 172 -404 404 0 0 0 0  K 181 3 78 198 -40 -36 0 0 0 0  K 181 3 78 198 128 132 0 0 0 0  K 181 3 118 198 -196 -192 0 0 0 0  C 182 5 178 185 -24 8 0 0 0 0  C 182 5 178 185 -182 -150 0 0 0 0  K 192 26 214 238 120 144 4 4 4 0  a 0 124 338 366 -84 -44 6 6 6 0  c 0 92 116 142 -440 -429 0 0 0 0"
+    3 "b 0 368 82 214 -40 468 16 0 6 0  b 0 368 82 168 -470 -38 0 4 2 0  B 174 24 166 236 -470 -38 0 0 4 0  b 0 330 150 232 -472 -456 0 0 0 0  d 0 328 158 172 -456 -42 0 0 0 0  b 0 350 212 250 178 460 34 0 14 0  g 0 350 236 380 -38 200 84 14 34 1  b 0 272 376 392 -14 108 8 8 8 0  s 0 312 170 224 -118 -48 4 4 4 0  k 0 380 88 140 452 486 6 0 8 0  c 0 250 146 206 464 474 0 0 0 0  k 0 236 154 176 468 476 0 0 0 0  k 0 236 182 200 468 476 0 0 0 0  L 156 48 156 204 460 474 4 0 4 0  R 176 20 172 224 -478 -468 0 0 0 0  k 0 376 88 124 -488 -462 0 4 8 0  K 184 3 104 222 -30 -26 0 0 0 0  K 184 3 104 222 146 150 0 0 0 0  C 185 5 198 205 -16 18 0 0 0 0  K 198 30 236 272 138 160 4 4 4 0  K 186 14 72 86 -110 176 0 0 0 0  o 0 24 392 399 40 54 2 2 2 0  O 78 24 392 399 40 54 2 2 2 0"
+    4 "b 0 370 60 244 -452 436 18 4 4 0  b 0 370 242 488 -452 96 0 6 16 0  b 0 338 484 500 -440 84 10 10 10 0  b 0 352 242 268 236 424 60 0 14 0  g 0 370 244 484 94 312 196 0 16 1  k 0 376 66 118 420 452 6 0 8 0  k 0 376 66 112 -468 -436 0 6 8 0  k 0 196 146 190 430 441 0 0 0 0  L 142 54 146 196 426 440 4 0 4 0  R 172 22 176 268 -460 -446 0 0 0 0  S 185 4 214 240 -444 96 0 0 0 0  K 185 3 84 460 80 84 0 0 0 0  K 185 3 84 300 238 242 0 0 0 0  K 185 3 84 460 -110 -106 0 0 0 0  C 186 5 224 232 -100 -70 0 0 0 0  C 186 5 224 232 94 124 0 0 0 0  k 0 4 90 470 -457 -450 0 0 0 0  W 84 116 330 430 -456 -444 0 0 0 0  c 0 60 150 166 -462 -450 0 0 0 0  K 204 32 262 306 232 256 4 4 4 0"
+    "b 0 370 54 178 -442 462 12 14 6 0  b 0 306 174 208 58 446 26 0 14 0  B 167 36 150 205 178 420 30 40 12 0  B 167 36 150 204 -398 -128 40 34 12 0  g 0 340 192 296 -334 76 116 176 50 1  b 0 238 292 304 -166 -34 8 8 8 0  b 0 344 176 198 -434 -286 0 10 12 0  k 0 330 200 210 -446 -404 0 0 4 0  K 148 8 186 202 -432 -416 0 0 0 0  k 0 104 200 226 176 306 40 8 10 0  S 34 34 207 211 72 418 0 0 0 0  S 34 34 303 307 -162 -40 0 0 0 0  S 34 34 197 201 -400 -300 0 0 0 0  k 0 376 58 96 446 474 6 0 8 0  k 0 376 58 104 -456 -430 0 4 8 0  k 0 334 112 160 452 466 0 0 0 0  L 134 44 116 156 460 470 0 0 0 0  R 118 100 134 162 -450 -438 0 0 0 0  c 0 60 116 134 -452 -440 0 0 0 0  C 112 26 58 74 -474 -440 0 0 0 0  K 185 3 74 182 -92 -88 0 0 0 0  K 185 3 74 182 110 114 0 0 0 0  C 186 5 166 173 -76 -44 0 0 0 0  K 192 26 196 218 92 116 4 4 4 0  K 187 8 54 70 -160 190 0 0 0 0"))
