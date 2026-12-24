@@ -15,19 +15,18 @@
 ;;
 ;; Units are engine units: a player is 6.47 tall and jumps about 9.
 ;;
-;; THE ROUTE GUARANTEE (host side, named here because these numbers feed it): the street grid's intersections sit on
-;; terraces, level = round(smooth noise). The noise is built so neighbouring intersections differ by at most one
-;; level (its slope stays under one level per intersection: that is what bigo-city-noise-period is for), and every
-;; street between two levels is a ramp with a flat landing at each end. Every intersection is therefore walkable from
-;; every other; every block's ground sits at its lowest corner and opens onto that corner's low landing; every
-;; landmark tower has a switchback of ramps to its roof. The top of the level is always reachable on foot.
+;; THE ROUTE GUARANTEE (host side, named here because these numbers feed it): two crossings that are neighbours never differ by more
+;; than bigo-hill-step, the street between them rolls from one to the other with no step in it, and whatever is built stands on ground
+;; levelled for it that runs out into the street's. So every place outdoors is walkable from every other, and every landmark tower has
+;; a switchback of ramps to its roof. (Until 2026-12-24 the city stood on five terraces, 14 apart.)
 ;;
 ;; Districts: 0 DOWNTOWN (towers), 1 LOFTS (the founder's loft buildings), 2 MARKET (shops, awnings, a plaza),
 ;; 3 CIVIC (the founder's municipal buildings), 4 PARK (grass, trees), 5 INDUSTRIAL (warehouses, containers),
 ;; 6 SUBURBS (houses with yards).
 (module shankpit/bigo-city-rules)
-(export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace bigo-city-levels
-        bigo-city-noise-period bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
+(export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace
+        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-pad-margin bigo-plinth
+        bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
         bigo-city-crates bigo-city-roof-shield-pct bigo-city-roof-launcher-pct bigo-city-prefab-scale-permille
@@ -49,14 +48,24 @@
 ;; the gap left between two lots of one block: an alley zombies come out of
 (defn bigo-city-alley [] : I32 9)
 
-;; ---- terrain ---------------------------------------------------------------------------------------------------
-;; One terrace is 14 high (two people): too high to jump, so a level change is always a ramp or a drop.
+;; ---- the ground (founder 2026-12-24, with a painting: houses up a hill, the towers down on the flat) ---------------
+;; A crossing's height, in units (0.5 m): a base and hills on top of it, by how built up it is there (0..99): thin is high and rough
+(defn bigo-hill-base [(thick : I32)] : I32 (- 30 (/ (* thick 28) 100)))
+(defn bigo-hill-rough [(thick : I32)] : I32 (- 52 (/ (* thick 28) 100)))
+;; crossings from one hill to the next
+(defn bigo-hill-period [] : I32 3)
+;; the most a street may climb from one crossing to the next. Over the 176 between them, with the roll of it and the hump, 12 degrees
+(defn bigo-hill-step [] : I32 20)
+;; how much of the hill a district leaves, thousandths: a car park is level (BIG RIG lives there), shops want nearly that, houses love it
+(defn bigo-hill-keep-pm [(district : I32)] : I32 (case district 0 600 1 750 2 420 3 650 4 0 5 500 1000))
+;; how far a street may sag or hump half way
+(defn bigo-hill-bulge [] : I32 3)
+;; how far the levelled ground under a building takes to run out into the land round it
+(defn bigo-pad-margin [] : I32 13)
+;; how far a building's walls go on below its floor, for where the ground falls away
+(defn bigo-plinth [] : I32 12)
+;; one floor of a tower's outdoor stairs
 (defn bigo-city-terrace [] : I32 14)
-;; levels 0..4: the city's ground spans 0..56 before a single building goes up
-(defn bigo-city-levels [] : I32 4)
-;; intersections per noise cell. The host checks 1.5 * (levels + 0.5) / period < 1, which is what keeps neighbours
-;; within one level of each other (the route guarantee); 8 gives 0.84.
-(defn bigo-city-noise-period [] : I32 8)
 
 ;; ---- streaming -------------------------------------------------------------------------------------------------
 ;; blocks generated around the player's block in each direction: 3 -> a 7 x 7 neighbourhood, a kilometre of city,
