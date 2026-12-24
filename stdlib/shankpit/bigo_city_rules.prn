@@ -25,7 +25,7 @@
 ;; 6 SUBURBS (houses with yards).
 (module shankpit/bigo-city-rules)
 (export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace
-        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-street-bend bigo-pad-margin bigo-plinth
+        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-street-bend bigo-highway-period bigo-highway-at bigo-highway-exit bigo-highway-deep bigo-pad-margin bigo-plinth
         bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
@@ -50,8 +50,8 @@
 (defn bigo-city-alley [] : I32 9)
 
 ;; ---- the ground (founder 2026-12-24, with a painting: houses up a hill, the towers down on the flat) ---------------
-;; A crossing's height, in units (0.5 m): a base and hills on top of it, by how built up it is there (0..99): thin is high and rough
-(defn bigo-hill-base [(thick : I32)] : I32 (- 30 (/ (* thick 28) 100)))
+;; A crossing's height, in units (0.5 m): a base (high enough to dig the highway into it) and hills on top of it, by how built up it is there (0..99): thin is high and rough
+(defn bigo-hill-base [(thick : I32)] : I32 (- 50 (/ (* thick 28) 100)))
 (defn bigo-hill-rough [(thick : I32)] : I32 (- 52 (/ (* thick 28) 100)))
 ;; crossings from one hill to the next
 (defn bigo-hill-period [] : I32 3)
@@ -65,6 +65,15 @@
 ;; than 11: somebody who goes straight from crossing to crossing (every car and every zombie does) is still on the road. roll: 0..99
 (defn bigo-street-bend [(roll : I32)] : I32
   (cond ((< roll 10) 0) ((< roll 55) (+ 7 (/ (- roll 10) 10))) (true (- 0 (+ 7 (/ (- roll 55) 10))))))
+;; The highway (founder 2026-12-24, a painting: a road down in a cutting, and the street going over it): every so many streets one that
+;; runs north to south is sunk. How many streets from one highway to the next, and which it is, counted from where the run starts: three
+;; to the east or three to the west of it, mostly. Three blocks are a patch, so no house and no shop has one at its door. roll: 0..99
+(defn bigo-highway-period [] : I32 12)
+(defn bigo-highway-at [(roll : I32)] : I32 (cond ((< roll 45) 3) ((< roll 90) 9) (true 6)))
+;; at every so-manieth crossing it comes up level, and that is where you get on and off; the streets between pass over it on bridges
+(defn bigo-highway-exit [] : I32 3)
+;; how deep it lies, units: a lorry under a bridge, and air
+(defn bigo-highway-deep [] : I32 18)
 ;; how far the levelled ground under a building takes to run out into the land round it
 (defn bigo-pad-margin [] : I32 13)
 ;; how far a building's walls go on below its floor, for where the ground falls away
