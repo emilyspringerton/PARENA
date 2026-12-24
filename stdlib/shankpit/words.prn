@@ -826,9 +826,14 @@
       "%d 米" "%d 公尺" "%d M" "%d M" "%d ม." "%d M" "%d M" "%d मी")
     376 (say-in l "SUBURBS" "SUBURBIOS" "BANLIEUE" "VORSTADT" "SUBÚRBIOS"
       "郊区" "郊區" "郊外" "교외" "ชานเมือง" "NGOẠI Ô" "PINGGIRAN KOTA" "उपनगर")
+    ;; ---- the two ways to play
+    377 (say-in l "ARCADE" "ARCADE" "ARCADE" "ARCADE" "ARCADE"
+      "街机" "街機" "アーケード" "아케이드" "อาร์เคด" "ARCADE" "ARKADE" "आर्केड")
+    378 (say-in l "STORY" "HISTORIA" "HISTOIRE" "GESCHICHTE" "HISTÓRIA"
+      "剧情" "劇情" "ストーリー" "스토리" "เนื้อเรื่อง" "CỐT TRUYỆN" "CERITA" "कहानी")
     ""))
 
-(defn words-count [] : I32 377)
+(defn words-count [] : I32 379)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)

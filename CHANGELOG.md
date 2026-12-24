@@ -1,4 +1,5 @@
 ## 2026-12-24
+- stdlib/shankpit/words.prn: ARCADE and STORY, the two ways to play BIG_O, in 13 languages (and the letters for them, stdlib/ui/glyphs.prn).
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-shelter-pct`, `bigo-dumpster-pct`.
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-highway-period/-at/-exit/-deep`: a sunken highway through BIG_O's city; the hills' base is 20 higher to make room for it.
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-street-bend`: streets between houses wind.
