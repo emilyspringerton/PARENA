@@ -6,20 +6,71 @@
 ;;
 ;; The phrases are the product's own (SHANKPIT's: stdlib/shankpit/words.prn). This file is for every product: the languages, and
 ;; the letters. To add a language: a line in each function below, a column in the product's phrases, and nothing in the host.
-;; A language whose letters are not Latin needs more than marks (Cyrillic, kana, Hangul, Han, Thai, Devanagari): those wait for a
-;; real font.
+;;
+;; The 5x7 font has ASCII, and accents by the functions at the end. A language that needs more than that has a sheet of glyphs, baked
+;; from a font by tools/ui_glyphs_gen.py into ui/glyphs.prn (founder 2026-12-23: "a thoughtful and demure collection of the asian
+;; languages ... korean and simplified chinese and the rest"). Its digits and Latin letters are still the 5x7 font's.
 ;;
 ;; Pure and total.
 (module ui/lang)
-(export lang-count lang-name lang-code glyph-base glyph-mark glyph-mark-row glyph-own-row)
+(export lang-count lang-name lang-code lang-sheet sheet-pixel sheet-least sheet-middle sheet-texels sheet-marks
+        lang-pitch break-between lang-cols lang-nav
+        glyph-base glyph-mark glyph-mark-row glyph-own-row)
 
-(defn lang-count [] : I32 5)
+(defn lang-count [] : I32 13)
 ;; what its button says: its own name for itself, so that whoever needs it can read it
 (defn lang-name [(l : I32)] : String
-  (case l 0 "ENGLISH" 1 "ESPAÑOL" 2 "FRANÇAIS" 3 "DEUTSCH" 4 "PORTUGUÊS (BR)" ""))
+  (case l 0 "ENGLISH" 1 "ESPAÑOL" 2 "FRANÇAIS" 3 "DEUTSCH" 4 "PORTUGUÊS (BR)"
+    5 "简体中文" 6 "繁體中文" 7 "日本語" 8 "한국어" 9 "ไทย" 10 "TIẾNG VIỆT" 11 "BAHASA INDONESIA" 12 "हिन्दी" ""))
 ;; what is written in a settings file, and what Steam and the web call it: this may not change, the numbers may
 (defn lang-code [(l : I32)] : String
-  (case l 0 "en" 1 "es" 2 "fr" 3 "de" 4 "pt-BR" ""))
+  (case l 0 "en" 1 "es" 2 "fr" 3 "de" 4 "pt-BR" 5 "zh-Hans" 6 "zh-Hant" 7 "ja" 8 "ko" 9 "th" 10 "vi" 11 "id" 12 "hi" ""))
+
+;; ---- sheets ----------------------------------------------------------------------------------------------------------
+;; which of ui/glyphs.prn's sheets its letters are on; -1: it needs none
+(defn lang-sheet [(l : I32)] : I32 (case l 5 0 6 1 7 2 8 3 9 4 10 5 12 6 -1))
+;; how big one pixel of a sheet is, in thousandths of a cell of the 5x7 font beside it: a 12 px letter stands 10 cells to a capital's 7
+(defn sheet-pixel [(s : I32)] : I32 (case s 4 340 5 250 6 368 850))
+;; and never smaller than this, in thousandths of a screen unit (1280 across): a word nobody can read is no translation
+(defn sheet-least [(s : I32)] : I32 (case s 4 433 5 0 6 450 1000))
+;; how far over a sheet's baseline, in tenths of its pixels, the middle of a letter is: that goes beside the middle of a capital
+(defn sheet-middle [(s : I32)] : I32 (case s 4 84 5 140 6 88 45))
+
+;; how many texels to one of its pixels: a pixel font's are kept square, the finer ones are smooth already
+(defn sheet-texels [(s : I32)] : I32 (case s 4 1 5 1 6 1 2))
+;; 1: its glyphs are only the marks, and the letter is the 5x7 font's own (glyph-base)
+(defn sheet-marks [(s : I32)] : I32 (if (= s 5) 1 0))
+;; from one line of a paragraph down to the next, in tenths of a cell
+(defn lang-pitch [(l : I32)] : I32 (case l 0 100 5 130 6 130 7 130 8 130 9 145 10 130 12 145 110))
+
+;; may a line break between these two letters? At a blank, always, and the blank goes. Otherwise only between two of Chinese or
+;; Japanese (Korean keeps its words together), and not before what closes or after what opens
+(defn lang-wide [(c : I32)] : I32
+  (if (or (and (>= c 11904) (<= c 40959)) (and (>= c 65281) (<= c 65376))) 1 0))
+(defn lang-closes [(c : I32)] : I32
+  (case c 12289 1 12290 1 12293 1 12299 1 12301 1 12303 1 12305 1 12540 1 65281 1 65289 1 65292 1 65294 1 65306 1 65307 1 65311 1
+    12353 1 12355 1 12357 1 12359 1 12361 1 12387 1 12419 1 12421 1 12423 1
+    12449 1 12451 1 12453 1 12455 1 12457 1 12483 1 12515 1 12517 1 12519 1 0))
+(defn lang-opens [(c : I32)] : I32 (case c 12298 1 12300 1 12302 1 12304 1 65288 1 0))
+(defn break-between [(a : I32) (b : I32)] : I32
+  (if (and (and (= (lang-wide a) 1) (= (lang-wide b) 1)) (and (= (lang-closes b) 0) (= (lang-opens a) 0))) 1 0))
+
+;; ---- the buttons: under the menu's row of tiles, so many to a row ------------------------------------------------------
+(defn lang-cols [] : I32 3)
+;; the arrow keys over both: 0..tiles-1 are the tiles (one row), and the languages are numbered on from them
+(defn lang-nav [(sel : I32) (tiles : I32) (dx : I32) (dy : I32)] : I32
+  (let [cols (lang-cols) n (lang-count) l (- sel tiles) rows (/ (+ (lang-count) (- (lang-cols) 1)) (lang-cols))]
+    (if (< l 0)
+      (if (not (= dx 0)) (mod (+ (+ sel dx) tiles) tiles)
+        (if (= dy 0) sel
+          (let [c (if (> tiles 1) (/ (* sel (- cols 1)) (- tiles 1)) 0) r (if (> dy 0) 0 (- rows 1)) at (+ (* r cols) c)]
+            (+ tiles (if (>= at n) (- n 1) at)))))
+      (let [r (/ l cols) c (mod l cols) last (if (= r (- rows 1)) (- n (* r cols)) cols)]
+        (if (not (= dx 0)) (+ tiles (+ (* r cols) (mod (+ (+ c dx) last) last)))
+          (if (= dy 0) sel
+            (let [to (+ r dy)]
+              (if (or (< to 0) (>= to rows)) (/ (* c (- tiles 1)) (- cols 1))
+                (let [at (+ (* to cols) c)] (+ tiles (if (>= at n) (- n 1) at)))))))))))
 
 ;; ---- letters: a code point past ASCII is a letter the font has, and a mark over or under it --------------------------
 ;; Latin-1's capitals are 192-221 and its small letters 32 further on
@@ -35,9 +86,15 @@
     217 85 218 85 219 85 220 85
     221 89
     0))
+;; Vietnamese past those: the capital under the marks. Its marks are two at a time and more than glyph-mark has, so they are on its
+;; sheet (sheet-marks), drawn round this
+(defn glyph-viet [(cp : I32)] : I32
+  (if (and (>= cp 7840) (<= cp 7929))
+    (if (< cp 7864) 65 (if (< cp 7880) 69 (if (< cp 7884) 73 (if (< cp 7908) 79 (if (< cp 7922) 85 89)))))
+    (case cp 258 65 272 68 296 73 360 85 416 79 431 85 0)))
 ;; the ASCII letter to draw; 0: it has a shape of its own (glyph-own-row); 32: nothing here knows it
 (defn glyph-base [(cp : I32)] : I32
-  (if (< cp 128) cp
+  (if (< cp 128) cp (if (> (glyph-viet cp) 0) (glyph-viet cp)
     (let [b (glyph-letter (glyph-upper cp))]
       (if (> b 0) (if (>= cp 224) (+ b 32) b)
         (case cp
@@ -46,7 +103,7 @@
           8216 39 8217 39
           8211 45 8212 45
           160 32
-          32)))))
+          32))))))
 ;; 0 none, 1 acute, 2 grave, 3 circumflex, 4 tilde, 5 two dots, 6 ring, 7 cedilla (the one that hangs below)
 (defn glyph-mark [(cp : I32)] : I32
   (if (= cp 255) 5
