@@ -824,9 +824,11 @@
       "出租车  %d 单   最多连续 %d   迟到 %d" "計程車  %d 單   最多連續 %d   遲到 %d" "タクシー  %d 回   最高 %d 連続   遅刻 %d" "택시  %d회   최고 %d연속   지각 %d" "แท็กซี่  %d เที่ยว   ติดต่อกัน %d   สาย %d" "TAXI  %d CUỐC   LIÊN TIẾP %d   TRỄ %d" "TAKSI  %d PENUMPANG   BERUNTUN %d   TELAT %d" "टैक्सी  %d सवारी   लगातार %d   देर %d")
     375 (say-in l "%d M" "%d M" "%d M" "%d M" "%d M"
       "%d 米" "%d 公尺" "%d M" "%d M" "%d ม." "%d M" "%d M" "%d मी")
+    376 (say-in l "SUBURBS" "SUBURBIOS" "BANLIEUE" "VORSTADT" "SUBÚRBIOS"
+      "郊区" "郊區" "郊外" "교외" "ชานเมือง" "NGOẠI Ô" "PINGGIRAN KOTA" "उपनगर")
     ""))
 
-(defn words-count [] : I32 376)
+(defn words-count [] : I32 377)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)

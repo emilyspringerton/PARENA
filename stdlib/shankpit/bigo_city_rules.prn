@@ -23,15 +23,19 @@
 ;; landmark tower has a switchback of ramps to its roof. The top of the level is always reachable on foot.
 ;;
 ;; Districts: 0 DOWNTOWN (towers), 1 LOFTS (the founder's loft buildings), 2 MARKET (shops, awnings, a plaza),
-;; 3 CIVIC (the founder's municipal buildings), 4 PARK (grass, trees), 5 INDUSTRIAL (warehouses, containers).
+;; 3 CIVIC (the founder's municipal buildings), 4 PARK (grass, trees), 5 INDUSTRIAL (warehouses, containers),
+;; 6 SUBURBS (houses with yards).
 (module shankpit/bigo-city-rules)
 (export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace bigo-city-levels
         bigo-city-noise-period bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
-        bigo-city-district bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
+        bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
         bigo-city-crates bigo-city-roof-shield-pct bigo-city-roof-launcher-pct bigo-city-prefab-scale-permille
         bigo-prop-lamp-gap bigo-prop-poles bigo-prop-poles-street bigo-prop-wires bigo-prop-hydrant-pct bigo-prop-bin-pct
-        bigo-haze-far bigo-haze-pm bigo-haze-warm-pm)
+        bigo-haze-far bigo-haze-pm bigo-haze-warm-pm bigo-night-pm
+        bigo-zone-period bigo-city-zoned bigo-block-plan bigo-houses-row bigo-house-storeys bigo-house-open-pct bigo-house-garage-pct
+        bigo-house-siding-pm bigo-house-roof-pm bigo-lot-car-pct bigo-lot-car-kind bigo-shop-loot-pct bigo-yard-tree-pct
+        bigo-pump-blast-u bigo-pump-damage bigo-pump-fuse-ms bigo-pump-ram-kmh)
 
 ;; ---- the grid ------------------------------------------------------------------------------------------------
 ;; A block is 180 across (the founder's lofts are 157 long at their phi^2 scale and must fit inside the pavement)
@@ -78,14 +82,14 @@
 ;; ---- districts -------------------------------------------------------------------------------------------------
 ;; blocks per district cell: districts are patches 3 blocks across, so a walk crosses one every few corners
 (defn bigo-city-district-period [] : I32 3)
-;; v: the district noise, 0..99. Weighted toward the founder's own buildings: lofts and civic are a third of the city.
-(defn bigo-city-district [(v : I32)] : I32
-  (cond ((< v 16) 0)
-        ((< v 38) 1)
-        ((< v 54) 2)
-        ((< v 68) 3)
-        ((< v 80) 4)
-        (true 5)))
+;; Which district a patch is (founder 2026-12-24, with a painting: towers, then shops, then houses on the hill). thick: 0..99, how
+;; built up it is there, a smooth noise over the patches, so the towers stand together and thin out into streets of shops and then into
+;; houses. roll: 0..99, this patch's own.
+(defn bigo-zone-period [] : I32 3)
+(defn bigo-city-zoned [(thick : I32) (roll : I32)] : I32
+  (cond ((>= thick 60) (cond ((< roll 38) 0) ((< roll 74) 1) ((< roll 96) 3) (true 2)))
+        ((>= thick 42) (cond ((< roll 18) 2) ((< roll 56) 1) ((< roll 82) 3) ((< roll 90) 6) (true 4)))
+        (true (cond ((< roll 46) 6) ((< roll 71) 4) ((< roll 82) 2) ((< roll 89) 1) (true 5)))))
 
 ;; lots in a block (1..4): towers and civic buildings want a whole block or half; shops and lofts pack in.
 ;; roll: 0..99
@@ -95,6 +99,7 @@
         ((= district 2) 4)
         ((= district 3) (if (< roll 50) 1 2))
         ((= district 4) 1)
+        ((= district 6) 1)
         (true (if (< roll 50) 2 4))))
 
 ;; a building's height above its ground, roll 0..99. Downtown climbs to 150; a market stall is one storey.
@@ -104,6 +109,7 @@
         ((= district 2) (+ 14 (/ (* roll 10) 100)))
         ((= district 3) (+ 30 (/ (* roll 20) 100)))
         ((= district 4) 0)
+        ((= district 6) 0)
         (true (+ 20 (/ (* roll 16) 100)))))
 
 ;; 1 = this block's tallest building gets a switchback of ramps to its roof and a SHRINE on top (a part for the
@@ -157,3 +163,57 @@
 (defn bigo-haze-pm [(ch : I32)] : I32 (case ch 0 930 1 850 690))
 ;; how much of that colour is in it rather than the sky's own, thousandths, by how light it is
 (defn bigo-haze-warm-pm [(light_pm : I32)] : I32 (/ (* light_pm 820) 1000))
+
+;; what is left of the light on the walls at the dead of night, thousandths: 0 sky light, 1 the sun's side, then 2 red, 3 green, 4 blue of
+;; what is left. Gentle: you must still see who is coming. The windows and the neon do the rest.
+(defn bigo-night-pm [(what : I32)] : I32 (case what 0 800 1 430 2 800 3 900 1120))
+
+;; ---- houses, and shops with a car park --------------------------------------------------------------------------
+;; What a whole block is given over to: 0 lots as above, 1 houses, 2 a petrol station with a corner shop and a row of small ones,
+;; 3 a supermarket behind its car park. place: 0..8, a different number for each of the nine blocks of a patch, so a patch of shops has
+;; one petrol station and not three in a row. roll: 0..99, the patch's.
+(defn bigo-block-plan [(district : I32) (place : I32) (roll : I32)] : I32
+  (cond ((= district 6) (cond ((= place 0) (if (< roll 45) 2 1)) ((= place 1) (if (< roll 30) 3 1)) (true 1)))
+        ((= district 2) (cond ((= place 0) 2) ((<= place 2) 3) (true 0)))
+        (true 0)))
+;; houses down each of the two sides of a block that have them (back to back, an alley between their yards)
+(defn bigo-houses-row [(roll : I32)] : I32 (if (< roll 65) 3 4))
+(defn bigo-house-storeys [(roll : I32)] : I32 (if (< roll 58) 2 1))
+;; percent with their doors open: you can go in, and there is something there
+(defn bigo-house-open-pct [] : I32 34)
+(defn bigo-house-garage-pct [] : I32 62)
+(defn bigo-yard-tree-pct [] : I32 72)
+;; thousandths of red, green, blue: the boards, and the shingles
+(defn bigo-house-siding-pm [(i : I32) (ch : I32)] : I32
+  (case (mod i 9)
+    0 (case ch 0 930 1 850 600)     ;; butter
+    1 (case ch 0 560 1 740 690)     ;; sea green
+    2 (case ch 0 620 1 720 820)     ;; pale blue
+    3 (case ch 0 900 1 640 640)     ;; faded pink
+    4 (case ch 0 930 1 910 850)     ;; white
+    5 (case ch 0 760 1 690 560)     ;; sand
+    6 (case ch 0 720 1 380 340)     ;; brick red
+    7 (case ch 0 640 1 700 540)     ;; sage
+    (case ch 0 850 1 720 460)))     ;; ochre
+(defn bigo-house-roof-pm [(i : I32) (ch : I32)] : I32
+  (case (mod i 5)
+    0 (case ch 0 560 1 360 280)     ;; clay
+    1 (case ch 0 340 1 350 380)     ;; slate
+    2 (case ch 0 450 1 360 280)     ;; brown
+    3 (case ch 0 380 1 420 400)     ;; green grey
+    (case ch 0 620 1 330 240)))     ;; red
+;; a car on a driveway, in a car park, at the pumps: percent of the places that have one, and which it is (street_car_rules.prn's)
+(defn bigo-lot-car-pct [(plan : I32)] : I32 (case plan 1 55 3 62 45))
+(defn bigo-lot-car-kind [(plan : I32) (roll : I32)] : I32
+  (if (= plan 1) (cond ((< roll 40) 1) ((< roll 72) 3) ((< roll 86) 5) (true 4))
+    (cond ((< roll 30) 1) ((< roll 48) 2) ((< roll 68) 3) ((< roll 90) 4) (true 5))))
+;; what is left on the shelves: percent of the places for it, 0 scrap, 1 a shield pack
+(defn bigo-shop-loot-pct [(what : I32)] : I32 (if (= what 0) 75 30))
+
+;; ---- petrol --------------------------------------------------------------------------------------------------------
+;; A pump that is shot, rammed or caught in a blast goes up like a car, and takes the next one with it a moment later. Units, damage at
+;; the middle of it, thousandths of a second, km/h.
+(defn bigo-pump-blast-u [] : I32 26)
+(defn bigo-pump-damage [] : I32 170)
+(defn bigo-pump-fuse-ms [(roll : I32)] : I32 (+ 140 (* roll 3)))
+(defn bigo-pump-ram-kmh [] : I32 24)
