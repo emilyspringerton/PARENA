@@ -25,7 +25,7 @@
 ;; 6 SUBURBS (houses with yards).
 (module shankpit/bigo-city-rules)
 (export bigo-city-block bigo-city-street bigo-city-sidewalk bigo-city-alley bigo-city-terrace
-        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-pad-margin bigo-plinth
+        bigo-hill-base bigo-hill-rough bigo-hill-period bigo-hill-step bigo-hill-keep-pm bigo-hill-bulge bigo-street-bend bigo-pad-margin bigo-plinth
         bigo-city-radius bigo-city-refresh-m bigo-city-slack-m
         bigo-city-open-m bigo-city-keep-m bigo-city-core-size bigo-city-facade-size bigo-city-min-angle
         bigo-city-district-period bigo-city-lots bigo-city-height bigo-city-landmark
@@ -61,6 +61,10 @@
 (defn bigo-hill-keep-pm [(district : I32)] : I32 (case district 0 600 1 750 2 420 3 650 4 0 5 500 1000))
 ;; how far a street may sag or hump half way
 (defn bigo-hill-bulge [] : I32 3)
+;; how far a street with houses along both sides swings out to one side half way between two crossings, units; 0 = straight. Never more
+;; than 11: somebody who goes straight from crossing to crossing (every car and every zombie does) is still on the road. roll: 0..99
+(defn bigo-street-bend [(roll : I32)] : I32
+  (cond ((< roll 10) 0) ((< roll 55) (+ 7 (/ (- roll 10) 10))) (true (- 0 (+ 7 (/ (- roll 55) 10))))))
 ;; how far the levelled ground under a building takes to run out into the land round it
 (defn bigo-pad-margin [] : I32 13)
 ;; how far a building's walls go on below its floor, for where the ground falls away

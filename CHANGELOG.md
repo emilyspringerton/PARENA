@@ -1,4 +1,5 @@
 ## 2026-12-24
+- stdlib/shankpit/bigo_city_rules.prn: `bigo-street-bend`: streets between houses wind.
 - stdlib/shankpit/bigo_city_rules.prn: rows of shops with flats over them (`bigo-block-plan` 4, `bigo-rows-units`, `bigo-row-storeys`, `-brick-pct`, `-wall-pm`), three kinds of tower and their colours (`bigo-tower-style`, `bigo-tower-pm`), water tanks on brick roofs (`bigo-roof-tank-pct`).
 - stdlib/shankpit/bigo_city_rules.prn: the city has hills: `bigo-hill-base`, `-rough`, `-period`, `-step` (the most a street climbs), `-keep-pm` (how much of a hill each district leaves), `-bulge`, `bigo-pad-margin`, `bigo-plinth`. The terrace levels are gone (`bigo-city-levels`, `bigo-city-noise-period`); `bigo-city-terrace` is one floor of a tower's outdoor stairs.
 - stdlib/shankpit/bigo_city_rules.prn: how far one petrol pump lights another (`bigo-pump-chain-u`), and how many cars stand in driveways and car parks at a time (`bigo-lot-car-max`).
