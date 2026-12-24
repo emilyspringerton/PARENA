@@ -1,0 +1,59 @@
+;; shankpit/story_jobs.prn -- the missions in STORY, BIG_O's open city: what they are, not how they run (packages/simulation/bigo_job.c).
+;; A new one is a number more in `job-count`, a column in `job-num` and its lines in `job-say`; each line's translations are in words.prn.
+;;
+;; The first is the founder's opening scene (BIG_O/docs/OPENING_SCENE.md, 2026-09-29), played instead of filmed: Hana, "like a clause in
+;; a contract", a black case, "Don't check anything today", "You're getting followed. No. You're getting priced.", and the basement door
+;; with ARCHIVIST stencilled on it. Every line of it that is hers there is hers here.
+
+(module shankpit/story-jobs)
+(export job-count job-num job-name job-goal job-say job-who job-who-name
+        job-talk-u job-here-u job-line-ms job-ask-ms job-open-ms job-vanish-u job-spring-ms)
+
+(defn job-count [] : I32 1)
+(defn job-name [(j : I32)] : String (case j 0 "THE BLACK CASE" ""))
+
+;; a job is something to be carried from somebody to a door, by you, unopened. For job j:
+;; 0, 1 what is said when you meet: the first line and how many.  2, 3 what your phone says when They have been told.
+;; 4 that is after so much of the way, in percent, and 5 that many of the five wrenches.  6 the line at the door while They are behind you.
+;; 7, 8 what is said at the door.  9 the pay.  10, 11 what is said if you look inside, and 12 the wrenches that costs.
+(defn job-num [(j : I32) (what : I32)] : I32
+  (case j
+    0 (case what 0 0  1 4  2 4  3 2  4 45  5 2  6 6  7 7  8 4  9 600  10 11  11 2  12 4  0)
+    0))
+
+;; what there is to do: 0 somebody waits, 1 you have it, 2 They are after you, 3 you are at the door
+(defn job-goal [(j : I32) (state : I32)] : String
+  (case state
+    0 "SOMEBODY IS WAITING FOR YOU"
+    1 "TAKE THE CASE TO THE DOOR"
+    2 "LOSE THE MEN FIRST"
+    3 "KNOCK"
+    ""))
+
+(defn job-say [(i : I32)] : String
+  (case i
+    0 "SMALL IS HOW IT SPREADS."
+    1 "WHAT SPREADS?"
+    2 "TAKE THIS TO THE DOOR YOU'RE THINKING ABOUT."
+    3 "DON'T CHECK ANYTHING TODAY."
+    4 "YOU'RE GETTING FOLLOWED."
+    5 "NO. YOU'RE GETTING PRICED."
+    6 "NOT WITH THEM BEHIND YOU."
+    7 "YOU DIDN'T CHECK."
+    8 "IT IS NOTED."
+    9 "THE DEBT IS SMALLER NOW."
+    10 "DEBT COLLECTION: SCHEDULED."
+    11 "MY NAME. AND TOMORROW'S DATE."
+    12 "YOU CHECKED."
+    ""))
+;; who says it: 0 Hana, 1 Tyler, 2 your phone, 3 whoever is behind the door
+(defn job-who [(i : I32)] : I32 (case i 1 1  4 2  5 2  6 3  7 3  8 3  9 3  10 2  11 1  12 2  0))
+(defn job-who-name [(w : I32)] : String (case w 0 "HANA" 1 "TYLER" 2 "UNKNOWN NUMBER" 3 "ARCHIVIST" ""))
+
+(defn job-talk-u [] : I32 13)         ;; this near, on foot, and she speaks
+(defn job-here-u [] : I32 11)         ;; and this near the door, E is a knock
+(defn job-line-ms [(len : I32)] : I32 (+ 1500 (* 52 len)))
+(defn job-ask-ms [] : I32 4000)       ;; to look inside you have to say so twice within this
+(defn job-open-ms [] : I32 5200)      ;; how long the door is ajar
+(defn job-vanish-u [] : I32 16)       ;; she is gone once you have looked away from this far
+(defn job-spring-ms [] : I32 100000)  ;; They hear of it by then, wherever you are

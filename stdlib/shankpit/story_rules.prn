@@ -36,7 +36,8 @@
 ;; how hard it is, as seconds of an ARCADE run: a little more every day you have lived through
 (defn story-secs [(day : I32)] : I32 (+ 45 (* 12 (if (> day 20) 20 day))))
 ;; the dead in the streets round you; the living; and those of The Men who are only cleaning up
-(defn story-zombies [(phase : I32)] : I32 (case phase 0 5 1 3 2 9 18))
+;; (none at all on your first morning: somebody wants a word with you)
+(defn story-zombies [(phase : I32) (day : I32)] : I32 (case phase 0 (if (= day 1) 0 4) 1 (if (= day 1) 1 3) 2 9 18))
 (defn story-citizens [(phase : I32)] : I32 (case phase 0 7 1 11 2 9 4))
 (defn story-men-idle [(phase : I32)] : I32 (if (= phase 1) 1 2))
 
