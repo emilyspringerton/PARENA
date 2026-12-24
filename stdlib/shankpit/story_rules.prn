@@ -1,0 +1,85 @@
+;; stdlib/shankpit/story_rules.prn -- STORY: the same city as ARCADE, to live in.
+;;
+;; Founder 2026-12-24: "ok lets name the current mode ARCADE and start working on STORY", then "STORY can mostly be sandbox for now GTA
+;; style open world". So nothing here counts down. One city, the same every time; a house of yours in it; money, and people who sell
+;; you things; citizens by day and more of the dead by night. What you do to people is seen: it makes HEAT, and heat brings The Men (the
+;; crew that keeps the city looking normal), until they lose you. They kill you, and you wake up at home at eight, because that is how
+;; the trick is done (BIG_O docs/transcript/04).
+;;
+;; phase: 0 dawn, 1 day, 2 dusk, 3 night (world_rules.prn). Pure and total. SHANKPIT packages/simulation/bigo_story.c.
+(module shankpit/story-rules)
+(export story-city story-home-block-x story-home-block-z story-home-house story-first-hour story-wake-hour story-sleep-to
+        story-has story-secs story-zombies story-citizens story-men-idle
+        story-crime story-heat-max story-stars story-star-at story-cool story-cool-after-ms story-blind-after-ms
+        story-purse story-fare-cash story-crate-cash story-shrine-cash story-wallet-cash story-boss-cash story-bill story-owned
+        story-good-price story-shelf story-guns story-gun-order story-heal
+        story-car-kind story-car-paint story-car-near)
+
+;; ---- where ---------------------------------------------------------------------------------------------------------------------
+;; the city (bigo_city_rules.prn makes it out of this number), and which of its houses is yours: one you can walk into, with a garage and a
+;; porch. Round it: a supermarket next door but one, petrol and a party store two blocks away, the highway three, the towers four
+(defn story-city [] : I32 18520)
+(defn story-home-block-x [] : I32 (- 0 1))
+(defn story-home-block-z [] : I32 (- 0 1))
+(defn story-home-house [] : I32 5)
+
+;; ---- when ----------------------------------------------------------------------------------------------------------------------
+(defn story-first-hour [] : I32 8)
+(defn story-wake-hour [] : I32 8)
+;; your bed takes you to the evening by day, and to the morning by night
+(defn story-sleep-to [(hour : I32)] : I32 (if (and (>= hour 6) (< hour 18)) 20 8))
+
+;; ---- what there is of ARCADE in it ------------------------------------------------------------------------------------------------
+;; 0 the pack that fires for you, 1 levels and cards, 2 the scientists, 3 the giant bugs, 4 THE DUCK, 5 BIG RIG, 6 the horde's strains
+(defn story-has [(what : I32) (phase : I32)] : I32
+  (case what 3 (if (= phase 3) 1 0) 4 1 5 1 6 (if (or (= phase 2) (= phase 3)) 1 0) 0))
+;; how hard it is, as seconds of an ARCADE run: a little more every day you have lived through
+(defn story-secs [(day : I32)] : I32 (+ 45 (* 12 (if (> day 20) 20 day))))
+;; the dead in the streets round you; the living; and those of The Men who are only cleaning up
+(defn story-zombies [(phase : I32)] : I32 (case phase 0 5 1 3 2 9 18))
+(defn story-citizens [(phase : I32)] : I32 (case phase 0 7 1 11 2 9 4))
+(defn story-men-idle [(phase : I32)] : I32 (if (= phase 1) 1 2))
+
+;; ---- heat ----------------------------------------------------------------------------------------------------------------------
+;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it
+(defn story-crime [(what : I32)] : I32 (case what 0 130 1 90 2 70 3 90 4 7 0))
+(defn story-heat-max [] : I32 1500)
+;; from how much on there are this many stars
+(defn story-star-at [(stars : I32)] : I32 (case stars 0 0 1 40 2 230 3 480 4 820 1220))
+(defn story-stars [(heat : I32)] : I32
+  (cond ((< heat 40) 0) ((< heat 230) 1) ((< heat 480) 2) ((< heat 820) 3) ((< heat 1220) 4) (true 5)))
+;; out of their sight for so long and it cools, so much a second; and after so long they only know where you were
+(defn story-cool-after-ms [] : I32 7000)
+(defn story-cool [(stars : I32)] : I32 (+ 8 (* 3 stars)))
+(defn story-blind-after-ms [] : I32 3500)
+
+;; ---- money ---------------------------------------------------------------------------------------------------------------------
+(defn story-purse [] : I32 120)
+;; a fare pays this for what it would have been worth in XP (12 to 72, more with a streak)
+(defn story-fare-cash [(xp : I32)] : I32 (* xp 4))
+(defn story-crate-cash [] : I32 25)
+(defn story-shrine-cash [] : I32 250)
+(defn story-wallet-cash [(stars : I32)] : I32 (+ 20 (* 10 stars)))
+(defn story-boss-cash [] : I32 2500)
+;; what it costs to be put back together
+(defn story-bill [(money : I32)] : I32 (/ money 10))
+
+;; ---- what you have, and what there is to buy -----------------------------------------------------------------------------------------
+;; weapons by their numbers in the game: 0 knife, 1 magnum, 2 rifle, 3 shotgun, 4 sniper, 5 katana, 6 rocket launcher, 7 flashlight,
+;; 8 hammer, 9 spray can. What you start with:
+(defn story-owned [(weapon : I32)] : I32 (case weapon 0 1 1 1 7 1 8 1 9 1 0))
+;; goods: 0 something to eat, 1 armour, 2 your car put right, 10 + a weapon
+(defn story-good-price [(good : I32)] : I32
+  (case good 0 10 1 60 2 90 12 500 13 350 14 900 15 1600 16 4000 0))
+;; what shop sells the k'th thing on its shelf, -1 nothing. sign: 1 petrol, 2 party store, 3 supermarket, 4 a shop in a row
+(defn story-shelf [(sign : I32) (k : I32)] : I32
+  (cond ((= sign 2) (- 0 1))                     ;; guns, under the counter: story-gun-order
+        ((= k 0) 0) ((= k 1) 1) ((and (= k 2) (= sign 1)) 2) (true (- 0 1))))
+(defn story-guns [] : I32 5)
+(defn story-gun-order [(k : I32)] : I32 (case k 0 3 1 2 2 4 3 5 6))
+;; your own car, at the kerb by your door every morning: at first a mint hatchback (street_car_rules.prn), and from then on whatever
+;; you were last in and left this near your door
+(defn story-car-kind [] : I32 1)
+(defn story-car-paint [] : I32 15)
+(defn story-car-near [] : I32 60)
+(defn story-heal [] : I32 100)

@@ -1,4 +1,6 @@
 ## 2026-12-24
+- stdlib/shankpit/story_rules.prn (new): STORY, BIG_O's open city: which city and which house, what of ARCADE is in it, who is about by day and by night, crimes, heat and the five wrenches, how it cools, money and prices, your own car. Founder: "STORY can mostly be sandbox for now GTA style open world".
+- stdlib/ui/lang.prn: `lang-nav` is a front page's arrow keys now: a tile with a row to itself, a row of tiles, the languages. stdlib/shankpit/words.prn: STORY in 13 languages (427 phrases).
 - stdlib/shankpit/words.prn: ARCADE and STORY, the two ways to play BIG_O, in 13 languages (and the letters for them, stdlib/ui/glyphs.prn).
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-shelter-pct`, `bigo-dumpster-pct`.
 - stdlib/shankpit/bigo_city_rules.prn: `bigo-highway-period/-at/-exit/-deep`: a sunken highway through BIG_O's city; the hills' base is 20 higher to make room for it.

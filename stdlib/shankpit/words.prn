@@ -831,9 +831,114 @@
       "街机" "街機" "アーケード" "아케이드" "อาร์เคด" "ARCADE" "ARKADE" "आर्केड")
     378 (say-in l "STORY" "HISTORIA" "HISTOIRE" "GESCHICHTE" "HISTÓRIA"
       "剧情" "劇情" "ストーリー" "스토리" "เนื้อเรื่อง" "CỐT TRUYỆN" "CERITA" "कहानी")
+    ;; ---- STORY, the open city
+    379 (say-in l "DAY %d" "DÍA %d" "JOUR %d" "TAG %d" "DIA %d"
+      "第 %d 天" "第 %d 天" "%d 日目" "%d일째" "วันที่ %d" "NGÀY %d" "HARI %d" "दिन %d")
+    380 (say-in l "DAY %d   $%d" "DÍA %d   $%d" "JOUR %d   $%d" "TAG %d   $%d" "DIA %d   $%d"
+      "第 %d 天   $%d" "第 %d 天   $%d" "%d 日目   $%d" "%d일째   $%d" "วันที่ %d   $%d" "NGÀY %d   $%d" "HARI %d   $%d" "दिन %d   $%d")
+    381 (say-in l "AN OPEN CITY AND A HOUSE OF YOUR OWN" "UNA CIUDAD ABIERTA Y UNA CASA PROPIA" "UNE VILLE OUVERTE ET UNE MAISON À TOI" "EINE OFFENE STADT UND EIN EIGENES HAUS" "UMA CIDADE ABERTA E UMA CASA SÓ SUA"
+      "一座开放的城市，和你自己的家" "一座開放的城市，和你自己的家" "開かれた街と、自分の家" "열린 도시, 그리고 당신의 집" "เมืองเปิดกว้าง กับบ้านของคุณเอง" "MỘT THÀNH PHỐ MỞ VÀ NGÔI NHÀ CỦA RIÊNG BẠN" "KOTA TERBUKA DAN RUMAHMU SENDIRI" "एक खुला शहर और आपका अपना घर")
+    382 (say-in l "NEW STORY" "HISTORIA NUEVA" "NOUVELLE HISTOIRE" "NEUE GESCHICHTE" "NOVA HISTÓRIA"
+      "新剧情" "新劇情" "新しいストーリー" "새 스토리" "เริ่มเรื่องใหม่" "CỐT TRUYỆN MỚI" "CERITA BARU" "नई कहानी")
+    383 (say-in l "SURE? PRESS AGAIN" "¿SEGURO? PULSA OTRA VEZ" "SÛR ? APPUIE ENCORE" "SICHER? NOCH MAL DRÜCKEN" "TEM CERTEZA? APERTE DE NOVO"
+      "确定吗？再按一次" "確定嗎？再按一次" "本当に？もう一度押す" "정말요? 한 번 더 누르세요" "แน่ใจนะ? กดอีกครั้ง" "CHẮC CHƯA? NHẤN LẦN NỮA" "YAKIN? TEKAN LAGI" "पक्का? फिर दबाएँ")
     ""))
 
-(defn words-count [] : I32 379)
+(defn words-page-12 [(i : I32) (l : I32)] : String
+  (case i
+    384 (say-in l "THINGS TO DO" "COSAS QUE HACER" "À FAIRE" "ZU TUN" "COISAS PARA FAZER"
+      "可以做的事" "可以做的事" "やること" "할 일" "สิ่งที่ทำได้" "VIỆC CẦN LÀM" "YANG BISA DILAKUKAN" "करने के काम")
+    385 (say-in l "DRIVE A FARE: STOP IN A RING" "LLEVA A UN PASAJERO: PARA EN UN CÍRCULO" "PRENDS UN CLIENT : ARRÊTE-TOI DANS UN CERCLE" "FAHR EINEN GAST: HALTE IN EINEM RING" "LEVE UM PASSAGEIRO: PARE NUM CÍRCULO"
+      "载客：把车停进圆圈里" "載客：把車停進圓圈裡" "客を乗せる：輪の中で止まる" "손님 태우기: 원 안에 세우세요" "รับผู้โดยสาร: จอดในวงแหวน" "CHỞ KHÁCH: DỪNG TRONG VÒNG TRÒN" "ANTAR PENUMPANG: BERHENTI DI LINGKARAN" "सवारी ले जाओ: घेरे में रुको")
+    386 (say-in l "BUY A GUN AT A PARTY STORE" "COMPRA UN ARMA EN UNA TIENDA DE FIESTAS" "ACHÈTE UNE ARME DANS UN MAGASIN DE FÊTES" "KAUF EINE WAFFE IM PARTYLADEN" "COMPRE UMA ARMA NUMA LOJA DE FESTAS"
+      "去派对用品店买把枪" "去派對用品店買把槍" "パーティーショップで銃を買う" "파티용품점에서 총 사기" "ซื้อปืนที่ร้านของปาร์ตี้" "MUA SÚNG Ở TIỆM ĐỒ TIỆC" "BELI SENJATA DI TOKO PESTA" "पार्टी की दुकान से बंदूक खरीदो")
+    387 (say-in l "LOSE THE MEN" "DESPISTA A LOS HOMBRES" "SÈME LES HOMMES" "HÄNG DIE MÄNNER AB" "DESPISTE OS HOMENS"
+      "甩掉那些人" "甩掉那些人" "あの男たちをまく" "그 남자들 따돌리기" "สลัดคนพวกนั้นให้หลุด" "CẮT ĐUÔI BỌN CHÚNG" "LEPAS DARI ORANG-ORANG ITU" "उन आदमियों से पीछा छुड़ाओ")
+    388 (say-in l "SLEEP IN YOUR OWN BED" "DUERME EN TU PROPIA CAMA" "DORS DANS TON PROPRE LIT" "SCHLAF IN DEINEM EIGENEN BETT" "DURMA NA SUA PRÓPRIA CAMA"
+      "在自己的床上睡一觉" "在自己的床上睡一覺" "自分のベッドで眠る" "내 침대에서 자기" "นอนบนเตียงของตัวเอง" "NGỦ TRÊN GIƯỜNG CỦA MÌNH" "TIDUR DI RANJANG SENDIRI" "अपने बिस्तर पर सोओ")
+    389 (say-in l "NOT WHILE THEY ARE LOOKING FOR YOU" "NO MIENTRAS TE ESTÉN BUSCANDO" "PAS TANT QU'ILS TE CHERCHENT" "NICHT, SOLANGE SIE DICH SUCHEN" "NÃO ENQUANTO ESTIVEREM TE PROCURANDO"
+      "他们还在找你，现在不行" "他們還在找你，現在不行" "探されているうちは無理だ" "그들이 찾는 동안은 안 됩니다" "ยังไม่ได้ พวกเขากำลังตามหาคุณ" "KHÔNG PHẢI LÚC CHÚNG CÒN TÌM BẠN" "TIDAK SELAGI MEREKA MENCARIMU" "जब तक वे ढूँढ रहे हैं, नहीं")
+    390 (say-in l "SLEEP UNTIL %d:00" "DORMIR HASTA LAS %d:00" "DORMIR JUSQU'À %d:00" "BIS %d:00 SCHLAFEN" "DORMIR ATÉ AS %d:00"
+      "睡到 %d:00" "睡到 %d:00" "%d:00 まで眠る" "%d:00까지 자기" "นอนถึง %d:00" "NGỦ ĐẾN %d:00" "TIDUR SAMPAI %d:00" "%d:00 तक सोएँ")
+    391 (say-in l "SEE WHAT IS UNDER THE COUNTER" "VER QUÉ HAY BAJO EL MOSTRADOR" "VOIR CE QU'IL Y A SOUS LE COMPTOIR" "SEHEN, WAS UNTER DER THEKE LIEGT" "VER O QUE HÁ DEBAIXO DO BALCÃO"
+      "看看柜台下面有什么" "看看櫃檯下面有什麼" "カウンターの下を見せてもらう" "카운터 밑에 뭐가 있나 보기" "ดูของใต้เคาน์เตอร์" "XEM DƯỚI QUẦY CÓ GÌ" "LIHAT ISI BAWAH MEJA KASIR" "देखें काउंटर के नीचे क्या है")
+    392 (say-in l "SEE WHAT THEY HAVE" "VER QUÉ TIENEN" "VOIR CE QU'ILS ONT" "SEHEN, WAS SIE HABEN" "VER O QUE ELES TÊM"
+      "看看有什么" "看看有什麼" "品物を見る" "뭐가 있나 보기" "ดูว่ามีอะไรบ้าง" "XEM HỌ CÓ GÌ" "LIHAT ISI TOKONYA" "देखें इनके पास क्या है")
+    393 (say-in l "SNIPER RIFLE" "RIFLE DE FRANCOTIRADOR" "FUSIL DE PRÉCISION" "SCHARFSCHÜTZENGEWEHR" "FUZIL DE PRECISÃO"
+      "狙击枪" "狙擊槍" "スナイパーライフル" "저격 소총" "ปืนสไนเปอร์" "SÚNG BẮN TỈA" "SENAPAN RUNDUK" "स्नाइपर राइफल")
+    394 (say-in l "ROCKET LAUNCHER" "LANZACOHETES" "LANCE-ROQUETTES" "RAKETENWERFER" "LANÇA-FOGUETES"
+      "火箭筒" "火箭筒" "ロケットランチャー" "로켓 발사기" "เครื่องยิงจรวด" "PHÓNG RỐC KÉT" "PELUNCUR ROKET" "रॉकेट लॉन्चर")
+    395 (say-in l "SOMETHING TO EAT" "ALGO DE COMER" "DE QUOI MANGER" "ETWAS ZU ESSEN" "ALGO PARA COMER"
+      "吃点东西" "吃點東西" "食べ物" "먹을 것" "ของกิน" "ĐỒ ĂN" "MAKANAN" "कुछ खाने को")
+    396 (say-in l "ARMOUR" "BLINDAJE" "BLINDAGE" "PANZERUNG" "COLETE"
+      "护甲" "護甲" "アーマー" "방탄복" "เกราะ" "ÁO GIÁP" "ROMPI PELINDUNG" "कवच")
+    397 (say-in l "FIX YOUR CAR" "REPARA TU COCHE" "RÉPARER TA VOITURE" "AUTO REPARIEREN" "CONSERTAR SEU CARRO"
+      "修车" "修車" "車の修理" "차 수리" "ซ่อมรถ" "SỬA XE" "PERBAIKI MOBIL" "गाड़ी ठीक कराएँ")
+    398 (say-in l "ALL YOUR HEALTH BACK" "RECUPERAS TODA LA VIDA" "TOUTE TA VIE REVIENT" "VOLLES LEBEN" "TODA A SUA VIDA DE VOLTA"
+      "生命全部恢复" "生命全部恢復" "体力が全部戻る" "체력을 모두 회복합니다" "พลังชีวิตกลับมาเต็ม" "HỒI ĐẦY MÁU" "NYAWA PULIH PENUH" "पूरी जान वापस")
+    399 (say-in l "A FULL SHIELD" "UN ESCUDO LLENO" "UN BOUCLIER PLEIN" "EIN VOLLER SCHILD" "UM ESCUDO CHEIO"
+      "护盾全满" "護盾全滿" "シールドが満タンになる" "방패가 가득 찹니다" "โล่เต็มหลอด" "KHIÊN ĐẦY" "PERISAI PENUH TERISI" "पूरी ढाल")
+    400 (say-in l "THE LAST ONE YOU DROVE, LIKE NEW" "EL ÚLTIMO QUE LLEVASTE, COMO NUEVO" "LA DERNIÈRE CONDUITE, COMME NEUVE" "DAS LETZTE, DAS DU FUHRST, WIE NEU" "O ÚLTIMO QUE VOCÊ DIRIGIU, NOVO EM FOLHA"
+      "你上次开的那辆，焕然一新" "你上次開的那輛，煥然一新" "最後に乗った車を、新品同様に" "마지막에 몰던 차를 새것처럼" "คันล่าสุดที่คุณขับ เหมือนใหม่" "CHIẾC BẠN LÁI GẦN NHẤT, NHƯ MỚI" "MOBIL TERAKHIRMU, SEPERTI BARU" "आखिरी बार चलाई गाड़ी, नई जैसी")
+    401 (say-in l "CLOSE UP, ONCE" "DE CERCA, UNA VEZ" "DE PRÈS, UNE FOIS" "AUS DER NÄHE, EINMAL" "DE PERTO, UMA VEZ"
+      "贴近，一枪就够" "貼近，一槍就夠" "至近距離で、一発" "가까이서, 한 방" "ระยะประชิด นัดเดียวพอ" "ÁP SÁT, MỘT PHÁT" "DARI DEKAT, SEKALI SAJA" "पास से, एक ही बार")
+    402 (say-in l "THIRTY ROUNDS, AND FAST" "TREINTA BALAS, Y RÁPIDO" "TRENTE BALLES, ET VITE" "DREISSIG SCHUSS, UND SCHNELL" "TRINTA BALAS, E RÁPIDO"
+      "三十发，打得飞快" "三十發，打得飛快" "三十発、しかも速い" "서른 발, 그것도 빠르게" "สามสิบนัด แถมรัวเร็ว" "BA MƯƠI VIÊN, BẮN NHANH" "TIGA PULUH PELURU, DAN CEPAT" "तीस गोलियाँ, और तेज़")
+    403 (say-in l "FROM THE NEXT STREET" "DESDE LA CALLE DE AL LADO" "DEPUIS LA RUE D'À CÔTÉ" "VON DER NÄCHSTEN STRASSE AUS" "DA RUA AO LADO"
+      "从隔壁那条街开枪" "從隔壁那條街開槍" "隣の通りから" "옆 거리에서도" "ยิงจากถนนถัดไป" "BẮN TỪ CON PHỐ BÊN CẠNH" "DARI JALAN SEBELAH" "अगली गली से भी")
+    404 (say-in l "TO THE BEAT OF THE MUSIC" "AL RITMO DE LA MÚSICA" "AU RYTHME DE LA MUSIQUE" "IM TAKT DER MUSIK" "NO RITMO DA MÚSICA"
+      "跟着音乐的节拍" "跟著音樂的節拍" "音楽のビートに合わせて" "음악의 박자에 맞춰" "ตามจังหวะเพลง" "THEO NHỊP NHẠC" "MENGIKUTI IRAMA MUSIK" "संगीत की ताल पर")
+    405 (say-in l "HOLD THE RIGHT BUTTON TO FLY" "MANTÉN EL BOTÓN DERECHO PARA VOLAR" "MAINTIENS LE CLIC DROIT POUR VOLER" "RECHTE TASTE HALTEN ZUM FLIEGEN" "SEGURE O BOTÃO DIREITO PARA VOAR"
+      "按住右键就能飞" "按住右鍵就能飛" "右ボタンを押し続けると飛べる" "오른쪽 버튼을 누르고 있으면 납니다" "กดปุ่มขวาค้างเพื่อบิน" "GIỮ CHUỘT PHẢI ĐỂ BAY" "TAHAN TOMBOL KANAN UNTUK TERBANG" "उड़ने के लिए दायाँ बटन दबाए रखें")
+    406 (say-in l "PARTY STORE" "TIENDA DE FIESTAS" "MAGASIN DE FÊTES" "PARTYLADEN" "LOJA DE FESTAS"
+      "派对用品店" "派對用品店" "パーティーショップ" "파티용품점" "ร้านของปาร์ตี้" "TIỆM ĐỒ TIỆC" "TOKO PESTA" "पार्टी की दुकान")
+    407 (say-in l "SUPERMARKET" "SUPERMERCADO" "SUPERMARCHÉ" "SUPERMARKT" "SUPERMERCADO"
+      "超市" "超市" "スーパー" "슈퍼마켓" "ซูเปอร์มาร์เก็ต" "SIÊU THỊ" "SUPERMARKET" "सुपरमार्केट")
+    408 (say-in l "PETROL" "GASOLINERA" "STATION-SERVICE" "TANKSTELLE" "POSTO DE GASOLINA"
+      "加油站" "加油站" "ガソリンスタンド" "주유소" "ปั๊มน้ำมัน" "TRẠM XĂNG" "POM BENSIN" "पेट्रोल पंप")
+    409 (say-in l "CORNER SHOP" "TIENDA DE BARRIO" "ÉPICERIE DU COIN" "LADEN AN DER ECKE" "MERCEARIA DA ESQUINA"
+      "街角小店" "街角小店" "角の店" "동네 가게" "ร้านหัวมุม" "TIỆM TẠP HÓA" "WARUNG POJOK" "नुक्कड़ की दुकान")
+    410 (say-in l "LEAVE" "SALIR" "PARTIR" "GEHEN" "SAIR"
+      "离开" "離開" "店を出る" "나가기" "ออกจากร้าน" "RỜI ĐI" "KELUAR" "बाहर जाएँ")
+    411 (say-in l "PRESS 1 2 OR 3 TO BUY   E TO LEAVE" "PULSA 1 2 O 3 PARA COMPRAR   E PARA SALIR" "1 2 OU 3 POUR ACHETER   E POUR PARTIR" "1 2 ODER 3 ZUM KAUFEN   E ZUM GEHEN" "APERTE 1 2 OU 3 PARA COMPRAR   E PARA SAIR"
+      "按 1 2 或 3 购买   按 E 离开" "按 1 2 或 3 購買   按 E 離開" "1 2 3 で買う   E で店を出る" "1 2 3으로 구매   E로 나가기" "กด 1 2 หรือ 3 เพื่อซื้อ   E เพื่อออก" "NHẤN 1 2 HOẶC 3 ĐỂ MUA   E ĐỂ RỜI ĐI" "TEKAN 1 2 ATAU 3 UNTUK BELI   E UNTUK KELUAR" "खरीदने के लिए 1 2 या 3   बाहर जाने के लिए E")
+    412 (say-in l "THE MEN CAPPED THE LINE" "LOS HOMBRES CERRARON EL TUBO" "LES HOMMES ONT FERMÉ LA CONDUITE" "DIE MÄNNER HABEN DIE LEITUNG VERSCHLOSSEN" "OS HOMENS FECHARAM O CANO"
+      "那些人把管子封上了" "那些人把管子封上了" "あの男たちが管を塞いだ" "그 남자들이 관을 막았습니다" "คนพวกนั้นปิดท่อเรียบร้อย" "BỌN CHÚNG ĐÃ BỊT ĐƯỜNG ỐNG" "ORANG-ORANG ITU MENUTUP PIPANYA" "उन आदमियों ने नली बंद कर दी")
+    413 (say-in l "YOU DIED" "HAS MUERTO" "TU ES MORT" "DU BIST TOT" "VOCÊ MORREU"
+      "你死了" "你死了" "あなたは死んだ" "당신은 죽었습니다" "คุณตายแล้ว" "BẠN ĐÃ CHẾT" "KAMU MATI" "आप मर गए")
+    414 (say-in l "THEY ARE WASHING IT OFF THE STREET" "LO ESTÁN LIMPIANDO DE LA CALLE" "ILS NETTOIENT LA RUE" "SIE WASCHEN ES VON DER STRASSE" "ESTÃO LAVANDO A RUA"
+      "他们正在冲洗街面" "他們正在沖洗街面" "通りを洗い流しているところだ" "그들이 거리를 씻어내고 있습니다" "พวกเขากำลังล้างถนน" "CHÚNG ĐANG RỬA SẠCH CON ĐƯỜNG" "MEREKA SEDANG MENYIRAM JALANAN" "वे सड़क धो रहे हैं")
+    415 (say-in l "08:00. YOU WAKE UP AT HOME" "08:00. DESPIERTAS EN CASA" "08:00. TU TE RÉVEILLES CHEZ TOI" "08:00. DU WACHST ZU HAUSE AUF" "08:00. VOCÊ ACORDA EM CASA"
+      "08:00。你在家里醒来" "08:00。你在家裡醒來" "08:00。家で目が覚める" "08:00. 집에서 눈을 뜹니다" "08:00 คุณตื่นขึ้นที่บ้าน" "08:00. BẠN TỈNH DẬY Ở NHÀ" "08:00. KAMU TERBANGUN DI RUMAH" "08:00। आप घर पर जागते हैं")
+    ""))
+
+(defn words-page-13 [(i : I32) (l : I32)] : String
+  (case i
+    416 (say-in l "GAME SAVED" "PARTIDA GUARDADA" "PARTIE SAUVEGARDÉE" "SPIEL GESPEICHERT" "JOGO SALVO"
+      "已保存" "已儲存" "セーブしました" "저장되었습니다" "บันทึกเกมแล้ว" "ĐÃ LƯU" "PERMAINAN DISIMPAN" "खेल सहेजा गया")
+    417 (say-in l "THEY HAVE LOST YOU" "TE HAN PERDIDO" "ILS T'ONT PERDU" "SIE HABEN DICH VERLOREN" "ELES TE PERDERAM"
+      "他们跟丢你了" "他們跟丟你了" "見失ったようだ" "그들이 당신을 놓쳤습니다" "พวกเขาตามคุณไม่ทันแล้ว" "CHÚNG ĐÃ MẤT DẤU BẠN" "MEREKA KEHILANGAN JEJAKMU" "उन्होंने आपको खो दिया")
+    418 (say-in l "A SHRINE. SOMEBODY LEFT MONEY" "UN SANTUARIO. ALGUIEN DEJÓ DINERO" "UN AUTEL. QUELQU'UN A LAISSÉ DE L'ARGENT" "EIN SCHREIN. JEMAND HAT GELD DAGELASSEN" "UM SANTUÁRIO. ALGUÉM DEIXOU DINHEIRO"
+      "一座神龛。有人留下了钱" "一座神龕。有人留下了錢" "祠だ。誰かが金を置いていった" "제단입니다. 누가 돈을 두고 갔네요" "แท่นบูชา มีคนทิ้งเงินไว้" "MỘT BỆ THỜ. AI ĐÓ ĐỂ LẠI TIỀN" "SEBUAH ALTAR. ADA YANG MENINGGALKAN UANG" "एक वेदी। कोई पैसे छोड़ गया है")
+    419 (say-in l "SPEEDY  +$%d" "VELOZ  +$%d" "RAPIDE  +$%d" "BLITZSCHNELL  +$%d" "VELOZ  +$%d"
+      "神速  +$%d" "神速  +$%d" "スピーディー  +$%d" "총알택시  +$%d" "เร็วสุดๆ  +$%d" "SIÊU TỐC  +$%d" "KILAT  +$%d" "तेज़  +$%d")
+    420 (say-in l "NICE ONE  +$%d" "BIEN HECHO  +$%d" "BIEN JOUÉ  +$%d" "GUT GEFAHREN  +$%d" "MANDOU BEM  +$%d"
+      "不错  +$%d" "不錯  +$%d" "いいね  +$%d" "좋아요  +$%d" "เยี่ยม  +$%d" "TỐT LẮM  +$%d" "BAGUS  +$%d" "बढ़िया  +$%d")
+    421 (say-in l "JUST IN TIME  +$%d" "POR LOS PELOS  +$%d" "JUSTE À TEMPS  +$%d" "GERADE NOCH  +$%d" "POR POUCO  +$%d"
+      "刚好赶上  +$%d" "剛好趕上  +$%d" "ぎりぎりセーフ  +$%d" "아슬아슬  +$%d" "ทันพอดี  +$%d" "VỪA KỊP  +$%d" "NYARIS TELAT  +$%d" "ठीक समय पर  +$%d")
+    422 (say-in l "BUY" "TIENDA" "ACHAT" "LADEN" "LOJA"
+      "商店" "商店" "店" "상점" "ร้าน" "MUA" "BELI" "दुकान")
+    423 (say-in l "DAYBREAK" "AMANECER" "AUBE" "TAGESANBRUCH" "AMANHECER"
+      "天亮了" "天亮了" "夜明け" "새벽" "รุ่งสาง" "BÌNH MINH" "FAJAR" "भोर")
+    424 (say-in l "NIGHTFALL" "ANOCHECER" "TOMBÉE DE LA NUIT" "NACHTEINBRUCH" "ANOITECER"
+      "天黑了" "天黑了" "日暮れ" "해 질 녘" "พลบค่ำ" "ĐÊM XUỐNG" "MALAM TIBA" "रात हुई")
+    425 (say-in l "STORM WARNING" "AVISO DE TORMENTA" "AVIS DE TEMPÊTE" "STURMWARNUNG" "ALERTA DE TEMPESTADE"
+      "暴风雨警报" "暴風雨警報" "嵐の警報" "폭풍 경보" "เตือนพายุ" "CẢNH BÁO BÃO" "PERINGATAN BADAI" "तूफ़ान की चेतावनी")
+    426 (say-in l "LEFT AT YOUR DOOR: THIS ONE IS YOURS NOW" "APARCADO EN TU PUERTA: AHORA ES TUYO" "GARÉE DEVANT CHEZ TOI : ELLE EST À TOI" "VOR DEINER TÜR ABGESTELLT: JETZT IST ES DEINS" "DEIXADO NA SUA PORTA: AGORA É SEU"
+      "停在你家门口：这辆归你了" "停在你家門口：這輛歸你了" "家の前に停めた：この車はもうあなたのものだ" "집 앞에 세웠습니다: 이제 당신 차입니다" "จอดไว้หน้าบ้าน: คันนี้เป็นของคุณแล้ว" "ĐỖ TRƯỚC CỬA NHÀ: GIỜ NÓ LÀ CỦA BẠN" "DIPARKIR DI DEPAN RUMAHMU: KINI MILIKMU" "आपके दरवाज़े पर खड़ी की: अब यह आपकी है")
+    ""))
+
+(defn words-count [] : I32 427)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -848,4 +953,6 @@
     9 (words-page-9 i l)
     10 (words-page-10 i l)
     11 (words-page-11 i l)
+    12 (words-page-12 i l)
+    13 (words-page-13 i l)
     ""))

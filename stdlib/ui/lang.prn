@@ -14,7 +14,7 @@
 ;; Pure and total.
 (module ui/lang)
 (export lang-count lang-name lang-code lang-sheet sheet-pixel sheet-least sheet-middle sheet-texels sheet-marks
-        lang-pitch break-between lang-cols lang-nav
+        lang-pitch break-between lang-cols lang-nav lang-nav-tile
         glyph-base glyph-mark glyph-mark-row glyph-own-row)
 
 (defn lang-count [] : I32 13)
@@ -57,20 +57,25 @@
 
 ;; ---- the buttons: under the menu's row of tiles, so many to a row ------------------------------------------------------
 (defn lang-cols [] : I32 3)
-;; the arrow keys over both: 0..tiles-1 are the tiles (one row), and the languages are numbered on from them
+;; the arrow keys over the front page: tile 0 has a row to itself, tiles 1..tiles-1 share the one under it, and the languages are
+;; numbered on from them. Down from the bottom is the top again
+(defn lang-nav-tile [(sel : I32) (tiles : I32) (dx : I32) (dy : I32)] : I32
+  (let [m (- tiles 1) c (- sel 1) cols (lang-cols)]
+    (if (not (= dx 0)) (+ 1 (mod (+ (+ c dx) m) m))
+      (if (= dy 0) sel
+        (if (< dy 0) 0 (+ tiles (if (> m 1) (/ (* c (- cols 1)) (- m 1)) 0)))))))
 (defn lang-nav [(sel : I32) (tiles : I32) (dx : I32) (dy : I32)] : I32
   (let [cols (lang-cols) n (lang-count) l (- sel tiles) rows (/ (+ (lang-count) (- (lang-cols) 1)) (lang-cols))]
-    (if (< l 0)
-      (if (not (= dx 0)) (mod (+ (+ sel dx) tiles) tiles)
-        (if (= dy 0) sel
-          (let [c (if (> tiles 1) (/ (* sel (- cols 1)) (- tiles 1)) 0) r (if (> dy 0) 0 (- rows 1)) at (+ (* r cols) c)]
-            (+ tiles (if (>= at n) (- n 1) at)))))
-      (let [r (/ l cols) c (mod l cols) last (if (= r (- rows 1)) (- n (* r cols)) cols)]
-        (if (not (= dx 0)) (+ tiles (+ (* r cols) (mod (+ (+ c dx) last) last)))
-          (if (= dy 0) sel
-            (let [to (+ r dy)]
-              (if (or (< to 0) (>= to rows)) (/ (* c (- tiles 1)) (- cols 1))
-                (let [at (+ (* to cols) c)] (+ tiles (if (>= at n) (- n 1) at)))))))))))
+    (if (= sel 0)
+      (if (= dy 0) 0 (if (> dy 0) 1 (+ tiles (* (- rows 1) cols))))
+      (if (< l 0) (lang-nav-tile sel tiles dx dy)
+        (let [r (/ l cols) c (mod l cols) last (if (= r (- rows 1)) (- n (* r cols)) cols)]
+          (if (not (= dx 0)) (+ tiles (+ (* r cols) (mod (+ (+ c dx) last) last)))
+            (if (= dy 0) sel
+              (let [to (+ r dy)]
+                (if (< to 0) (if (> tiles 1) (+ 1 (/ (* c (- tiles 2)) (- cols 1))) 0)
+                  (if (>= to rows) 0
+                    (let [at (+ (* to cols) c)] (+ tiles (if (>= at n) (- n 1) at)))))))))))))
 
 ;; ---- letters: a code point past ASCII is a letter the font has, and a mark over or under it --------------------------
 ;; Latin-1's capitals are 192-221 and its small letters 32 further on
