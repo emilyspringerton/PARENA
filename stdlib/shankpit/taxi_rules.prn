@@ -1,0 +1,60 @@
+;; shankpit/taxi_rules.prn -- taxi missions in BIG_O's streets: who flags you down, how far they want to go, how long you have and
+;; what it pays. Founder 2026-12-24: "add Taxi missions just like crazy taxi citizens should flag you down with a rircle green red or
+;; yellow green is far red is cloase fast missions when they get in your car it shows you directions on your mini map and via a
+;; floating waypoint indicator".
+;;
+;; A citizen waits at the kerb in a ring. Its colour is how far they are going: RED a block or two, YELLOW three or four, GREEN five to
+;; seven. Stop any car in the ring and they jump in; stop in the ring where they are going before the clock runs out and they pay.
+;; Any car will do, and an honest taxi pays half as much again. The host is SHANKPIT/packages/simulation/bigo_taxi.c. Lengths are
+;; metres where they say m and hundredths of a unit where they say cu (a unit is half a metre). Everything is I32 and total.
+(module shankpit/taxi-rules)
+(export taxi-waiting-max taxi-near-m taxi-far-m taxi-gone-m taxi-every-ms taxi-rest-ms taxi-tier-pick taxi-blocks-min taxi-blocks-max
+        taxi-tier-pm taxi-ring-cu taxi-drop-cu taxi-stop-kmh taxi-drop-kmh taxi-board-ms taxi-bye-ms taxi-time-ms taxi-hurry-ms
+        taxi-mood taxi-xp taxi-flow taxi-score taxi-tip-pct taxi-cab-pct taxi-streak-pct)
+
+;; ---- who is waiting ------------------------------------------------------------------------------------------------------
+(defn taxi-waiting-max [] : I32 6)
+(defn taxi-near-m [] : I32 45)          ;; nobody appears nearer than this
+(defn taxi-far-m [] : I32 230)          ;; ...or farther
+(defn taxi-gone-m [] : I32 270)         ;; one you left this far behind has found another way home
+(defn taxi-every-ms [] : I32 1500)      ;; how often the next one steps out
+(defn taxi-rest-ms [] : I32 45000)      ;; nobody else waits in the same street for this long
+;; how far they want to go, from a roll of 0..99: 1 red, 2 yellow, 3 green
+(defn taxi-tier-pick [(roll : I32)] : I32 (cond ((< roll 42) 1) ((< roll 76) 2) (true 3)))
+(defn taxi-blocks-min [(tier : I32)] : I32 (case tier 1 1 2 3 5))
+(defn taxi-blocks-max [(tier : I32)] : I32 (case tier 1 2 2 4 7))
+;; the ring, the waypoint and the way there on the map, thousandths of red, green, blue
+(defn taxi-tier-pm [(tier : I32) (ch : I32)] : I32
+  (case tier
+    1 (case ch 0 1000 1 200 180)
+    2 (case ch 0 1000 1 850 120)
+    (case ch 0 200 1 950 300)))
+
+;; ---- getting in and out --------------------------------------------------------------------------------------------------
+(defn taxi-ring-cu [] : I32 1300)       ;; the ring's radius: the whole of the lane they stand by
+(defn taxi-drop-cu [] : I32 1600)       ;; the ring where they are going
+(defn taxi-stop-kmh [] : I32 16)        ;; slower than this is stopped, for somebody in a hurry
+(defn taxi-drop-kmh [] : I32 30)        ;; ...and they will jump out of a car that still rolls
+(defn taxi-board-ms [] : I32 550)
+(defn taxi-bye-ms [] : I32 7000)        ;; how long they stand and wave after you
+
+;; ---- the clock -----------------------------------------------------------------------------------------------------------
+;; metres by the shortest way along the streets. Somebody who brakes for every corner and hits nothing is there in about half of it, in
+;; any of the cars (bigo_taxi_test drives them all); at 32 km/h it is not enough. The long ones are the tight ones.
+(defn taxi-time-ms [(metres : I32) (tier : I32)] : I32
+  (+ (case tier 1 7000 2 8000 9000) (* metres (case tier 1 72 2 66 62))))
+;; the clock goes red and ticks
+(defn taxi-hurry-ms [] : I32 5000)
+
+;; ---- the fare ------------------------------------------------------------------------------------------------------------
+;; how it went, from how much of the clock was left, in a hundred: 2 speedy, 1 nice, 0 just about
+(defn taxi-mood [(left_pct : I32)] : I32 (cond ((>= left_pct 35) 2) ((>= left_pct 12) 1) (true 0)))
+;; a kill is 1 XP and 6 Flow; the first level is 20 XP. You cannot shoot while you drive, so a fare is worth the time it takes
+(defn taxi-xp [(tier : I32)] : I32 (case tier 1 12 2 26 48))
+(defn taxi-flow [(tier : I32)] : I32 (case tier 1 25 2 50 90))
+(defn taxi-score [(tier : I32)] : I32 (case tier 1 50 2 110 200))
+(defn taxi-tip-pct [(mood : I32)] : I32 (case mood 2 150 1 120 100))
+;; percent for the car: a taxi is what they were waiting for. kind: street_car_rules.prn's
+(defn taxi-cab-pct [(kind : I32)] : I32 (if (= kind 2) 150 100))
+;; percent for how many you have brought there before this one without losing any
+(defn taxi-streak-pct [(before : I32)] : I32 (+ 100 (* 10 (if (> before 10) 10 before))))

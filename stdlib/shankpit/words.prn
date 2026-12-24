@@ -801,9 +801,32 @@
       "点选一张卡" "點選一張卡" "カードをタップ" "카드를 누르세요" "แตะการ์ดหนึ่งใบ" "CHẠM VÀO MỘT THẺ" "KETUK SATU KARTU" "एक कार्ड छुएँ")
     364 (say-in l "A NEW CITY" "OTRA CIUDAD" "NOUVELLE VILLE" "NEUE STADT" "NOVA CIDADE"
       "换一座城市" "換一座城市" "次の街へ" "새로운 도시" "เมืองใหม่" "THÀNH PHỐ MỚI" "KOTA BARU" "नया शहर")
+    ;; ---- a taxi
+    365 (say-in l "NEXT STOP: %s" "PRÓXIMA PARADA: %s" "PROCHAIN ARRÊT : %s" "NÄCHSTER HALT: %s" "PRÓXIMA PARADA: %s"
+      "下一站：%s" "下一站：%s" "行き先: %s" "다음 정류장: %s" "ป้ายต่อไป: %s" "ĐIỂM ĐẾN: %s" "TUJUAN: %s" "अगला पड़ाव: %s")
+    366 (say-in l "YOU LOST YOUR FARE" "HAS PERDIDO A TU PASAJERO" "TU AS PERDU TON CLIENT" "FAHRGAST VERLOREN" "VOCÊ PERDEU O PASSAGEIRO"
+      "乘客没了" "乘客沒了" "お客さんを失った" "승객을 잃었습니다" "เสียผู้โดยสารไปแล้ว" "BẠN ĐÃ MẤT KHÁCH" "PENUMPANGMU HILANG" "सवारी खो दी")
+    367 (say-in l "TOO SLOW: THEY GOT OUT" "MUY LENTO: SE HA BAJADO" "TROP LENT : IL EST DESCENDU" "ZU LANGSAM: AUSGESTIEGEN" "LENTO DEMAIS: DESCEU DO CARRO"
+      "太慢了：乘客下车了" "太慢了：乘客下車了" "遅すぎる: 降りてしまった" "너무 느려요: 승객이 내렸습니다" "ช้าไป: ผู้โดยสารลงแล้ว" "QUÁ CHẬM: KHÁCH ĐÃ XUỐNG" "TERLALU LAMBAT: PENUMPANG TURUN" "बहुत धीमे: सवारी उतर गई")
+    368 (say-in l "SPEEDY  +%d XP" "VELOZ  +%d XP" "RAPIDE  +%d XP" "BLITZSCHNELL  +%d XP" "VELOZ  +%d XP"
+      "神速  +%d XP" "神速  +%d XP" "スピーディー  +%d XP" "총알택시  +%d XP" "เร็วสุดๆ  +%d XP" "SIÊU TỐC  +%d XP" "KILAT  +%d XP" "तेज़  +%d XP")
+    369 (say-in l "NICE ONE  +%d XP" "BIEN HECHO  +%d XP" "BIEN JOUÉ  +%d XP" "GUT GEFAHREN  +%d XP" "MANDOU BEM  +%d XP"
+      "不错  +%d XP" "不錯  +%d XP" "いいね  +%d XP" "좋아요  +%d XP" "เยี่ยม  +%d XP" "TỐT LẮM  +%d XP" "BAGUS  +%d XP" "बढ़िया  +%d XP")
+    370 (say-in l "JUST IN TIME  +%d XP" "POR LOS PELOS  +%d XP" "JUSTE À TEMPS  +%d XP" "GERADE NOCH  +%d XP" "POR POUCO  +%d XP"
+      "刚好赶上  +%d XP" "剛好趕上  +%d XP" "ぎりぎりセーフ  +%d XP" "아슬아슬  +%d XP" "ทันพอดี  +%d XP" "VỪA KỊP  +%d XP" "NYARIS TELAT  +%d XP" "ठीक समय पर  +%d XP")
+    371 (say-in l "%d IN A ROW" "%d SEGUIDOS" "%d D'AFFILÉE" "%d IN FOLGE" "%d SEGUIDOS"
+      "连续 %d 单" "連續 %d 單" "%d 連続" "%d연속" "ติดต่อกัน %d" "%d LIÊN TIẾP" "%d BERTURUT-TURUT" "लगातार %d")
+    372 (say-in l "STOP" "PARA" "STOP" "STOPP" "PARE"
+      "停车" "停車" "止まれ" "정지" "หยุด" "DỪNG" "BERHENTI" "रुको")
+    373 (say-in l "THEY NEED A RIDE: GET A CAR" "NECESITA UN VIAJE: BUSCA UN COCHE" "BESOIN D'UN TAXI : TROUVE UNE VOITURE" "WILL MITFAHREN: HOL EIN AUTO" "PRECISA DE CARONA: PEGUE UM CARRO"
+      "有人要搭车：去开一辆车来" "有人要搭車：去開一輛車來" "乗せてほしい: 車を取ってこよう" "태워 주세요: 차를 가져오세요" "เขาอยากขึ้นรถ: ไปเอารถมา" "HỌ CẦN ĐI NHỜ: LẤY XE ĐI" "MEREKA BUTUH TUMPANGAN: AMBIL MOBIL" "इन्हें सवारी चाहिए: गाड़ी लाओ")
+    374 (say-in l "TAXI  %d FARES   BEST %d IN A ROW   %d TOO LATE" "TAXI  %d VIAJES   MEJOR RACHA %d   %d TARDE" "TAXI  %d COURSES   SÉRIE %d   %d EN RETARD" "TAXI  %d FAHRTEN   SERIE %d   %d ZU SPÄT" "TÁXI  %d CORRIDAS   SEQUÊNCIA %d   %d ATRASOS"
+      "出租车  %d 单   最多连续 %d   迟到 %d" "計程車  %d 單   最多連續 %d   遲到 %d" "タクシー  %d 回   最高 %d 連続   遅刻 %d" "택시  %d회   최고 %d연속   지각 %d" "แท็กซี่  %d เที่ยว   ติดต่อกัน %d   สาย %d" "TAXI  %d CUỐC   LIÊN TIẾP %d   TRỄ %d" "TAKSI  %d PENUMPANG   BERUNTUN %d   TELAT %d" "टैक्सी  %d सवारी   लगातार %d   देर %d")
+    375 (say-in l "%d M" "%d M" "%d M" "%d M" "%d M"
+      "%d 米" "%d 公尺" "%d M" "%d M" "%d ม." "%d M" "%d M" "%d मी")
     ""))
 
-(defn words-count [] : I32 365)
+(defn words-count [] : I32 376)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
