@@ -13,7 +13,8 @@
         story-crime story-heat-max story-stars story-star-at story-cool story-cool-after-ms story-blind-after-ms
         story-purse story-fare-cash story-crate-cash story-shrine-cash story-wallet-cash story-boss-cash story-bill story-owned
         story-good-price story-shelf story-guns story-gun-order story-heal
-        story-car-kind story-car-paint story-car-near)
+        story-car-kind story-car-paint story-car-near
+        traffic-cars traffic-kmh traffic-turn-kmh traffic-scared-kmh traffic-lane-cu traffic-take-kmh traffic-patience-ms traffic-scared-ms traffic-turn traffic-parked)
 
 ;; ---- where ---------------------------------------------------------------------------------------------------------------------
 ;; the city (bigo_city_rules.prn makes it out of this number), and which of its houses is yours: one you can walk into, with a garage and a
@@ -37,13 +38,14 @@
 (defn story-secs [(day : I32)] : I32 (+ 45 (* 12 (if (> day 20) 20 day))))
 ;; the dead in the streets round you; the living; and those of The Men who are only cleaning up
 ;; (none at all on your first morning: somebody wants a word with you)
-(defn story-zombies [(phase : I32) (day : I32)] : I32 (case phase 0 (if (= day 1) 0 4) 1 (if (= day 1) 1 3) 2 9 18))
+(defn story-zombies [(phase : I32) (day : I32)] : I32 (case phase 0 (if (= day 1) 0 4) 1 (if (= day 1) 0 3) 2 9 18))
 (defn story-citizens [(phase : I32)] : I32 (case phase 0 7 1 11 2 9 4))
 (defn story-men-idle [(phase : I32)] : I32 (if (= phase 1) 1 2))
 
 ;; ---- heat ----------------------------------------------------------------------------------------------------------------------
-;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it
-(defn story-crime [(what : I32)] : I32 (case what 0 130 1 90 2 70 3 90 4 7 0))
+;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it,
+;; 5 somebody pulled out of a car
+(defn story-crime [(what : I32)] : I32 (case what 0 130 1 90 2 70 3 90 4 7 5 30 0))
 (defn story-heat-max [] : I32 1500)
 ;; from how much on there are this many stars
 (defn story-star-at [(stars : I32)] : I32 (case stars 0 0 1 40 2 230 3 480 4 820 1220))
@@ -84,3 +86,21 @@
 (defn story-car-paint [] : I32 15)
 (defn story-car-near [] : I32 60)
 (defn story-heal [] : I32 100)
+
+;; ---- traffic: people driving about (packages/simulation/bigo_traffic.c) ------------------------------------------------------------
+;; how many of them near you, by the hour (0 dawn, 1 day, 2 dusk, 3 night), and how many cars are parked then
+(defn traffic-cars [(phase : I32)] : I32 (case phase 0 3 1 4 2 4 2))
+(defn traffic-parked [] : I32 8)
+(defn traffic-kmh [] : I32 42)
+(defn traffic-turn-kmh [] : I32 19)
+;; there has been a shot, or a bang, or you ran into them: for so long they only want to be somewhere else
+(defn traffic-scared-kmh [] : I32 88)
+(defn traffic-scared-ms [] : I32 9000)
+;; they keep to the right, this far from the middle of the street (hundredths of a unit)
+(defn traffic-lane-cu [] : I32 450)
+;; you can have the car of anybody slower than this
+(defn traffic-take-kmh [] : I32 34)
+;; how long they wait behind something before they go round it
+(defn traffic-patience-ms [] : I32 4200)
+;; at a crossing, from a roll of 0..99: 0 straight on, 1 right, 2 left
+(defn traffic-turn [(roll : I32)] : I32 (cond ((< roll 56) 0) ((< roll 80) 1) (true 2)))

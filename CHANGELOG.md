@@ -1,4 +1,5 @@
 ## 2026-12-24
+- stdlib/shankpit/story_rules.prn: `traffic-*`, people driving about in STORY: how many by the hour, their speeds, their lane, how long they wait behind you, how slow one must be for you to take the car, and what that is worth in heat.
 - stdlib/shankpit/story_jobs.prn (new): STORY's missions as data: who says what, at how much of the way The Men are told and how many come, the pay, what looking into the case costs. The first is the founder's opening scene, THE BLACK CASE. stdlib/shankpit/words.prn: its lines in 13 languages (453 phrases). stdlib/shankpit/story_rules.prn: a first morning without the dead, your own car.
 - stdlib/shankpit/story_rules.prn (new): STORY, BIG_O's open city: which city and which house, what of ARCADE is in it, who is about by day and by night, crimes, heat and the five wrenches, how it cools, money and prices, your own car. Founder: "STORY can mostly be sandbox for now GTA style open world".
 - stdlib/ui/lang.prn: `lang-nav` is a front page's arrow keys now: a tile with a row to itself, a row of tiles, the languages. stdlib/shankpit/words.prn: STORY in 13 languages (427 phrases).

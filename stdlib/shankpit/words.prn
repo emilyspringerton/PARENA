@@ -993,9 +993,11 @@
       "去派对用品店买" "去派對用品店買" "パーティーショップで買える" "파티용품점에서 살 수 있습니다" "หาซื้อได้ที่ร้านของปาร์ตี้" "MUA Ở TIỆM ĐỒ TIỆC" "BELI DI TOKO PESTA" "इसे पार्टी की दुकान से खरीदो")
     452 (say-in l "FIND" "BUSCAR" "À TROUVER" "FINDEN" "ACHAR"
       "寻找" "尋找" "探す" "찾기" "ตามหา" "TÌM" "CARI" "ढूँढो")
+    453 (say-in l "F  TAKE THE CAR" "F  ROBAR EL COCHE" "F  PRENDRE LA VOITURE" "F  AUTO NEHMEN" "F  PEGAR O CARRO"
+      "F  抢车" "F  搶車" "F  車を奪う" "F  차 뺏기" "F  ยึดรถ" "F  CƯỚP XE" "F  AMBIL MOBILNYA" "F  गाड़ी छीनो")
     ""))
 
-(defn words-count [] : I32 453)
+(defn words-count [] : I32 454)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
