@@ -17,8 +17,9 @@
 ;;   anywhere else right   LOOK   drag = turn
 ;;   a drag that starts on FIRE or GUARD turns you as well: it is how a thumb aims while it fires, and which way it goes
 ;;   is the side the katana cuts from or guards
-;;   a tap on a slot of the action bar (the host knows where they are) is that slot's number key, unless a button is there
-;;   while a game shows cards to choose from, a finger is for them and nothing else (touch-card-takes)
+;;   what has a key and is on the screen anyway is that key under a finger, for as long as it is held, unless a button is there: the
+;;   slots of the action bar, a game's ability icons (the host knows where they are)
+;;   while a game shows something to choose from, cards or the buttons at its end, a finger is for them and nothing else (touch-card-takes)
 ;; Everything is I32 and total: no state, no allocation. Retune here and `make regen-touch-rules`.
 (module shankpit/touch-rules)
 (export touch-region-none touch-region-move touch-region-look touch-region-fire touch-region-jump
@@ -74,14 +75,16 @@
     (if (= region 2) 1
       (if (> (+ (* dx_permille dx_permille) (* dy_permille dy_permille)) 144) 1 0))))
 
-;; A finger that lands on a slot of the action bar: the slot's, if there is no button there (CROUCH hangs over the last).
+;; A finger that lands on a slot of the action bar or on an ability icon: theirs, if there is no button there (CROUCH hangs over the
+;; last slot).
 (defn touch-slot-wins [(region : I32)] : I32
   (if (<= region 2) 1 0))
 
 ;; Cards to choose from (founder 2026-12-23: "Should I make the level-up cards tappable on the tablet? yes"). They come up in the
 ;; middle of a fight, under two busy thumbs, and there is no taking one back. So a card is taken by letting go of it: the finger
 ;; went down on it and comes up on it (slide off to change your mind), and it went down when they had been up for a moment, long
-;; enough that it was meant for them. down, up: the card under the finger then, 1.. or 0 for none. The card taken, or 0.
+;; enough that it was meant for them. The same goes for the buttons when a run is over. down, up: the one under the finger then, any
+;; number the host has for it, 0 for none. The one taken, or 0.
 (defn touch-card-wait-ms [] : I32 350)
 (defn touch-card-takes [(down : I32) (up : I32) (up_for_ms : I32)] : I32
   (if (and (= down up) (>= up_for_ms (touch-card-wait-ms))) down 0))

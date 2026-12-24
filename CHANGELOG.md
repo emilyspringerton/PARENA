@@ -1,3 +1,6 @@
+## 2026-12-24
+- stdlib/shankpit/touch_rules.prn: `touch-slot-wins` and `touch-card-takes` now speak for a game's ability icons and the buttons of an end screen too (same rules, notes only). stdlib/shankpit/words.prn: A NEW CITY on its own, in 13 languages (365 phrases).
+
 ## 2026-12-23
 - stdlib/shankpit/touch_rules.prn: `touch-card-takes`, `touch-card-wait-ms`: which card a finger took, of some to choose from (down on it, up on it, and not in the first 350 ms, when thumbs are still busy). Founder: "Should I make the level-up cards tappable on the tablet? yes". stdlib/shankpit/words.prn: TAP A CARD, in 13 languages (364 phrases); stdlib/ui/glyphs.prn baked again.
 - stdlib/shankpit/street_car_rules.prn (new): the cars parked in BIG_O's streets. Six kinds: the rally car, a hatchback, a taxi, a pickup, a van, a muscle car; which one stands in a street, how each differs from the rally car to drive, hull, engine note, paint and shape. Founder: "can we add a few new cars?".
