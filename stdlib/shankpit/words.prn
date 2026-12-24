@@ -796,9 +796,12 @@
     360 "REYES"
     361 "LINDT"
     362 "ASH"
+    ;; ---- a tablet
+    363 (say-in l "TAP A CARD" "TOCA UNA CARTA" "TOUCHE UNE CARTE" "TIPP EINE KARTE AN" "TOQUE EM UMA CARTA"
+      "点选一张卡" "點選一張卡" "カードをタップ" "카드를 누르세요" "แตะการ์ดหนึ่งใบ" "CHẠM VÀO MỘT THẺ" "KETUK SATU KARTU" "एक कार्ड छुएँ")
     ""))
 
-(defn words-count [] : I32 363)
+(defn words-count [] : I32 364)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
