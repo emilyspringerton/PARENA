@@ -33,6 +33,7 @@
         bigo-prop-lamp-gap bigo-prop-poles bigo-prop-poles-street bigo-prop-wires bigo-prop-hydrant-pct bigo-prop-bin-pct
         bigo-haze-far bigo-haze-pm bigo-haze-warm-pm bigo-night-pm
         bigo-zone-period bigo-city-zoned bigo-block-plan bigo-houses-row bigo-house-storeys bigo-house-open-pct bigo-house-garage-pct
+        bigo-rows-units bigo-row-storeys bigo-row-wall-pm bigo-row-brick-pct bigo-tower-style bigo-tower-pm bigo-roof-tank-pct
         bigo-house-siding-pm bigo-house-roof-pm bigo-lot-car-pct bigo-lot-car-max bigo-lot-car-kind bigo-shop-loot-pct bigo-yard-tree-pct
         bigo-pump-blast-u bigo-pump-damage bigo-pump-chain-u bigo-pump-fuse-ms bigo-pump-ram-kmh)
 
@@ -124,7 +125,7 @@
 ;; 1 = this block's tallest building gets a switchback of ramps to its roof and a SHRINE on top (a part for the
 ;; backpack). Downtown is where the high ground is; about one block in three there, fewer elsewhere.
 (defn bigo-city-landmark [(district : I32) (roll : I32)] : I32
-  (cond ((= district 0) (if (< roll 40) 1 0))
+  (cond ((= district 0) (if (< roll 55) 1 0))
         ((= district 1) (if (< roll 22) 1 0))
         ((= district 3) (if (< roll 25) 1 0))
         ((= district 5) (if (< roll 15) 1 0))
@@ -179,12 +180,31 @@
 
 ;; ---- houses, and shops with a car park --------------------------------------------------------------------------
 ;; What a whole block is given over to: 0 lots as above, 1 houses, 2 a petrol station with a corner shop and a row of small ones,
-;; 3 a supermarket behind its car park. place: 0..8, a different number for each of the nine blocks of a patch, so a patch of shops has
+;; 3 a supermarket behind its car park, 4 two rows of shops with flats over them, back to back across a yard. place: 0..8, a different number for each of the nine blocks of a patch, so a patch of shops has
 ;; one petrol station and not three in a row. roll: 0..99, the patch's.
 (defn bigo-block-plan [(district : I32) (place : I32) (roll : I32)] : I32
   (cond ((= district 6) (cond ((= place 0) (if (< roll 45) 2 1)) ((= place 1) (if (< roll 30) 3 1)) (true 1)))
-        ((= district 2) (cond ((= place 0) 2) ((<= place 2) 3) (true 0)))
+        ((= district 2) (cond ((= place 0) 2) ((<= place 2) 3) (true 4)))
+        ((= district 0) (if (<= place 2) 4 0))
         (true 0)))
+;; ---- rows of shops ----
+;; how many side by side down one side of a block
+(defn bigo-rows-units [(roll : I32)] : I32 (if (< roll 55) 4 5))
+;; storeys, the shop's own counted: two or three where the shops are, up to six between the towers
+(defn bigo-row-storeys [(district : I32) (roll : I32)] : I32
+  (cond ((= district 0) (+ 4 (/ (* roll 3) 100))) ((= district 1) (+ 3 (/ (* roll 3) 100))) (true (+ 2 (/ (* roll 2) 100)))))
+;; how many are bare brick; the others are painted, thousandths of red, green, blue
+(defn bigo-row-brick-pct [] : I32 58)
+(defn bigo-row-wall-pm [(i : I32) (ch : I32)] : I32
+  (case i 0 (case ch 0 880 1 800 660) 1 (case ch 0 720 1 780 760) 2 (case ch 0 860 1 640 520) 3 (case ch 0 780 1 760 700) 4 (case ch 0 610 1 690 640) (case ch 0 900 1 840 740)))
+;; a tower: 0 glass from the pavement up, 1 stone, stepping back as it climbs, 2 a brick block with a water tank on it
+(defn bigo-tower-style [(roll : I32)] : I32 (cond ((< roll 42) 0) ((< roll 74) 1) (true 2)))
+;; its colour, by style and which of four
+(defn bigo-tower-pm [(style : I32) (i : I32) (ch : I32)] : I32
+  (cond ((= style 0) (case i 0 (case ch 0 520 1 760 840) 1 (case ch 0 560 1 800 760) 2 (case ch 0 640 1 700 790) (case ch 0 760 1 720 640)))
+        (true (case i 0 (case ch 0 860 1 790 670) 1 (case ch 0 780 1 760 730) 2 (case ch 0 820 1 700 590) (case ch 0 690 1 700 710)))))
+;; how many flat brick roofs have a water tank on legs
+(defn bigo-roof-tank-pct [] : I32 55)
 ;; houses down each of the two sides of a block that have them (back to back, an alley between their yards)
 (defn bigo-houses-row [(roll : I32)] : I32 (if (< roll 65) 3 4))
 (defn bigo-house-storeys [(roll : I32)] : I32 (if (< roll 58) 2 1))
