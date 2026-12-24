@@ -1,0 +1,75 @@
+;; stdlib/ui/lang.prn -- the translation module: which languages there are, and how a 5x7 pixel font writes them.
+;;
+;; Founder 2026-12-23: "Add buttons to the main menu for the translations start with a few". Before that (2026-12-19), of the
+;; module itself: authors put their translations in, and with it off what is left is the plain default string. So language 0 is
+;; the text as the author wrote it, and a host with this module off never looks anything up.
+;;
+;; The phrases are the product's own (SHANKPIT's: stdlib/shankpit/words.prn). This file is for every product: the languages, and
+;; the letters. To add a language: a line in each function below, a column in the product's phrases, and nothing in the host.
+;; A language whose letters are not Latin needs more than marks (Cyrillic, kana, Hangul, Han, Thai, Devanagari): those wait for a
+;; real font.
+;;
+;; Pure and total.
+(module ui/lang)
+(export lang-count lang-name lang-code glyph-base glyph-mark glyph-mark-row glyph-own-row)
+
+(defn lang-count [] : I32 5)
+;; what its button says: its own name for itself, so that whoever needs it can read it
+(defn lang-name [(l : I32)] : String
+  (case l 0 "ENGLISH" 1 "ESPAÑOL" 2 "FRANÇAIS" 3 "DEUTSCH" 4 "PORTUGUÊS (BR)" ""))
+;; what is written in a settings file, and what Steam and the web call it: this may not change, the numbers may
+(defn lang-code [(l : I32)] : String
+  (case l 0 "en" 1 "es" 2 "fr" 3 "de" 4 "pt-BR" ""))
+
+;; ---- letters: a code point past ASCII is a letter the font has, and a mark over or under it --------------------------
+;; Latin-1's capitals are 192-221 and its small letters 32 further on
+(defn glyph-upper [(cp : I32)] : I32 (if (and (>= cp 224) (<= cp 253)) (- cp 32) cp))
+(defn glyph-letter [(cp : I32)] : I32
+  (case cp
+    192 65 193 65 194 65 195 65 196 65 197 65
+    199 67
+    200 69 201 69 202 69 203 69
+    204 73 205 73 206 73 207 73
+    209 78
+    210 79 211 79 212 79 213 79 214 79
+    217 85 218 85 219 85 220 85
+    221 89
+    0))
+;; the ASCII letter to draw; 0: it has a shape of its own (glyph-own-row); 32: nothing here knows it
+(defn glyph-base [(cp : I32)] : I32
+  (if (< cp 128) cp
+    (let [b (glyph-letter (glyph-upper cp))]
+      (if (> b 0) (if (>= cp 224) (+ b 32) b)
+        (case cp
+          161 0 191 0 223 0 338 0 339 0
+          171 34 187 34 8220 34 8221 34
+          8216 39 8217 39
+          8211 45 8212 45
+          160 32
+          32)))))
+;; 0 none, 1 acute, 2 grave, 3 circumflex, 4 tilde, 5 two dots, 6 ring, 7 cedilla (the one that hangs below)
+(defn glyph-mark [(cp : I32)] : I32
+  (if (= cp 255) 5
+    (case (glyph-upper cp)
+      193 1 201 1 205 1 211 1 218 1 221 1
+      192 2 200 2 204 2 210 2 217 2
+      194 3 202 3 206 3 212 3 219 3
+      195 4 209 4 213 4
+      196 5 203 5 207 5 214 5 220 5
+      197 6
+      199 7
+      0)))
+;; two rows, the upper first, five bits each as the font's own rows are
+(defn glyph-mark-row [(mark : I32) (row : I32)] : I32
+  (if (= row 0)
+    (case mark 1 2 2 8 3 4 4 13 5 10 6 14 7 4 0)
+    (case mark 1 4 2 4 3 10 4 22 5 10 6 10 7 12 0)))
+;; the letters that are not another with a mark: ! and ? upside down, sharp s, OE
+(defn glyph-own-row [(cp : I32) (row : I32)] : I32
+  (case cp
+    161 (case row 0 4 2 4 3 4 4 4 5 4 6 4 0)
+    191 (case row 0 4 2 4 3 8 4 16 5 17 6 14 0)
+    223 (case row 0 12 1 18 2 18 3 20 4 18 5 17 6 22 0)
+    338 (case row 0 15 1 20 2 20 3 23 4 20 5 20 6 15 0)
+    339 (case row 2 10 3 21 4 23 5 20 6 11 0)
+    0))

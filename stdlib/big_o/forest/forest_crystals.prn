@@ -11,8 +11,8 @@
 ;;   3306 FOREST_CRYSTAL_PICKED_UP (a = suffix id, b = depth tier): the walker took it. The host adds it to the
 ;;        phone's crystals (Phone.crystals[suffix]), what quest bigo.260 Homeward carries back to the lab.
 ;;
-;; Names: fo-text ids 20-25, the module's one text lookup. PARENA's translation module (quest bigo.420) does not exist
-;; yet; when it does, the ids become keys and nothing here changes.
+;; Names: fo-text ids 20-25, the module's one text lookup. PARENA's translation module (quest bigo.420) is begun
+;; (stdlib/ui/lang.prn) and does not reach the forest yet; when it does, nothing here changes.
 ;;
 ;; Memory: 4 crystal slots of 32 bytes at 266240.
 

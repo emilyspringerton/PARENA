@@ -19,8 +19,8 @@
 ;;   3305 FOREST_CRYSTAL_LANDED / 3306 FOREST_CRYSTAL_PICKED_UP (a = suffix, b = depth), forest_crystals.prn.
 ;; REFLUX in: none yet. level-poll only keeps the host-held cursor honest and counts overtaken rows.
 ;;
-;; Text: every on-screen string comes from fo-text, one lookup by id. PARENA has no translation module yet (the
-;; Steam slice needs 22 languages); when it exists, fo-text is the one function that changes.
+;; Text: every on-screen string comes from fo-text, one lookup by id. PARENA's translation module is begun
+;; (stdlib/ui/lang.prn, 5 of the Steam slice's 22 languages) and not used here yet; fo-text is the one function to change.
 ;;
 ;; Memory (8 MB fixed, no allocator): G words at 135168, the 8x16 font at 196608, zombies at 262144, crystals at
 ;; 266240, the grove at 270336, the 960x540 RGBA framebuffer at 1048576. The linker keeps data and the stack below 131072.
