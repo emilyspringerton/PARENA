@@ -18,7 +18,7 @@
         water-dead-cu water-drown-ms water-flood-cu water-flood-ms water-sunk-ms
         water-pier-len-u water-pier-wide-u water-pier-deck-cu water-pier-every water-lighthouse-every water-hut-pct
         water-boats water-boat-reach-u water-boat-top-mu water-boat-gain-mu water-boat-back-pm water-boat-coast-pm water-boat-grip-pm water-boat-beach-pm
-        water-boat-turn water-boat-lean-pm water-boat-hull
+        water-boat-turn water-boat-screw-pm water-boat-lean-pm water-boat-hull water-boat-crash-pct
         water-sunk-crates water-sunk-shrine-pct
         water-foam-cu water-deep-cu water-tint-pm water-murk-pm water-murk-alpha-pm)
 
@@ -114,8 +114,10 @@
 ;; how fast it comes round, degrees a second, by how much of its speed it does (thousandths): a boat that lies still does not turn
 (defn water-boat-turn [(at-pm : I32)] : I32
   (cond ((<= at-pm 0) 0) ((< at-pm 300) (/ (* 82 at-pm) 300)) (true (- 82 (/ (* (- at-pm 300) 30) 700)))))
+(defn water-boat-screw-pm [] : I32 230)      ;; with the engine on it turns as if it did this much, even held against a pier
 (defn water-boat-lean-pm [] : I32 620)       ;; into the turn
 (defn water-boat-hull [] : I32 260)
+(defn water-boat-crash-pct [] : I32 20)     ;; of what the same crash does to a car: you come alongside by running into things
 
 ;; ---- what lies on the bottom -----------------------------------------------------------------------------------------------------------------------------
 (defn water-sunk-crates [(roll : I32)] : I32 (cond ((< roll 30) 3) ((< roll 70) 2) (true 1)))

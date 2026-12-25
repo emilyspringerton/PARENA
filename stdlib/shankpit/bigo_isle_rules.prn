@@ -1,0 +1,116 @@
+;; shankpit/bigo-isle-rules -- the islands in BIG_O's sea: where they lie, what each is, who is on it, and what is buried there.
+;;
+;; Founder 2026-12-25: "ok do islands" (so that the boats of bigo_water_rules.prn have somewhere to go). SHANKPIT docs2/specs/BIGO_ISLANDS.md
+;; is the whole of it. An island is a function of (seed, cell): the open sea is cut into cells, and most of them have one.
+;;
+;; Hosts: SHANKPIT/packages/world/bigo_isles.c (the land, what stands on it), packages/simulation/bigo_treasure.c (what is buried, who
+;; wakes), packages/simulation/bigo_run.c (who is there), apps/lobby/src/city_isles.h (what it looks like).
+;; Lengths: u = units (half a metre), cu = hundredths of one, pm = thousandths. Everything is I32 and total.
+(module shankpit/bigo-isle-rules)
+(export isle-kinds isle-cell-blocks isle-first-block isle-pct isle-kind isle-home-kind isle-radius-u isle-high-u isle-wobble-pm isle-rough-cu isle-jitter-u
+        isle-beach-cu isle-shelf-cu isle-shelf-len-u isle-trees isle-tree-kind isle-rocks
+        isle-jetty-deck-cu isle-jetty-wide-u isle-boats
+        isle-dead isle-folk isle-guards isle-wanted-stars
+        isle-dig-ms isle-dig-reach-cu isle-crew isle-crew-gap-ms isle-chest-cash isle-chest-gun-pct isle-chest-xp isle-chest-ms isle-bottle-pct isle-bottle-reach-cu
+        isle-tint-pm isle-label isle-name-firsts isle-name-first isle-name-last)
+
+;; the kinds: 0 a sandbank with palms, 1 a haven of pirates, 2 a wood full of the dead, 3 a ship run aground, 4 a rock with a lighthouse,
+;; 5 an outpost of The Men, 6 a crater with the sea in it
+(defn isle-kinds [] : I32 7)
+
+;; ---- where they lie --------------------------------------------------------------------------------------------------------------------------
+;; a cell is so many blocks of the city a side (a block is 208 units), and the first begins so many blocks out from the shore's own
+(defn isle-cell-blocks [] : I32 4)
+(defn isle-first-block [] : I32 2)
+;; how many cells in a hundred have one. ring: how many cells it is from the pier you see first; that one always has
+(defn isle-pct [(ring : I32)] : I32 (cond ((<= ring 0) 100) ((= ring 1) 84) (true 72)))
+;; what it is. roll: 0..99. Further out there are more of the ones that bite
+(defn isle-kind [(roll : I32) (ring : I32)] : I32
+  (if (<= ring 1)
+    (cond ((< roll 22) 0) ((< roll 38) 1) ((< roll 58) 2) ((< roll 74) 3) ((< roll 86) 4) ((< roll 94) 5) (true 6))
+    (cond ((< roll 16) 0) ((< roll 27) 1) ((< roll 47) 2) ((< roll 63) 3) ((< roll 75) 4) ((< roll 89) 5) (true 6))))
+;; the one off the first pier. city: bigo_city_rules.prn's kind, 0 = the city STORY is set in, where it is the haven: there is a shop on it
+(defn isle-home-kind [(city : I32) (roll : I32)] : I32
+  (if (= city 0) 1 (cond ((< roll 40) 1) ((< roll 65) 0) ((< roll 85) 3) (true 2))))
+(defn isle-jitter-u [] : I32 120)
+
+;; ---- the land ------------------------------------------------------------------------------------------------------------------------------------
+;; how far the waterline is from the middle, on the whole
+(defn isle-radius-u [(kind : I32) (roll : I32)] : I32
+  (case kind 0 (+ 92 (/ (* roll 58) 100)) 1 (+ 176 (/ (* roll 34) 100)) 2 (+ 178 (/ (* roll 54) 100)) 3 (+ 128 (/ (* roll 40) 100))
+             4 (+ 104 (/ (* roll 30) 100)) 5 (+ 168 (/ (* roll 34) 100)) (+ 196 (/ (* roll 34) 100))))
+;; how high the middle of it is (the crater: its rim)
+(defn isle-high-u [(kind : I32) (roll : I32)] : I32
+  (case kind 0 (+ 6 (/ (* roll 4) 100)) 1 (+ 9 (/ (* roll 4) 100)) 2 (+ 26 (/ (* roll 20) 100)) 3 (+ 8 (/ (* roll 5) 100))
+             4 (+ 34 (/ (* roll 14) 100)) 5 (+ 13 (/ (* roll 7) 100)) (+ 36 (/ (* roll 14) 100))))
+;; how far from round it is: the k'th lobe (0..3), in thousandths of its radius, at the most
+(defn isle-lobe-pm [(k : I32)] : I32 (case k 0 150 1 100 2 62 42))
+(defn isle-wobble-pm [(kind : I32) (k : I32)] : I32
+  (/ (* (isle-lobe-pm k) (case kind 0 13 4 6 5 6 6 5 10)) 10))
+;; bumps, once you are off the beach
+(defn isle-rough-cu [(kind : I32)] : I32 (case kind 0 130 1 120 2 520 3 200 4 460 5 110 420))
+;; the beach: how high it is d units in from the waterline, before there is any hill. A rock has next to none
+(defn isle-beach-cu [(kind : I32) (d : I32)] : I32
+  (if (or (= kind 4) (= kind 6)) (if (< d 22) (* d 20) 440) (if (< d 40) (* d 11) 440)))
+;; and under it, d units out: sand you can stand a boat on, and then the shelf goes down
+(defn isle-ease-pm [(t : I32)] : I32 (/ (* (/ (* t t) 1000) (- 3000 (* 2 t))) 1000))
+(defn isle-shelf-len-u [] : I32 112)
+(defn isle-shelf-cu [(d : I32)] : I32
+  (cond ((<= d 34) (* d -11))
+        ((>= d (isle-shelf-len-u)) -2800)
+        (true (- -374 (/ (* 2426 (isle-ease-pm (/ (* (- d 34) 1000) 78))) 1000)))))
+;; trees, how many are tried for, and what they are: 2 a pine, 3 a palm, 5 bare (bigo-kind-tree's numbers). roll: 0..99
+(defn isle-trees [(kind : I32)] : I32 (case kind 0 16 1 30 2 150 3 18 4 9 5 16 12))
+(defn isle-tree-kind [(kind : I32) (roll : I32)] : I32
+  (case kind 0 3 1 (if (< roll 84) 3 2) 2 (if (< roll 86) 2 5) 3 (if (< roll 80) 3 5) 4 5 5 (if (< roll 70) 2 5) 5))
+(defn isle-rocks [(kind : I32)] : I32 (case kind 0 5 1 8 2 16 3 9 4 30 5 8 30))
+
+;; ---- the jetty ---------------------------------------------------------------------------------------------------------------------------------------
+(defn isle-jetty-deck-cu [] : I32 330)
+(defn isle-jetty-wide-u [] : I32 11)
+(defn isle-boats [(kind : I32)] : I32 (if (= kind 1) 3 2))
+
+;; ---- who is there -------------------------------------------------------------------------------------------------------------------------------------------
+;; how many of the dead want to be round you there. was: how many would be, on the streets, now. mode: 0 ARCADE (a run does not let up
+;; because you got off a boat), 1 STORY by day, 2 STORY by night
+(defn isle-dead [(kind : I32) (was : I32) (mode : I32)] : I32
+  (if (= mode 0)
+    (case kind 1 (/ was 2) 5 (/ was 3) 2 (+ was 4) was)
+    (case kind 0 (if (= mode 2) 4 1) 1 (if (= mode 2) 1 0) 2 (if (= mode 2) 14 8) 3 (if (= mode 2) 9 5) 4 (if (= mode 2) 3 0) 5 0 (if (= mode 2) 5 2))))
+(defn isle-folk [(kind : I32)] : I32 (case kind 1 9 0))
+;; The Men, on their own island, whether they are after you or not; and what it costs to be seen there (stars)
+(defn isle-guards [(kind : I32)] : I32 (case kind 5 5 0))
+(defn isle-wanted-stars [] : I32 2)
+
+;; ---- what is buried --------------------------------------------------------------------------------------------------------------------------------------------
+;; Stand on the X and dig: so long, no further from it than this. The crew that buried it gets up, one after the other
+(defn isle-dig-ms [] : I32 2600)
+(defn isle-dig-reach-cu [] : I32 520)
+(defn isle-crew [(kind : I32) (roll : I32)] : I32 (+ (case kind 0 3 1 2 2 5 3 6 4 3 5 2 4) (/ roll 50)))
+(defn isle-crew-gap-ms [] : I32 420)
+;; dollars, and how often there is a gun with it that you have not got. ring: how far out
+(defn isle-chest-cash [(roll : I32) (ring : I32)] : I32 (+ 420 (* 10 (/ (* roll 42) 100)) (* 60 (if (> ring 8) 8 ring))))
+(defn isle-chest-gun-pct [(ring : I32)] : I32 (+ 34 (* 4 (if (> ring 6) 6 ring))))
+(defn isle-chest-xp [] : I32 90)
+(defn isle-chest-ms [] : I32 14000)        ;; it stands there open so long
+;; a bottle with a map in it: how many piers and jetties in a hundred have one floating off them, and how near you have to come
+(defn isle-bottle-pct [] : I32 62)
+(defn isle-bottle-reach-cu [] : I32 700)
+
+;; ---- what it looks like ----------------------------------------------------------------------------------------------------------------------------------------------
+;; what 0 the sand, 1 what grows on it, 2 the stone
+(defn isle-tint-pm [(kind : I32) (what : I32) (ch : I32)] : I32
+  (case what
+    0 (if (= kind 6) (case ch 0 430 1 410 400) (if (= kind 4) (case ch 0 760 1 730 660) (case ch 0 1000 1 1000 1000)))
+    1 (case kind 0 (case ch 0 1120 1 1100 780) 2 (case ch 0 720 1 840 640) 4 (case ch 0 980 1 960 760) 5 (case ch 0 1000 1 980 800) 6 (case ch 0 760 1 800 620) (case ch 0 960 1 1040 760))
+    (if (= kind 6) (case ch 0 330 1 310 320) (case ch 0 620 1 590 540))))
+(defn isle-label [(kind : I32)] : String
+  (case kind 0 "SANDBANK" 1 "PIRATE HAVEN" 2 "THE DEAD WOOD" 3 "SHIPWRECK" 4 "THE ROCK" 5 "NO TRESPASSING" "THE CRATER"))
+;; names, as the cities have them: nobody translates them
+(defn isle-name-firsts [] : I32 28)
+(defn isle-name-first [(k : I32)] : String
+  (case k 0 "GULL" 1 "LANTERN" 2 "BONE" 3 "MERCY" 4 "ROOK" 5 "SALT" 6 "WIDOW" 7 "COPPER" 8 "NINE FATHOM" 9 "PARROT" 10 "KETTLE" 11 "THISTLE" 12 "ANCHOR" 13 "MOLLY"
+          14 "HOLLOW" 15 "RUM" 16 "SEAL" 17 "FOUL" 18 "HANGMAN" 19 "BISCUIT" 20 "CROW" 21 "EMBER" 22 "LAST" 23 "PENNY" 24 "SQUID" 25 "THUNDER" 26 "MAROON" "WHALEBONE"))
+(defn isle-name-last [(kind : I32) (k : I32)] : String
+  (case kind 0 (case k 0 "KEY" 1 "BANK" "SANDS") 1 (case k 0 "COVE" 1 "HAVEN" "LANDING") 2 (case k 0 "ISLE" 1 "WOOD" "ISLAND") 3 (case k 0 "REEF" 1 "POINT" "SHOAL")
+             4 (case k 0 "ROCK" 1 "SKERRY" "STACK") 5 (case k 0 "ISLAND" 1 "STATION" "ISLE") (case k 0 "CRATER" 1 "MOUNT" "ISLAND")))

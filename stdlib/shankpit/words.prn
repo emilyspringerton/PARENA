@@ -1119,9 +1119,48 @@
     ;; ---- in a boat
     505 (say-in l "F  OUT" "F  SALIR" "F  SORTIR" "F  AUSSTEIGEN" "F  SAIR"
       "F  下船" "F  下船" "F  降りる" "F  내리기" "F  ลงจากเรือ" "F  RA NGOÀI" "F  TURUN" "F  उतरो")
+    ;; ---- the islands: what each kind is, under its name when you land
+    506 (say-in l "SANDBANK" "BANCO DE ARENA" "BANC DE SABLE" "SANDBANK" "BANCO DE AREIA"
+      "沙洲" "沙洲" "砂州" "모래톱" "สันทราย" "BÃI CÁT" "GOSONG PASIR" "रेत का टीला")
+    507 (say-in l "PIRATE HAVEN" "REFUGIO PIRATA" "REPAIRE DE PIRATES" "PIRATENNEST" "REFÚGIO PIRATA"
+      "海盗窝" "海盜窩" "海賊の隠れ家" "해적 소굴" "รังโจรสลัด" "SÀO HUYỆT CƯỚP BIỂN" "SARANG BAJAK LAUT" "समुद्री डाकुओं का अड्डा")
+    508 (say-in l "THE DEAD WOOD" "EL BOSQUE MUERTO" "LE BOIS MORT" "DER TOTE WALD" "A MATA MORTA"
+      "死林" "死林" "死者の森" "죽은 숲" "ป่าคนตาย" "RỪNG CHẾT" "HUTAN MATI" "मुर्दों का जंगल")
+    509 (say-in l "SHIPWRECK" "NAUFRAGIO" "ÉPAVE" "SCHIFFSWRACK" "NAUFRÁGIO"
+      "沉船" "沉船" "難破船" "난파선" "ซากเรือ" "XÁC TÀU" "BANGKAI KAPAL" "टूटा जहाज़")
+    510 (say-in l "THE ROCK" "LA ROCA" "LE ROCHER" "DER FELS" "O ROCHEDO"
+      "孤岩" "孤岩" "岩の島" "바위섬" "เกาะหิน" "ĐẢO ĐÁ" "PULAU KARANG" "चट्टान")
+    511 (say-in l "NO TRESPASSING" "PROHIBIDO EL PASO" "DÉFENSE D'ENTRER" "BETRETEN VERBOTEN" "PROIBIDO ENTRAR"
+      "禁止入内" "禁止入內" "立入禁止" "출입 금지" "ห้ามเข้า" "CẤM VÀO" "DILARANG MASUK" "प्रवेश वर्जित")
     ""))
 
-(defn words-count [] : I32 506)
+(defn words-page-16 [(i : I32) (l : I32)] : String
+  (case i
+    512 (say-in l "THE CRATER" "EL CRÁTER" "LE CRATÈRE" "DER KRATER" "A CRATERA"
+      "火山口" "火山口" "火口の島" "분화구" "ปล่องภูเขาไฟ" "MIỆNG NÚI LỬA" "KAWAH" "ज्वालामुखी")
+    ;; ---- stand on the X
+    513 (say-in l "DIG" "CAVAR" "CREUSER" "GRABEN" "CAVAR"
+      "挖" "挖" "掘る" "파기" "ขุด" "ĐÀO" "GALI" "खोदो")
+    ;; ---- it is open, and those who buried it get up
+    514 (say-in l "TREASURE. ITS CREW WANTS IT BACK" "UN TESORO. SU TRIPULACIÓN LO QUIERE" "UN TRÉSOR. SON ÉQUIPAGE LE RÉCLAME" "EIN SCHATZ. DIE CREW WILL IHN ZURÜCK" "UM TESOURO. A TRIPULAÇÃO O QUER DE VOLTA"
+      "宝藏！船员们要抢回去" "寶藏！船員們要搶回去" "宝だ。船員たちが取り返しに来る" "보물이다. 선원들이 되찾으러 온다" "สมบัติ ลูกเรือจะมาเอาคืน" "KHO BÁU. THỦY THỦ ĐOÀN MUỐN LẤY LẠI" "HARTA KARUN. AWAKNYA INGIN MEREBUTNYA" "ख़ज़ाना। इसके मल्लाह इसे वापस चाहते हैं")
+    515 (say-in l "A MAP IN A BOTTLE: X MARKS IT" "UN MAPA EN UNA BOTELLA: BUSCA LA X" "UNE CARTE DANS UNE BOUTEILLE : CHERCHE LE X" "EINE KARTE IN EINER FLASCHE: BEIM X" "UM MAPA NUMA GARRAFA: PROCURE O X"
+      "瓶中地图：找到X" "瓶中地圖：找到X" "瓶の中の地図：Xを目指せ" "병 속의 지도: X를 찾아라" "แผนที่ในขวด: ไปที่ X" "BẢN ĐỒ TRONG CHAI: TÌM DẤU X" "PETA DALAM BOTOL: CARI TANDA X" "बोतल में नक़्शा: X ढूँढो")
+    ;; ---- STORY, things to do
+    516 (say-in l "DIG UP TREASURE ON AN ISLAND" "DESENTIERRA UN TESORO EN UNA ISLA" "DÉTERRE UN TRÉSOR SUR UNE ÎLE" "GRAB EINEN SCHATZ AUF EINER INSEL AUS" "DESENTERRE UM TESOURO NUMA ILHA"
+      "去岛上挖宝藏" "去島上挖寶藏" "島で宝を掘り出す" "섬에서 보물 파내기" "ขุดสมบัติบนเกาะ" "ĐÀO KHO BÁU TRÊN ĐẢO" "GALI HARTA KARUN DI PULAU" "टापू पर ख़ज़ाना खोदो")
+    ;; ---- over the counter in the pirates' hall
+    517 (say-in l "THE SMUGGLER" "EL CONTRABANDISTA" "LE CONTREBANDIER" "DER SCHMUGGLER" "O CONTRABANDISTA"
+      "走私贩" "走私販" "密輸屋" "밀수꾼" "คนลักลอบของ" "TAY BUÔN LẬU" "PENYELUNDUP" "तस्कर")
+    ;; ---- The Men, on their own island
+    518 (say-in l "THEY HAVE SEEN YOU ON THEIR ISLAND" "TE HAN VISTO EN SU ISLA" "ILS T'ONT VU SUR LEUR ÎLE" "SIE HABEN DICH AUF IHRER INSEL GESEHEN" "ELES VIRAM VOCÊ NA ILHA DELES"
+      "他们发现你上了他们的岛" "他們發現你上了他們的島" "島にいるのを見られた" "그들의 섬에 있는 걸 들켰다" "พวกมันเห็นคุณบนเกาะของมัน" "CHÚNG THẤY BẠN TRÊN ĐẢO CỦA CHÚNG" "MEREKA MELIHATMU DI PULAU MEREKA" "उन्होंने तुम्हें अपने टापू पर देख लिया")
+    ;; ---- over the cards, when it was in a chest
+    519 (say-in l "TREASURE" "EL TESORO" "LE TRÉSOR" "DER SCHATZ" "O TESOURO"
+      "宝藏" "寶藏" "財宝" "보물" "สมบัติ" "KHO BÁU" "HARTA KARUN" "ख़ज़ाना")
+    ""))
+
+(defn words-count [] : I32 520)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -1140,4 +1179,5 @@
     13 (words-page-13 i l)
     14 (words-page-14 i l)
     15 (words-page-15 i l)
+    16 (words-page-16 i l)
     ""))
