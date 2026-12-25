@@ -8,16 +8,17 @@
 ;; Lengths: u = units, cm = centimetres of the dog's own world (hound-scale-pct of them make a unit). Everything is I32 and total.
 (module shankpit/bigo-hound-rules)
 (export hound-scale-pct hound-clock-pct hound-most hound-squad hound-guards hound-gap-ms hound-come-u hound-hp hound-xp hound-flow hound-cash
-        hound-nose-u hound-track-ms hound-lost-ms hound-far-u hound-act hound-pace hound-turn-pct hound-leap-min-u hound-leap-max-u hound-leap-gap-ms
-        hound-leap-aim-deg hound-bite-u hound-bite-gap-ms hound-bite hound-leap-bite hound-grip-ms hound-grip-pct hound-circle-ms hound-circle-u
+        hound-nose-u hound-track-ms hound-lost-ms hound-far-u hound-act hound-pace hound-turn-pct hound-leap-min-u hound-leap-max-u hound-leap-gap-ms hound-leap-first-ms
+        hound-leap-aim-deg hound-bite-u hound-bite-gap-ms hound-bite hound-leap-bite hound-grip-ms hound-grip-pct hound-circle-ms hound-circle-u hound-under-u
         hound-shove-pct hound-shove-most hound-part-pct hound-soft-pct hound-leg-hp hound-leg-left hound-lame-pct hound-wreck-ms hound-cold-pct
         hound-bark-gap-ms hound-ally-bite)
 
 ;; ---- the body -------------------------------------------------------------------------------------------------------------------------------------
 ;; the robot it is built on is 1.1 m long and stands 0.65; a metre of it is this many hundredths of a unit, so it stands to your hip
-(defn hound-scale-pct [] : I32 440)
-;; the city's gravity is stronger than ours and everything in it quicker; its clock runs this much faster, and its weight looks right
-(defn hound-clock-pct [] : I32 140)
+(defn hound-scale-pct [] : I32 480)
+;; the city's gravity is stronger than ours and everything in it quicker; its clock runs this much faster, and its weight looks right. At its five
+;; metres a second it is then as fast as you are, running
+(defn hound-clock-pct [] : I32 175)
 
 ;; ---- how many --------------------------------------------------------------------------------------------------------------------------------------
 (defn hound-most [] : I32 4)
@@ -64,9 +65,11 @@
 ;; ---- the leap and the bite ------------------------------------------------------------------------------------------------------------------------
 ;; from how far off, at the least and at the most; in between, its own speed says how far it can go (GOLDENBAND gbg-leap-least, -most)
 (defn hound-leap-min-u [] : I32 6)
-(defn hound-leap-max-u [] : I32 22)
+(defn hound-leap-max-u [] : I32 26)
 (defn hound-leap-gap-ms [(level : I32)] : I32 (- 3600 (* level 300)))
-(defn hound-leap-aim-deg [] : I32 16)
+;; the first one, after it has come round the corner
+(defn hound-leap-first-ms [] : I32 500)
+(defn hound-leap-aim-deg [] : I32 20)
 (defn hound-bite-u [] : I32 5)
 (defn hound-bite-gap-ms [] : I32 1300)
 (defn hound-bite [(level : I32)] : I32 (+ 5 level))
@@ -76,8 +79,10 @@
 (defn hound-grip-ms [] : I32 750)
 (defn hound-grip-pct [] : I32 45)
 ;; after a bite it lets go and goes round you
-(defn hound-circle-ms [(level : I32)] : I32 (- 1500 (* level 150)))
-(defn hound-circle-u [] : I32 13)
+(defn hound-circle-ms [(level : I32)] : I32 (- 1900 (* level 150)))
+(defn hound-circle-u [] : I32 19)
+;; under your feet and facing the wrong way it can do nothing: it runs out again, as if it had bitten
+(defn hound-under-u [] : I32 3)
 (defn hound-bark-gap-ms [] : I32 2600)
 
 ;; ---- what you do to it ----------------------------------------------------------------------------------------------------------------------------

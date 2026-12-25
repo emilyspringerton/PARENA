@@ -125,7 +125,9 @@ double gbg_down_at(int);
 int gbg_gait(int, double, double);
 double gbg_root_ish(double);
 double gbg_hz(int, double);
+double gbg_stride(int, double);
 double gbg_reach(int);
+double gbg_rise_reach(int);
 int gbg_eyes();
 double gbg_eye_scale(int);
 int gbg_down(double, double);
@@ -1268,6 +1270,19 @@ double gbg_hz(int gait __attribute__((unused)), double speed __attribute__((unus
     }
 }
 
+double gbg_stride(int gait __attribute__((unused)), double speed __attribute__((unused))) {
+    if ((gait == 1)) {
+    double u __attribute__((unused)) = (((speed < 0.0) ? (0.0 - speed) : speed) / 0.8);
+    if ((u > 1.0)) {
+    return 1.0;
+    } else {
+    return u;
+    }
+    } else {
+    return 1.0;
+    }
+}
+
 double gbg_reach(int joint __attribute__((unused))) {
     if ((joint == 0)) {
     return 0.4;
@@ -1276,6 +1291,18 @@ double gbg_reach(int joint __attribute__((unused))) {
     return 0.9;
     } else {
     return 1.4;
+    }
+    }
+}
+
+double gbg_rise_reach(int joint __attribute__((unused))) {
+    if ((joint == 0)) {
+    return 0.88;
+    } else {
+    if ((joint == 1)) {
+    return 3.24;
+    } else {
+    return 3.08;
     }
     }
 }

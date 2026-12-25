@@ -107,7 +107,7 @@
 ;; with the jump key and a way to go. top: how high it is over your feet; deep: how thick it is there, both cu; ground: you stand; far: how far down it
 ;; is behind it. 0 leave it to the jump, 1 over it with a hand on top, 2 up onto it
 (defn climb-reach-cu [(ground : I32)] : I32 (if (> ground 0) 820 760))
-(defn climb-over-cu [] : I32 520)
+(defn climb-over-cu [] : I32 600)
 (defn climb-deep-cu [] : I32 560)
 (defn climb-far-cu [] : I32 900)
 (defn climb-least-cu [(ground : I32)] : I32 (if (> ground 0) 190 90))

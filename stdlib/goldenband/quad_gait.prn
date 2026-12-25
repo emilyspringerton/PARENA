@@ -7,7 +7,7 @@
 ;; The trainer (GOLDENBAND/tools/gbdog) and the game run this same file, so the policy meets nothing it was not trained on.
 ;; Speeds in m/s, turning in rad/s, angles in rad.
 (module goldenband/quad-gait)
-(export gbg-ticks gbg-substeps gbg-stand gbg-walk gbg-trot gbg-run gbg-clip-speed gbg-clip-hz gbg-gait gbg-hz gbg-stride gbg-reach
+(export gbg-ticks gbg-substeps gbg-stand gbg-walk gbg-trot gbg-run gbg-clip-speed gbg-clip-hz gbg-gait gbg-hz gbg-stride gbg-reach gbg-rise-reach
         gbg-top-speed gbg-top-turn gbg-turn-most gbg-speed-up gbg-slow-down gbg-eyes gbg-eye-scale gbg-down gbg-upright gbg-up-again gbg-rise-ticks gbg-leap-ticks
         gbg-leap-most gbg-leap-least gbg-leap-along gbg-leap-over gbg-ease)
 
@@ -50,6 +50,8 @@
 
 ;; how far the policy's answer (-1..1) moves a servo target: joint 0 hip roll, 1 thigh, 2 calf
 (defn gbg-reach [(joint : I32)] : F64 (case joint 0 0.4 1 0.9 1.4))
+;; and getting up, when it may put its legs anywhere they go: with half of this it never learned to get off its back
+(defn gbg-rise-reach [(joint : I32)] : F64 (case joint 0 0.88 1 3.24 3.08))
 
 ;; ---- what the policy sees: 64 numbers, each brought to about -1..1 ----
 ;; 0 down in the trunk's axes (3) | 3 spin (3) | 6 speed (3) | 9 wanted speed ahead, sideways, turning | 12 angles from home (12)
