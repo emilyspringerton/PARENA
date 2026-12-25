@@ -187,8 +187,8 @@
       "武士刀" "武士刀" "刀" "카타나" "คาตานะ" "KATANA" "KATANA" "कटाना")
     72 (say-in l "LAUNCHER" "LANZACOHETES" "ROQUETTES" "WERFER" "FOGUETES"
       "火箭筒" "火箭筒" "ロケラン" "로켓포" "จรวด" "RỐC KÉT" "ROKET" "रॉकेट")
-    73 (say-in l "FLASHLIGHT" "LINTERNA" "LAMPE" "TASCHENLAMPE" "LANTERNA"
-      "手电筒" "手電筒" "懐中電灯" "손전등" "ไฟฉาย" "ĐÈN PIN" "SENTER" "टॉर्च")
+    73 (say-in l "BOW" "ARCO" "ARC" "BOGEN" "ARCO"
+      "弓" "弓" "弓" "활" "ธนู" "CUNG" "BUSUR" "धनुष")
     74 (say-in l "HAMMER" "MARTILLO" "MARTEAU" "HAMMER" "MARTELO"
       "锤子" "鎚子" "ハンマー" "망치" "ค้อน" "BÚA" "PALU" "हथौड़ा")
     75 (say-in l "SPRAY CAN" "AEROSOL" "BOMBE" "SPRÜHDOSE" "SPRAY"

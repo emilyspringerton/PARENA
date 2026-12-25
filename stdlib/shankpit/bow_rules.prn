@@ -1,0 +1,46 @@
+;; stdlib/shankpit/bow_rules.prn -- the bow and arrow, weapon 7.
+;;
+;; Founder 2026-12-25: "can we add bow and arrow on 7 instead of the flashlight? we are gonna need to make some archery animations do
+;; like 3 including holding the bow half drawn".
+;;
+;; Hold the trigger and it draws; let go and it shoots, as hard as it was drawn. The right button brings it to half draw and holds it
+;; there for as long as you like: from there the full draw is half as long. Everything is counted in ticks, sixty a second. A draw is one
+;; small number, so it is also what the others see of it (NetPlayer.sword, which only a katana used). The host is SHANKPIT
+;; packages/common/physics.h (bow_tick) and packages/simulation/local_game.h (arrow_fly). Pure and total over I32.
+(module shankpit/bow-rules)
+(export bow-full-ticks bow-half-ticks bow-least-ticks bow-nock-ticks bow-down-ticks bow-pull bow-looses bow-drawn-pm
+        bow-damage bow-speed-pm bow-drop-pm bow-head-pct)
+
+;; ---- the draw --------------------------------------------------------------------------------------------------------------------
+(defn bow-full-ticks [] : I32 46)
+(defn bow-half-ticks [] : I32 23)
+;; let go before this and the arrow stays on the string
+(defn bow-least-ticks [] : I32 7)
+;; from one shot until the next arrow is on the string
+(defn bow-nock-ticks [] : I32 24)
+;; how fast it comes down again when nobody pulls
+(defn bow-down-ticks [] : I32 3)
+;; the draw, one tick on. pull: the trigger is held; hold: the right button is
+(defn bow-pull [(draw : I32) (pull : I32) (hold : I32)] : I32
+  (cond ((= pull 1) (if (< draw (bow-full-ticks)) (+ draw 1) (bow-full-ticks)))
+        ((and (= hold 1) (< draw (bow-half-ticks))) (+ draw 1))
+        ((and (= hold 1) (= draw (bow-half-ticks))) draw)
+        ((= hold 1) (- draw 1))
+        ((> draw (bow-down-ticks)) (- draw (bow-down-ticks)))
+        (true 0)))
+;; does it shoot now? was: the trigger was held last tick
+(defn bow-looses [(draw : I32) (was : I32) (pull : I32)] : I32
+  (if (and (= was 1) (and (= pull 0) (>= draw (bow-least-ticks)))) 1 0))
+;; how far it is drawn, thousandths
+(defn bow-drawn-pm [(draw : I32)] : I32
+  (cond ((< draw 0) 0) ((> draw (bow-full-ticks)) 1000) (true (/ (* draw 1000) (bow-full-ticks)))))
+
+;; ---- the arrow ---------------------------------------------------------------------------------------------------------------------
+;; 18 off a string barely pulled, 110 at full draw: more than a sniper's round, and it has to be led
+(defn bow-damage [(draw : I32)] : I32 (+ 18 (/ (* 92 (bow-drawn-pm draw)) 1000)))
+;; thousandths of a unit a tick: 3.4 .. 9.4 (a rocket does 4)
+(defn bow-speed-pm [(draw : I32)] : I32 (+ 3400 (* 6 (bow-drawn-pm draw))))
+;; how much of its climb it loses every tick, thousandths of a unit
+(defn bow-drop-pm [] : I32 24)
+;; an arrow in the head
+(defn bow-head-pct [] : I32 200)
