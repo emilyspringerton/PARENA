@@ -11,7 +11,10 @@
 (export cover-reach-cu cover-kind cover-gap-cu cover-snap-mu cover-walk-mu cover-sink-pct cover-keep-cu cover-edge-cu cover-side cover-lean-cu cover-lean-up-cu
         cover-out-ms cover-in-ms cover-rise-cu cover-stand-cu cover-most-out-cu cover-shot cover-hold-ms cover-blind-pm cover-seen-pct cover-hit-pct
         cover-body-cu cover-away-ms cover-away-pm cover-pin-ms cover-pin-gap-ms cover-lost-ticks
+        men-hide-pct men-hide-reach-cu men-hide-near-cu men-hide-again-ms men-hide-run-ms men-hide-down-ms men-hide-hurt-ms men-hide-shots men-hide-react-ms
+        men-hide-most-out-cu men-hide-tall-pct men-hide-blind-ups men-hide-apart-cu
         cover-view-back-cu cover-view-side-cu cover-view-up-cu cover-view-fov cover-view-ms
+        run-pm run-ms run-rest-ms run-again-pct run-fwd-pm run-hit-pct run-thumb-ms run-view-fov run-view-low-cu
         climb-kind climb-reach-cu climb-room-cu climb-ms climb-near-cu climb-deep-cu climb-over-cu climb-far-cu climb-catch-mu climb-hop-mu climb-again-ms)
 
 ;; ---- what is cover ----------------------------------------------------------------------------------------------------------------------------------
@@ -93,6 +96,30 @@
 ;; it is gone (a car drove off, a wall fell): you notice after so many ticks
 (defn cover-lost-ticks [] : I32 5)
 
+;; ---- The Men take it too -----------------------------------------------------------------------------------------------------------------------------
+;; one of The Men who has you in sight runs to something that stands between you and him, kneels, comes up, shoots, goes down again. Something low he
+;; looks over; round the end of a wall he steps out. So many in a hundred of those with a gun do; the rest stand in the street, as they always did
+(defn men-hide-pct [] : I32 75)
+;; how far he will run for it, and how near you may be: nearer than that he has no time for it
+(defn men-hide-reach-cu [] : I32 3000)
+(defn men-hide-near-cu [] : I32 1500)
+;; two of them do not kneel in one place
+(defn men-hide-apart-cu [] : I32 340)
+;; nothing there: he looks again after so long; and he does not run for longer than this
+(defn men-hide-again-ms [] : I32 1500)
+(defn men-hide-run-ms [] : I32 3200)
+;; a wall to step round is worth so much more running than something to look over
+(defn men-hide-tall-pct [] : I32 160)
+(defn men-hide-most-out-cu [] : I32 420)
+;; how long he stays down. roll 0..99. Hit while he was up: a little longer
+(defn men-hide-down-ms [(roll : I32)] : I32 (+ 700 (* 13 roll)))
+(defn men-hide-hurt-ms [] : I32 900)
+;; up: a moment to find you, then so many shots
+(defn men-hide-react-ms [] : I32 420)
+(defn men-hide-shots [(roll : I32)] : I32 (cond ((< roll 30) 1) ((< roll 78) 2) (true 3)))
+;; up so many times and you were not there: he comes to look for you
+(defn men-hide-blind-ups [] : I32 2)
+
 ;; ---- the view ---------------------------------------------------------------------------------------------------------------------------------------
 ;; over a shoulder. what: 0 tucked in, 1 aiming, 2 climbing
 (defn cover-view-back-cu [(what : I32)] : I32 (case what 1 430 2 980 860))
@@ -102,6 +129,21 @@
   (if (= what 2) 620 (if (= kind 1) (if (= what 1) 560 510) (if (= what 1) 590 610))))
 (defn cover-view-fov [(what : I32)] : I32 (if (= what 1) 52 75))
 (defn cover-view-ms [] : I32 170)
+
+;; ---- the run ----------------------------------------------------------------------------------------------------------------------------------------
+;; head down and flat out, from one thing to hide behind to the next: so much faster (thousandths of the ordinary), for so long; then your breath comes
+;; back, and after so much of it (a hundredth part) you can go again. Forwards only, and with your hands full: a shot ends it
+(defn run-pm [] : I32 1380)
+(defn run-ms [] : I32 4200)
+(defn run-rest-ms [] : I32 5200)
+(defn run-again-pct [] : I32 25)
+(defn run-fwd-pm [] : I32 450)
+;; how much of their chance to hit you is left, on top of a moving mark's
+(defn run-hit-pct [] : I32 70)
+;; on glass: the stick pushed right up for so long is a run
+(defn run-thumb-ms [] : I32 650)
+(defn run-view-fov [] : I32 83)
+(defn run-view-low-cu [] : I32 45)
 
 ;; ---- climbing ---------------------------------------------------------------------------------------------------------------------------------------
 ;; with the jump key and a way to go. top: how high it is over your feet; deep: how thick it is there, both cu; ground: you stand; far: how far down it
