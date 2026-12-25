@@ -1,0 +1,135 @@
+;; shankpit/bigo_water_rules.prn -- the sea at BIG_O's edge, the canals through some of its cities, and what water does to you.
+;;
+;; Founder 2026-12-25, with a prompt: "introducing a deterministic sea level (y = 0), coastal terrain drop-offs in OLD PORT, flooded canals
+;; in inland cities, visible water rendering driven by ocean.h, and player swimming physics ... iterate BIG_O toward the SHANKPIT
+;; Archipelago". SHANKPIT docs2/specs/BIGO_WATER_AND_COAST.md is the plan; the waves themselves are ocean_rules.prn, the hull's physics
+;; vessel_rules.prn, both beside this file.
+;;
+;; Hosts: SHANKPIT/packages/world/bigo_water.c (where it is), packages/common/water_move.h (you in it), packages/simulation/bigo_boats.c
+;; (boats, and everybody else in it), apps/lobby/src/city_water.h (what it looks like).
+;; Lengths: u = units (half a metre: what BIG_O's city is laid out in), cu = hundredths of one, mu = thousandths. Times ms. A speed is mu a
+;; tick (16 ms). Everything is I32 and total.
+(module shankpit/bigo-water-rules)
+(export water-unit-mm water-coast-at water-canal-pct water-sea-state water-inland-climb-u
+        water-quay-cu water-shore-cu water-shore-len-u water-bed-cu water-shore-wander-cu
+        water-canal-quay-cu water-canal-deep-cu water-steps-pct
+        water-wade-cu water-swim-cu water-stand-cu water-float-cu water-wade-pm water-swim-mu water-swim-gain-mu water-rise-mu water-dive-mu
+        water-look-dive-deg water-leap-mu water-buoy-pm water-damp-pm water-coast-pm
+        water-dead-cu water-drown-ms water-flood-cu water-flood-ms water-sunk-ms
+        water-pier-len-u water-pier-wide-u water-pier-deck-cu water-pier-every water-lighthouse-every water-hut-pct
+        water-boats water-boat-reach-u water-boat-top-mu water-boat-gain-mu water-boat-back-pm water-boat-coast-pm water-boat-grip-pm water-boat-beach-pm
+        water-boat-turn water-boat-lean-pm water-boat-hull
+        water-sunk-crates water-sunk-shrine-pct
+        water-foam-cu water-deep-cu water-tint-pm water-murk-pm water-murk-alpha-pm)
+
+;; ---- where it is ------------------------------------------------------------------------------------------------------------------------
+;; the ocean's rules are in metres; the city is laid out at half a metre a unit
+(defn water-unit-mm [] : I32 500)
+;; The sea is what lies east of one street, for good: which street along z that is, counted from where you arrive; 0 = there is none. (A
+;; multiple of 3, the size of a patch of the city: no patch is half drowned.) kind: bigo_city_rules.prn's, 1 is OLD PORT, 0 the one STORY
+;; is set in. roll: 0..99, the city's own
+(defn water-coast-at [(kind : I32) (roll : I32)] : I32 (case kind 0 12 1 (if (< roll 65) 3 6) 0))
+;; how many in a hundred of the cities that have a highway have water in it instead
+(defn water-canal-pct [(kind : I32)] : I32 (case kind 5 55 6 60 8 45 4 25 0))
+;; how rough: ocean_rules.prn's sea states. where: 0 the open sea (a swell), 1 a canal (as good as flat)
+(defn water-sea-state [(where : I32)] : I32 (if (= where 1) 0 1))
+;; the city comes down to it: nothing is higher over the quay than this many units for every street it is away from it
+(defn water-inland-climb-u [] : I32 20)
+
+;; ---- the shore: d units on from the pavement of the last street ----------------------------------------------------------------------------
+(defn water-quay-cu [] : I32 400)            ;; how high that street is over the sea
+(defn water-bed-cu [] : I32 -2800)           ;; how deep the sea is, further out
+(defn water-shore-len-u [] : I32 168)
+(defn water-ease-pm [(t : I32)] : I32 (/ (* (/ (* t t) 1000) (- 3000 (* 2 t))) 1000))
+;; lawn, a beach that falls six units in sixty, and then the shelf goes down
+(defn water-shore-cu [(d : I32)] : I32
+  (cond ((<= d 12) (water-quay-cu))
+        ((<= d 72) (- (water-quay-cu) (* (- d 12) 10)))
+        ((>= d (water-shore-len-u)) (water-bed-cu))
+        (true (- -200 (/ (* 26 (water-ease-pm (/ (* (- d 72) 1000) 96))) 10)))))
+;; the waterline wanders: this far, either way
+(defn water-shore-wander-cu [] : I32 900)
+
+;; ---- a canal: the highway's cutting with water in it -------------------------------------------------------------------------------------------
+;; the streets beside it are this high over the water (a boat goes under the bridges, with somebody standing in it), and it is this deep
+(defn water-canal-quay-cu [] : I32 1400)
+(defn water-canal-deep-cu [] : I32 900)
+;; how many of its blocks have steps down to it, in a hundred. (The first one from where you arrive always does)
+(defn water-steps-pct [] : I32 70)
+
+;; ---- you, in it ----------------------------------------------------------------------------------------------------------------------------------
+;; How deep your feet are. The prompt had 0.4 and 2.2 m: taken as units, for the eyes are 2.6 over the feet, and nobody walks along with
+;; them under water. swim: from here on you swim; stand: in a trough between two waves this
+;; much of it is still swimming; float: how deep your feet hang when you do nothing (and where they find the bottom again)
+(defn water-wade-cu [] : I32 40)
+(defn water-swim-cu [] : I32 220)
+(defn water-stand-cu [] : I32 80)
+(defn water-float-cu [] : I32 190)
+;; what is left of your running speed, thousandths, by how deep you wade
+(defn water-wade-pm [(deep-cu : I32)] : I32
+  (cond ((<= deep-cu (water-wade-cu)) 1000) ((>= deep-cu (water-swim-cu)) 460) (true (- 1000 (* (- deep-cu (water-wade-cu)) 3)))))
+;; (running comes to 660)
+(defn water-swim-mu [] : I32 400)
+(defn water-swim-gain-mu [] : I32 34)
+(defn water-rise-mu [] : I32 330)
+(defn water-dive-mu [] : I32 300)
+;; swimming forward you go where you look, once you look this far up or down
+(defn water-look-dive-deg [] : I32 18)
+;; Space again, at the top: out of the water, on to a pier or a quay
+(defn water-leap-mu [] : I32 620)
+;; how hard it lifts you back to where you float (thousandths of the way a tick), what is left of an up or down speed after a tick, and of
+;; the way you have on when you stop swimming
+(defn water-buoy-pm [] : I32 12)
+(defn water-damp-pm [] : I32 900)
+(defn water-coast-pm [] : I32 955)
+
+;; ---- everybody else -------------------------------------------------------------------------------------------------------------------------------
+;; The dead do not swim, nor do The Men: they stop where it is this deep. Whoever is thrown in where it is deeper has this long
+(defn water-dead-cu [] : I32 260)
+(defn water-drown-ms [] : I32 2600)
+;; a car: this deep and the engine is under; this long after that it has you out; then it lies there this long
+(defn water-flood-cu [] : I32 230)
+(defn water-flood-ms [] : I32 1500)
+(defn water-sunk-ms [] : I32 30000)
+
+;; ---- piers and boats ----------------------------------------------------------------------------------------------------------------------------------
+;; one pier to every so many blocks of the shore, out over the shelf from the promenade; every so many piers a lighthouse stands at the end
+(defn water-pier-every [] : I32 2)
+(defn water-pier-len-u [] : I32 150)
+(defn water-pier-wide-u [] : I32 14)
+(defn water-pier-deck-cu [] : I32 330)
+(defn water-lighthouse-every [] : I32 3)
+(defn water-hut-pct [] : I32 60)
+;; boats at a pier (where 0) and at a canal's steps (1), and how near you have to be before one is there
+(defn water-boats [(where : I32)] : I32 (if (= where 1) 1 2))
+(defn water-boat-reach-u [] : I32 230)
+;; The hull is the skiff's (vessel_rules.prn): how it lifts, pitches and rolls on the waves is vessel.h's. Where it goes is this: on foot you do
+;; 42 units a second, and a boat has to be worth getting into. mu a tick: 1150 is 72 units a second; it gains less the faster it goes
+(defn water-boat-top-mu [] : I32 1150)
+(defn water-boat-gain-mu [] : I32 17)
+(defn water-boat-back-pm [] : I32 300)       ;; astern, of that
+(defn water-boat-coast-pm [] : I32 9890)     ;; of its way it keeps this much a tick with nobody at the throttle (ten-thousandths)
+(defn water-boat-grip-pm [] : I32 940)       ;; and of a slide sideways this much (thousandths)
+(defn water-boat-beach-pm [] : I32 870)      ;; keel on the sand
+;; how fast it comes round, degrees a second, by how much of its speed it does (thousandths): a boat that lies still does not turn
+(defn water-boat-turn [(at-pm : I32)] : I32
+  (cond ((<= at-pm 0) 0) ((< at-pm 300) (/ (* 82 at-pm) 300)) (true (- 82 (/ (* (- at-pm 300) 30) 700)))))
+(defn water-boat-lean-pm [] : I32 620)       ;; into the turn
+(defn water-boat-hull [] : I32 260)
+
+;; ---- what lies on the bottom -----------------------------------------------------------------------------------------------------------------------------
+(defn water-sunk-crates [(roll : I32)] : I32 (cond ((< roll 30) 3) ((< roll 70) 2) (true 1)))
+(defn water-sunk-shrine-pct [] : I32 22)
+
+;; ---- what it looks like -----------------------------------------------------------------------------------------------------------------------------------
+;; white along the edge where it is less deep than this (0.65 m), and from this deep on you do not see the bottom
+(defn water-foam-cu [] : I32 130)
+(defn water-deep-cu [] : I32 1500)
+;; its own colour, before the light: what 0 where it is shallow, 1 where it is deep, 2 the foam. where: 0 the sea, 1 a canal
+(defn water-tint-pm [(where : I32) (what : I32) (ch : I32)] : I32
+  (if (= what 2) (case ch 0 900 1 960 970)
+    (if (= where 1) (if (= what 0) (case ch 0 250 1 400 370) (case ch 0 105 1 205 215))
+                    (if (= what 0) (case ch 0 200 1 520 560) (case ch 0 45 1 170 265)))))
+;; under it: the colour of everything, and how much of it there is in front of your eyes
+(defn water-murk-pm [(where : I32) (ch : I32)] : I32 (if (= where 1) (case ch 0 90 1 190 170) (case ch 0 40 1 200 260)))
+(defn water-murk-alpha-pm [] : I32 520)

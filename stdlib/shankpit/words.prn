@@ -1105,9 +1105,23 @@
       "你不饿" "你不餓" "お腹は空いていない" "배고프지 않다" "คุณไม่หิว" "BẠN KHÔNG ĐÓI" "KAMU TIDAK LAPAR" "तुम्हें भूख नहीं है")
     500 (say-in l "YOUR SHIELD IS FULL" "TU ESCUDO ESTÁ LLENO" "TON BOUCLIER EST PLEIN" "DEIN SCHILD IST VOLL" "SEU ESCUDO ESTÁ CHEIO"
       "护盾已满" "護盾已滿" "シールドは満タン" "방어막이 가득 찼다" "โล่เต็มแล้ว" "KHIÊN ĐÃ ĐẦY" "PERISAIMU PENUH" "ढाल भरी हुई है")
+    ;; ---- the last street before the sea, and everything after it
+    501 (say-in l "THE HARBOR" "EL PUERTO" "LE PORT" "DER HAFEN" "O PORTO"
+      "港口" "港口" "港" "항구" "ท่าเรือ" "BẾN CẢNG" "PELABUHAN" "बंदरगाह")
+    ;; ---- STORY, things to do
+    502 (say-in l "SWIM IN THE SEA: GO EAST" "NADA EN EL MAR: VE AL ESTE" "NAGE DANS LA MER : VA À L'EST" "SCHWIMM IM MEER: GEH NACH OSTEN" "NADE NO MAR: VÁ PARA LESTE"
+      "去海里游泳：往东走" "去海裡游泳：往東走" "海で泳ぐ：東へ" "바다에서 수영하기: 동쪽으로" "ว่ายน้ำในทะเล: ไปทางตะวันออก" "BƠI NGOÀI BIỂN: ĐI VỀ PHÍA ĐÔNG" "BERENANG DI LAUT: KE TIMUR" "समुद्र में तैरो: पूरब जाओ")
+    503 (say-in l "THE BOAT IS GONE" "LA BARCA YA NO ESTÁ" "LE BATEAU N'EST PLUS" "DAS BOOT IST HIN" "O BARCO JÁ ERA"
+      "船没了" "船沒了" "船がなくなった" "배가 사라졌습니다" "เรือไปแล้ว" "CON THUYỀN ĐI RỒI" "PERAHUNYA SUDAH TIADA" "नाव गई")
+    ;; ---- you drove it in, and it has put you out
+    504 (say-in l "YOUR CAR IS IN THE WATER" "TU COCHE ESTÁ EN EL AGUA" "TA VOITURE EST DANS L'EAU" "DEIN AUTO LIEGT IM WASSER" "SEU CARRO ESTÁ NA ÁGUA"
+      "你的车掉进水里了" "你的車掉進水裡了" "車が水の中だ" "차가 물에 빠졌습니다" "รถของคุณอยู่ในน้ำ" "XE CỦA BẠN Ở DƯỚI NƯỚC RỒI" "MOBILMU ADA DI DALAM AIR" "तुम्हारी कार पानी में है")
+    ;; ---- in a boat
+    505 (say-in l "F  OUT" "F  SALIR" "F  SORTIR" "F  AUSSTEIGEN" "F  SAIR"
+      "F  下船" "F  下船" "F  降りる" "F  내리기" "F  ลงจากเรือ" "F  RA NGOÀI" "F  TURUN" "F  उतरो")
     ""))
 
-(defn words-count [] : I32 501)
+(defn words-count [] : I32 506)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
