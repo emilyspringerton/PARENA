@@ -1,0 +1,126 @@
+;; shankpit/folk_rules.prn -- people: what somebody in BIG_O's streets does about the dead, and what the dead do about them.
+;; Founder 2026-12-25: "Zombies should ocasionally attack the taxi fare citizens and the taxi fare citizen would run away ... the
+;; default citizen response to zombies should work ... our zombies could be all evolutions of real citizens".
+;;
+;; There is one kind of person. Whoever waits for a taxi, walks to work or stands behind a counter is that person; when one of the dead
+;; comes, they stop what they were doing and run like anybody; bitten to death, they get up again as one of them, in the same clothes.
+;; Hosts: SHANKPIT/packages/simulation/witness_ai.c (the street), bigo_taxi.c (fares), bigo_office.c (offices). Lengths are units
+;; (half a metre), times ms. Everything is I32 and total.
+(module shankpit/folk-rules)
+(export folk-sees-u folk-hears-u folk-run-pct folk-calm-ms folk-shout-u folk-prey-look-ms folk-prey-u folk-prey-pct folk-prey-ms folk-turn-ms folk-rise-ms
+        folk-fare-fear-u folk-fare-prey-pct folk-pair-pct folk-pair-gap-cu
+        office-cast-n office-cast office-nights office-comes office-goes office-lunch-pct
+        office-lunch-at office-lunch-min office-meeting-at office-meeting-min office-meeting-pct office-next
+        office-work-ms office-does-ms office-cup-ms office-ask-ms office-sofa-ms office-visits-pct
+        office-along-pct office-turn-ms office-walk-cu office-run-cu office-way-cu office-polite-ms
+        office-fear-u office-bang-u office-alarm-ms office-back-ms office-hp office-bite office-bite-cu
+        office-bite-ms office-guard-u office-guard-ms office-guard-dmg office-guard-pct office-dead-ms)
+
+;; ---- somebody, when the dead are near -------------------------------------------------------------------------------------
+;; how near one has to be before they run: one that is hunting is heard from further off than one that only stands there
+(defn folk-sees-u [] : I32 22)
+(defn folk-hears-u [] : I32 40)
+;; of their top speed, by how long they have been running (ms): nobody keeps it up for ever, and the dead do not tire
+(defn folk-run-pct [(gone : I32)] : I32 (cond ((< gone 6500) 85) ((< gone 11000) 70) (true 58)))
+(defn folk-calm-ms [] : I32 3500)          ;; they keep running this long after the last one is out of reach
+(defn folk-shout-u [] : I32 24)            ;; and whoever is this near to somebody who runs, runs too
+
+;; ---- the dead, when somebody is near -------------------------------------------------------------------------------------------
+;; every so often one that is after nobody looks round; somebody this near is then what it wants, as often as this
+(defn folk-prey-look-ms [] : I32 1700)
+(defn folk-prey-u [] : I32 46)
+(defn folk-prey-pct [(calm : I32)] : I32 (if (= calm 1) 9 40))      ;; calm 1: STORY's, that keep to themselves
+(defn folk-prey-ms [] : I32 12000)
+;; the bitten lie there, and then they do not
+(defn folk-turn-ms [(roll : I32)] : I32 (+ 4200 (* (mod roll 100) 28)))
+(defn folk-rise-ms [] : I32 1300)
+
+;; ---- at the kerb --------------------------------------------------------------------------------------------------------------------
+;; a fare gives up on the taxi when one is this near; and this often it was them it was coming for
+(defn folk-fare-fear-u [] : I32 34)
+(defn folk-fare-prey-pct [] : I32 75)
+
+;; ---- two of them ----------------------------------------------------------------------------------------------------------------------
+;; how many of the people in the street are out with somebody, and how far apart they walk (hundredths of a unit)
+(defn folk-pair-pct [] : I32 45)
+(defn folk-pair-gap-cu [] : I32 330)
+
+;; ==== THE OFFICE ===============================================================================================================
+;; Founder 2026-12-25: "archetypes like desk worker, security, receptionist, assistant, C suite and have little interactions like
+;; sometimes a worker should go up to another worker who is working and talk to them. sometimes we can see citizens walking together
+;; whatever we can do to bring it to life". Hosts: SHANKPIT/packages/world/bigo_offices.c (the places), packages/simulation/bigo_office.c.
+;;
+;; jobs (forgedinface/citizen.prn's): 0 a visitor, 1 a desk, 2 security, 3 the front desk, 4 the assistant, 5 the chief. minutes are of the
+;; day, on the city's clock, which goes a minute a second or so.
+
+;; ---- who works there --------------------------------------------------------------------------------------------------------------
+(defn office-cast-n [] : I32 14)
+(defn office-cast [(n : I32)] : I32 (case n 0 3 1 2 2 2 3 4 4 5 11 0 12 0 13 2 1))
+;; the last of them has the building to himself at night
+(defn office-nights [(n : I32)] : I32 (if (= n 13) 1 0))
+;; when they come and when they go. roll: 0..99, the same one every day, near enough
+(defn office-comes [(job : I32) (roll : I32)] : I32
+  (case job 1 (+ 485 (/ (* roll 70) 100)) 2 (+ 415 (/ (* roll 15) 100)) 3 (+ 465 (/ (* roll 12) 100)) 4 (+ 480 (/ (* roll 15) 100)) 5 (+ 545 (/ (* roll 40) 100)) (+ 570 (/ (* roll 330) 100))))
+(defn office-goes [(job : I32) (roll : I32)] : I32
+  (case job 1 (+ 1015 (/ (* roll 90) 100)) 2 1150 3 (+ 1050 (/ (* roll 15) 100)) 4 (+ 1075 (/ (* roll 40) 100)) 5 (+ 990 (/ (* roll 80) 100)) 1080))
+;; lunch: who goes out for it, when, and for how long. They go two by two if they can
+(defn office-lunch-pct [(job : I32)] : I32 (case job 1 70 4 50 5 80 0))
+(defn office-lunch-at [(roll : I32)] : I32 (+ 715 (/ (* roll 45) 100)))
+(defn office-lunch-min [(roll : I32)] : I32 (+ 34 (/ (* roll 16) 100)))
+;; meetings: when the n'th starts (-1: that was the last), how long, and who of the desks is asked
+(defn office-meeting-at [(n : I32)] : I32 (case n 0 605 1 870 2 960 (- 0 1)))
+(defn office-meeting-min [] : I32 42)
+(defn office-meeting-pct [] : I32 55)
+
+;; ---- what next ----------------------------------------------------------------------------------------------------------------------
+;; 0 go on with it, 1 coffee, 2 to somebody at their desk, 3 the copier, 4 the cooler, 5 in to the chief, 6 round the building,
+;; 7 some air on the bench
+(defn office-next [(job : I32) (roll : I32)] : I32
+  (case job
+    1 (cond ((< roll 12) 0) ((< roll 32) 1) ((< roll 76) 2) ((< roll 84) 3) ((< roll 92) 4) ((< roll 96) 5) (true 7))
+    2 (if (< roll 78) 6 0)
+    3 (cond ((< roll 78) 0) ((< roll 90) 1) (true 4))
+    4 (cond ((< roll 18) 0) ((< roll 46) 5) ((< roll 66) 3) ((< roll 82) 2) (true 1))
+    5 (cond ((< roll 46) 0) ((< roll 70) 2) ((< roll 90) 1) (true 7))
+    0))
+;; how long they keep at their own work before they look up, ms
+(defn office-work-ms [(job : I32) (roll : I32)] : I32
+  (case job 2 (+ 14000 (* roll 220)) 3 (+ 16000 (* roll 200)) 5 (+ 11000 (* roll 160)) (+ 11000 (* roll 210))))
+;; and how long each of those takes, once they are there
+(defn office-does-ms [(what : I32) (roll : I32)] : I32
+  (case what 1 (+ 4200 (* roll 25)) 2 (+ 7000 (* roll 90)) 3 (+ 5000 (* roll 40)) 4 (+ 3600 (* roll 30)) 5 (+ 7000 (* roll 80)) 7 (+ 9000 (* roll 120)) (+ 6000 (* roll 60))))
+;; with a cup in their hand, at the table: alone, or with somebody
+(defn office-cup-ms [(roll : I32) (company : I32)] : I32 (if (= company 1) (+ 9000 (* roll 110)) (+ 4500 (* roll 40))))
+(defn office-ask-ms [(roll : I32)] : I32 (+ 4500 (* roll 30)))
+(defn office-sofa-ms [(roll : I32)] : I32 (+ 9000 (* roll 120)))
+(defn office-visits-pct [] : I32 85)       ;; how many of the days somebody comes to see the chief
+;; one who goes for coffee asks a neighbour along this often
+(defn office-along-pct [] : I32 55)
+;; whose turn it is to speak changes this often, ms
+(defn office-turn-ms [(roll : I32)] : I32 (+ 1500 (* roll 22)))
+
+;; ---- legs ---------------------------------------------------------------------------------------------------------------------------
+;; hundredths of a unit a second
+(defn office-walk-cu [(job : I32) (roll : I32)] : I32 (+ (case job 5 660 4 860 2 640 720) (* roll 1)))
+(defn office-run-cu [(roll : I32)] : I32 (+ 1750 (* roll 5)))
+;; somebody stands in the way: how near, and how long they are polite about it
+(defn office-way-cu [] : I32 270)
+(defn office-polite-ms [] : I32 1400)
+
+;; ---- trouble -------------------------------------------------------------------------------------------------------------------------
+;; one of the dead this near to anybody, or in the building; a shot this near: everybody stops
+(defn office-fear-u [] : I32 20)
+(defn office-bang-u [] : I32 62)
+(defn office-alarm-ms [] : I32 9000)
+;; those who got out come back after this
+(defn office-back-ms [(roll : I32)] : I32 (+ 38000 (* roll 300)))
+(defn office-hp [(job : I32)] : I32 (if (= job 2) 140 80))
+(defn office-bite [] : I32 30)
+(defn office-bite-cu [] : I32 360)         ;; how near its teeth have to be
+(defn office-bite-ms [] : I32 1050)
+;; security: how far, how often, how hard, how often it hits
+(defn office-guard-u [] : I32 58)
+(defn office-guard-ms [(roll : I32)] : I32 (+ 720 (* roll 5)))
+(defn office-guard-dmg [] : I32 26)
+(defn office-guard-pct [] : I32 72)
+(defn office-dead-ms [] : I32 26000)

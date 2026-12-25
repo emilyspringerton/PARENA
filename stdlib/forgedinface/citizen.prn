@@ -36,7 +36,8 @@
 (module forgedinface/citizen)
 (export cav-kit-count cav-kit cav-sex-bias cav-height-mm
         cav-bulk-permille cav-shoulder-permille cav-arm-permille cav-leg-permille cav-head-permille
-        cav-hue cav-sat cav-val cav-hsv)
+        cav-hue cav-sat cav-val cav-hsv
+        cav-tone cav-tone-pm cav-hair cav-hair-pm cav-cut cav-carry cav-top cav-fashion cav-beard cav-patch cav-jobs cav-job-pm cav-job-cut cav-job-top)
 
 ;; ---- integer helpers ---------------------------------------------------------------------------
 (defn cav-mod [(a : I32) (n : I32)] : I32
@@ -185,3 +186,80 @@
     (if (= channel 0) (cav-region-r region p q t v)
       (if (= channel 1) (cav-region-g region p q t v)
         (cav-region-b region p q t v)))))
+
+;; ---- the face, the hair and what is in their hands -----------------------------------------------
+;; (founder 2026-12-25: "can we unify our citizens? we have taxi fare citizens totally different model
+;; than our citizen citizens also our zombies could be all evolutions of real citizens".) Everybody in
+;; the street wears these, whatever they are doing there; and somebody who has turned still does.
+
+;; the skin, one of seven. Hashed, like the build: nobody's job or temper says it.
+(defn cav-tone [(seed : I32) (slot : I32)] : I32 (cav-range (cav-hash (cav-hash seed 71) (+ (* slot 29) 5)) 0 6))
+(defn cav-tone-pm [(tone : I32) (ch : I32)] : I32
+  (case tone
+    0 (case ch 0 950 1 800 700)
+    1 (case ch 0 900 1 720 600)
+    2 (case ch 0 850 1 660 520)
+    3 (case ch 0 760 1 560 420)
+    4 (case ch 0 620 1 430 310)
+    5 (case ch 0 500 1 330 235)
+    (case ch 0 390 1 255 185)))
+;; the hair: 0 black, 1 dark brown, 2 brown, 3 fair, 4 red, 5 grey, 6 white
+(defn cav-hair [(seed : I32) (slot : I32) (tone : I32)] : I32
+  (let [r (cav-range (cav-hash (cav-hash seed 113) (+ (* slot 43) 9)) 0 99)]
+    (if (>= r 86) (if (>= r 95) 6 5)
+      (if (>= tone 3) (if (< r 62) 0 1)
+        (if (< r 24) 0 (if (< r 46) 1 (if (< r 64) 2 (if (< r 79) 3 4))))))))
+(defn cav-hair-pm [(hair : I32) (ch : I32)] : I32
+  (case hair
+    0 (case ch 0 110 1 95 100)
+    1 (case ch 0 220 1 150 105)
+    2 (case ch 0 370 1 235 135)
+    3 (case ch 0 790 1 620 330)
+    4 (case ch 0 590 1 230 110)
+    5 (case ch 0 560 1 560 580)
+    (case ch 0 860 1 860 850)))
+;; how it is worn: 0 short, 1 down to the shoulders, 2 under a cap, 3 tied up behind, 4 cropped close
+(defn cav-cut [(seed : I32) (slot : I32) (sex-bias : I32)] : I32
+  (let [r (cav-range (cav-hash (cav-hash seed 173) (+ (* slot 59) 21)) 0 99)]
+    (if (>= sex-bias 500)
+      (if (< r 48) 1 (if (< r 74) 3 (if (< r 88) 0 2)))
+      (if (< r 46) 0 (if (< r 72) 4 (if (< r 90) 2 1))))))
+;; and carried: 0 nothing, 1 a backpack, 2 a bag at the hip. The ones on a long trip have packed for it
+(defn cav-carry [(seed : I32) (slot : I32) (path : I32)] : I32
+  (let [r (cav-range (cav-hash (cav-hash seed 211) (+ (* slot 37) 33)) 0 99)]
+    (if (= path 3) (if (< r 62) 1 2) (if (< r 40) 0 (if (< r 68) 1 2)))))
+;; the coat: 0 a stripe across the chest, 1 open on a white shirt, 2 plain
+(defn cav-top [(seed : I32) (slot : I32)] : I32 (cav-range (cav-hash (cav-hash seed 251) (+ (* slot 61) 3)) 0 2))
+
+;; what everybody wears: 0 ordinary clothes, 1 pirates. Founder 2026-12-25: "the citizens can all be pirates for now its fine". The
+;; cuts then are a scarf (0, 3), a hat with three corners (1 over long hair, 2) or neither (4); the coats a striped shirt, a long coat, a sash
+(defn cav-fashion [] : I32 1)
+;; 0 none, 1 a moustache, 2 short, 3 all of it
+(defn cav-beard [(seed : I32) (slot : I32) (sex-bias : I32)] : I32
+  (let [r (cav-range (cav-hash (cav-hash seed 307) (+ (* slot 23) 41)) 0 99)]
+    (if (>= sex-bias 460) 0 (if (< r 26) 0 (if (< r 40) 1 (if (< r 68) 2 3))))))
+;; a patch: 0 none, 1 over the left eye, 2 the right
+(defn cav-patch [(seed : I32) (slot : I32)] : I32
+  (let [r (cav-range (cav-hash (cav-hash seed 401) (+ (* slot 19) 13)) 0 99)] (if (< r 8) 1 (if (< r 16) 2 0))))
+
+;; ---- dressed for work ----------------------------------------------------------------------------
+;; 0 nobody's uniform, 1 a desk, 2 security, 3 the front desk, 4 somebody's assistant, 5 upstairs (the chief), 6 behind a counter.
+;; part 0 the coat, 1 the trousers, 2 the accent (a tie, a badge, a scarf), thousandths; -1: they come as they are
+(defn cav-jobs [] : I32 7)
+(defn cav-job-pm [(job : I32) (part : I32) (ch : I32) (roll : I32)] : I32
+  (case job
+    1 (case part
+        0 (case (mod roll 6) 0 (case ch 0 860 1 880 920) 1 (case ch 0 560 1 690 860) 2 (case ch 0 880 1 780 760) 3 (case ch 0 720 1 820 740) 4 (case ch 0 540 1 560 640) (case ch 0 900 1 860 720))
+        1 (case (mod roll 3) 0 (case ch 0 170 1 190 270) 1 (case ch 0 240 1 240 260) (case ch 0 480 1 420 330))
+        (case (mod roll 5) 0 (case ch 0 720 1 140 160) 1 (case ch 0 160 1 300 620) 2 (case ch 0 180 1 480 380) 3 (case ch 0 820 1 560 160) (case ch 0 420 1 240 520)))
+    2 (case part 0 (case ch 0 130 1 160 260) 1 (case ch 0 80 1 85 110) (case ch 0 950 1 780 260))
+    3 (case part 0 (case ch 0 80 1 440 460) 1 (case ch 0 90 1 100 130) (case ch 0 960 1 940 880))
+    4 (case part 0 (case (mod roll 3) 0 (case ch 0 660 1 420 480) 1 (case ch 0 420 1 480 400) (case ch 0 700 1 620 500)) 1 (case ch 0 180 1 170 200) (case ch 0 940 1 900 820))
+    5 (case part 0 (case (mod roll 2) 0 (case ch 0 150 1 155 185) (case ch 0 230 1 215 205)) 1 (case ch 0 130 1 135 160) (case (mod roll 3) 0 (case ch 0 740 1 90 110) 1 (case ch 0 820 1 660 220) (case ch 0 120 1 260 560)))
+    6 (case part 0 (case (mod roll 4) 0 (case ch 0 740 1 200 180) 1 (case ch 0 160 1 440 300) 2 (case ch 0 200 1 340 620) (case ch 0 860 1 560 140)) 1 (case ch 0 210 1 220 270) (case ch 0 940 1 920 860))
+    -1))
+;; security and the chief have a hat on; nobody else has, at a desk
+(defn cav-job-cut [(job : I32) (cut : I32)] : I32 (cond ((= job 0) cut) ((or (= job 2) (= job 5)) 2) ((= cut 2) 0) (true cut)))
+;; 3 a shirt and tie, 4 a jacket on a shirt and tie, 5 a uniform with a badge, 6 an apron
+(defn cav-job-top [(job : I32) (top : I32) (sex-bias : I32)] : I32
+  (case job 1 (if (< sex-bias 500) 3 2) 2 5 3 1 4 (if (< sex-bias 500) 3 1) 5 4 6 6 top))
