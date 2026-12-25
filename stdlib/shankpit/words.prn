@@ -1098,9 +1098,16 @@
       "全屏" "全螢幕" "全画面" "전체 화면" "เต็มจอ" "TOÀN MÀN HÌNH" "LAYAR PENUH" "पूरी स्क्रीन")
     497 (say-in l "GOING ON FROM %d" "SIGUE DESDE %d" "REPRISE À %d" "WEITER AB %d" "CONTINUA DE %d"
       "从 %d 继续" "從 %d 繼續" "%d から再開" "%d부터 이어 보기" "ดูต่อจาก %d" "XEM TIẾP TỪ %d" "LANJUT DARI %d" "%d से आगे")
+    ;; ---- in a shop: why you cannot have it
+    498 (say-in l "YOU ARE $%d SHORT" "TE FALTAN $%d" "IL TE MANQUE %d $" "DIR FEHLEN $%d" "FALTAM $%d"
+      "还差 $%d" "還差 $%d" "$%d 足りない" "$%d 모자란다" "ขาดอีก $%d" "CÒN THIẾU $%d" "KURANG $%d" "$%d कम हैं")
+    499 (say-in l "YOU ARE NOT HUNGRY" "NO TIENES HAMBRE" "TU N'AS PAS FAIM" "DU HAST KEINEN HUNGER" "VOCÊ NÃO ESTÁ COM FOME"
+      "你不饿" "你不餓" "お腹は空いていない" "배고프지 않다" "คุณไม่หิว" "BẠN KHÔNG ĐÓI" "KAMU TIDAK LAPAR" "तुम्हें भूख नहीं है")
+    500 (say-in l "YOUR SHIELD IS FULL" "TU ESCUDO ESTÁ LLENO" "TON BOUCLIER EST PLEIN" "DEIN SCHILD IST VOLL" "SEU ESCUDO ESTÁ CHEIO"
+      "护盾已满" "護盾已滿" "シールドは満タン" "방어막이 가득 찼다" "โล่เต็มแล้ว" "KHIÊN ĐÃ ĐẦY" "PERISAIMU PENUH" "ढाल भरी हुई है")
     ""))
 
-(defn words-count [] : I32 498)
+(defn words-count [] : I32 501)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
