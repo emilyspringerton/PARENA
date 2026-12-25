@@ -9,14 +9,15 @@
 ;; (the world), what was done (the hands) and what came of it (score, kills, health) without running the game.
 ;;
 ;; The host (packages/simulation/run_tape.c, bigo_tape.c) holds the state and the file; every decision is here: the clock, how
-;; often, how exact, how a number becomes bytes, what is between two samples, which tapes to keep. Pure and total over I32, so
+;; often, how exact, how a number becomes bytes, what is between two samples, which tapes to keep. (Watching one, and the list of them:
+;; run_player_rules.prn.) Pure and total over I32, so
 ;; the C client, a WASM viewer and a server all read the same bytes the same way.
 (module shankpit/run-tape-rules)
 (export tape-version tape-zero-ms tape-world-ms tape-flush-ms tape-tail-ms tape-worth-ms tape-keep-mb
         tape-scale tape-zig tape-unzig tape-byte-count tape-byte tape-gather
         tape-between tape-blend tape-turn tape-jumped
         tape-buttons tape-over
-        tape-rows tape-top tape-act-started tape-act-saved tape-act-played)
+        tape-act-started tape-act-saved tape-act-played)
 
 (defn tape-version [] : I32 1)
 
@@ -89,13 +90,6 @@
      (+ (+ (if (!= use 0) 16 0) (if (!= ability 0) 32 0)) (+ (+ (if (!= second 0) 64 0) (if (!= scent 0) 128 0)) (if (!= jets 0) 256 0)))))
 ;; the tape is done: dead this long (0 = alive)
 (defn tape-over [(dead-ms : I32)] : I32 (if (>= dead-ms (tape-tail-ms)) 1 0))
-
-;; ---- the list --------------------------------------------------------------------------------------------------------
-(defn tape-rows [] : I32 7)
-;; the first row shown after moving by d
-(defn tape-top [(top : I32) (d : I32) (count : I32)] : I32
-  (let [t (+ top d) last (if (> count (tape-rows)) (- count (tape-rows)) 0)]
-    (cond ((< t 0) 0) ((> t last) last) (true t))))
 
 ;; ---- what it says on REFLUX (reflux_runtime.h, REFLUX_ACTION_RUN_TAPE_*) ---------------------------------------------
 (defn tape-act-started [] : I32 3390)

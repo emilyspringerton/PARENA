@@ -1,0 +1,100 @@
+;; stdlib/shankpit/run_player_rules.prn -- watching a RUN TAPE (run_tape_rules.prn) the way you watch a video.
+;;
+;; Founder 2026-12-25: "ok lets work on affordances for runs lets have runs show a list of runs and you can select a run to play back
+;; and give some controls on the playback screen like it's a youtube video".
+;;
+;; A tape can only be read forwards. So while it plays a second reader runs ahead of it, notes what there is to see (levels, bosses,
+;; how much was going on) and puts the whole state by every few seconds: to go anywhere is to take the last one before it and read on.
+;; This module is what those numbers are, what a finger or a key means, and how the list is ordered. The host is SHANKPIT
+;; apps/lobby/src/run_player.h, run_shelf.h; packages/simulation/bigo_reel.c is the reader that runs ahead. Pure and total over I32.
+(module shankpit/run-player-rules)
+(export rp-keep-ms rp-look-ms rp-ahead-us rp-harm-u rp-harm-most
+        rp-speeds rp-speed rp-speed-normal rp-speed-step rp-skip-ms rp-hide-ms rp-tap-ms rp-tap-side rp-tap rp-drag-ms
+        rp-bar-ms rp-bar-px rp-resume rp-watched-pm
+        rp-mark-gap-ms rp-mark-rank rp-mark-level rp-heat-bars rp-heat-pm
+        rp-picture-w rp-picture-h rp-picture-first-ms rp-picture-worth
+        rl-before rl-scroll-max rl-fling rl-sorts)
+
+;; ---- the reader that runs ahead ----------------------------------------------------------------------------------------
+;; the whole state is put by this often, for a tape this long (all of them together stay under 120)
+(defn rp-keep-ms [(len : I32)] : I32 (if (> (/ len 120) 5000) (/ len 120) 5000))
+;; how often it looks up from the page
+(defn rp-look-ms [] : I32 250)
+;; how much of a frame it may take, in microseconds
+(defn rp-ahead-us [] : I32 4000)
+;; when you go somewhere, the walls round there get the holes they had by then: how far round, and how many shots at most
+(defn rp-harm-u [] : I32 420)
+(defn rp-harm-most [] : I32 700)
+
+;; ---- the controls ---------------------------------------------------------------------------------------------------------
+;; how fast it goes, thousandths
+(defn rp-speeds [] : I32 7)
+(defn rp-speed [(i : I32)] : I32 (case i 0 250 1 500 2 1000 3 1500 4 2000 5 4000 6 8000 1000))
+(defn rp-speed-normal [] : I32 2)
+(defn rp-speed-step [(i : I32) (d : I32)] : I32
+  (let [n (+ i d)] (cond ((< n 0) 0) ((>= n (rp-speeds)) (- (rp-speeds) 1)) (true n))))
+;; a skip: 0 the button, J and L, a double tap; 1 the arrow keys; 2 one picture, while it is held
+(defn rp-skip-ms [(how : I32)] : I32 (case how 0 10000 1 5000 33))
+;; the controls go away this long after you last touched anything
+(defn rp-hide-ms [] : I32 3200)
+;; two taps this close together are one double tap
+(defn rp-tap-ms [] : I32 300)
+;; which part of the picture: -1 the left third, 1 the right, 0 the middle. x of w
+(defn rp-tap-side [(x : I32) (w : I32)] : I32 (cond ((< (* 3 x) w) -1) ((> (* 3 x) (* 2 w)) 1) (true 0)))
+;; what a tap on the picture does: 0 nothing, 1 the controls come, 2 they go, 3 play or hold, 4 back, 5 on.
+;; second: it is the second of two. mouse: 1 = a click, which plays and holds, as it does everywhere
+(defn rp-tap [(side : I32) (second : I32) (shown : I32) (mouse : I32)] : I32
+  (cond ((= mouse 1) 3)
+        ((and (= second 1) (= side -1)) 4)
+        ((and (= second 1) (= side 1)) 5)
+        ((= shown 1) 2)
+        (true 1)))
+;; while you drag along the bar the picture follows this often
+(defn rp-drag-ms [] : I32 90)
+;; along the bar: from a place on it to a time, and back (in tens of milliseconds, so that an hour fits)
+(defn rp-bar-ms [(px : I32) (w : I32) (len : I32)] : I32
+  (cond ((<= px 0) 0) ((>= px w) len) (true (* 10 (/ (* px (/ len 10)) w)))))
+(defn rp-bar-px [(ms : I32) (w : I32) (len : I32)] : I32
+  (cond ((<= ms 0) 0) ((>= ms len) w) ((< len 10) 0) (true (/ (* (/ ms 10) w) (/ len 10)))))
+
+;; ---- where you were ----------------------------------------------------------------------------------------------------------
+;; you stopped at ms of len: where it goes on from. The first seconds and the last are not worth going back to
+(defn rp-resume [(ms : I32) (len : I32)] : I32 (if (or (< ms 5000) (> ms (- len 6000))) 0 (- ms 1000)))
+;; how much of it you have seen, thousandths
+(defn rp-watched-pm [(ms : I32) (len : I32)] : I32
+  (cond ((or (<= ms 0) (<= len 0)) 0) ((> ms (- len 6000)) 1000) (true (/ (/ ms 10) (+ 1 (/ len 10000))))))
+
+;; ---- what there is to see --------------------------------------------------------------------------------------------------------
+;; Marks on the bar: 1 a level, 2 BIG RIG wakes, 3 he is scrap, 4 THE DUCK comes, 5 he is beaten, 6 a legendary sword, 7 the end.
+;; two closer than this are one, and the better one stays
+(defn rp-mark-gap-ms [(len : I32)] : I32 (if (> (/ len 40) 2500) (/ len 40) 2500))
+(defn rp-mark-rank [(kind : I32)] : I32 (case kind 1 1 2 5 3 4 4 6 5 5 6 4 7 9 0))
+;; which levels get one: every one of the first ten, then every fifth
+(defn rp-mark-level [(level : I32)] : I32 (if (or (<= level 10) (= (mod level 5) 0)) 1 0))
+;; the curve over the bar: how much was going on, by kills, in so many steps; the busiest is 1000
+(defn rp-heat-bars [] : I32 96)
+(defn rp-heat-pm [(here : I32) (before : I32) (after : I32) (most : I32)] : I32
+  (if (<= most 0) 0 (let [k (/ (* 250 (+ (+ before after) (* 2 here))) most)] (if (> k 1000) 1000 k))))
+
+;; ---- the picture on the list ----------------------------------------------------------------------------------------------------------
+;; taken as you arrive and when the cards come up, where nobody feels it; the liveliest one is kept. A run that has none gets one while
+;; you watch it: looked for this often
+(defn rp-picture-w [] : I32 256)
+(defn rp-picture-h [] : I32 144)
+(defn rp-picture-first-ms [] : I32 6000)
+;; bodies: how many stand in front of you; near: of those, close by; boss: 1 = one is in the picture. dead: 1 = you are
+(defn rp-picture-worth [(bodies : I32) (near : I32) (boss : I32) (dead : I32)] : I32
+  (- (+ (+ (* 10 (if (> bodies 24) 24 bodies)) (* 14 (if (> near 8) 8 near))) (* 260 boss)) (* 200 dead)))
+
+;; ---- the list ---------------------------------------------------------------------------------------------------------------------------
+;; its orders: 0 the newest first, 1 the best score, 2 the longest. 1 = a goes before b
+(defn rl-sorts [] : I32 3)
+(defn rl-before [(sort : I32) (a-new : I32) (b-new : I32) (a-score : I32) (b-score : I32) (a-ms : I32) (b-ms : I32)] : I32
+  (cond ((and (= sort 1) (!= a-score b-score)) (if (> a-score b-score) 1 0))
+        ((and (= sort 2) (!= a-ms b-ms)) (if (> a-ms b-ms) 1 0))
+        (true (if (> a-new b-new) 1 0))))
+;; how far down it goes: n rows of this height in a window of that
+(defn rl-scroll-max [(n : I32) (row : I32) (window : I32)] : I32 (let [d (- (* n row) window)] (if (> d 0) d 0)))
+;; let go of while it moves, it runs on: its speed after dt milliseconds
+(defn rl-fling [(v : I32) (dt : I32)] : I32
+  (let [n (- v (/ (* v (if (> dt 100) 100 dt)) 330))] (if (and (< n 24) (> n -24)) 0 n)))
