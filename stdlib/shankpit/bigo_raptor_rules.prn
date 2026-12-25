@@ -1,0 +1,126 @@
+;; shankpit/bigo-raptor-rules -- the raptors in BIG_O: when they come and how many, how a pack hunts, what they do to you and you to them.
+;;
+;; Founder 2026-12-25: "add velociraptor enemies that start spawning after you defeat duck / they should be coordinated high speed pack hunters".
+;; SHANKPIT docs2/specs/BIGO_RAPTORS.md is the whole of it. THE DUCK walks about putting down dragons' eggs; one of them was not a dragon's.
+;;
+;; Hosts: SHANKPIT/packages/simulation/bigo_raptor.c (the pack), apps/lobby/src/bigo_raptor_draw.c (what you see).
+;; Lengths: u = units, cu = hundredths of one; speeds u a second; angles degrees. Everything is I32 and total.
+(module shankpit/bigo-raptor-rules)
+(export raptor-scale-cu raptor-most raptor-first-ms raptor-gap-ms raptor-soon-ms raptor-pack raptor-come-u raptor-far-u raptor-hp raptor-xp raptor-flow raptor-cash
+        raptor-pace raptor-accel raptor-turn raptor-gravity raptor-vault-cu raptor-climb-over-cu raptor-climb-us
+        raptor-stalk-u raptor-gather-ms raptor-set-ms raptor-at-once raptor-station-deg raptor-station-u raptor-circle-deg raptor-strike-gap-ms raptor-wait-ms raptor-charge-ms raptor-sync-pct
+        raptor-peel-u raptor-peel-ms raptor-break-ms raptor-break-u raptor-lone-flees raptor-gone-u
+        raptor-dodge-ms raptor-dodge-pct raptor-dodge-cdeg raptor-dodge-us
+        raptor-leap-min-u raptor-leap-max-u raptor-leap-ms raptor-leap-bite raptor-bite raptor-bite-cu raptor-tears raptor-grip-ms raptor-grip-pct raptor-other-bite
+        raptor-part-pct raptor-reel-at raptor-reel-ms raptor-cold-pct raptor-dead-ms raptor-call-gap-ms raptor-clip-ms)
+
+;; ---- the body ---------------------------------------------------------------------------------------------------------------------------------------
+;; the model is 2 m from nose to tail and stands 0.87; a metre of it is this many hundredths of a unit: eleven units long, its head at a Man's chest
+(defn raptor-scale-cu [] : I32 560)
+;; how long each of its clips is: idle-stand walk run hop jump climb sneak1 sneak2 attack1 attack2 attack3 idle-check-behind death
+(defn raptor-clip-ms [(clip : I32)] : I32
+  (case clip 0 4000 1 1000 2 500 3 700 4 1500 5 1200 6 1800 7 2600 8 1000 9 1200 10 1500 11 5000 12 2600 1000))
+
+;; ---- when, and how many -----------------------------------------------------------------------------------------------------------------------------
+(defn raptor-most [] : I32 8)
+;; after THE DUCK has gone, the first pack; then from the end of one to the next. n: how many there have been. story: it is an open city, not a siege
+(defn raptor-first-ms [] : I32 14000)
+(defn raptor-gap-ms [(n : I32) (story : I32)] : I32
+  (if (> story 0) 200000 (if (> n 5) 22000 (- 42000 (* n 4000)))))
+;; the last of a pack got away: it is back with others this soon
+(defn raptor-soon-ms [] : I32 9000)
+(defn raptor-pack [(n : I32) (story : I32)] : I32
+  (if (> story 0) (if (> n 2) 5 (+ 3 (/ n 2))) (if (> n 3) (if (> n 6) 8 (+ 3 n)) (+ 3 n))))
+(defn raptor-come-u [] : I32 118)
+;; left so far behind, it is out of the hunt
+(defn raptor-far-u [] : I32 340)
+(defn raptor-hp [(n : I32)] : I32 (if (> n 6) 430 (+ 190 (* n 40))))
+(defn raptor-xp [(n : I32)] : I32 (+ 18 (* 3 (if (> n 6) 6 n))))
+(defn raptor-flow [] : I32 30)
+;; STORY: what somebody pays for the claws
+(defn raptor-cash [] : I32 140)
+
+;; ---- how it moves -----------------------------------------------------------------------------------------------------------------------------------
+;; you run 42 units a second, 57 flat out. act: 0 stalk, 1 bait, 2 flank and circle, 3 charge, 4 peel off, 5 flee, 6 at the water. left: how far still
+(defn raptor-pace [(act : I32) (left : I32)] : I32
+  (case act
+    0 (cond ((< left 3) 0) ((< left 14) 9) (true 44))
+    1 (cond ((< left 3) 0) ((< left 12) 14) (true 46))
+    2 (cond ((< left 3) 12) ((< left 9) 34) (true 62))
+    3 67
+    4 63
+    5 66
+    (if (< left 4) 0 18)))
+(defn raptor-accel [] : I32 115)
+;; degrees a second at this speed: slow, on the spot; fast, in an arc
+(defn raptor-turn [(speed : I32) (charging : I32)] : I32
+  (let [base (if (> speed 66) 130 (- 460 (* speed 5)))] (if (> charging 0) (+ base 110) base)))
+(defn raptor-gravity [] : I32 62)
+;; what stands in its way and is no higher than this it goes over, without slowing down
+(defn raptor-vault-cu [] : I32 580)
+;; you are so much higher than it: then it comes up the wall, this fast
+(defn raptor-climb-over-cu [] : I32 550)
+(defn raptor-climb-us [] : I32 17)
+
+;; ---- the hunt ---------------------------------------------------------------------------------------------------------------------------------------
+;; first they come up all round you, low, a long way off, for so long at most
+(defn raptor-stalk-u [] : I32 60)
+(defn raptor-gather-ms [] : I32 6500)
+;; then one shows itself in front of you, and stays there; the others go round. So long at most
+(defn raptor-set-ms [(n : I32)] : I32 (if (> n 4) 2600 (- 4600 (* n 500))))
+;; where the k-th of the others wants to be: degrees off the way you look, to the side it is on already; and how far from you
+(defn raptor-station-deg [(k : I32)] : I32 (case k 0 0 1 128 2 128 3 172 4 95 5 95 6 160 150))
+(defn raptor-station-u [(k : I32)] : I32 (case k 0 34 1 37 2 37 3 40 4 42 5 42 44))
+;; while others are at you, the rest go round you, this far ahead of where they are
+(defn raptor-circle-deg [] : I32 38)
+;; so many go for you at once: the ones you are not looking at
+(defn raptor-at-once [(alive : I32)] : I32 (cond ((< alive 2) 1) ((< alive 5) 2) (true 3)))
+;; they start so that they arrive together: the nearer one goes slower, but no slower than this part of its speed
+(defn raptor-sync-pct [] : I32 62)
+(defn raptor-strike-gap-ms [(n : I32)] : I32 (if (> n 5) 500 (- 1200 (* n 130))))
+;; and they wait for each other, and for you to look somewhere else, so long
+(defn raptor-wait-ms [] : I32 2000)
+;; a charge that has not got there by then is off
+(defn raptor-charge-ms [] : I32 3600)
+;; it has bitten, or missed: through you and out the other side, so far or so long
+(defn raptor-peel-u [] : I32 27)
+(defn raptor-peel-ms [] : I32 1500)
+;; one of them dies: the others break off, and begin again
+(defn raptor-break-ms [] : I32 1700)
+(defn raptor-break-u [] : I32 48)
+;; the last of a pack that was three or more goes to fetch others; so far off, and it has got away
+(defn raptor-lone-flees [(alive : I32) (size : I32)] : I32 (if (and (= alive 1) (>= size 3)) 1 0))
+(defn raptor-gone-u [] : I32 135)
+(defn raptor-call-gap-ms [] : I32 2300)
+
+;; it knows what a gun is: your sights come within so many hundredths of a degree and it is not there any more. So often at the most, and not every time
+(defn raptor-dodge-cdeg [] : I32 330)
+(defn raptor-dodge-ms [(n : I32)] : I32 (if (> n 5) 1300 (- 2300 (* n 200))))
+(defn raptor-dodge-pct [] : I32 60)
+(defn raptor-dodge-us [] : I32 27)
+
+;; ---- the leap and the bite --------------------------------------------------------------------------------------------------------------------------
+(defn raptor-leap-min-u [] : I32 9)
+(defn raptor-leap-max-u [] : I32 27)
+;; how long it is in the air for so far
+(defn raptor-leap-ms [(u : I32)] : I32 (let [ms (/ (* u 1000) 56)] (cond ((< ms 300) 300) ((> ms 480) 480) (true ms))))
+(defn raptor-leap-bite [(n : I32)] : I32 (+ 10 (* 2 (if (> n 6) 6 n))))
+(defn raptor-bite [(n : I32)] : I32 (+ 6 (if (> n 6) 6 n)))
+(defn raptor-bite-cu [] : I32 720)
+;; how often it tears at you before it is off again. roll 0..99
+(defn raptor-tears [(roll : I32)] : I32 (if (< roll 45) 2 1))
+;; a leap that lands is on you: so slow, for so long
+(defn raptor-grip-ms [] : I32 650)
+(defn raptor-grip-pct [] : I32 40)
+;; what else is in front of its teeth: your horde, the dead, The Men, anybody
+(defn raptor-other-bite [] : I32 60)
+
+;; ---- what you do to it ------------------------------------------------------------------------------------------------------------------------------
+;; where it hit: 1 the body, 2 the head (a head shot is three times as much already), 3 the tail, 4 the legs
+(defn raptor-part-pct [(part : I32)] : I32 (case part 3 45 4 85 100))
+;; so much at once knocks it over for a moment
+(defn raptor-reel-at [] : I32 70)
+(defn raptor-reel-ms [] : I32 620)
+;; chilled: everything it does, this fast
+(defn raptor-cold-pct [] : I32 55)
+(defn raptor-dead-ms [] : I32 15000)
