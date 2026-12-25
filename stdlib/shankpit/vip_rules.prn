@@ -15,7 +15,7 @@
 ;; the game is here. Retune, run scripts/gen_vip_rules.sh in SHANKPIT, and the server and every client follow.
 ;;
 ;; Roles: 0 VIP, 1 ESCORT, 2 ASSASSIN.  Weapons are SHANKPIT's (protocol.h): 0 KNIFE 1 MAGNUM 2 AR 3 SHOTGUN 4 SNIPER
-;; 5 KATANA 6 MISSILE 7 FLASHLIGHT 8 HAMMER 9 SPRAYCAN.  Times in ms, distances in world units (centi-units where a
+;; 5 KATANA 6 MISSILE 7 BOW 8 HAMMER 9 SPRAYCAN.  Times in ms, distances in world units (centi-units where a
 ;; fraction matters).
 (module shankpit/vip-rules)
 (export vip-team-size vip-rounds-to-win vip-half-rounds vip-max-rounds
@@ -59,7 +59,7 @@
 ;; what a role may hold (reloads come from an unlimited reserve, so the loadout IS this list). The VIP: the magnum and
 ;; the knife. Escorts are a close-quarters screen: the shotgun. Assassins work the long sightlines: the sniper. Everyone
 ;; else carries the rifle, the magnum, the blades and the hammer (a slow, honest way through brick). Nobody carries the
-;; rocket launcher (the breach charge is the demolition tool), the flashlight or the spray can.
+;; rocket launcher (the breach charge is the demolition tool), the bow or the spray can.
 (defn vip-weapon-allowed [(role : I32) (weapon : I32)] : Bool
   (if (= role 0)
     (or (= weapon 1) (= weapon 0))

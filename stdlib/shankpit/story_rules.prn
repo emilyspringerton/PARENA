@@ -105,7 +105,7 @@
 (defn story-bill [(money : I32)] : I32 (/ money 10))
 
 ;; ---- what you have, and what there is to buy -----------------------------------------------------------------------------------------
-;; weapons by their numbers in the game: 0 knife, 1 magnum, 2 rifle, 3 shotgun, 4 sniper, 5 katana, 6 rocket launcher, 7 flashlight,
+;; weapons by their numbers in the game: 0 knife, 1 magnum, 2 rifle, 3 shotgun, 4 sniper, 5 katana, 6 rocket launcher, 7 bow,
 ;; 8 hammer, 9 spray can. What you start with:
 (defn story-owned [(weapon : I32)] : I32 (case weapon 0 1 1 1 7 1 8 1 9 1 0))
 ;; goods: 0 something to eat, 1 armour, 2 your car put right, 3 your car another colour (and they stop looking for it), 10 + a weapon

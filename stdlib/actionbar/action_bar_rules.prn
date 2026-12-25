@@ -8,7 +8,7 @@
 ;; Layout: 4 banks x 10 slots. Digit keys 1..9,0 are slots 1..10 (0 = slot 10).
 ;;   bank 1 = no modifier   bank 2 = Shift   bank 3 = Ctrl   bank 4 = Alt
 ;;   several modifiers at once: Alt > Ctrl > Shift (Shift+Ctrl = bank 3, Ctrl+Alt = bank 4, all three = bank 4).
-;; Bank 1 defaults reproduce the pre-bar bindings exactly: 1-6 arsenal weapons 0..5, 7 flashlight(7), 8 hammer(8), 9 spraycan(9),
+;; Bank 1 defaults reproduce the pre-bar bindings exactly: 1-6 arsenal weapons 0..5, 7 bow(7), 8 hammer(8), 9 spraycan(9),
 ;; 0 empty. Banks 2-4 are empty by default; plugins and player binds fill them.
 ;;
 ;; PACKED ACTION (one I32): kind * 65536 + id, id 0..65535.
@@ -54,7 +54,7 @@
 (defn ab-bank-for-mods [(shift : I32) (ctrl : I32) (alt : I32)] : I32
   (if (!= alt 0) 4 (if (!= ctrl 0) 3 (if (!= shift 0) 2 1))))
 
-;; Default arsenal (bank 1 only): slots 1-6 -> weapons 0..5; 7,8,9 -> weapons 7 (flashlight), 8 (hammer), 9 (spraycan).
+;; Default arsenal (bank 1 only): slots 1-6 -> weapons 0..5; 7,8,9 -> weapons 7 (bow), 8 (hammer), 9 (spraycan).
 (defn ab-default [(bank : I32) (slot : I32)] : I32
   (if (!= bank 1) 0
     (if (= (ab-valid-slot slot) 0) 0

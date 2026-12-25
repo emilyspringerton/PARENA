@@ -56,7 +56,7 @@
 ;; The same rule PER WEAPON, still in yards. One number for every weapon made a magnum reach as far as
 ;; a sniper, which is not a rule anyone would defend out loud. Ids are SHANKPIT's own WPN_*
 ;; (packages/common/protocol.h): 0 knife, 1 magnum, 2 assault rifle, 3 shotgun, 4 sniper, 5 katana,
-;; 6 missile launcher, 7 flashlight, 8 hammer, 9 spray can. An id this table does not know falls back
+;; 6 missile launcher, 7 bow, 8 hammer, 9 spray can. An id this table does not know falls back
 ;; to the generic 40 above, so a weapon added tomorrow is bounded rather than trusted.
 (defn wow-cast-range-yd-for [(weapon : I32)] : I32
   (if (= weapon 0) 2
@@ -66,7 +66,7 @@
           (if (= weapon 4) 120
             (if (= weapon 5) 2
               (if (= weapon 6) 90
-                (if (= weapon 7) 15
+                (if (= weapon 7) 60
                   (if (= weapon 8) 2
                     (if (= weapon 9) 8
                       40)))))))))))

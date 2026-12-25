@@ -23,8 +23,8 @@
 
 ;; Weapon ids are SHANKPIT's own (packages/common/protocol.h):
 ;;   0 KNIFE  1 MAGNUM  2 AR  3 SHOTGUN (per-pellet damage)  4 SNIPER  5 KATANA  6 MISSILE
-;;   7 FLASHLIGHT  8 HAMMER
-;; Blades and a flashlight do not chip masonry. Explosives demolish it (x5: one rocket opens a
+;;   7 BOW         8 HAMMER
+;; Blades and arrows do not chip masonry. Explosives demolish it (x5: one rocket opens a
 ;; player-sized hole). The hammer is the demolition tool (x3 per swing -- slow, so a wall takes a
 ;; few honest swings, not a burst). The sniper's round punches (x1.25). Everything else counts at
 ;; face value.

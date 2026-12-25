@@ -1,4 +1,5 @@
 ## 2026-12-25
+- feat(shankpit): `bow_rules.prn` (new), weapon 7: how a bow draws, when it shoots, how hard and how fast the arrow goes. "FLASHLIGHT" is "BOW" in thirteen languages; the bow's range for a cast.
 - feat(shankpit): two phrases in thirteen languages: GEOMETRY: FULL, GEOMETRY: SIMPLE.
 - feat(shankpit): three phrases in thirteen languages: WEATHER: FULL, WEATHER: LEGACY, SETTINGS.
 - feat(shankpit): `story_jobs.prn`, STORY's second mission, BLACK DUCK: what GUNN says, what the shell asks for (`shell-rite`), when THE DUCK can come again; two in seven of his eggs are black (`bigo_duck_rules.prn`); 34 phrases in thirteen languages.
