@@ -12,7 +12,7 @@
         story-has story-bugs-most story-bug-nose story-secs story-zombies story-citizens story-men-idle
         story-crime story-heat-max story-stars story-star-at story-cool story-cool-after-ms story-blind-after-ms
         story-purse story-fare-cash story-crate-cash story-shrine-cash story-wallet-cash story-boss-cash story-bill story-owned
-        story-good-price story-shelf story-guns story-gun-order story-heal
+        story-good-price story-shelf story-shop-sells story-paint-next story-guns story-gun-order story-heal
         story-aside-u story-aside-kmh story-aside-cu story-car-pct story-nose story-men-eyes story-men-most story-men-blades story-blade-pct story-told-heat story-shot-excuse-u story-quiet-u story-door-men-u
         story-car-kind story-car-paint story-car-near
         traffic-cars traffic-kmh traffic-turn-kmh traffic-scared-kmh traffic-lane-cu traffic-take-kmh traffic-patience-ms traffic-scared-ms traffic-turn traffic-parked)
@@ -108,13 +108,18 @@
 ;; weapons by their numbers in the game: 0 knife, 1 magnum, 2 rifle, 3 shotgun, 4 sniper, 5 katana, 6 rocket launcher, 7 flashlight,
 ;; 8 hammer, 9 spray can. What you start with:
 (defn story-owned [(weapon : I32)] : I32 (case weapon 0 1 1 1 7 1 8 1 9 1 0))
-;; goods: 0 something to eat, 1 armour, 2 your car put right, 10 + a weapon
+;; goods: 0 something to eat, 1 armour, 2 your car put right, 3 your car another colour (and they stop looking for it), 10 + a weapon
 (defn story-good-price [(good : I32)] : I32
-  (case good 0 10 1 60 2 90 12 500 13 350 14 900 15 1600 16 4000 0))
+  (case good 0 10 1 60 2 90 3 300 12 500 13 350 14 900 15 1600 16 4000 0))
 ;; what shop sells the k'th thing on its shelf, -1 nothing. sign: 1 petrol, 2 party store, 3 supermarket, 4 a shop in a row
 (defn story-shelf [(sign : I32) (k : I32)] : I32
   (cond ((= sign 2) (- 0 1))                     ;; guns, under the counter: story-gun-order
         ((= k 0) 0) ((= k 1) 1) ((and (= k 2) (= sign 1)) 2) (true (- 0 1))))
+;; a shop in a row sells what its sign says (bigo-shop-name): 0 a till with snacks and a vest behind it, 1 the next gun you have not got
+;; as well (the pawn shop, surplus), 2 paint and spanners for your car (hardware, tires, auto repair)
+(defn story-shop-sells [(what : I32)] : I32 (case what 4 1 26 1 19 2 22 2 23 2 0))
+;; the colour after this one, of the plain ones (street-paint-pm 8..17)
+(defn story-paint-next [(paint : I32)] : I32 (if (or (< paint 8) (> paint 17)) 8 (+ 8 (mod (- paint 5) 10))))
 (defn story-guns [] : I32 5)
 (defn story-gun-order [(k : I32)] : I32 (case k 0 3 1 2 2 4 3 5 6))
 ;; your own car, at the kerb by your door every morning: at first a mint hatchback (street_car_rules.prn), and from then on whatever
