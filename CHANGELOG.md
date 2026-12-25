@@ -1,4 +1,5 @@
 ## 2026-12-25
+- feat(shankpit): three phrases in thirteen languages: WEATHER: FULL, WEATHER: LEGACY, SETTINGS.
 - feat(shankpit): `story_jobs.prn`, STORY's second mission, BLACK DUCK: what GUNN says, what the shell asks for (`shell-rite`), when THE DUCK can come again; two in seven of his eggs are black (`bigo_duck_rules.prn`); 34 phrases in thirteen languages.
 - feat(shankpit): `bigo_raptor_rules.prn`, a pack of raptors: how many and when, who goes and from where, every speed, reach and bite; six phrases in thirteen languages.
 - CI: the Windows build moves from MSYS2's MINGW64 to UCRT64. MSYS2 stopped building sdl2-ttf for MINGW64, so 76 pushes in a row failed from 2026-12-15 and no release was cut after v0.453.0. The Windows zip now carries SDL3.dll (MSYS2's SDL2.dll loads it by name, so `ldd` never listed it), and `scripts/check_windows_bundle.ps1` (new) starts the editor from the finished folder and fails if its window does not open.
