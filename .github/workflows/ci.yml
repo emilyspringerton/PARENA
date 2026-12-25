@@ -454,7 +454,7 @@ jobs:
           if-no-files-found: error
 
   # Real, native Windows compile of editor-demo, mirroring PITVIPER's own
-  # real, proven build_windows job (.github/workflows/ci.yml): MSYS2/MinGW64
+  # real, proven build_windows job (.github/workflows/ci.yml): MSYS2/UCRT64
   # provides SDL2 + a matching gcc in one self-consistent toolchain, avoiding
   # the ABI mismatches of bolting a separate cross-compiler onto a native
   # setup-* toolchain. Only needs runtime/parena_runtime.h's real
@@ -475,12 +475,15 @@ jobs:
 
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          # UCRT64, not MINGW64: MSYS2 is retiring MINGW64 and stopped building
+          # sdl2-ttf for it, which failed every push from 2026-12-15 on with
+          # "target not found: mingw-w64-x86_64-SDL2_ttf".
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-SDL2
-            mingw-w64-x86_64-SDL2_ttf
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-sdl2-compat
+            mingw-w64-ucrt-x86_64-sdl2-ttf
 
       - name: Download editor-demo generated C source
         uses: actions/download-artifact@v4
@@ -570,7 +573,11 @@ jobs:
           # MSYS2-provided DLL the binary actually needs so the zip is
           # self-contained on a machine without MSYS2 installed. Same real
           # technique PITVIPER's own ci.yml bundle step already uses.
-          for dll in $(ldd editor-demo.exe | grep -i '/mingw64/bin/' | awk '{print $3}'); do
+          #
+          # SDL3.dll has to be named here. MSYS2's SDL2.dll is sdl2-compat,
+          # which loads SDL3.dll by name at startup, so ldd never lists it.
+          cp /ucrt64/bin/SDL3.dll dist/
+          for dll in $( (ldd editor-demo.exe; ldd /ucrt64/bin/SDL3.dll) | grep -i '/ucrt64/bin/' | awk '{print $3}' | sort -u); do
             cp "$dll" dist/
           done
           # Real, confirmed-live bug: examples/editor_main.c's own
@@ -585,6 +592,10 @@ jobs:
           # %~dp0` first so the relative-path font lookup above actually
           # resolves regardless of where the zip was extracted to.
           printf '@echo off\r\ncd /d %%~dp0\r\neditor-demo.exe\r\n' > dist/RUN.bat
+
+      - name: Start the editor from the finished folder
+        shell: pwsh
+        run: ./scripts/check_windows_bundle.ps1 -Folder dist
 
       - name: Upload editor-demo (Windows)
         uses: actions/upload-artifact@v4
