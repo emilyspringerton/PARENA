@@ -1158,9 +1158,22 @@
     ;; ---- over the cards, when it was in a chest
     519 (say-in l "TREASURE" "EL TESORO" "LE TRÉSOR" "DER SCHATZ" "O TESOURO"
       "宝藏" "寶藏" "財宝" "보물" "สมบัติ" "KHO BÁU" "HARTA KARUN" "ख़ज़ाना")
+    ;; ---- ---- The Men's robot dogs
+    520 (say-in l "THE MEN HAVE LET THEIR DOGS OUT" "LOS HOMBRES HAN SOLTADO A SUS PERROS" "LES HOMMES ONT LÂCHÉ LEURS CHIENS" "DIE MÄNNER HABEN IHRE HUNDE LOSGELASSEN" "OS HOMENS SOLTARAM OS CÃES"
+      "黑衣人放出了机器狗" "黑衣人放出了機器狗" "奴らが犬を放った" "그들이 개를 풀었다" "พวกมันปล่อยหมาแล้ว" "BỌN CHÚNG ĐÃ THẢ CHÓ RA" "MEREKA MELEPAS ANJING-ANJINGNYA" "उन्होंने अपने कुत्ते छोड़ दिए")
+    521 (say-in l "THEIR DOGS HAVE YOUR SCENT" "SUS PERROS TIENEN TU RASTRO" "LEURS CHIENS ONT TA TRACE" "IHRE HUNDE HABEN DEINE FÄHRTE" "OS CÃES SENTIRAM SEU CHEIRO"
+      "他们的狗闻到你了" "他們的狗聞到你了" "犬に匂いを嗅ぎつけられた" "개들이 네 냄새를 맡았다" "หมาของพวกมันได้กลิ่นคุณแล้ว" "CHÓ CỦA CHÚNG ĐÃ ĐÁNH HƠI RA BẠN" "ANJING MEREKA MENCIUM BAUMU" "उनके कुत्तों को तुम्हारी गंध मिल गई")
+    522 (say-in l "A DOG HAS YOUR SCENT: WATER TAKES IT AWAY" "UN PERRO TIENE TU RASTRO: EL AGUA LO BORRA" "UN CHIEN A TA TRACE : L'EAU L'EFFACE" "EIN HUND HAT DEINE FÄHRTE: WASSER VERWISCHT SIE" "UM CÃO SENTIU SEU CHEIRO: A ÁGUA O APAGA"
+      "有只狗闻到你了：下水能洗掉气味" "有隻狗聞到你了：下水能洗掉氣味" "犬に嗅ぎつけられた。水に入れば匂いは消える" "개가 냄새를 맡았다: 물에 들어가면 사라진다" "หมาได้กลิ่นคุณ: ลงน้ำแล้วกลิ่นจะหาย" "CHÓ ĐÃ ĐÁNH HƠI RA BẠN: XUỐNG NƯỚC LÀ MẤT MÙI" "ANJING MENCIUM BAUMU: AIR MENGHILANGKANNYA" "कुत्ते को तुम्हारी गंध मिल गई: पानी उसे मिटा देता है")
+    ;; ---- ---- under your feet, while one hangs on
+    523 (say-in l "IT HAS YOU BY THE LEG" "TE HA AGARRADO LA PIERNA" "IL TE TIENT PAR LA JAMBE" "ER HAT DICH AM BEIN" "ELE PEGOU SUA PERNA"
+      "它咬住了你的腿" "牠咬住了你的腿" "足に食いつかれた" "다리를 물렸다" "มันงับขาคุณไว้" "NÓ NGOẠM CHÂN BẠN RỒI" "DIA MENGGIGIT KAKIMU" "उसने तुम्हारी टाँग पकड़ ली")
+    ;; ---- ---- how it ended
+    524 (say-in l "RUN DOWN BY THEIR DOGS" "CAZADO POR SUS PERROS" "RATTRAPÉ PAR LEURS CHIENS" "VON IHREN HUNDEN GESTELLT" "PEGO PELOS CÃES DELES"
+      "被他们的狗追上了" "被他們的狗追上了" "奴らの犬に追いつめられた" "그들의 개에게 붙잡혔다" "โดนหมาของพวกมันล่าจนได้" "BỊ CHÓ CỦA CHÚNG ĐUỔI KỊP" "DIKEJAR ANJING MEREKA" "उनके कुत्तों ने दबोच लिया")
     ""))
 
-(defn words-count [] : I32 520)
+(defn words-count [] : I32 525)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)

@@ -544,6 +544,20 @@ every chat line to the MUD as a command, unvoted and in order; `!` lines are lef
 and `tests/hwlive/live_page_browser_test.mjs` (9, the page in headless Chromium) pass. MIXFORGE audio, iPad DJ control, the Parena
 RTMP sender and the Iduna controls are later steps. Status and numbers are in its README.
 
+## A robot dog's insides — physics and a trained network in PARENA, running in a C game (2026-12-25)
+
+`stdlib/goldenband/*.prn` is what moves the robot dogs in SHANKPIT's BIG_O: a servo law with a real maker's torque-speed curve, the dynamics of a
+four-legged robot (13 bodies, 12 joints, reduced coordinates, exact rotor inertia), inference for a small neural network, and the gait rules. It is
+ordinary PARENA over F32 buffers (`stdlib/tensor/f32.prn`): no allocation, no state of its own, the same floats every time. Compiled to C it takes
+about 5 microseconds a physics step here, which is what let the same file be both the game's physics and the one the policies were trained in.
+
+```bash
+make test-goldenband     # momentum, energy, work, weight, friction; a network by hand; ASan + UBSan
+```
+
+**Honest status:** four legs of three joints only; legs do not collide with one another. Trained and run in simulation, never on a robot. The trainer and
+the robot's data are in GOLDENBAND (`tools/gbdog`, `robots/b2.grobot.json`).
+
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 
 Headless binary analysis: `Lifter.open(path)` (ELF64 / PE32+ / raw x86-64) indexes functions and gives each

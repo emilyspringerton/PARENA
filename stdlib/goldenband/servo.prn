@@ -1,0 +1,60 @@
+;; stdlib/goldenband/servo.prn -- a joint actuator as its maker measures it, as scalar rules.
+;;
+;; Founder real-time, 2026-12-25: "add robot dogs; use GOLDENBAND; use real servo data use RL powered animations".
+;; A quadruped's joint is a frameless motor behind a gearbox. What its maker publishes is a torque-speed curve with a knee:
+;;
+;;   torque ^
+;;     Y2 --|              (braking: torque against the turn; the gearbox's friction helps)
+;;          |-------Y1     (driving: torque with the turn)
+;;          |        \
+;;          +--------|---\----> speed
+;;                  X1    X2
+;;
+;;   Y1 peak torque with the turn, Y2 peak torque against it, X1 the fastest it still gives full torque, X2 the speed at
+;;   which it gives none. Friction: Fs dry, Fd per rad/s, Va the speed at which the dry part is fully there.
+;; Same law as the maker's own simulation (unitree_rl_lab, assets/robots/unitree_actuators.py, Apache-2.0); the numbers
+;; live in GOLDENBAND/robots/*.grobot.json with their sources. All of it in SI units (rad, rad/s, N m, kg m2).
+;; The gb-servo-implicit-* pair is what lets a stiff servo be stepped at a few hundred hertz without ringing: the spring and
+;; the damper are taken at the END of the step, which adds to the joint's inertia instead of kicking it.
+(module goldenband/servo)
+(export gb-fabs gb-fmin gb-fmax gb-clampf gb-servo-curve gb-servo-cap gb-servo-pd gb-servo-clip gb-servo-clipped gb-servo-friction-coeff
+        gb-servo-drive gb-servo-implicit-inertia gb-servo-stop-torque gb-servo-stop-inertia)
+
+(defn gb-fabs [(x : F64)] : F64 (if (< x 0.0) (- 0.0 x) x))
+(defn gb-fmin [(a : F64) (b : F64)] : F64 (if (< a b) a b))
+(defn gb-fmax [(a : F64) (b : F64)] : F64 (if (> a b) a b))
+(defn gb-clampf [(v : F64) (lo : F64) (hi : F64)] : F64 (if (< v lo) lo (if (> v hi) hi v)))
+
+;; what is left of `peak` at this speed: all of it up to the knee, then a straight line down to nothing
+(defn gb-servo-curve [(peak : F64) (knee : F64) (free : F64) (speed : F64)] : F64
+  (if (<= speed knee) peak
+    (if (>= speed free) 0.0 (/ (* peak (- free speed)) (- free knee)))))
+
+;; the most torque the joint can give right now, for a wanted torque of that sign (>= 0)
+(defn gb-servo-cap [(same : F64) (opposite : F64) (knee : F64) (free : F64) (speed : F64) (wanted : F64)] : F64
+  (gb-servo-curve (if (> (* speed wanted) 0.0) same opposite) knee free (gb-fabs speed)))
+
+;; the position loop every such joint runs: spring to the target, damper on the speed
+(defn gb-servo-pd [(kp : F64) (kd : F64) (target : F64) (angle : F64) (speed : F64)] : F64
+  (- (* kp (- target angle)) (* kd speed)))
+
+(defn gb-servo-clip [(wanted : F64) (cap : F64)] : F64 (gb-clampf wanted (- 0.0 cap) cap))
+(defn gb-servo-clipped [(wanted : F64) (cap : F64)] : Bool (> (gb-fabs wanted) cap))
+
+;; dry friction as a damper that is steep near standstill (so it can be stepped implicitly too), plus the running part
+(defn gb-servo-friction-coeff [(dry : F64) (running : F64) (full-at : F64) (speed : F64)] : F64
+  (+ running (/ dry (gb-fmax (gb-fabs speed) (gb-fmax full-at 0.0001)))))
+
+;; the torque to put in the equations of motion for a step of h seconds: inside its curve the spring is read where the joint
+;; will be at the end of the step; at its limit the motor just gives what it has
+(defn gb-servo-drive [(wanted : F64) (cap : F64) (kp : F64) (speed : F64) (h : F64)] : F64
+  (if (gb-servo-clipped wanted cap) (gb-servo-clip wanted cap) (- wanted (* h (* kp speed)))))
+(defn gb-servo-implicit-inertia [(wanted : F64) (cap : F64) (kp : F64) (kd : F64) (h : F64)] : F64
+  (if (gb-servo-clipped wanted cap) 0.0 (* h (+ kd (* h kp)))))
+
+;; the end stops of the joint: a stiff, damped spring, only past the limit
+(defn gb-servo-stop-torque [(lower : F64) (upper : F64) (angle : F64) (speed : F64) (stiff : F64) (damp : F64) (h : F64)] : F64
+  (if (> angle upper) (- 0.0 (+ (* stiff (+ (- angle upper) (* h speed))) (* damp speed)))
+    (if (< angle lower) (- 0.0 (+ (* stiff (+ (- angle lower) (* h speed))) (* damp speed))) 0.0)))
+(defn gb-servo-stop-inertia [(lower : F64) (upper : F64) (angle : F64) (stiff : F64) (damp : F64) (h : F64)] : F64
+  (if (or (> angle upper) (< angle lower)) (* h (+ damp (* h stiff))) 0.0))

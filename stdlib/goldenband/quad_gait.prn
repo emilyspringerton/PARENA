@@ -1,0 +1,96 @@
+;; stdlib/goldenband/quad_gait.prn -- how a four-legged robot is driven: which gait at which speed, how fast its cycle runs,
+;; how far the policy may pull a joint away from the clip, and what the policy sees.
+;;
+;; Founder real-time, 2026-12-25: "add robot dogs; use GOLDENBAND; use real servo data use RL powered animations".
+;; The scheme is HQ-SPEC-SIM-100's: the clip is the spec, physics is the implementation, the policy is the compiled artifact.
+;; Fifty times a second the servo targets are  clip(gait, cycle) + reach * policy(eyes).
+;; The trainer (GOLDENBAND/tools/gbdog) and the game run this same file, so the policy meets nothing it was not trained on.
+;; Speeds in m/s, turning in rad/s, angles in rad.
+(module goldenband/quad-gait)
+(export gbg-ticks gbg-substeps gbg-stand gbg-walk gbg-trot gbg-run gbg-clip-speed gbg-clip-hz gbg-gait gbg-hz gbg-stride gbg-reach
+        gbg-top-speed gbg-top-turn gbg-turn-most gbg-speed-up gbg-slow-down gbg-eyes gbg-eye-scale gbg-down gbg-upright gbg-up-again gbg-rise-ticks gbg-leap-ticks
+        gbg-leap-most gbg-leap-least gbg-leap-along gbg-leap-over gbg-ease)
+
+(defn gbg-ticks [] : I32 50)       ; policy steps a second
+(defn gbg-substeps [] : I32 5)     ; physics steps in each
+
+(defn gbg-stand [] : I32 0)
+(defn gbg-walk [] : I32 1)
+(defn gbg-trot [] : I32 2)
+(defn gbg-run [] : I32 3)
+
+;; what each clip was drawn for (scripts/dog_assets.sh bakes them with these numbers)
+(defn gbg-clip-speed [(gait : I32)] : F64 (case gait 1 0.8 2 2.0 3 5.0 0.0))
+(defn gbg-clip-hz [(gait : I32)] : F64 (case gait 1 1.4 2 2.2 3 3.0 0.0))
+
+(defn gbg-top-speed [] : F64 6.0)      ; the maker's own top speed for this body
+(defn gbg-top-turn [] : F64 2.5)
+;; what it may be asked for at this speed: turning at speed is held by friction alone, and that gives about a third of g on a bad street
+(defn gbg-turn-most [(speed : F64)] : F64
+  (let [v (if (< speed 0.0) (- 0.0 speed) speed)] (if (< (* v 2.5) 3.6) 2.5 (/ 3.6 v))))
+
+;; the gait for a wanted speed; it changes up and down at different speeds so it does not dither at the border.
+;; turning on the spot is walked
+(defn gbg-up-at [(gait : I32)] : F64 (case gait 0 0.12 1 1.3 2 3.2 99.0))
+(defn gbg-down-at [(gait : I32)] : F64 (case gait 1 0.06 2 1.1 3 2.8 -1.0))
+(defn gbg-gait [(now : I32) (speed : F64) (turn : F64)] : I32
+  (let [effort (if (< speed 0.12) (* 0.4 (if (< turn 0.0) (- 0.0 turn) turn)) speed)]
+    (if (> effort (gbg-up-at now)) (+ now 1) (if (< effort (gbg-down-at now)) (- now 1) now))))
+
+;; cycles a second: longer strides first, quicker ones after, so half way between
+(defn gbg-root-ish [(x : F64)] : F64 (* 0.5 (+ 1.0 x)))
+(defn gbg-hz [(gait : I32) (speed : F64)] : F64
+  (if (= gait 0) 0.0
+    (let [r (gbg-root-ish (/ speed (gbg-clip-speed gait)))]
+      (* (gbg-clip-hz gait) (if (< r 0.75) 0.75 (if (> r 1.2) 1.2 r))))))
+
+;; the walk's stride grows with its speed, from stepping on the spot (0) to the clip as it was drawn (1); the others are as drawn
+(defn gbg-stride [(gait : I32) (speed : F64)] : F64
+  (if (= gait 1) (let [u (/ (if (< speed 0.0) (- 0.0 speed) speed) 0.8)] (if (> u 1.0) 1.0 u)) 1.0))
+
+;; how far the policy's answer (-1..1) moves a servo target: joint 0 hip roll, 1 thigh, 2 calf
+(defn gbg-reach [(joint : I32)] : F64 (case joint 0 0.4 1 0.9 1.4))
+
+;; ---- what the policy sees: 64 numbers, each brought to about -1..1 ----
+;; 0 down in the trunk's axes (3) | 3 spin (3) | 6 speed (3) | 9 wanted speed ahead, sideways, turning | 12 angles from home (12)
+;; 24 joint speeds (12) | 36 last answer (12) | 48 cycle as a clock hand (2) | 50 gait (4) | 54 height | 55 feet down (4)
+;; 59 the ground's slope in the trunk's axes (2) | 61 how far through a leap or getting up | 62 how far the leap, in sevens of metres | 63 one
+(defn gbg-eyes [] : I32 64)
+(defn gbg-eye-scale [(i : I32)] : F64
+  (cond ((< i 3) 1.0)
+        ((< i 6) 0.25)
+        ((< i 9) 0.4)
+        ((= i 11) 0.5)
+        ((< i 12) 0.4)
+        ((< i 24) 1.0)
+        ((< i 36) 0.08)
+        ((= i 54) 3.0)
+        (:else 1.0)))
+
+;; ---- fallen, and up again ----
+;; up: the trunk's own up against the ground's (1 = level, 0 = on its side, -1 = on its back); height: m over the ground
+(defn gbg-down [(up : F64) (height : F64)] : Bool (or (< up 0.35) (< height 0.2)))
+(defn gbg-upright [(up : F64) (height : F64)] : Bool (and (> up 0.9) (> height 0.38)))
+(defn gbg-up-again [] : I32 15)    ; ticks upright before it goes on
+(defn gbg-rise-ticks [] : I32 100) ; one go at getting up
+(defn gbg-leap-ticks [] : I32 55)  ; a leap from crouch to landed
+;; how far a leap goes, metres from where it began to where it is on its feet again: it carries the speed it starts with
+(defn gbg-leap-least [(speed : F64)] : F64 (+ 0.7 (* 0.5 (if (< speed 0.0) 0.0 speed))))
+(defn gbg-leap-most [(speed : F64)] : F64 (+ 2.0 (* 0.75 (if (< speed 0.0) 0.0 speed))))
+;; where it should be, p (0..1) of the way through: along the ground (it leaves at the speed it had, and lands at a trot)
+(defn gbg-leap-along [(p : F64) (metres : F64) (speed : F64)] : F64
+  (let [t (/ (gbg-real-ticks (gbg-leap-ticks)) (gbg-real-ticks (gbg-ticks))) p2 (* p p) p3 (* p2 p)
+        out (if (< speed 0.0) 0.0 speed) in (if (> out 2.0) 2.0 out)]
+    (+ (* (* out t) (+ (- p3 (* 2.0 p2)) p))
+       (+ (* metres (- (* 3.0 p2) (* 2.0 p3))) (* (* in t) (- p3 p2))))))
+;; and how much higher or lower than standing: a crouch, then an arc between leaving the ground and landing
+(defn gbg-leap-over [(p : F64) (metres : F64)] : F64
+  (let [q (/ (- p 0.34) 0.42)]
+    (if (< q 0.0) (* -0.36 (* (/ p 0.34) (- 1.0 (/ p 0.34)))) (if (> q 1.0) 0.0 (* (+ 0.12 (* 0.05 metres)) (* 4.0 (* q (- 1.0 q))))))))
+(defn gbg-real-ticks [(n : I32)] : F64 #target {:c (inline-c "(double)(n)")})
+
+;; the wanted speed is not handed to the policy all at once: this much closer each tick (3.5 and 5 m/s in a second)
+(defn gbg-speed-up [] : F64 0.07)
+(defn gbg-slow-down [] : F64 0.1)
+(defn gbg-ease [(now : F64) (want : F64) (step : F64)] : F64
+  (if (> want (+ now step)) (+ now step) (if (< want (- now step)) (- now step) want)))

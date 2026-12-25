@@ -1,0 +1,100 @@
+;; shankpit/bigo-hound-rules -- The Men's robot dogs in BIG_O: how many come, what they are after, what they do to you and you to them.
+;;
+;; Founder 2026-12-25: "add robot dogs; use GOLDENBAND; use real servo data use RL powered animations". SHANKPIT docs2/specs/BIGO_HOUNDS.md is the
+;; whole of it. How a dog MOVES is not in here at all: that is twelve servos, gravity and a trained policy (GOLDENBAND gquad.h; PARENA
+;; stdlib/goldenband). This file only says where one wants to go and how fast, and it is told what came of it.
+;;
+;; Hosts: SHANKPIT/packages/simulation/bigo_hound.c (the dogs), packages/simulation/bigo_story.c (their noses).
+;; Lengths: u = units, cm = centimetres of the dog's own world (hound-scale-pct of them make a unit). Everything is I32 and total.
+(module shankpit/bigo-hound-rules)
+(export hound-scale-pct hound-clock-pct hound-most hound-squad hound-guards hound-gap-ms hound-come-u hound-hp hound-xp hound-flow hound-cash
+        hound-nose-u hound-track-ms hound-lost-ms hound-far-u hound-act hound-pace hound-turn-pct hound-leap-min-u hound-leap-max-u hound-leap-gap-ms
+        hound-leap-aim-deg hound-bite-u hound-bite-gap-ms hound-bite hound-leap-bite hound-grip-ms hound-grip-pct hound-circle-ms hound-circle-u
+        hound-shove-pct hound-shove-most hound-part-pct hound-soft-pct hound-leg-hp hound-leg-left hound-lame-pct hound-wreck-ms hound-cold-pct
+        hound-bark-gap-ms hound-ally-bite)
+
+;; ---- the body -------------------------------------------------------------------------------------------------------------------------------------
+;; the robot it is built on is 1.1 m long and stands 0.65; a metre of it is this many hundredths of a unit, so it stands to your hip
+(defn hound-scale-pct [] : I32 440)
+;; the city's gravity is stronger than ours and everything in it quicker; its clock runs this much faster, and its weight looks right
+(defn hound-clock-pct [] : I32 140)
+
+;; ---- how many --------------------------------------------------------------------------------------------------------------------------------------
+(defn hound-most [] : I32 4)
+;; with a squad of The Men. level: 1..5 (ARCADE's clock, STORY's stars); story: a first star is still a matter for two men on foot
+(defn hound-squad [(level : I32) (story : I32)] : I32
+  (if (> story 0) (case level 0 0 1 0 2 1 3 2 4 3 4) (case level 0 0 1 1 2 2 3 2 4 3 4)))
+;; loose in the yard of The Men's island
+(defn hound-guards [] : I32 2)
+(defn hound-gap-ms [] : I32 1400)
+;; they come round a corner this far off
+(defn hound-come-u [] : I32 85)
+(defn hound-hp [(level : I32)] : I32 (+ 130 (* level 35)))
+(defn hound-xp [(level : I32)] : I32 (+ 8 (* level 3)))
+(defn hound-flow [] : I32 25)
+;; STORY: what its parts are worth
+(defn hound-cash [(stars : I32)] : I32 (+ 60 (* stars 20)))
+
+;; ---- its nose --------------------------------------------------------------------------------------------------------------------------------------
+;; you can hide from The Men in the dark or behind a wall. Not from this: within so far it knows where you are, and so do they. Water takes your
+;; scent; a car keeps most of it in. how: 0 on foot, 1 in a car, 2 in the water
+(defn hound-nose-u [(how : I32)] : I32 (case how 0 55 1 24 0))
+;; how long it goes on along the last of a scent, and when it gives up and goes home
+(defn hound-track-ms [] : I32 9000)
+(defn hound-lost-ms [] : I32 24000)
+;; left this far behind, it is somewhere else (and may be back)
+(defn hound-far-u [] : I32 260)
+
+;; ---- what it does ---------------------------------------------------------------------------------------------------------------------------------
+;; 0 patrol, 1 hunt, 2 circle (it has bitten and looks for another way in), 3 follow a scent, 4 at the water's edge, 5 go home
+(defn hound-act [(level : I32) (knows : I32) (track-ms : I32) (circling : I32) (wet : I32) (guard : I32)] : I32
+  (cond ((and (> wet 0) (> knows 0)) 4)
+        ((> knows 0) (if (> circling 0) 2 1))
+        ((< track-ms (hound-track-ms)) 3)
+        ((> guard 0) 0)
+        ((<= level 0) 5)
+        ((> track-ms (hound-lost-ms)) 5)
+        (true 0)))
+;; how fast, cm/s of its own. The maker's top speed for this body is 600
+(defn hound-pace [(act : I32) (dist-u : I32)] : I32
+  (case act 0 90 1 (cond ((< dist-u 7) 160) ((< dist-u 16) 380) (true 600)) 2 330 3 300 4 180 450))
+;; how hard it turns towards where it wants to go: percent of a radian a second for each radian off
+(defn hound-turn-pct [] : I32 330)
+
+;; ---- the leap and the bite ------------------------------------------------------------------------------------------------------------------------
+;; from how far off, at the least and at the most; in between, its own speed says how far it can go (GOLDENBAND gbg-leap-least, -most)
+(defn hound-leap-min-u [] : I32 6)
+(defn hound-leap-max-u [] : I32 22)
+(defn hound-leap-gap-ms [(level : I32)] : I32 (- 3600 (* level 300)))
+(defn hound-leap-aim-deg [] : I32 16)
+(defn hound-bite-u [] : I32 5)
+(defn hound-bite-gap-ms [] : I32 1300)
+(defn hound-bite [(level : I32)] : I32 (+ 5 level))
+(defn hound-leap-bite [(level : I32)] : I32 (+ 10 (* level 2)))
+(defn hound-ally-bite [] : I32 30)
+;; a leap that lands has you by the leg: so slow, for so long
+(defn hound-grip-ms [] : I32 750)
+(defn hound-grip-pct [] : I32 45)
+;; after a bite it lets go and goes round you
+(defn hound-circle-ms [(level : I32)] : I32 (- 1500 (* level 150)))
+(defn hound-circle-u [] : I32 13)
+(defn hound-bark-gap-ms [] : I32 2600)
+
+;; ---- what you do to it ----------------------------------------------------------------------------------------------------------------------------
+;; a hit is a blow as well: newton-seconds on 75 kilos for each point of damage, in hundredths, and never more than so many
+(defn hound-shove-pct [(weapon-big : I32)] : I32 (if (> weapon-big 0) 260 150))
+(defn hound-shove-most [] : I32 230)
+;; where it hit: 0 the trunk, 1 the head with its eyes (a head shot is three times as much already), 2..5 a leg (front left, front right, back
+;; left, back right): less for the dog, and the rest for the leg
+(defn hound-part-pct [(part : I32)] : I32 (if (<= part 1) 100 70))
+;; off its feet, with its belly up: this much
+(defn hound-soft-pct [] : I32 170)
+;; a leg takes so much and then its servos start to go: percent of their torque left
+(defn hound-leg-hp [] : I32 90)
+(defn hound-leg-left [(taken : I32)] : I32
+  (let [k (- 100 (/ (* taken 75) (hound-leg-hp)))] (if (< k 25) 25 k)))
+;; under this it limps, and does not leap
+(defn hound-lame-pct [] : I32 60)
+(defn hound-wreck-ms [] : I32 16000)
+;; chilled: its clock at so many percent
+(defn hound-cold-pct [] : I32 55)

@@ -1,0 +1,448 @@
+;; stdlib/goldenband/quad_dyn.prn -- the dynamics of a four-legged robot: a free body with four legs of three joints each.
+;;
+;; Founder real-time, 2026-12-25: "add robot dogs; use GOLDENBAND; use real servo data use RL powered animations"; standing
+;; rule: core deps in PARENA first. GOLDENBAND's grb (XPBD) treats every link as its own body and has no reflected rotor
+;; inertia, which on a geared leg is larger than the leg's own; so a legged robot gets reduced coordinates instead:
+;;   composite-rigid-body mass matrix + recursive Newton-Euler bias, all written about one point (the trunk's origin) in
+;;   world axes, so no frame transforms are needed; each leg is a 3x3 block that is eliminated on its own (Schur), which
+;;   leaves one 6x6 solve for the trunk. Exact for the model; no constraint drift; cost grows with the number of legs only.
+;; Featherstone, "Rigid Body Dynamics Algorithms" (2008), ch. 5-6 (RNEA, CRBA), ch. 9 (floating base).
+;;
+;; Everything lives in three F32 buffers (stdlib/tensor/f32.prn), laid out below; z is up, x forward, y left, SI units.
+;; No allocation, no state outside the buffers: the same three buffers give the same floats every time.
+;; Steps are semi-implicit Euler; servo springs, dampers and end stops are implicit (stdlib/goldenband/servo.prn).
+;;
+;; MODEL  0 mass | 1..3 centre of mass | 4..9 inertia about it (xx yy zz xy xz yz), trunk axes
+;;        16+32j (j = 3*leg + hip/thigh/calf): +0..2 origin in the parent | +3 axis (0 x, 1 y) | +4 mass | +5..7 com | +8..13
+;;        inertia | +14 lower | +15 upper | +16 rotor inertia at the joint | +17 damping | +18 Y1 | +19 Y2 | +20 X1 | +21 X2 |
+;;        +22 Fs | +23 Fd | +24 Va | +25 kp | +26 kd | +27 home angle
+;;        400+8*leg: foot centre in the calf (3), radius
+;;        432 gravity | 433 ground stiffness | 434 ground damping | 435 grip stiffness | 436 grip damping | 437 friction |
+;;        438 stop stiffness | 439 stop damping | 440 how many body points | 441 body friction damping | 442 deepest a foot is
+;;        taken to sink (so a kerb under a swinging foot lifts it instead of firing it off)
+;;        448+8i: a point of the body that can touch the ground: link (0 trunk, j+1) | x y z | radius
+;; STATE  0..2 place | 3..6 turn (x y z w) | 7..9 speed | 10..12 spin, world axes | 13..24 angles | 25..36 joint speeds |
+;;        37..48 motor torques given | 49..60 targets | 61..63 push | 64..66 twist (world, on the trunk) |
+;;        72+8*leg: where the foot grips (3), touching, load | 104+4*leg: ground under the foot, n.x = d (n 3, d) |
+;;        120..123 ground under the body | 124 load on the body points | 125 motor power, watts
+;; WORK   64*link (0 trunk, j+1): +0..8 axes (columns) | +9..11 place | +12..14 spin | +15..17 speed at the origin | +18..23
+;;        velocity-product acceleration | +24..33 inertia (m, mc 3, 6) | +34..39 wrench (torque, force) | +40..45 joint axis
+;;        832 A 6x6 | 868 b | 880+32*leg: coupling 6x3 (columns), inverse 3x3 (6), rhs 3 | 1010 x | 1020 L 6x6 | 1060 spare
+(module goldenband/quad-dyn)
+(import tensor/f32)
+(import goldenband/servo)
+(export gbq-model-floats gbq-state-floats gbq-work-floats gbq-step! gbq-frames! gbq-energy)
+
+(defn gbq-model-floats [] : I32 704)
+(defn gbq-state-floats [] : I32 128)
+(defn gbq-work-floats [] : I32 1088)
+
+(defn gbq-rd [(b : Bytes) (i : I32)] : F64 (f32-get b i))
+(defn gbq-wr! [(b : Bytes) (i : I32) (v : F64)] : Unit (f32-set! b i v))
+(defn gbq-add! [(b : Bytes) (i : I32) (v : F64)] : Unit (f32-set! b i (+ (f32-get b i) v)))
+(defn gbq-wr3! [(b : Bytes) (i : I32) (x : F64) (y : F64) (z : F64)] : Unit
+  (do (gbq-wr! b i x) (gbq-wr! b (+ i 1) y) (gbq-wr! b (+ i 2) z)))
+(defn gbq-add3! [(b : Bytes) (i : I32) (x : F64) (y : F64) (z : F64)] : Unit
+  (do (gbq-add! b i x) (gbq-add! b (+ i 1) y) (gbq-add! b (+ i 2) z)))
+(defn gbq-dot3 [(ax : F64) (ay : F64) (az : F64) (bx : F64) (by : F64) (bz : F64)] : F64
+  (+ (* ax bx) (+ (* ay by) (* az bz))))
+;; one component of a cross product: cross(a, b) = (gbq-crs ay az by bz, crs az ax bz bx, crs ax ay bx by)
+(defn gbq-crs [(a1 : F64) (a2 : F64) (b1 : F64) (b2 : F64)] : F64 (- (* a1 b2) (* a2 b1)))
+(defn gbq-cross-add! [(w : Bytes) (d : I32) (ax : F64) (ay : F64) (az : F64) (bx : F64) (by : F64) (bz : F64) (k : F64)] : Unit
+  (gbq-add3! w d (* k (gbq-crs ay az by bz)) (* k (gbq-crs az ax bz bx)) (* k (gbq-crs ax ay bx by))))
+
+(defn gbq-link-rec [(l : I32)] : I32 (* l 64))
+(defn gbq-joint-model [(j : I32)] : I32 (+ 16 (* j 32)))
+(defn gbq-parent-of [(j : I32)] : I32 (if (= (mod j 3) 0) 0 j))
+
+;; axis k (0..2) of the world part of R v, R stored as columns at r
+(defn gbq-turned [(w : Bytes) (r : I32) (k : I32) (x : F64) (y : F64) (z : F64)] : F64
+  (+ (* (gbq-rd w (+ r k)) x) (+ (* (gbq-rd w (+ r (+ 3 k))) y) (* (gbq-rd w (+ r (+ 6 k))) z))))
+
+;; ---- frames: where every link is, how fast, and the acceleration its speeds alone give it ----
+(defn gbq-trunk-axes! [(w : Bytes) (x : F64) (y : F64) (z : F64) (q : F64)] : Unit
+  (do
+    (gbq-wr3! w 0 (- 1.0 (* 2.0 (+ (* y y) (* z z)))) (* 2.0 (+ (* x y) (* z q))) (* 2.0 (- (* x z) (* y q))))
+    (gbq-wr3! w 3 (* 2.0 (- (* x y) (* z q))) (- 1.0 (* 2.0 (+ (* x x) (* z z)))) (* 2.0 (+ (* y z) (* x q))))
+    (gbq-wr3! w 6 (* 2.0 (+ (* x z) (* y q))) (* 2.0 (- (* y z) (* x q))) (- 1.0 (* 2.0 (+ (* x x) (* y y)))))))
+
+(defn gbq-trunk-frame! [(s : Bytes) (w : Bytes)] : Unit
+  (do
+    (gbq-trunk-axes! w (gbq-rd s 3) (gbq-rd s 4) (gbq-rd s 5) (gbq-rd s 6))
+    (gbq-wr3! w 9 0.0 0.0 0.0)
+    (gbq-wr3! w 12 (gbq-rd s 10) (gbq-rd s 11) (gbq-rd s 12))
+    (gbq-wr3! w 15 (gbq-rd s 7) (gbq-rd s 8) (gbq-rd s 9))
+    (gbq-wr3! w 18 0.0 0.0 0.0)
+    (gbq-wr3! w 21 0.0 0.0 0.0)))
+
+(defn gbq-turn-col! [(w : Bytes) (d : I32) (a : I32) (ka : F64) (b : I32) (kb : F64)] : Unit
+  (gbq-wr3! w d (+ (* ka (gbq-rd w a)) (* kb (gbq-rd w b)))
+            (+ (* ka (gbq-rd w (+ a 1))) (* kb (gbq-rd w (+ b 1))))
+            (+ (* ka (gbq-rd w (+ a 2))) (* kb (gbq-rd w (+ b 2))))))
+
+(defn gbq-joint-axes! [(w : Bytes) (l : I32) (p : I32) (about-x : Bool) (c : F64) (sn : F64)] : Unit
+  (if about-x
+    (do (gbq-turn-col! w l p 1.0 p 0.0)
+        (gbq-turn-col! w (+ l 3) (+ p 3) c (+ p 6) sn)
+        (gbq-turn-col! w (+ l 6) (+ p 3) (- 0.0 sn) (+ p 6) c))
+    (do (gbq-turn-col! w l p c (+ p 6) (- 0.0 sn))
+        (gbq-turn-col! w (+ l 3) (+ p 3) 1.0 p 0.0)
+        (gbq-turn-col! w (+ l 6) p sn (+ p 6) c))))
+
+;; the joint's axis as a motion about the origin (a, r x a), then speed and velocity-product terms down the chain
+(defn gbq-joint-motion! [(w : Bytes) (l : I32) (p : I32) (ax : F64) (ay : F64) (az : F64) (rate : F64)] : Unit
+  (let [rx (gbq-rd w (+ l 9)) ry (gbq-rd w (+ l 10)) rz (gbq-rd w (+ l 11))
+        lx (gbq-crs ry rz ay az) ly (gbq-crs rz rx az ax) lz (gbq-crs rx ry ax ay)
+        px (gbq-rd w (+ p 12)) py (gbq-rd w (+ p 13)) pz (gbq-rd w (+ p 14))
+        vx (gbq-rd w (+ p 15)) vy (gbq-rd w (+ p 16)) vz (gbq-rd w (+ p 17))]
+    (do
+      (gbq-wr3! w (+ l 40) ax ay az)
+      (gbq-wr3! w (+ l 43) lx ly lz)
+      (gbq-wr3! w (+ l 12) (+ px (* ax rate)) (+ py (* ay rate)) (+ pz (* az rate)))
+      (gbq-wr3! w (+ l 15) (+ vx (* lx rate)) (+ vy (* ly rate)) (+ vz (* lz rate)))
+      (f32-copy! w (+ l 18) w (+ p 18) 6)
+      (gbq-cross-add! w (+ l 18) px py pz ax ay az rate)
+      (gbq-cross-add! w (+ l 21) px py pz lx ly lz rate)
+      (gbq-cross-add! w (+ l 21) vx vy vz ax ay az rate))))
+
+(defn gbq-joint-frame! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32)] : Unit
+  (let [l (gbq-link-rec (+ j 1)) p (gbq-link-rec (gbq-parent-of j)) g (gbq-joint-model j)
+        q (gbq-rd s (+ 13 j)) ox (gbq-rd m g) oy (gbq-rd m (+ g 1)) oz (gbq-rd m (+ g 2))
+        about-x (< (gbq-rd m (+ g 3)) 0.5) col (if about-x p (+ p 3))]
+    (do
+      (gbq-wr3! w (+ l 9) (+ (gbq-rd w (+ p 9)) (gbq-turned w p 0 ox oy oz)) (+ (gbq-rd w (+ p 10)) (gbq-turned w p 1 ox oy oz))
+                      (+ (gbq-rd w (+ p 11)) (gbq-turned w p 2 ox oy oz)))
+      (gbq-joint-axes! w l p about-x (gb-cos q) (gb-sin q))
+      (gbq-joint-motion! w l p (gbq-rd w col) (gbq-rd w (+ col 1)) (gbq-rd w (+ col 2)) (gbq-rd s (+ 25 j))))))
+
+(defn gb-whole [(x : F64)] : I32 #target {:c (inline-c "(int)(x)")})
+(defn gb-real [(x : I32)] : F64 #target {:c (inline-c "(double)(x)")})
+(defn gb-cos [(x : F64)] : F64 #target {:c (inline-c "cos(x)")})
+(defn gb-sin [(x : F64)] : F64 #target {:c (inline-c "sin(x)")})
+(defn gb-sqrt [(x : F64)] : F64 #target {:c (inline-c "sqrt(x)")})
+
+(defn gbq-joint-frames! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
+  (loop [j 0] (if (>= j 12) 0 (do (gbq-joint-frame! m s w j) (recur (+ j 1))))))
+
+;; where everything is, for drawing and for the policy's eyes: fills the WORK records of all thirteen links
+(defn gbq-frames! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
+  (do (gbq-trunk-frame! s w) (gbq-joint-frames! m s w)))
+
+;; ---- inertia of a link about the origin, world axes ----
+(defn gbq-inertia-term [(w : Bytes) (l : I32) (a : I32) (b : I32) (xx : F64) (yy : F64) (zz : F64) (xy : F64) (xz : F64) (yz : F64)] : F64
+  (let [xa (gbq-rd w (+ l a)) ya (gbq-rd w (+ l (+ 3 a))) za (gbq-rd w (+ l (+ 6 a)))
+        xb (gbq-rd w (+ l b)) yb (gbq-rd w (+ l (+ 3 b))) zb (gbq-rd w (+ l (+ 6 b)))]
+    (+ (* (+ (* xx xa) (+ (* xy ya) (* xz za))) xb)
+       (+ (* (+ (* xy xa) (+ (* yy ya) (* yz za))) yb)
+          (* (+ (* xz xa) (+ (* yz ya) (* zz za))) zb)))))
+
+(defn gbq-inertia-about! [(w : Bytes) (l : I32) (mass : F64) (cx : F64) (cy : F64) (cz : F64)
+                      (xx : F64) (yy : F64) (zz : F64) (xy : F64) (xz : F64) (yz : F64)] : Unit
+  (do
+    (gbq-wr! w (+ l 24) mass)
+    (gbq-wr3! w (+ l 25) (* mass cx) (* mass cy) (* mass cz))
+    (gbq-wr3! w (+ l 28) (+ (gbq-inertia-term w l 0 0 xx yy zz xy xz yz) (* mass (+ (* cy cy) (* cz cz))))
+                     (+ (gbq-inertia-term w l 1 1 xx yy zz xy xz yz) (* mass (+ (* cx cx) (* cz cz))))
+                     (+ (gbq-inertia-term w l 2 2 xx yy zz xy xz yz) (* mass (+ (* cx cx) (* cy cy)))))
+    (gbq-wr3! w (+ l 31) (- (gbq-inertia-term w l 0 1 xx yy zz xy xz yz) (* mass (* cx cy)))
+                     (- (gbq-inertia-term w l 0 2 xx yy zz xy xz yz) (* mass (* cx cz)))
+                     (- (gbq-inertia-term w l 1 2 xx yy zz xy xz yz) (* mass (* cy cz))))))
+
+;; g: where in the model this link's mass block starts
+(defn gbq-link-inertia! [(m : Bytes) (w : Bytes) (l : I32) (g : I32)] : Unit
+  (let [x (gbq-rd m (+ g 1)) y (gbq-rd m (+ g 2)) z (gbq-rd m (+ g 3))]
+    (gbq-inertia-about! w l (gbq-rd m g)
+      (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z))
+      (gbq-rd m (+ g 4)) (gbq-rd m (+ g 5)) (gbq-rd m (+ g 6)) (gbq-rd m (+ g 7)) (gbq-rd m (+ g 8)) (gbq-rd m (+ g 9)))))
+
+;; wrench = inertia * motion: torque = I alpha + mc x a, force = m a - mc x alpha. src and dst are places in the work buffer.
+(defn gbq-apply-inertia! [(w : Bytes) (i : I32) (src : I32) (dst : I32)] : Unit
+  (let [ax (gbq-rd w src) ay (gbq-rd w (+ src 1)) az (gbq-rd w (+ src 2)) lx (gbq-rd w (+ src 3)) ly (gbq-rd w (+ src 4)) lz (gbq-rd w (+ src 5))
+        mass (gbq-rd w i) hx (gbq-rd w (+ i 1)) hy (gbq-rd w (+ i 2)) hz (gbq-rd w (+ i 3))
+        xx (gbq-rd w (+ i 4)) yy (gbq-rd w (+ i 5)) zz (gbq-rd w (+ i 6)) xy (gbq-rd w (+ i 7)) xz (gbq-rd w (+ i 8)) yz (gbq-rd w (+ i 9))]
+    (do
+      (gbq-wr3! w dst (+ (gbq-dot3 xx xy xz ax ay az) (gbq-crs hy hz ly lz)) (+ (gbq-dot3 xy yy yz ax ay az) (gbq-crs hz hx lz lx))
+                  (+ (gbq-dot3 xz yz zz ax ay az) (gbq-crs hx hy lx ly)))
+      (gbq-wr3! w (+ dst 3) (- (* mass lx) (gbq-crs hy hz ay az)) (- (* mass ly) (gbq-crs hz hx az ax)) (- (* mass lz) (gbq-crs hx hy ax ay))))))
+
+;; the wrench a link needs just to keep doing what it is doing: I c + v x* (I v)
+(defn gbq-link-bias! [(w : Bytes) (l : I32)] : Unit
+  (do
+    (gbq-apply-inertia! w (+ l 24) (+ l 18) (+ l 34))
+    (gbq-apply-inertia! w (+ l 24) (+ l 12) 1060)
+    (let [ox (gbq-rd w (+ l 12)) oy (gbq-rd w (+ l 13)) oz (gbq-rd w (+ l 14)) vx (gbq-rd w (+ l 15)) vy (gbq-rd w (+ l 16)) vz (gbq-rd w (+ l 17))
+          nx (gbq-rd w 1060) ny (gbq-rd w 1061) nz (gbq-rd w 1062) fx (gbq-rd w 1063) fy (gbq-rd w 1064) fz (gbq-rd w 1065)]
+      (do
+        (gbq-cross-add! w (+ l 34) ox oy oz nx ny nz 1.0)
+        (gbq-cross-add! w (+ l 34) vx vy vz fx fy fz 1.0)
+        (gbq-cross-add! w (+ l 37) ox oy oz fx fy fz 1.0)))))
+
+(defn gbq-links! [(m : Bytes) (w : Bytes)] : I32
+  (loop [l 0]
+    (if (>= l 13) 0
+      (do (gbq-link-inertia! m w (gbq-link-rec l) (if (= l 0) 0 (+ (gbq-joint-model (- l 1)) 4)))
+          (gbq-link-bias! w (gbq-link-rec l))
+          (recur (+ l 1))))))
+
+;; ---- the ground ----
+;; a push f on link l at c (relative to the origin) goes into the link's wrench with the other sign
+(defn gbq-push-link! [(w : Bytes) (l : I32) (cx : F64) (cy : F64) (cz : F64) (fx : F64) (fy : F64) (fz : F64)] : Unit
+  (do (gbq-cross-add! w (+ l 34) cx cy cz fx fy fz -1.0)
+      (gbq-add3! w (+ l 37) (- 0.0 fx) (- 0.0 fy) (- 0.0 fz))))
+
+;; the foot holds the spot it landed on with a spring, until that would take more than friction gives: then it slides and
+;; takes the spot along. g: the foot's slot in the state; n: ground normal; (cx cy cz) contact relative to the origin,
+;; (wx wy wz) the same in the world, (vx vy vz) its speed, load: normal force
+(defn gbq-foot-grip! [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32) (g : I32) (nx : F64) (ny : F64) (nz : F64)
+                  (cx : F64) (cy : F64) (cz : F64) (wx : F64) (wy : F64) (wz : F64)
+                  (vx : F64) (vy : F64) (vz : F64) (load : F64)] : Unit
+  (let [k (gbq-rd m 435) d (gbq-rd m 436)
+        dx (- wx (gbq-rd s g)) dy (- wy (gbq-rd s (+ g 1))) dz (- wz (gbq-rd s (+ g 2)))
+        dn (gbq-dot3 dx dy dz nx ny nz) vn (gbq-dot3 vx vy vz nx ny nz)
+        tx (- vx (* vn nx)) ty (- vy (* vn ny)) tz (- vz (* vn nz))
+        fx (- 0.0 (+ (* k (- dx (* dn nx))) (* d tx)))
+        fy (- 0.0 (+ (* k (- dy (* dn ny))) (* d ty)))
+        fz (- 0.0 (+ (* k (- dz (* dn nz))) (* d tz)))
+        size (gb-sqrt (gbq-dot3 fx fy fz fx fy fz)) most (* (gbq-rd m 437) load)
+        r (if (> size most) (/ most (gb-fmax size 0.000001)) 1.0)
+        gx (* r fx) gy (* r fy) gz (* r fz)]
+    (do
+      (when (< r 1.0)
+        (gbq-wr3! s g (+ wx (/ (+ gx (* d tx)) k)) (+ wy (/ (+ gy (* d ty)) k)) (+ wz (/ (+ gz (* d tz)) k))))
+      (gbq-push-link! w l cx cy cz (+ gx (* load nx)) (+ gy (* load ny)) (+ gz (* load nz))))))
+
+(defn gbq-foot-down! [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32) (g : I32) (nx : F64) (ny : F64) (nz : F64)
+                  (cx : F64) (cy : F64) (cz : F64) (deep : F64)] : Unit
+  (let [ox (gbq-rd w (+ l 12)) oy (gbq-rd w (+ l 13)) oz (gbq-rd w (+ l 14))
+        vx (+ (gbq-rd w (+ l 15)) (gbq-crs oy oz cy cz)) vy (+ (gbq-rd w (+ l 16)) (gbq-crs oz ox cz cx)) vz (+ (gbq-rd w (+ l 17)) (gbq-crs ox oy cx cy))
+        load (gb-fmax 0.0 (- (* (gbq-rd m 433) deep) (* (gbq-rd m 434) (gbq-dot3 vx vy vz nx ny nz))))
+        wx (+ (gbq-rd s 0) cx) wy (+ (gbq-rd s 1) cy) wz (+ (gbq-rd s 2) cz)]
+    (do
+      (when (< (gbq-rd s (+ g 3)) 0.5) (gbq-wr3! s g wx wy wz))
+      (gbq-wr! s (+ g 3) 1.0)
+      (gbq-wr! s (+ g 4) load)
+      (gbq-foot-grip! m s w l g nx ny nz cx cy cz wx wy wz vx vy vz load))))
+
+(defn gbq-foot! [(m : Bytes) (s : Bytes) (w : Bytes) (leg : I32)] : Unit
+  (let [l (gbq-link-rec (+ (* leg 3) 3)) f (+ 400 (* leg 8)) g (+ 72 (* leg 8)) e (+ 104 (* leg 4))
+        nx (gbq-rd s e) ny (gbq-rd s (+ e 1)) nz (gbq-rd s (+ e 2)) r (gbq-rd m (+ f 3))
+        x (gbq-rd m f) y (gbq-rd m (+ f 1)) z (gbq-rd m (+ f 2))
+        cx (- (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (* r nx))
+        cy (- (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (* r ny))
+        cz (- (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z)) (* r nz))
+        deep (- (gbq-rd s (+ e 3)) (gbq-dot3 (+ (gbq-rd s 0) cx) (+ (gbq-rd s 1) cy) (+ (gbq-rd s 2) cz) nx ny nz))]
+    (if (> deep 0.0)
+      (gbq-foot-down! m s w l g nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442)))
+      (do (gbq-wr! s (+ g 3) 0.0) (gbq-wr! s (+ g 4) 0.0)))))
+
+(defn gbq-feet! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
+  (loop [leg 0] (if (>= leg 4) 0 (do (gbq-foot! m s w leg) (recur (+ leg 1))))))
+
+;; the rest of it on the ground: knees, belly, back, head. No grip to hold, it only drags.
+(defn gbq-body-down! [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32) (nx : F64) (ny : F64) (nz : F64)
+                  (cx : F64) (cy : F64) (cz : F64) (deep : F64)] : Unit
+  (let [ox (gbq-rd w (+ l 12)) oy (gbq-rd w (+ l 13)) oz (gbq-rd w (+ l 14))
+        vx (+ (gbq-rd w (+ l 15)) (gbq-crs oy oz cy cz)) vy (+ (gbq-rd w (+ l 16)) (gbq-crs oz ox cz cx)) vz (+ (gbq-rd w (+ l 17)) (gbq-crs ox oy cx cy))
+        vn (gbq-dot3 vx vy vz nx ny nz)
+        load (gb-fmax 0.0 (- (* (gbq-rd m 433) deep) (* (gbq-rd m 434) vn)))
+        tx (- vx (* vn nx)) ty (- vy (* vn ny)) tz (- vz (* vn nz))
+        speed (gb-sqrt (gbq-dot3 tx ty tz tx ty tz))
+        drag (gb-fmin (gbq-rd m 441) (/ (* (gbq-rd m 437) load) (gb-fmax speed 0.000001)))]
+    (do
+      (gbq-add! s 124 load)
+      (gbq-push-link! w l cx cy cz (- (* load nx) (* drag tx)) (- (* load ny) (* drag ty)) (- (* load nz) (* drag tz))))))
+
+(defn gbq-body-point! [(m : Bytes) (s : Bytes) (w : Bytes) (i : I32)] : Unit
+  (let [f (+ 448 (* i 8)) l (gbq-link-rec (gb-whole (gbq-rd m f)))
+        nx (gbq-rd s 120) ny (gbq-rd s 121) nz (gbq-rd s 122) r (gbq-rd m (+ f 4))
+        x (gbq-rd m (+ f 1)) y (gbq-rd m (+ f 2)) z (gbq-rd m (+ f 3))
+        cx (- (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (* r nx))
+        cy (- (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (* r ny))
+        cz (- (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z)) (* r nz))
+        deep (- (gbq-rd s 123) (gbq-dot3 (+ (gbq-rd s 0) cx) (+ (gbq-rd s 1) cy) (+ (gbq-rd s 2) cz) nx ny nz))]
+    (when (> deep 0.0) (gbq-body-down! m s w l nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442))))))
+
+(defn gbq-body-points! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32)] : I32
+  (loop [i 0] (if (>= i n) 0 (do (gbq-body-point! m s w i) (recur (+ i 1))))))
+
+;; ---- the equations of motion ----
+(defn gbq-dot6 [(w : Bytes) (a : I32) (b : I32)] : F64 (f32-dot w a w b 6))
+
+;; torque the joint gets this step and what the implicit parts add to its inertia
+(defn gbq-joint-inertia [(m : Bytes) (s : Bytes) (j : I32) (h : F64) (cap : F64) (wanted : F64)] : F64
+  (let [g (gbq-joint-model j) q (gbq-rd s (+ 13 j)) v (gbq-rd s (+ 25 j))]
+    (+ (gbq-rd m (+ g 16))
+       (+ (gb-servo-implicit-inertia wanted cap (gbq-rd m (+ g 25)) (gbq-rd m (+ g 26)) h)
+          (+ (* h (+ (gbq-rd m (+ g 17)) (gb-servo-friction-coeff (gbq-rd m (+ g 22)) (gbq-rd m (+ g 23)) (gbq-rd m (+ g 24)) v)))
+             (gb-servo-stop-inertia (gbq-rd m (+ g 14)) (gbq-rd m (+ g 15)) q (gbq-rd m 438) (gbq-rd m 439) h))))))
+(defn gbq-joint-drag [(m : Bytes) (s : Bytes) (j : I32) (h : F64)] : F64
+  (let [g (gbq-joint-model j) q (gbq-rd s (+ 13 j)) v (gbq-rd s (+ 25 j))]
+    (- (gb-servo-stop-torque (gbq-rd m (+ g 14)) (gbq-rd m (+ g 15)) q v (gbq-rd m 438) (gbq-rd m 439) h)
+       (* v (+ (gbq-rd m (+ g 17)) (gb-servo-friction-coeff (gbq-rd m (+ g 22)) (gbq-rd m (+ g 23)) (gbq-rd m (+ g 24)) v))))))
+(defn gbq-joint-wanted [(m : Bytes) (s : Bytes) (j : I32)] : F64
+  (let [g (gbq-joint-model j)]
+    (gb-servo-pd (gbq-rd m (+ g 25)) (gbq-rd m (+ g 26)) (gbq-rd s (+ 49 j)) (gbq-rd s (+ 13 j)) (gbq-rd s (+ 25 j)))))
+(defn gbq-joint-cap [(m : Bytes) (s : Bytes) (j : I32) (wanted : F64)] : F64
+  (let [g (gbq-joint-model j)]
+    (gb-servo-cap (gbq-rd m (+ g 18)) (gbq-rd m (+ g 19)) (gbq-rd m (+ g 20)) (gbq-rd m (+ g 21)) (gbq-rd s (+ 25 j)) wanted)))
+
+;; f: the leg's coupling block; k: which joint of the leg (0..2). Its column = composite inertia * joint axis; the right-hand
+;; side = torque - axis . wrench of everything beyond. Returns the diagonal of the leg's mass matrix.
+(defn gbq-joint-row! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32) (f : I32) (k : I32) (h : F64)] : F64
+  (let [l (gbq-link-rec (+ j 1)) wanted (gbq-joint-wanted m s j) cap (gbq-joint-cap m s j wanted)
+        drive (gb-servo-drive wanted cap (gbq-rd m (+ (gbq-joint-model j) 25)) (gbq-rd s (+ 25 j)) h)]
+    (do
+      (gbq-apply-inertia! w (+ l 24) (+ l 40) (+ f (* k 6)))
+      (gbq-wr! s (+ 37 j) (gb-servo-clip wanted cap))
+      (gbq-wr! w (+ f (+ 24 k)) (- (+ drive (gbq-joint-drag m s j h)) (gbq-dot6 w (+ l 40) (+ l 34))))
+      (+ (gbq-joint-inertia m s j h cap wanted) (gbq-dot6 w (+ l 40) (+ f (* k 6)))))))
+
+;; the inverse of the leg's symmetric 3x3 (a b c on the diagonal, d = 01, e = 02, g = 12), stored as six
+(defn gbq-invert-leg! [(w : Bytes) (o : I32) (a : F64) (b : F64) (c : F64) (d : F64) (e : F64) (g : F64)] : Unit
+  (let [m00 (- (* b c) (* g g)) m01 (- (* e g) (* d c)) m02 (- (* d g) (* b e))
+        det (+ (* a m00) (+ (* d m01) (* e m02))) k (/ 1.0 det)]
+    (do (gbq-wr3! w o (* k m00) (* k (- (* a c) (* e e))) (* k (- (* a b) (* d d))))
+        (gbq-wr3! w (+ o 3) (* k m01) (* k m02) (* k (- (* d e) (* a g)))))))
+
+;; add link c's inertia and wrench to link p's
+(defn gbq-fold! [(w : Bytes) (p : I32) (c : I32)] : Unit (f32-axpy! w (+ p 24) w (+ c 24) 1.0 16))
+
+;; row r (0..5) of coupling * inverse, for column k of the inverse
+(defn gbq-elim [(w : Bytes) (f : I32) (r : I32) (i0 : I32) (i1 : I32) (i2 : I32)] : F64
+  (gbq-dot3 (gbq-rd w (+ f r)) (gbq-rd w (+ f (+ 6 r))) (gbq-rd w (+ f (+ 12 r))) (gbq-rd w (+ f i0)) (gbq-rd w (+ f i1)) (gbq-rd w (+ f i2))))
+
+(defn gbq-eliminate-row! [(w : Bytes) (f : I32) (r : I32)] : Unit
+  (let [k0 (gbq-elim w f r 18 21 22) k1 (gbq-elim w f r 21 19 23) k2 (gbq-elim w f r 22 23 20)]
+    (do
+      (f32-axpy! w (+ 832 (* r 6)) w f (- 0.0 k0) 6)
+      (f32-axpy! w (+ 832 (* r 6)) w (+ f 6) (- 0.0 k1) 6)
+      (f32-axpy! w (+ 832 (* r 6)) w (+ f 12) (- 0.0 k2) 6)
+      (gbq-add! w (+ 868 r) (- 0.0 (gbq-dot3 k0 k1 k2 (gbq-rd w (+ f 24)) (gbq-rd w (+ f 25)) (gbq-rd w (+ f 26))))))))
+
+(defn gbq-leg! [(m : Bytes) (s : Bytes) (w : Bytes) (leg : I32) (h : F64)] : Unit
+  (let [j (* leg 3) f (+ 880 (* leg 32)) l1 (gbq-link-rec (+ j 1)) l2 (gbq-link-rec (+ j 2)) l3 (gbq-link-rec (+ j 3))
+        c (gbq-joint-row! m s w (+ j 2) f 2 h)]
+    (do
+      (gbq-fold! w l2 l3)
+      (let [b (gbq-joint-row! m s w (+ j 1) f 1 h)]
+        (do
+          (gbq-fold! w l1 l2)
+          (let [a (gbq-joint-row! m s w j f 0 h)]
+            (do
+              (gbq-fold! w 0 l1)
+              (gbq-invert-leg! w (+ f 18) a b c (gbq-dot6 w (+ l1 40) (+ f 6)) (gbq-dot6 w (+ l1 40) (+ f 12)) (gbq-dot6 w (+ l2 40) (+ f 12))))))))))
+
+(defn gbq-legs! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64)] : I32
+  (loop [leg 0] (if (>= leg 4) 0 (do (gbq-leg! m s w leg h) (recur (+ leg 1))))))
+
+;; the whole robot as one body: the 6x6 and minus its wrench
+(defn gbq-trunk-matrix! [(s : Bytes) (w : Bytes)] : Unit
+  (let [mass (gbq-rd w 24) hx (gbq-rd w 25) hy (gbq-rd w 26) hz (gbq-rd w 27) xx (gbq-rd w 28) yy (gbq-rd w 29) zz (gbq-rd w 30) xy (gbq-rd w 31) xz (gbq-rd w 32) yz (gbq-rd w 33)]
+    (do
+      (gbq-wr3! w 832 xx xy xz) (gbq-wr3! w 835 0.0 (- 0.0 hz) hy)
+      (gbq-wr3! w 838 xy yy yz) (gbq-wr3! w 841 hz 0.0 (- 0.0 hx))
+      (gbq-wr3! w 844 xz yz zz) (gbq-wr3! w 847 (- 0.0 hy) hx 0.0)
+      (gbq-wr3! w 850 0.0 hz (- 0.0 hy)) (gbq-wr3! w 853 mass 0.0 0.0)
+      (gbq-wr3! w 856 (- 0.0 hz) 0.0 hx) (gbq-wr3! w 859 0.0 mass 0.0)
+      (gbq-wr3! w 862 hy (- 0.0 hx) 0.0) (gbq-wr3! w 865 0.0 0.0 mass)
+      (gbq-wr3! w 868 (- (gbq-rd s 64) (gbq-rd w 34)) (- (gbq-rd s 65) (gbq-rd w 35)) (- (gbq-rd s 66) (gbq-rd w 36)))
+      (gbq-wr3! w 871 (- (gbq-rd s 61) (gbq-rd w 37)) (- (gbq-rd s 62) (gbq-rd w 38)) (- (gbq-rd s 63) (gbq-rd w 39))))))
+
+(defn gbq-eliminate-leg! [(w : Bytes) (f : I32)] : I32
+  (loop [r 0] (if (>= r 6) 0 (do (gbq-eliminate-row! w f r) (recur (+ r 1))))))
+(defn gbq-eliminate! [(w : Bytes)] : I32
+  (loop [leg 0] (if (>= leg 4) 0 (do (gbq-eliminate-leg! w (+ 880 (* leg 32))) (recur (+ leg 1))))))
+
+;; Cholesky of the 6x6 at 832 into L at 1020 (rows), then forward and back substitution into 1010
+(defn gbq-chol-cell! [(w : Bytes) (i : I32) (j : I32)] : Unit
+  (let [li (+ 1020 (* i 6)) lj (+ 1020 (* j 6)) v (- (gbq-rd w (+ 832 (+ (* i 6) j))) (f32-dot w li w lj j))]
+    (gbq-wr! w (+ li j) (if (= i j) (gb-sqrt (gb-fmax v 0.000001)) (/ v (gbq-rd w (+ lj j)))))))
+(defn gbq-chol-row! [(w : Bytes) (i : I32)] : I32
+  (loop [j 0] (if (> j i) 0 (do (gbq-chol-cell! w i j) (recur (+ j 1))))))
+(defn gbq-chol! [(w : Bytes)] : I32
+  (loop [i 0] (if (>= i 6) 0 (do (gbq-chol-row! w i) (recur (+ i 1))))))
+(defn gbq-forward! [(w : Bytes)] : I32
+  (loop [i 0]
+    (if (>= i 6) 0
+      (let [li (+ 1020 (* i 6))]
+        (do (gbq-wr! w (+ 1010 i) (/ (- (gbq-rd w (+ 868 i)) (f32-dot w li w 1010 i)) (gbq-rd w (+ li i))))
+            (recur (+ i 1)))))))
+(defn gbq-below [(w : Bytes) (i : I32)] : F64
+  (loop [k (+ i 1) acc 0.0]
+    (if (>= k 6) acc (recur (+ k 1) (+ acc (* (gbq-rd w (+ 1020 (+ (* k 6) i))) (gbq-rd w (+ 1010 k))))))))
+(defn gbq-backward! [(w : Bytes)] : I32
+  (loop [i 5]
+    (if (< i 0) 0
+      (do (gbq-wr! w (+ 1010 i) (/ (- (gbq-rd w (+ 1010 i)) (gbq-below w i)) (gbq-rd w (+ 1020 (* i 7)))))
+          (recur (- i 1))))))
+
+;; ---- the step ----
+;; joint accelerations from the trunk's: inverse * (rhs - coupling' * a), then speeds, angles, and what the motor really gave
+(defn gbq-joint-move! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32) (acc : F64) (h : F64)] : Unit
+  (let [v (+ (gbq-rd s (+ 25 j)) (* h acc))]
+    (do (gbq-wr! s (+ 25 j) v)
+        (gbq-wr! s (+ 13 j) (+ (gbq-rd s (+ 13 j)) (* h v)))
+        (gbq-add! s 125 (gb-fabs (* v (gbq-rd s (+ 37 j))))))))
+(defn gbq-leg-move! [(m : Bytes) (s : Bytes) (w : Bytes) (leg : I32) (h : F64)] : Unit
+  (let [f (+ 880 (* leg 32)) j (* leg 3)
+        r0 (- (gbq-rd w (+ f 24)) (gbq-dot6 w f 1010)) r1 (- (gbq-rd w (+ f 25)) (gbq-dot6 w (+ f 6) 1010)) r2 (- (gbq-rd w (+ f 26)) (gbq-dot6 w (+ f 12) 1010))
+        i00 (gbq-rd w (+ f 18)) i11 (gbq-rd w (+ f 19)) i22 (gbq-rd w (+ f 20)) i01 (gbq-rd w (+ f 21)) i02 (gbq-rd w (+ f 22)) i12 (gbq-rd w (+ f 23))]
+    (do (gbq-joint-move! m s w j (gbq-dot3 i00 i01 i02 r0 r1 r2) h)
+        (gbq-joint-move! m s w (+ j 1) (gbq-dot3 i01 i11 i12 r0 r1 r2) h)
+        (gbq-joint-move! m s w (+ j 2) (gbq-dot3 i02 i12 i22 r0 r1 r2) h))))
+(defn gbq-legs-move! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64)] : I32
+  (loop [leg 0] (if (>= leg 4) 0 (do (gbq-leg-move! m s w leg h) (recur (+ leg 1))))))
+
+(defn gbq-turn! [(s : Bytes) (ox : F64) (oy : F64) (oz : F64) (h : F64)] : Unit
+  (let [k (* 0.5 h) x (gbq-rd s 3) y (gbq-rd s 4) z (gbq-rd s 5) q (gbq-rd s 6)
+        nx (+ x (* k (+ (* ox q) (- (* oy z) (* oz y)))))
+        ny (+ y (* k (+ (* oy q) (- (* oz x) (* ox z)))))
+        nz (+ z (* k (+ (* oz q) (- (* ox y) (* oy x)))))
+        nq (- q (* k (gbq-dot3 ox oy oz x y z)))
+        i (/ 1.0 (gb-sqrt (+ (gbq-dot3 nx ny nz nx ny nz) (* nq nq))))]
+    (do (gbq-wr3! s 3 (* i nx) (* i ny) (* i nz)) (gbq-wr! s 6 (* i nq)))))
+
+;; the solver works in spatial accelerations: the origin's own is that plus spin x speed; gravity was left out so far
+(defn gbq-trunk-move! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64)] : Unit
+  (let [ox (gbq-rd s 10) oy (gbq-rd s 11) oz (gbq-rd s 12) vx (gbq-rd s 7) vy (gbq-rd s 8) vz (gbq-rd s 9)
+        px (+ ox (* h (gbq-rd w 1010))) py (+ oy (* h (gbq-rd w 1011))) pz (+ oz (* h (gbq-rd w 1012)))
+        ux (+ vx (* h (+ (gbq-rd w 1013) (gbq-crs oy oz vy vz))))
+        uy (+ vy (* h (+ (gbq-rd w 1014) (gbq-crs oz ox vz vx))))
+        uz (+ vz (* h (- (+ (gbq-rd w 1015) (gbq-crs ox oy vx vy)) (gbq-rd m 432))))]
+    (do (gbq-wr3! s 10 px py pz) (gbq-wr3! s 7 ux uy uz)
+        (gbq-add3! s 0 (* h ux) (* h uy) (* h uz))
+        (gbq-turn! s px py pz h))))
+
+(defn gbq-substep! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64)] : Unit
+  (do
+    (gbq-frames! m s w)
+    (gbq-links! m w)
+    (gbq-feet! m s w)
+    (gbq-body-points! m s w (gb-whole (gbq-rd m 440)))
+    (gbq-legs! m s w h)
+    (gbq-trunk-matrix! s w)
+    (gbq-eliminate! w)
+    (gbq-chol! w) (gbq-forward! w) (gbq-backward! w)
+    (gbq-legs-move! m s w h)
+    (gbq-trunk-move! m s w h)))
+
+(defn gbq-substeps! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64) (n : I32)] : I32
+  (loop [i 0] (if (>= i n) 0 (do (gbq-substep! m s w h) (recur (+ i 1))))))
+
+;; n steps of h seconds with the targets and pushes in the state. Load on the body points and motor power come out as means.
+(defn gbq-step! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64) (n : I32)] : I32
+  (do
+    (gbq-wr! s 124 0.0) (gbq-wr! s 125 0.0)
+    (gbq-substeps! m s w h n)
+    (f32-scale! s 124 2 (/ 1.0 (gb-real (if (< n 1) 1 n))))
+    0))
+
+;; kinetic + height energy of the links (not the rotors), for the tests. Call after gbq-frames!.
+(defn gbq-link-energy [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32)] : F64
+  (do
+    (gbq-link-inertia! m w (gbq-link-rec l) (if (= l 0) 0 (+ (gbq-joint-model (- l 1)) 4)))
+    (gbq-apply-inertia! w (+ (gbq-link-rec l) 24) (+ (gbq-link-rec l) 12) 1060)
+    (+ (* 0.5 (gbq-dot6 w (+ (gbq-link-rec l) 12) 1060))
+       (* (gbq-rd m 432) (+ (gbq-rd w (+ (gbq-link-rec l) 27)) (* (gbq-rd w (+ (gbq-link-rec l) 24)) (gbq-rd s 2)))))))
+(defn gbq-energy [(m : Bytes) (s : Bytes) (w : Bytes)] : F64
+  (loop [l 0 acc 0.0] (if (>= l 13) acc (recur (+ l 1) (+ acc (gbq-link-energy m s w l))))))

@@ -1,0 +1,41 @@
+;; stdlib/goldenband/policy.prn -- running a trained policy: a small dense network over F32 buffers.
+;;
+;; Founder real-time, 2026-12-25: "use RL powered animations"; standing rule: an inference engine is a core dep, so PARENA
+;; first. The networks GOLDENBAND trains are small (a hundred-odd neurons a layer), run once a game tick, and must give the
+;; same numbers in the trainer, on Windows and on a phone. So: dense layers, one squashing function that needs no libm
+;; (x / (1 + |x|), smooth and monotonic), weights and activations as float32, fixed order of summation.
+;;
+;; Weights of a layer with `from` inputs and `to` outputs: to rows of `from` floats, then `to` biases.
+;; Activations sit one after another in one buffer: the input at 0, then each layer's output.
+(module goldenband/policy)
+(import tensor/f32)
+(export gbp-squash gbp-layer-floats gbp-layer! gbp-net-floats gbp-run!)
+
+(defn gbp-squash [(x : F64)] : F64 (/ x (+ 1.0 (if (< x 0.0) (- 0.0 x) x))))
+
+(defn gbp-layer-floats [(from : I32) (to : I32)] : I32 (* to (+ from 1)))
+
+(defn gbp-neuron [(p : Bytes) (row : I32) (bias : I32) (x : Bytes) (xo : I32) (from : I32)] : F64
+  (+ (f32-dot p row x xo from) (f32-get p bias)))
+
+;; one layer: x[xo..] -> x[yo..]. A last layer (squash 0) is left as it comes.
+(defn gbp-layer! [(p : Bytes) (po : I32) (x : Bytes) (xo : I32) (yo : I32) (from : I32) (to : I32) (squash : I32)] : I32
+  (loop [i 0]
+    (if (>= i to) 0
+      (let [v (gbp-neuron p (+ po (* i from)) (+ po (+ (* to from) i)) x xo from)]
+        (do (f32-set! x (+ yo i) (if (= squash 0) v (gbp-squash v)))
+            (recur (+ i 1)))))))
+
+;; a network of three layers: eyes -> a -> b -> out
+(defn gbp-net-floats [(eyes : I32) (a : I32) (b : I32) (out : I32)] : I32
+  (+ (gbp-layer-floats eyes a) (+ (gbp-layer-floats a b) (gbp-layer-floats b out))))
+
+;; x: eyes + a + b + out floats, the eyes filled in; returns where the answer starts, or -1 when a buffer is too small
+(defn gbp-run! [(p : Bytes) (x : Bytes) (eyes : I32) (a : I32) (b : I32) (out : I32)] : I32
+  (if (or (< (f32-len p) (gbp-net-floats eyes a b out)) (< (f32-len x) (+ eyes (+ a (+ b out)))))
+    -1
+    (do
+      (gbp-layer! p 0 x 0 eyes eyes a 1)
+      (gbp-layer! p (gbp-layer-floats eyes a) x eyes (+ eyes a) a b 1)
+      (gbp-layer! p (+ (gbp-layer-floats eyes a) (gbp-layer-floats a b)) x (+ eyes a) (+ eyes (+ a b)) b out 0)
+      (+ eyes (+ a b)))))
