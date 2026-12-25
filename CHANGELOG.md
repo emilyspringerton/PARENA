@@ -1,4 +1,5 @@
 ## 2026-12-25
+- stdlib/shankpit/bigo_city_rules.prn: plan 13, an office park (where, how high, what it is called); `bigo-pane-tint`, a window to look in at.
 - stdlib/forgedinface/citizen.prn: a citizen's skin, hair, beard, hat, what they carry, and what a job dresses them in; `cav-fashion` 1 = pirates. stdlib/shankpit/folk_rules.prn (new): what people do about the dead and the dead about them, and the numbers of an office's day.
 - stdlib/shankpit/words.prn: why a shop will not sell you something, 3 phrases in 13 languages (501).
 - stdlib/shankpit/run_player_rules.prn (new): watching a recorded run like a video: speeds, skips, what a tap or a click means, along the bar and back, where a half-seen run goes on, the marks and the curve over the bar, which moment makes the best picture, how the list is ordered and how it scrolls, how often the state is put by so that a tape can go back. Founder: "give some controls on the playback screen like it's a youtube video". stdlib/shankpit/run_tape_rules.prn: `tape-rows` and `tape-top` are gone, the list is in the new file. stdlib/shankpit/words.prn: 26 more phrases in 13 languages (498).

@@ -38,6 +38,7 @@
         bigo-pump-blast-u bigo-pump-damage bigo-pump-chain-u bigo-pump-fuse-ms bigo-pump-ram-kmh
         bigo-kinds bigo-kind-pick bigo-kind-tier bigo-tier-half bigo-tier-walk bigo-kind-hill-pm bigo-kind-keep-pm bigo-kind-step bigo-kind-thick bigo-kind-zoned
         bigo-kind-start bigo-kind-highway-pct bigo-kind-bend-pm bigo-kind-plan bigo-kind-house bigo-kind-siding bigo-kind-roof bigo-kind-tree bigo-kind-street-trees bigo-prop-tree-gap bigo-kind-lawn bigo-kind-tint-pm bigo-kind-hour
+        bigo-office-story bigo-office-storeys bigo-office-names bigo-office-name bigo-office-need-u bigo-pane-tint
         bigo-shops bigo-shop-name bigo-shop-style bigo-shop-pick bigo-shop-loot bigo-plaza-open bigo-plaza-diner-pct bigo-shop-wall-pm
         bigo-kind-icon bigo-kind-label bigo-name-first bigo-name-last bigo-name-firsts bigo-name-lasts)
 
@@ -389,16 +390,30 @@
 ;; 8 a green, 9 storage, 10 a motel, 11 rowhouses. edge: 1 when it lies on an avenue or a boulevard, which is where shops want to be
 (defn bigo-kind-plan [(district : I32) (place : I32) (edge : I32) (roll : I32)] : I32
   (case district
-    0 (if (<= place 1) 4 0)
+    0 (cond ((<= place 1) 4) ((= place 2) 13) (true 0))
     2 (cond ((= place 0) 2) ((= place 1) 3) ((<= place 4) 7) (true 4))
     6 (cond ((and (= edge 1) (= place 0)) (if (< roll 50) 2 7)) ((and (= edge 1) (= place 1)) (if (< roll 35) 3 1)) (true 1))
     7 (cond ((and (= edge 1) (<= place 2)) 7) ((and (= edge 1) (= place 3)) 2) ((and (= edge 1) (= place 4)) 3) (true 1))
     8 (cond ((= place 0) 4) ((and (= place 1) (< roll 40)) 8) (true 11))
     9 (cond ((= place 0) 2) ((= place 1) 9) ((= place 2) 7) (true 5))
     10 (cond ((<= place 1) 4) ((and (= place 2) (< roll 45)) 8) (true 6))
-    11 (cond ((= place 0) 2) ((= place 1) 3) ((<= place 4) 7) ((<= place 7) 10) (true 9))
+    11 (cond ((= place 0) 2) ((= place 1) 3) ((<= place 4) 7) ((= place 5) 13) ((<= place 7) 10) (true 9))
     12 8
     0))
+;; ---- an office park (plan 13) ----
+;; Founder 2026-12-25: "can we work towards a real office park with workers coming in and out of the buildings? start with a small office
+;; building". Downtown has one to a patch, the strip too. STORY's city has the plan it always had, but for one block, over the crossing
+;; from the one your house is on: 1 when this is that one
+(defn bigo-office-story [(seed : I32) (bx : I32) (bz : I32)] : I32 (if (and (= seed 18520) (= bx 0) (= bz (- 0 2))) 1 0))
+;; the storeys of the one you can go in at, the ground floor counted
+(defn bigo-office-storeys [(roll : I32)] : I32 (if (< roll 40) 2 3))
+;; a block has to be this wide, between its pavements, to have one
+(defn bigo-office-need-u [] : I32 136)
+;; a window you look in at, shops' and offices': thousandths of red, green, blue, and how much of it there is
+(defn bigo-pane-tint [(ch : I32)] : I32 (case ch 0 560 1 720 2 760 60))
+(defn bigo-office-names [] : I32 8)
+(defn bigo-office-name [(i : I32)] : String
+  (case i 0 "SALT TIDE MUTUAL" 1 "KEELHAUL & CO" 2 "NINE ANCHORS" 3 "BRINE & BARROW" 4 "YARDARM SYSTEMS" 5 "DOUBLOON PARTNERS" 6 "CROW NEST DATA" "PLANK LEGAL"))
 ;; its houses: 0 as they were, 1 ranch houses, 2 tall, narrow and close together
 (defn bigo-kind-house [(kind : I32) (district : I32)] : I32 (cond ((= district 7) 1) ((= kind 3) 2) ((= kind 7) 1) (true 0)))
 ;; their paint and their roofs. roll: 0..99
