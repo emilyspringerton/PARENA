@@ -6,6 +6,7 @@
 ;; on (packages/common/rally_car.h). A car keeps its kind and its paint for as long as it is there, whoever gets in.
 (module shankpit/street-car-rules)
 (export street-car-kinds street-car-pick street-car-pm street-car-hull street-car-ram-pct street-car-voice-pm street-car-top-cu
+        street-car-hood-cu street-car-cabin-cu
         street-car-paint street-paint-pm street-car-wheel street-car-sign street-car-shape)
 
 ;; 0 the rally car, 1 a hatchback, 2 a taxi, 3 a pickup, 4 a van, 5 a muscle car
@@ -32,6 +33,12 @@
 (defn street-car-voice-pm [(kind : I32)] : I32 (case kind 1 1160 2 900 3 760 4 700 5 640 1000))
 ;; how tall, in hundredths of a unit from the road (a unit is half a metre)
 (defn street-car-top-cu [(kind : I32)] : I32 (case kind 1 340 2 366 3 392 4 500 5 312 390))
+;; what stands behind it, climbs onto it or walks into it needs the rest of its shape: how high the bonnet and the boot are, and where the cabin
+;; begins (end 0, towards the tail) and stops (end 1), hundredths of a unit from its middle. The same numbers as in street-car-shape
+(defn street-car-hood-cu [(kind : I32)] : I32 (case kind 1 224 2 224 3 243 4 268 5 206 233))
+(defn street-car-cabin-cu [(kind : I32) (end : I32)] : I32
+  (if (= end 0) (case kind 1 -318 2 -225 3 -30 4 -448 5 -276 -300)
+                (case kind 1 176 2 130 3 160 4 264 5 20 130)))
 
 ;; ---- paint -------------------------------------------------------------------------------------------------------------
 ;; what a car of this kind wears, from a roll of 0 up. 0..7 are the liveries the race gives its drivers (race_client.c)

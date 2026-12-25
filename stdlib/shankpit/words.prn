@@ -1171,9 +1171,30 @@
     ;; ---- ---- how it ended
     524 (say-in l "RUN DOWN BY THEIR DOGS" "CAZADO POR SUS PERROS" "RATTRAPÉ PAR LEURS CHIENS" "VON IHREN HUNDEN GESTELLT" "PEGO PELOS CÃES DELES"
       "被他们的狗追上了" "被他們的狗追上了" "奴らの犬に追いつめられた" "그들의 개에게 붙잡혔다" "โดนหมาของพวกมันล่าจนได้" "BỊ CHÓ CỦA CHÚNG ĐUỔI KỊP" "DIKEJAR ANJING MEREKA" "उनके कुत्तों ने दबोच लिया")
+    ;; ---- taking cover, shooting from behind it, climbing (cover_view.h)
+    525 (say-in l "TAKE COVER" "CÚBRETE" "À COUVERT" "IN DECKUNG" "PROTEGER-SE"
+      "进入掩体" "進入掩體" "カバーに入る" "엄폐" "เข้าที่กำบัง" "NẤP VÀO" "BERLINDUNG" "आड़ लो")
+    526 (say-in l "LEAN OUT" "ASÓMATE" "SE PENCHER" "HERAUSLEHNEN" "SAIR E MIRAR"
+      "探身瞄准" "探身瞄準" "身を乗り出す" "몸 내밀기" "โผล่ออกไป" "NHOÀI RA" "MELONGOK" "बाहर झाँको")
+    527 (say-in l "BLIND FIRE" "FUEGO A CIEGAS" "TIR À L'AVEUGLE" "BLIND FEUERN" "TIRO CEGO"
+      "盲射" "盲射" "ブラインド撃ち" "눈먼 사격" "ยิงสุ่ม" "BẮN MÒ" "TEMBAK BUTA" "अंधाधुंध गोली")
+    528 (say-in l "OVER IT" "POR ENCIMA" "PAR-DESSUS" "DRÜBER" "POR CIMA"
+      "翻过去" "翻過去" "乗り越える" "뛰어넘기" "ข้ามไป" "VƯỢT QUA" "LOMPATI" "ऊपर से पार")
+    529 (say-in l "CLIMB" "TREPAR" "GRIMPER" "KLETTERN" "ESCALAR"
+      "攀爬" "攀爬" "よじ登る" "오르기" "ปีน" "LEO LÊN" "PANJAT" "चढ़ो")
+    530 (say-in l "GO TO ITS END" "VE A LA ESQUINA" "VA AU BOUT" "GEH ANS ENDE" "VÁ ATÉ A PONTA"
+      "移到边缘" "移到邊緣" "端まで動く" "끝으로 이동" "ไปที่ขอบ" "RA MÉP TƯỜNG" "KE UJUNGNYA" "किनारे तक जाओ")
+    531 (say-in l "LET GO" "SUÉLTATE" "LÂCHER" "LOSLASSEN" "SOLTAR"
+      "离开掩体" "離開掩體" "離れる" "벗어나기" "ออกจากที่กำบัง" "RỜI CHỖ NẤP" "LEPAS" "छोड़ो")
+    532 (say-in l "RIGHT MOUSE" "CLIC DERECHO" "CLIC DROIT" "RECHTE MAUSTASTE" "BOTÃO DIREITO"
+      "鼠标右键" "滑鼠右鍵" "右クリック" "마우스 오른쪽" "เมาส์ขวา" "CHUỘT PHẢI" "KLIK KANAN" "माउस दायाँ")
+    533 (say-in l "LEFT MOUSE" "CLIC IZQUIERDO" "CLIC GAUCHE" "LINKE MAUSTASTE" "BOTÃO ESQUERDO"
+      "鼠标左键" "滑鼠左鍵" "左クリック" "마우스 왼쪽" "เมาส์ซ้าย" "CHUỘT TRÁI" "KLIK KIRI" "माउस बायाँ")
+    534 (say-in l "SPACE" "ESPACIO" "ESPACE" "LEERTASTE" "ESPAÇO"
+      "空格键" "空白鍵" "スペース" "스페이스" "SPACE" "PHÍM CÁCH" "SPASI" "स्पेस")
     ""))
 
-(defn words-count [] : I32 525)
+(defn words-count [] : I32 535)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)

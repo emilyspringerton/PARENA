@@ -25,10 +25,10 @@
         kb-default kb-key-make kb-key-scan kb-key-mods kb-key-valid kb-bindable kb-match kb-mod-count
         kb-shadowed kb-ctx-overlap kb-op-active kb-ctx-for kb-conflicts kb-is-default)
 
-(defn kb-op-count [] : I32 32)
+(defn kb-op-count [] : I32 33)
 (defn kb-slots [] : I32 3)
 (defn kb-category-count [] : I32 6)
-(defn kb-op-valid [(op : I32)] : I32 (if (>= op 1) (if (<= op 32) 1 0) 0))
+(defn kb-op-valid [(op : I32)] : I32 (if (>= op 1) (if (<= op 33) 1 0) 0))
 
 ;; ---- key code encode/decode -------------------------------------------------------------------------
 (defn kb-key-make [(scan : I32) (mods : I32)] : I32
@@ -71,16 +71,17 @@
 ;; 1 FWD 2 BACK 3 LEFT 4 RIGHT 5 JUMP 6 CROUCH 7 BOOST | 8 RELOAD 9 ABILITY 10 PHEROMONE
 ;; 11 INTERACT (also vehicle enter/exit) 12 HELI_LEFT 13 HELI_RIGHT 14 THROTTLE_UP 15 THROTTLE_DOWN
 ;; 16 FLAPS 17 WHEEL_BRAKE | 18 CAMERA_TOGGLE | 19 OVERLAY_MODE | 20..29 ACTION BAR 1..10
-;; 30 AB_SHIFT 31 AB_CTRL 32 AB_ALT
+;; 30 AB_SHIFT 31 AB_CTRL 32 AB_ALT | 33 COVER (get behind the nearest thing, and let go of it; cover_rules.prn)
 (defn kb-op-category [(op : I32)] : I32
   (if (< op 1) 0 (if (<= op 7) 1 (if (<= op 10) 2 (if (<= op 17) 4 (if (= op 18) 5 (if (= op 19) 6
-    (if (<= op 32) 3 0))))))))
+    (if (<= op 32) 3 (if (= op 33) 1 0)))))))))
 
 (defn kb-op-ctx [(op : I32)] : I32
   (if (= (kb-op-valid op) 0) 0
+    (if (= op 33) 1
     (if (= op 5) 11 (if (= op 6) 11 (if (= op 7) 15
     (if (= op 8) 7 (if (= op 9) 7 (if (= op 12) 8 (if (= op 13) 8
-    (if (= op 14) 4 (if (= op 15) 4 (if (= op 16) 4 (if (= op 17) 4 15)))))))))))))
+    (if (= op 14) 4 (if (= op 15) 4 (if (= op 16) 4 (if (= op 17) 4 15))))))))))))))
 
 (defn kb-op-shareable [(op : I32)] : I32 (if (>= op 30) (if (<= op 32) 1 0) 0))
 
@@ -97,7 +98,7 @@
     (if (<= op 19) (kb-default-1b op)
       (if (<= op 28) (+ 10 op)
         (if (= op 29) 39
-          (if (= op 30) 225 (if (= op 31) 224 (if (= op 32) 226 0))))))))
+          (if (= op 30) 225 (if (= op 31) 224 (if (= op 32) 226 (if (= op 33) 6 0)))))))))
 (defn kb-default-1a [(op : I32)] : I32
   (if (= op 1) 26 (if (= op 2) 22 (if (= op 3) 4 (if (= op 4) 7 (if (= op 5) 44 (if (= op 6) 224 225)))))))
 (defn kb-default-1b [(op : I32)] : I32

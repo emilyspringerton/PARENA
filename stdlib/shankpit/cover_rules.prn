@@ -1,0 +1,130 @@
+;; shankpit/cover-rules -- taking cover, shooting from behind it, and climbing.
+;;
+;; Founder 2026-12-25: "can we start working on gears of war affordances? like the taking cover and climbing, shooting from behind cover etc".
+;; SHANKPIT docs2/specs/COVER_AND_CLIMBING.md is the whole of it. This file has every number and every choice; it knows nothing about walls:
+;; the host looks at the world and asks.
+;;
+;; Hosts: SHANKPIT/packages/simulation/cover.c (the body), apps/lobby/src/main.c (the view), packages/simulation/witness_ai.c (who shoots at you).
+;; Lengths: cu = hundredths of a unit, mu = thousandths (of a unit, or a unit a tick of 16 ms). Somebody standing is 647 cu tall, down on one
+;; knee half that; a gun is held at 259. Everything is I32 and total.
+(module shankpit/cover-rules)
+(export cover-reach-cu cover-kind cover-gap-cu cover-snap-mu cover-walk-mu cover-sink-pct cover-keep-cu cover-edge-cu cover-side cover-lean-cu cover-lean-up-cu
+        cover-out-ms cover-in-ms cover-rise-cu cover-stand-cu cover-most-out-cu cover-shot cover-hold-ms cover-blind-pm cover-seen-pct cover-hit-pct
+        cover-body-cu cover-away-ms cover-away-pm cover-pin-ms cover-pin-gap-ms cover-lost-ticks
+        cover-view-back-cu cover-view-side-cu cover-view-up-cu cover-view-fov cover-view-ms
+        climb-kind climb-reach-cu climb-room-cu climb-ms climb-near-cu climb-deep-cu climb-over-cu climb-far-cu climb-catch-mu climb-hop-mu climb-again-ms)
+
+;; ---- what is cover ----------------------------------------------------------------------------------------------------------------------------------
+;; how far from a wall the key still takes you to it. (Held down, it goes on looking while you run)
+(defn cover-reach-cu [] : I32 460)
+;; what hides you: 0 nothing (a kerb), 1 something to kneel behind and shoot over, 2 a wall: you can only go round its end
+(defn cover-kind [(top-cu : I32)] : I32
+  (cond ((< top-cu 200) 0) ((<= top-cu 505) 1) (true 2)))
+;; how near you press to it
+(defn cover-gap-cu [] : I32 12)
+;; the way in, and along it: low, high
+(defn cover-snap-mu [] : I32 620)
+(defn cover-walk-mu [(kind : I32) (out : I32)] : I32
+  (if (> out 0) 90 (if (= kind 1) 270 320)))
+;; how much of you is left standing, kneeling behind it (of your height)
+(defn cover-sink-pct [(kind : I32)] : I32 (if (= kind 1) 50 100))
+;; at its end you stop with your middle this far in
+(defn cover-keep-cu [] : I32 70)
+;; still "at the end" this far from it
+(defn cover-edge-cu [] : I32 190)
+
+;; ---- coming out -------------------------------------------------------------------------------------------------------------------------------------
+;; which way out. left, right: how far to each end (cu, 9999 no end near); look: which side the view is turned to, permille (-1000 left, 1000 right);
+;; was: the last answer, so that it does not flicker. -1 round the left end, 1 round the right, 2 over the top, 0 none: it is a wall and this is
+;; the middle of it
+(defn cover-near-left [(left : I32) (right : I32)] : I32
+  (if (<= left (cover-edge-cu)) (if (<= left right) 1 0) 0))
+(defn cover-near-right [(left : I32) (right : I32)] : I32
+  (if (<= right (cover-edge-cu)) (if (< right left) 1 0) 0))
+(defn cover-both [(left : I32) (right : I32)] : I32
+  (if (<= left (cover-edge-cu)) (if (<= right (cover-edge-cu)) 1 0) 0))
+(defn cover-by-look [(look : I32) (was : I32)] : I32
+  (cond ((< look (- 0 120)) (- 0 1)) ((> look 120) 1) ((= was 1) 1) (true (- 0 1))))
+(defn cover-side [(kind : I32) (left : I32) (right : I32) (look : I32) (was : I32)] : I32
+  (cond ((<= kind 0) 0)
+        ((> (cover-both left right) 0) (cover-by-look look was))
+        ((> (cover-near-left left right) 0) (- 0 1))
+        ((> (cover-near-right left right) 0) 1)
+        ((= kind 1) 2)
+        (true 0)))
+;; past the end of it: how far the gun is beyond the edge, and never further from you than that; how high it is held there
+(defn cover-lean-cu [] : I32 105)
+(defn cover-most-out-cu [] : I32 330)
+(defn cover-lean-up-cu [(kind : I32)] : I32 (if (= kind 1) 235 400))
+;; over it: how far above its top; and the least and most a gun is held at, standing up behind something low
+(defn cover-rise-cu [] : I32 62)
+(defn cover-stand-cu [(top-cu : I32)] : I32
+  (cond ((< (+ top-cu (cover-rise-cu)) 330) 330) ((> (+ top-cu (cover-rise-cu)) 567) 567) (true (+ top-cu (cover-rise-cu)))))
+(defn cover-out-ms [] : I32 150)
+(defn cover-in-ms [] : I32 130)
+
+;; what the trigger does. way: cover-side's answer; aim: they hold the sights up; fire: they pull; held-ms: for how long already; thumb: on glass,
+;; where one thumb does both. 0 nothing comes of it, 1 a blind shot, arm over or round it and the rest of you behind; 2 you are out, or coming out
+(defn cover-hold-ms [] : I32 230)
+(defn cover-shot [(way : I32) (aim : I32) (fire : I32) (held-ms : I32) (thumb : I32)] : I32
+  (cond ((= way 0) 0)
+        ((> aim 0) 2)
+        ((= fire 0) 0)
+        ((> thumb 0) (if (>= held-ms (cover-hold-ms)) 2 1))
+        (true 1)))
+;; a blind shot goes this much wide, permille of a radian either way, on top of the gun's own
+(defn cover-blind-pm [] : I32 85)
+
+;; ---- what they see of you ---------------------------------------------------------------------------------------------------------------------------
+;; you are as good as out from here on (of the way)
+(defn cover-seen-pct [] : I32 45)
+;; out of cover there is less of you to hit than in the open, percent of their chance
+(defn cover-hit-pct [] : I32 60)
+;; the middle of you, kneeling
+(defn cover-body-cu [(kind : I32)] : I32 (if (= kind 1) 165 380))
+;; they know where you went: for so long they keep shooting at the edge of it, this often, before they come round
+(defn cover-pin-ms [] : I32 3800)
+(defn cover-pin-gap-ms [] : I32 420)
+
+;; ---- leaving ----------------------------------------------------------------------------------------------------------------------------------------
+;; pushing away from it this hard, for so long
+(defn cover-away-pm [] : I32 550)
+(defn cover-away-ms [] : I32 190)
+;; it is gone (a car drove off, a wall fell): you notice after so many ticks
+(defn cover-lost-ticks [] : I32 5)
+
+;; ---- the view ---------------------------------------------------------------------------------------------------------------------------------------
+;; over a shoulder. what: 0 tucked in, 1 aiming, 2 climbing
+(defn cover-view-back-cu [(what : I32)] : I32 (case what 1 430 2 980 860))
+(defn cover-view-side-cu [(what : I32)] : I32 (case what 1 190 2 120 235))
+;; over your feet, kneeling or not
+(defn cover-view-up-cu [(what : I32) (kind : I32)] : I32
+  (if (= what 2) 620 (if (= kind 1) (if (= what 1) 560 510) (if (= what 1) 590 610))))
+(defn cover-view-fov [(what : I32)] : I32 (if (= what 1) 52 75))
+(defn cover-view-ms [] : I32 170)
+
+;; ---- climbing ---------------------------------------------------------------------------------------------------------------------------------------
+;; with the jump key and a way to go. top: how high it is over your feet; deep: how thick it is there, both cu; ground: you stand; far: how far down it
+;; is behind it. 0 leave it to the jump, 1 over it with a hand on top, 2 up onto it
+(defn climb-reach-cu [(ground : I32)] : I32 (if (> ground 0) 820 760))
+(defn climb-over-cu [] : I32 520)
+(defn climb-deep-cu [] : I32 560)
+(defn climb-far-cu [] : I32 900)
+(defn climb-least-cu [(ground : I32)] : I32 (if (> ground 0) 190 90))
+(defn climb-kind [(top : I32) (deep : I32) (far-down : I32) (ground : I32)] : I32
+  (cond ((< top (climb-least-cu ground)) 0)
+        ((> top (climb-reach-cu ground)) 0)
+        ((and (<= top (climb-over-cu)) (and (<= deep (climb-deep-cu)) (<= far-down (climb-far-cu)))) 1)
+        (true 2)))
+;; what has to be free over it to get up there
+(defn climb-room-cu [] : I32 360)
+;; how long it takes: over, a hand and a swing; up, by how far your feet have to come
+(defn climb-ms [(kind : I32) (top : I32)] : I32
+  (if (= kind 1) (+ 300 (/ (* top 30) 100)) (+ 260 (/ (* top 62) 100))))
+;; how near it has to be
+(defn climb-near-cu [] : I32 150)
+;; in the air a hand only takes hold while you go up slower than this, or fall no faster than three times it
+(defn climb-catch-mu [] : I32 460)
+;; what is left of your way on the far side
+(defn climb-hop-mu [] : I32 520)
+(defn climb-again-ms [] : I32 180)
