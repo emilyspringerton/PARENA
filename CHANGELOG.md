@@ -1,4 +1,5 @@
 ## 2026-12-25
+- feat(shankpit): two phrases in thirteen languages: GEOMETRY: FULL, GEOMETRY: SIMPLE.
 - feat(shankpit): three phrases in thirteen languages: WEATHER: FULL, WEATHER: LEGACY, SETTINGS.
 - feat(shankpit): `story_jobs.prn`, STORY's second mission, BLACK DUCK: what GUNN says, what the shell asks for (`shell-rite`), when THE DUCK can come again; two in seven of his eggs are black (`bigo_duck_rules.prn`); 34 phrases in thirteen languages.
 - feat(shankpit): `bigo_raptor_rules.prn`, a pack of raptors: how many and when, who goes and from where, every speed, reach and bite; six phrases in thirteen languages.

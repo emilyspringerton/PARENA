@@ -1289,9 +1289,14 @@
       "天气：简单" "天氣：簡單" "天候：シンプル" "날씨: 간단" "สภาพอากาศ: เรียบง่าย" "THỜI TIẾT: ĐƠN GIẢN" "CUACA: SEDERHANA" "मौसम: सादा")
     577 (say-in l "SETTINGS" "AJUSTES" "RÉGLAGES" "EINSTELLUNGEN" "AJUSTES"
       "设置" "設定" "設定" "설정" "ตั้งค่า" "CÀI ĐẶT" "PENGATURAN" "सेटिंग्स")
+    ;; ---- how much of the city's shape is drawn (founder 2026-12-25): all of it, or one plain shape for everything
+    578 (say-in l "GEOMETRY: FULL" "GEOMETRÍA: COMPLETA" "GÉOMÉTRIE : COMPLÈTE" "GEOMETRIE: VOLL" "GEOMETRIA: COMPLETA"
+      "几何：完整" "幾何：完整" "形状：フル" "지형: 전체" "รูปทรง: เต็ม" "HÌNH KHỐI: ĐẦY ĐỦ" "GEOMETRI: PENUH" "आकार: पूरा")
+    579 (say-in l "GEOMETRY: SIMPLE" "GEOMETRÍA: SIMPLE" "GÉOMÉTRIE : SIMPLE" "GEOMETRIE: EINFACH" "GEOMETRIA: SIMPLES"
+      "几何：简单" "幾何：簡單" "形状：シンプル" "지형: 간단" "รูปทรง: เรียบง่าย" "HÌNH KHỐI: ĐƠN GIẢN" "GEOMETRI: SEDERHANA" "आकार: सादा")
     ""))
 
-(defn words-count [] : I32 578)
+(defn words-count [] : I32 580)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
