@@ -4,13 +4,19 @@
 ;; The first is the founder's opening scene (BIG_O/docs/OPENING_SCENE.md, 2026-09-29), played instead of filmed: Hana, "like a clause in
 ;; a contract", a black case, "Don't check anything today", "You're getting followed. No. You're getting priced.", and the basement door
 ;; with ARCHIVIST stencilled on it. Every line of it that is hers there is hers here.
+;;
+;; The second (founder 2026-12-25: "one of the lawyer pirates recruits you ... have him take you to eat noodle shop you should have to drive
+;; him there and he tells you that he needs you to bring him black duck eggshells ... somewhat mysterious like the ffxi quests") is GUNN's:
+;; the guard at PLANK LEGAL's front door, he who is always shooting at the dead, and past whoever is there. packages/simulation/bigo_counsel.c.
+;; What has to be done for the shell (shell-rite) and what makes him pay (your own bed) NOBODY SAYS, here or anywhere the player can read.
 
 (module shankpit/story-jobs)
 (export job-count job-num job-name job-goal job-say job-who job-who-name
-        job-talk-u job-here-u job-line-ms job-ask-ms job-open-ms job-vanish-u job-spring-ms)
+        job-talk-u job-here-u job-line-ms job-ask-ms job-open-ms job-vanish-u job-spring-ms
+        gunn-line gunn-lines gunn-num gunn-letter shell-rite shell-note shell-again-ms shell-crowd)
 
-(defn job-count [] : I32 1)
-(defn job-name [(j : I32)] : String (case j 0 "THE BLACK CASE" ""))
+(defn job-count [] : I32 2)
+(defn job-name [(j : I32)] : String (case j 0 "THE BLACK CASE" 1 "BLACK DUCK" ""))
 
 ;; a job is something to be carried from somebody to a door, by you, unopened. For job j:
 ;; 0, 1 what is said when you meet: the first line and how many.  2, 3 what your phone says when They have been told.
@@ -22,13 +28,29 @@
     0 (case what 0 0  1 4  2 4  3 2  4 45  5 1  6 6  7 7  8 4  9 600  10 11  11 2  12 4  0)
     0))
 
-;; what there is to do: 0 somebody waits, 1 you have it, 2 They are after you, 3 you are at the door
+;; what there is to do: 0 somebody waits, 1 you have it, 2 They are after you, 3 you are at the door. GUNN's: 0 he waits at the office,
+;; 1 he is on his way out, 2 he stands at the kerb, 3 and gets in, 4 he is in your car, 5 he goes in to eat, 6 and sits there, 7 you know
+;; what he wants, 8 you have it, 9 it was not the door
 (defn job-goal [(j : I32) (state : I32)] : String
-  (case state
-    0 "SOMEBODY IS WAITING FOR YOU"
-    1 "TAKE THE CASE TO THE DOOR"
-    2 "LOSE THE MEN FIRST"
-    3 "KNOCK"
+  (case j
+    0 (case state
+        0 "SOMEBODY IS WAITING FOR YOU"
+        1 "TAKE THE CASE TO THE DOOR"
+        2 "LOSE THE MEN FIRST"
+        3 "KNOCK"
+        "")
+    1 (case state
+        0 "PLANK LEGAL WANTS A WORD"
+        1 "GET A CAR. HE WILL BE OUT FRONT"
+        2 "PICK HIM UP OUT FRONT"
+        3 "PICK HIM UP OUT FRONT"
+        4 "DRIVE HIM TO THE NOODLE SHOP"
+        5 "GO IN AND SIT WITH HIM"
+        6 "GO IN AND SIT WITH HIM"
+        7 "BRING HIM A BLACK DUCK EGGSHELL"
+        8 "TAKE IT TO THE DOOR"
+        9 "FIGURE IT OUT"
+        "")
     ""))
 
 (defn job-say [(i : I32)] : String
@@ -46,10 +68,28 @@
     10 "DEBT COLLECTION: SCHEDULED."
     11 "MY NAME. AND TOMORROW'S DATE."
     12 "YOU CHECKED."
+    ;; GUNN, in the lobby
+    13 "THOSE WERE NOT AIMED AT YOU."
+    14 "GUNN. OF COUNSEL. I HAVE NOT EATEN SINCE THE VERDICT."
+    15 "GET A CAR. I KNOW A PLACE."
+    ;; in the car
+    16 "NOODLES. THREE STREETS NORTH. IGNORE THE SHOOTING."
+    17 "EVERYBODY IN THAT OFFICE THINKS I AM AIMING AT THEM."
+    18 "NOBODY HAS ASKED ME."
+    19 "COME IN. SIT. THIS IS BILLABLE."
+    ;; at the counter
+    20 "I NEED BLACK DUCK EGGSHELL."
+    21 "NOT A BLACK DUCK. THE DUCK. SOME OF HIS EGGS ARE BLACK."
+    22 "HE COMES WHEN YOU HAVE MORE FRIENDS THAN YOU CAN FEED."
+    23 "AN EGG KNOWS HOW THE LAST ONE WENT."
+    24 "LEAVE IT AT THE DOOR. YOU KNOW THE ONE."
+    ;; through the door
+    25 "NO."
+    26 "YOU HAVE TO FIGURE IT OUT."
     ""))
-;; who says it: 0 Hana, 1 Tyler, 2 your phone, 3 whoever is behind the door
-(defn job-who [(i : I32)] : I32 (case i 1 1  4 2  5 2  6 3  7 3  8 3  9 3  10 2  11 1  12 2  0))
-(defn job-who-name [(w : I32)] : String (case w 0 "HANA" 1 "TYLER" 2 "UNKNOWN NUMBER" 3 "ARCHIVIST" ""))
+;; who says it: 0 Hana, 1 Tyler, 2 your phone, 3 whoever is behind the door, 4 GUNN
+(defn job-who [(i : I32)] : I32 (if (> i 12) 4 (case i 1 1  4 2  5 2  6 3  7 3  8 3  9 3  10 2  11 1  12 2  0)))
+(defn job-who-name [(w : I32)] : String (case w 0 "HANA" 1 "TYLER" 2 "UNKNOWN NUMBER" 3 "ARCHIVIST" 4 "GUNN" ""))
 
 (defn job-talk-u [] : I32 13)         ;; this near, on foot, and she speaks
 (defn job-here-u [] : I32 11)         ;; and this near the door, E is a knock
@@ -58,3 +98,29 @@
 (defn job-open-ms [] : I32 5200)      ;; how long the door is ajar
 (defn job-vanish-u [] : I32 16)       ;; she is gone once you have looked away from this far
 (defn job-spring-ms [] : I32 100000)  ;; They hear of it by then, wherever you are
+
+;; ---- GUNN ------------------------------------------------------------------------------------------------------------------------
+;; when he says what, the first line and how many: 0 you have come up to him, 1 he has got in, 2 half way there, 3 he gets out, 4 you sit
+;; down by him, 5 you knock with the shell, 6 you knock again
+(defn gunn-line [(when : I32)] : I32 (case when 0 13 1 16 2 17 3 19 4 20 5 25 6 25 0))
+(defn gunn-lines [(when : I32)] : I32 (case when 0 3 1 1 2 2 3 1 4 5 5 2 6 1 0))
+;; 0 how fast he goes on foot, hundredths of a unit a second (he is hungry); 1 this near his stool and you are sitting with him, units;
+;; 2 so much of the way, percent, is half way; 3 this far from him or from the car he is in, units, and he goes back to work; 4 how long he
+;; takes to get in, ms; 5 from the kerb to the middle of the ring a car has to stop in, hundredths of a unit
+(defn gunn-num [(what : I32)] : I32 (case what 0 1050 1 10 2 45 3 340 4 800 5 700 0))
+;; what he writes when it is done. had: you had a launcher already, so it is money
+(defn gunn-letter [(had : I32)] : String
+  (if (= had 1) "YOU SLEPT ON IT. GOOD. YOU HAVE A LAUNCHER, SO: MONEY. GUNN" "YOU SLEPT ON IT. GOOD. LOOK UNDER 0. GUNN"))
+
+;; the shell. A black egg is broken with a weapon (by its number: 5 the katana, 8 the hammer; -1 anything that is not in your hand); was: what
+;; the one before left behind. 0 nothing, 1 the next one knows, 2 it opens, and there is a shell in it.
+;; Founder: "you only get the shell if you break the black eggs with the hammer first and then slice the next one with a katana dont tell them"
+(defn shell-rite [(was : I32) (weapon : I32)] : I32
+  (cond ((= weapon 8) 1) ((and (= was 1) (= weapon 5)) 2) (true 0)))
+;; what can be noticed of it, and no more than that
+(defn shell-note [(was : I32) (now : I32)] : String
+  (cond ((= now 2) "BLACK DUCK EGGSHELL") ((and (= now 1) (= was 0)) "THE OTHER BLACK ONES HEARD THAT") ((and (= was 1) (= now 0)) "THEY HAVE FORGOTTEN IT") (true "")))
+;; he has been and gone and you have no shell: THE DUCK can be had again after so long, the next time there is a crowd
+(defn shell-again-ms [] : I32 150000)
+;; and how many of your own have to be walking for that. In ARCADE it is a full horde, twelve; here the dead are few, and you have asked for him
+(defn shell-crowd [] : I32 6)

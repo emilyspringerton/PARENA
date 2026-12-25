@@ -1205,9 +1205,82 @@
       "它扑到你身上了" "牠撲到你身上了" "飛びつかれた" "놈이 덮쳤다" "มันเกาะตัวคุณอยู่" "NÓ ĐANG VỒ LẤY BẠN" "IA MENERKAMMU" "वह तुम पर चढ़ गया है")
     540 (say-in l "THE PACK GOT YOU" "LA MANADA TE ATRAPÓ" "LA MEUTE VOUS A EU" "DAS RUDEL HAT DICH ERWISCHT" "O BANDO PEGOU VOCÊ"
       "你被兽群吃掉了" "你被獸群吃掉了" "群れにやられた" "무리에게 당했다" "ฝูงล่าจัดการคุณแล้ว" "BẦY SĂN ĐÃ HẠ BẠN" "KAWANAN MENGHABISIMU" "झुंड ने तुम्हें पकड़ लिया")
+    ;; ---- GUNN of PLANK LEGAL, STORY's second mission (story_jobs.prn, bigo_counsel.c)
+    541 (say-in l "PLANK LEGAL WANTS A WORD" "PLANK LEGAL QUIERE HABLARTE" "PLANK LEGAL VEUT VOUS PARLER" "PLANK LEGAL WILL DICH SPRECHEN" "PLANK LEGAL QUER FALAR COM VOCÊ"
+      "PLANK LEGAL 想和你谈谈" "PLANK LEGAL 想和你談談" "PLANK LEGALから話がある" "PLANK LEGAL에서 부른다" "PLANK LEGAL อยากคุยด้วย" "PLANK LEGAL MUỐN NÓI CHUYỆN" "PLANK LEGAL INGIN BICARA" "PLANK LEGAL तुमसे बात करना चाहता है")
+    542 (say-in l "GET A CAR. HE WILL BE OUT FRONT" "BUSCA UN COCHE. ESTARÁ EN LA PUERTA" "TROUVEZ UNE VOITURE. IL SERA DEVANT" "HOL EIN AUTO. ER WARTET VOR DER TÜR" "ARRUME UM CARRO. ELE VAI ESTAR NA FRENTE"
+      "找辆车。他会在门口等" "找輛車。他會在門口等" "車を用意しろ。彼は表で待っている" "차를 구해라. 그는 앞에서 기다린다" "หารถมา เขาจะรออยู่ข้างหน้า" "KIẾM XE ĐI. ÔNG ẤY ĐỢI TRƯỚC CỬA" "CARI MOBIL. DIA MENUNGGU DI DEPAN" "गाड़ी लाओ। वह बाहर मिलेगा")
+    543 (say-in l "PICK HIM UP OUT FRONT" "RECÓGELO EN LA PUERTA" "PRENEZ-LE DEVANT L'ENTRÉE" "HOL IHN VOR DER TÜR AB" "PEGUE-O NA FRENTE"
+      "去门口接他" "去門口接他" "表で彼を乗せる" "앞에서 그를 태워라" "ไปรับเขาข้างหน้า" "ĐÓN ÔNG ẤY TRƯỚC CỬA" "JEMPUT DIA DI DEPAN" "उसे बाहर से बिठाओ")
     ""))
 
-(defn words-count [] : I32 541)
+(defn words-page-17 [(i : I32) (l : I32)] : String
+  (case i
+    544 (say-in l "DRIVE HIM TO THE NOODLE SHOP" "LLÉVALO A LA TIENDA DE FIDEOS" "CONDUISEZ-LE AU RESTAURANT DE NOUILLES" "FAHR IHN ZUM NUDELLADEN" "LEVE-O À LOJA DE MACARRÃO"
+      "开车送他去面馆" "開車送他去麵館" "彼を麺屋まで送る" "그를 국숫집까지 태워다 줘라" "ขับรถพาเขาไปร้านก๋วยเตี๋ยว" "CHỞ ÔNG ẤY ĐẾN TIỆM MÌ" "ANTAR DIA KE KEDAI MI" "उसे नूडल की दुकान तक ले जाओ")
+    545 (say-in l "GO IN AND SIT WITH HIM" "ENTRA Y SIÉNTATE CON ÉL" "ENTREZ ET ASSEYEZ-VOUS AVEC LUI" "GEH REIN UND SETZ DICH ZU IHM" "ENTRE E SENTE COM ELE"
+      "进去和他坐一会儿" "進去和他坐一會兒" "中に入って隣に座る" "들어가서 그와 함께 앉아라" "เข้าไปนั่งกับเขา" "VÀO NGỒI VỚI ÔNG ẤY" "MASUK DAN DUDUK BERSAMANYA" "अंदर जाओ और उसके साथ बैठो")
+    546 (say-in l "BRING HIM A BLACK DUCK EGGSHELL" "TRÁELE UNA CÁSCARA DE HUEVO NEGRO DE PATO" "APPORTEZ-LUI UNE COQUILLE D'ŒUF NOIR DE CANARD" "BRING IHM DIE SCHALE EINES SCHWARZEN ENTENEIS" "LEVE PARA ELE UMA CASCA DE OVO PRETO DE PATO"
+      "给他带一片黑鸭蛋壳" "給他帶一片黑鴨蛋殼" "黒いアヒルの卵の殻を彼に届ける" "검은 오리알 껍데기를 가져다줘라" "เอาเปลือกไข่เป็ดดำมาให้เขา" "MANG CHO ÔNG ẤY VỎ TRỨNG VỊT ĐEN" "BAWAKAN DIA CANGKANG TELUR BEBEK HITAM" "उसे काले बत्तख़ के अंडे का छिलका लाओ")
+    547 (say-in l "TAKE IT TO THE DOOR" "LLÉVALA A LA PUERTA" "PORTEZ-LA À LA PORTE" "BRING SIE ZUR TÜR" "LEVE ATÉ A PORTA"
+      "把它送到那扇门" "把它送到那扇門" "それを扉まで運ぶ" "그것을 문으로 가져가라" "เอาไปที่ประตูนั้น" "MANG NÓ ĐẾN CÁNH CỬA" "BAWA KE PINTU ITU" "उसे दरवाज़े तक ले जाओ")
+    548 (say-in l "FIGURE IT OUT" "AVERÍGUALO" "À VOUS DE TROUVER" "FINDE ES HERAUS" "DESCUBRA"
+      "自己想办法" "自己想辦法" "自分で考えろ" "알아내라" "คิดเอาเอง" "TỰ TÌM RA ĐI" "CARI TAHU SENDIRI" "ख़ुद पता लगाओ")
+    549 (say-in l "BLACK DUCK" "PATO NEGRO" "CANARD NOIR" "SCHWARZE ENTE" "PATO PRETO"
+      "黑鸭" "黑鴨" "黒いアヒル" "검은 오리" "เป็ดดำ" "VỊT ĐEN" "BEBEK HITAM" "काला बत्तख़")
+    550 (say-in l "THOSE WERE NOT AIMED AT YOU." "ESOS NO IBAN DIRIGIDOS A TI." "CEUX-LÀ NE VOUS ÉTAIENT PAS DESTINÉS." "DIE HABEN NICHT DIR GEGOLTEN." "AQUELES NÃO ERAM PARA VOCÊ."
+      "那几枪不是瞄准你的。" "那幾槍不是瞄準你的。" "今のは君を狙ったんじゃない。" "방금 그건 당신을 겨눈 게 아니오." "นัดพวกนั้นไม่ได้เล็งคุณนะ" "MẤY PHÁT ĐÓ KHÔNG NHẮM VÀO ANH." "YANG TADI TIDAK DIARAHKAN KE KAMU." "वे गोलियाँ तुम पर नहीं थीं।")
+    551 (say-in l "GUNN. OF COUNSEL. I HAVE NOT EATEN SINCE THE VERDICT." "GUNN. ABOGADO. NO HE COMIDO DESDE EL VEREDICTO." "GUNN. AVOCAT-CONSEIL. JE N'AI PAS MANGÉ DEPUIS LE VERDICT." "GUNN. RECHTSBEISTAND. SEIT DEM URTEIL HABE ICH NICHTS GEGESSEN." "GUNN. ADVOGADO. NÃO COMO DESDE O VEREDITO."
+      "我是GUNN，法律顾问。判决之后我就没吃过东西。" "我是GUNN，法律顧問。判決之後我就沒吃過東西。" "GUNN。顧問弁護士だ。評決から何も食べていない。" "GUNN. 고문 변호사요. 평결 이후로 아무것도 못 먹었소." "GUNN ที่ปรึกษากฎหมาย ผมยังไม่ได้กินอะไรตั้งแต่คำตัดสิน" "GUNN. LUẬT SƯ CỐ VẤN. TÔI CHƯA ĂN GÌ TỪ LÚC TUYÊN ÁN." "GUNN. PENASIHAT HUKUM. AKU BELUM MAKAN SEJAK PUTUSAN ITU." "GUNN. कानूनी सलाहकार। फ़ैसले के बाद से मैंने कुछ नहीं खाया।")
+    552 (say-in l "GET A CAR. I KNOW A PLACE." "BUSCA UN COCHE. CONOZCO UN SITIO." "TROUVEZ UNE VOITURE. JE CONNAIS UN ENDROIT." "HOL EIN AUTO. ICH KENNE DA EINEN LADEN." "ARRUME UM CARRO. CONHEÇO UM LUGAR."
+      "找辆车。我知道一个地方。" "找輛車。我知道一個地方。" "車を用意しろ。いい店を知っている。" "차를 구하시오. 아는 데가 있소." "หารถมา ผมรู้จักร้านหนึ่ง" "KIẾM XE ĐI. TÔI BIẾT MỘT CHỖ." "CARI MOBIL. AKU TAHU TEMPATNYA." "गाड़ी लाओ। मुझे एक जगह पता है।")
+    553 (say-in l "NOODLES. THREE STREETS NORTH. IGNORE THE SHOOTING." "FIDEOS. TRES CALLES AL NORTE. IGNORA LOS DISPAROS." "DES NOUILLES. TROIS RUES AU NORD. IGNOREZ LES TIRS." "NUDELN. DREI STRASSEN NACH NORDEN. HÖR NICHT AUF DIE SCHÜSSE." "MACARRÃO. TRÊS RUAS AO NORTE. IGNORE OS TIROS."
+      "面馆。往北三条街。别管枪声。" "麵館。往北三條街。別管槍聲。" "麺だ。北へ三本目の通り。銃声は気にするな。" "국수요. 북쪽으로 세 블록. 총소리는 신경 쓰지 마시오." "ก๋วยเตี๋ยว ขึ้นเหนือไปสามถนน อย่าสนใจเสียงปืน" "MÌ. BA CON PHỐ VỀ PHÍA BẮC. KỆ TIẾNG SÚNG." "MI. TIGA JALAN KE UTARA. ABAIKAN TEMBAKANNYA." "नूडल। उत्तर में तीन सड़क आगे। गोलियों पर ध्यान मत दो।")
+    554 (say-in l "EVERYBODY IN THAT OFFICE THINKS I AM AIMING AT THEM." "EN ESA OFICINA TODOS CREEN QUE LES APUNTO A ELLOS." "TOUT LE MONDE, LÀ-BAS, CROIT QUE C'EST LUI QUE JE VISE." "IN DEM BÜRO GLAUBT JEDER, ICH ZIELE AUF IHN." "NAQUELE ESCRITÓRIO TODOS ACHAM QUE MIRO NELES."
+      "那间办公室里人人都以为我在瞄准他们。" "那間辦公室裡人人都以為我在瞄準他們。" "あの事務所の連中は皆、自分が狙われていると思っている。" "그 사무실 사람들은 다들 내가 자기를 겨눈다고 생각하지." "ทุกคนในออฟฟิศนั้นคิดว่าผมเล็งพวกเขา" "Ở VĂN PHÒNG ĐÓ AI CŨNG NGHĨ TÔI ĐANG NHẮM VÀO HỌ." "SEMUA ORANG DI KANTOR ITU MENGIRA AKU MEMBIDIK MEREKA." "उस दफ़्तर में सबको लगता है कि मैं उन पर निशाना लगाता हूँ।")
+    555 (say-in l "NOBODY HAS ASKED ME." "NADIE ME LO HA PREGUNTADO." "PERSONNE NE ME L'A DEMANDÉ." "GEFRAGT HAT MICH NOCH KEINER." "NINGUÉM ME PERGUNTOU."
+      "从来没人问过我。" "從來沒人問過我。" "誰も私に訊いてこない。" "아무도 나한테 물어보진 않았소." "ไม่เคยมีใครถามผมเลย" "CHƯA AI HỎI TÔI CẢ." "BELUM ADA YANG BERTANYA PADAKU." "किसी ने मुझसे पूछा नहीं।")
+    556 (say-in l "COME IN. SIT. THIS IS BILLABLE." "ENTRA. SIÉNTATE. ESTO SE FACTURA." "ENTREZ. ASSEYEZ-VOUS. C'EST FACTURÉ." "KOMM REIN. SETZ DICH. DAS WIRD ABGERECHNET." "ENTRE. SENTE. ISTO É FATURADO."
+      "进来，坐。这是要计费的。" "進來，坐。這是要計費的。" "入れ。座れ。これは請求に入る。" "들어와 앉으시오. 이건 청구할 거요." "เข้ามา นั่งสิ นี่คิดค่าเวลานะ" "VÀO ĐI. NGỒI XUỐNG. CÁI NÀY TÍNH PHÍ ĐẤY." "MASUK. DUDUK. INI KENA TARIF." "अंदर आओ। बैठो। इसका बिल बनेगा।")
+    557 (say-in l "I NEED BLACK DUCK EGGSHELL." "NECESITO CÁSCARA DE HUEVO NEGRO DE PATO." "IL ME FAUT DE LA COQUILLE D'ŒUF NOIR DE CANARD." "ICH BRAUCHE DIE SCHALE EINES SCHWARZEN ENTENEIS." "PRECISO DE CASCA DE OVO PRETO DE PATO."
+      "我需要黑鸭蛋壳。" "我需要黑鴨蛋殼。" "黒いアヒルの卵の殻が要る。" "검은 오리알 껍데기가 필요하오." "ผมต้องการเปลือกไข่เป็ดดำ" "TÔI CẦN VỎ TRỨNG VỊT ĐEN." "AKU PERLU CANGKANG TELUR BEBEK HITAM." "मुझे काले बत्तख़ के अंडे का छिलका चाहिए।")
+    558 (say-in l "NOT A BLACK DUCK. THE DUCK. SOME OF HIS EGGS ARE BLACK." "NO UN PATO NEGRO. EL PATO. ALGUNOS DE SUS HUEVOS SON NEGROS." "PAS UN CANARD NOIR. LE CANARD. CERTAINS DE SES ŒUFS SONT NOIRS." "KEINE SCHWARZE ENTE. DIE ENTE. EINIGE IHRER EIER SIND SCHWARZ." "NÃO UM PATO PRETO. O PATO. ALGUNS OVOS DELE SÃO PRETOS."
+      "不是黑色的鸭子。是那只鸭子。他有些蛋是黑的。" "不是黑色的鴨子。是那隻鴨子。他有些蛋是黑的。" "黒いアヒルじゃない。あのアヒルだ。奴の卵には黒いのがある。" "검은 오리가 아니오. 그 오리요. 그자의 알 중에 검은 게 있소." "ไม่ใช่เป็ดสีดำ แต่เป็นเจ้าเป็ดตัวนั้น ไข่บางฟองของมันสีดำ" "KHÔNG PHẢI VỊT ĐEN. LÀ CON VỊT ĐÓ. VÀI QUẢ TRỨNG CỦA NÓ MÀU ĐEN." "BUKAN BEBEK HITAM. SI BEBEK ITU. SEBAGIAN TELURNYA HITAM." "काला बत्तख़ नहीं। वही बत्तख़। उसके कुछ अंडे काले हैं।")
+    559 (say-in l "HE COMES WHEN YOU HAVE MORE FRIENDS THAN YOU CAN FEED." "VIENE CUANDO TIENES MÁS AMIGOS DE LOS QUE PUEDES ALIMENTAR." "IL VIENT QUAND ON A PLUS D'AMIS QU'ON NE PEUT EN NOURRIR." "ER KOMMT, WENN DU MEHR FREUNDE HAST, ALS DU SATT KRIEGST." "ELE VEM QUANDO VOCÊ TEM MAIS AMIGOS DO QUE PODE ALIMENTAR."
+      "当你的朋友多到喂不饱时，他就会来。" "當你的朋友多到餵不飽時，他就會來。" "養いきれないほど仲間が増えると、奴は来る。" "먹여 살릴 수 없을 만큼 친구가 많아지면 그자가 오지." "เขาจะมาเมื่อคุณมีเพื่อนมากเกินกว่าจะเลี้ยงไหว" "HẮN ĐẾN KHI ANH CÓ NHIỀU BẠN HƠN MỨC ANH NUÔI NỔI." "DIA DATANG SAAT TEMANMU LEBIH BANYAK DARI YANG BISA KAU BERI MAKAN." "वह तब आता है जब तुम्हारे दोस्त इतने हों कि खिला न सको।")
+    560 (say-in l "AN EGG KNOWS HOW THE LAST ONE WENT." "UN HUEVO SABE CÓMO ACABÓ EL ANTERIOR." "UN ŒUF SAIT COMMENT A FINI LE PRÉCÉDENT." "EIN EI WEISS, WIE ES DEM LETZTEN ERGING." "UM OVO SABE COMO FOI O ÚLTIMO."
+      "一颗蛋知道上一颗是怎么没的。" "一顆蛋知道上一顆是怎麼沒的。" "卵は、前の卵がどうなったか知っている。" "알은 앞의 알이 어떻게 갔는지 아는 법이오." "ไข่รู้ว่าฟองก่อนหน้าจบอย่างไร" "QUẢ TRỨNG BIẾT QUẢ TRƯỚC ĐÃ RA SAO." "TELUR TAHU BAGAIMANA NASIB YANG SEBELUMNYA." "अंडा जानता है कि पिछले वाले का क्या हुआ।")
+    561 (say-in l "LEAVE IT AT THE DOOR. YOU KNOW THE ONE." "DÉJALA EN LA PUERTA. YA SABES CUÁL." "LAISSEZ-LA À LA PORTE. VOUS SAVEZ LAQUELLE." "LASS SIE AN DER TÜR. DU WEISST, AN WELCHER." "DEIXE NA PORTA. VOCÊ SABE QUAL."
+      "放在那扇门口。你知道是哪扇。" "放在那扇門口。你知道是哪扇。" "扉のところに置いてくれ。どの扉かは分かるな。" "그 문 앞에 두시오. 어느 문인지 알 거요." "วางไว้ที่ประตู คุณรู้ว่าบานไหน" "ĐỂ Ở CÁNH CỬA ĐÓ. ANH BIẾT CỬA NÀO." "TINGGALKAN DI PINTU ITU. KAU TAHU YANG MANA." "उसे दरवाज़े पर छोड़ देना। तुम जानते हो कौन सा।")
+    562 (say-in l "NO." "NO." "NON." "NEIN." "NÃO."
+      "不。" "不。" "違う。" "아니오." "ไม่" "KHÔNG." "TIDAK." "नहीं।")
+    563 (say-in l "YOU HAVE TO FIGURE IT OUT." "TIENES QUE AVERIGUARLO." "C'EST À VOUS DE TROUVER." "DAS MUSST DU HERAUSFINDEN." "VOCÊ TEM QUE DESCOBRIR."
+      "你得自己想明白。" "你得自己想明白。" "自分で考えるんだ。" "스스로 알아내야 하오." "คุณต้องคิดเอาเอง" "ANH PHẢI TỰ TÌM RA." "KAU HARUS MENCARI TAHU SENDIRI." "यह तुम्हें ख़ुद समझना होगा।")
+    564 (say-in l "YOU SLEPT ON IT. GOOD. LOOK UNDER 0. GUNN" "LO CONSULTASTE CON LA ALMOHADA. BIEN. MIRA EN EL 0. GUNN" "VOUS AVEZ DORMI DESSUS. BIEN. REGARDEZ AU 0. GUNN" "DU HAST DARÜBER GESCHLAFEN. GUT. SIEH UNTER 0 NACH. GUNN" "VOCÊ DORMIU SOBRE O ASSUNTO. ÓTIMO. OLHE NO 0. GUNN"
+      "你睡了一觉。很好。看看0号位。GUNN" "你睡了一覺。很好。看看0號位。GUNN" "一晩寝かせたな。よし。0を見てみろ。GUNN" "자고 일어났군. 좋소. 0번을 보시오. GUNN" "คุณนอนคิดแล้ว ดี ดูที่ช่อง 0 สิ GUNN" "ANH ĐÃ NGỦ MỘT GIẤC. TỐT. XEM Ô SỐ 0 ĐI. GUNN" "KAU SUDAH TIDUR DULU. BAGUS. LIHAT DI 0. GUNN" "तुम सोकर उठे। अच्छा। 0 पर देखो। GUNN")
+    565 (say-in l "YOU SLEPT ON IT. GOOD. YOU HAVE A LAUNCHER, SO: MONEY. GUNN" "LO CONSULTASTE CON LA ALMOHADA. BIEN. YA TIENES LANZACOHETES, ASÍ QUE: DINERO. GUNN" "VOUS AVEZ DORMI DESSUS. BIEN. VOUS AVEZ DÉJÀ UN LANCE-ROQUETTES, DONC : DE L'ARGENT. GUNN" "DU HAST DARÜBER GESCHLAFEN. GUT. EINEN WERFER HAST DU SCHON, ALSO: GELD. GUNN" "VOCÊ DORMIU SOBRE O ASSUNTO. ÓTIMO. JÁ TEM UM LANÇADOR, ENTÃO: DINHEIRO. GUNN"
+      "你睡了一觉。很好。火箭筒你已经有了，那就给钱。GUNN" "你睡了一覺。很好。火箭筒你已經有了，那就給錢。GUNN" "一晩寝かせたな。よし。ランチャーは持っているから、金だ。GUNN" "자고 일어났군. 좋소. 발사기는 이미 있으니 돈으로 주겠소. GUNN" "คุณนอนคิดแล้ว ดี คุณมีเครื่องยิงจรวดแล้ว งั้นเอาเงินไป GUNN" "ANH ĐÃ NGỦ MỘT GIẤC. TỐT. ANH CÓ SÚNG PHÓNG RỒI, VẬY THÌ: TIỀN. GUNN" "KAU SUDAH TIDUR DULU. BAGUS. KAU SUDAH PUNYA PELUNCUR, JADI: UANG. GUNN" "तुम सोकर उठे। अच्छा। लॉन्चर तुम्हारे पास है, तो: पैसे। GUNN")
+    566 (say-in l "BLACK DUCK EGGSHELL" "CÁSCARA DE HUEVO NEGRO DE PATO" "COQUILLE D'ŒUF NOIR DE CANARD" "SCHALE EINES SCHWARZEN ENTENEIS" "CASCA DE OVO PRETO DE PATO"
+      "黑鸭蛋壳" "黑鴨蛋殼" "黒いアヒルの卵の殻" "검은 오리알 껍데기" "เปลือกไข่เป็ดดำ" "VỎ TRỨNG VỊT ĐEN" "CANGKANG TELUR BEBEK HITAM" "काले बत्तख़ के अंडे का छिलका")
+    567 (say-in l "THE OTHER BLACK ONES HEARD THAT" "LOS OTROS NEGROS HAN OÍDO ESO" "LES AUTRES NOIRS ONT ENTENDU ÇA" "DIE ANDEREN SCHWARZEN HABEN DAS GEHÖRT" "OS OUTROS PRETOS OUVIRAM ISSO"
+      "其他黑蛋听见了" "其他黑蛋聽見了" "ほかの黒い卵がそれを聞いた" "다른 검은 알들이 그 소리를 들었다" "ไข่ดำฟองอื่นได้ยินแล้ว" "NHỮNG QUẢ ĐEN KHÁC ĐÃ NGHE THẤY" "YANG HITAM LAINNYA MENDENGARNYA" "बाक़ी काले अंडों ने यह सुन लिया")
+    568 (say-in l "THEY HAVE FORGOTTEN IT" "YA LO HAN OLVIDADO" "ILS L'ONT OUBLIÉ" "SIE HABEN ES VERGESSEN" "ELES JÁ ESQUECERAM"
+      "它们已经忘了" "它們已經忘了" "もう忘れてしまった" "이미 잊어버렸다" "พวกมันลืมไปแล้ว" "CHÚNG ĐÃ QUÊN MẤT RỒI" "MEREKA SUDAH LUPA" "वे भूल चुके हैं")
+    569 (say-in l "HE WALKED BACK. HE WILL BILL YOU FOR IT" "VOLVIÓ A PIE. TE LO COBRARÁ" "IL EST RENTRÉ À PIED. IL VOUS LE FACTURERA" "ER IST ZU FUSS ZURÜCK. DAS STELLT ER DIR IN RECHNUNG" "ELE VOLTOU A PÉ. VAI COBRAR DE VOCÊ"
+      "他自己走回去了。账会算在你头上" "他自己走回去了。帳會算在你頭上" "彼は歩いて帰った。請求書が来るぞ" "그는 걸어서 돌아갔다. 요금은 당신에게 청구된다" "เขาเดินกลับไปแล้ว และจะคิดเงินคุณ" "ÔNG ẤY ĐI BỘ VỀ RỒI. SẼ TÍNH TIỀN ANH" "DIA JALAN KAKI PULANG. KAMU AKAN DITAGIH" "वह पैदल लौट गया। बिल तुम्हें भेजेगा")
+    570 (say-in l "ROCKET LAUNCHER: 0" "LANZACOHETES: 0" "LANCE-ROQUETTES : 0" "RAKETENWERFER: 0" "LANÇA-FOGUETES: 0"
+      "火箭筒：0" "火箭筒：0" "ロケットランチャー：0" "로켓 발사기: 0" "เครื่องยิงจรวด: 0" "SÚNG PHÓNG TÊN LỬA: 0" "PELUNCUR ROKET: 0" "रॉकेट लॉन्चर: 0")
+    571 (say-in l "DONE   +$%d" "HECHO   +$%d" "TERMINÉ   +$%d" "ERLEDIGT   +$%d" "FEITO   +$%d"
+      "完成   +$%d" "完成   +$%d" "完了   +$%d" "완료   +$%d" "เสร็จ   +$%d" "XONG   +$%d" "SELESAI   +$%d" "पूरा   +$%d")
+    572 (say-in l "A MESSAGE ON YOUR PHONE" "UN MENSAJE EN TU TELÉFONO" "UN MESSAGE SUR VOTRE TÉLÉPHONE" "EINE NACHRICHT AUF DEINEM TELEFON" "UMA MENSAGEM NO SEU TELEFONE"
+      "你手机上有一条信息" "你手機上有一則訊息" "電話にメッセージが届いた" "전화에 메시지가 왔다" "มีข้อความในโทรศัพท์" "CÓ TIN NHẮN TRÊN ĐIỆN THOẠI" "ADA PESAN DI TELEPONMU" "तुम्हारे फ़ोन पर एक संदेश")
+    573 (say-in l "A MESSAGE FROM GUNN" "UN MENSAJE DE GUNN" "UN MESSAGE DE GUNN" "EINE NACHRICHT VON GUNN" "UMA MENSAGEM DE GUNN"
+      "GUNN 发来的信息" "GUNN 傳來的訊息" "GUNNからのメッセージ" "GUNN의 메시지" "ข้อความจาก GUNN" "TIN NHẮN TỪ GUNN" "PESAN DARI GUNN" "GUNN का संदेश")
+    574 (say-in l "WARM. IT HUMS WHEN YOU ARE TIRED." "TIBIA. ZUMBA CUANDO ESTÁS CANSADO." "TIÈDE. ELLE BOURDONNE QUAND VOUS ÊTES FATIGUÉ." "WARM. SIE SUMMT, WENN DU MÜDE BIST." "MORNA. ELA ZUMBE QUANDO VOCÊ ESTÁ CANSADO."
+      "温热的。你累的时候它会嗡嗡响。" "溫熱的。你累的時候它會嗡嗡響。" "温かい。疲れていると、低く鳴る。" "따뜻하다. 피곤하면 웅웅거린다." "อุ่น มันส่งเสียงฮัมเมื่อคุณเหนื่อย" "ẤM. NÓ NGÂN NGA KHI BẠN MỆT." "HANGAT. IA BERDENGUNG SAAT KAMU LELAH." "गरम है। जब तुम थके होते हो, यह गुनगुनाता है।")
+    ""))
+
+(defn words-count [] : I32 575)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -1227,4 +1300,5 @@
     14 (words-page-14 i l)
     15 (words-page-15 i l)
     16 (words-page-16 i l)
+    17 (words-page-17 i l)
     ""))

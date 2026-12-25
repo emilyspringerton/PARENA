@@ -25,7 +25,7 @@
 (export duck-comes duck-warn-ms duck-arrive-m duck-size-pct duck-hp duck-hit-cap duck-phase
         duck-walk-dm duck-orbit-m duck-orbit-deg duck-far-m duck-lost-ms
         duck-lay-ms duck-lay-gap-ms duck-lay-count duck-lay-behind duck-lay-behind-m duck-float-ms
-        duck-egg-most duck-egg-hp duck-egg-tread-dm duck-egg-crack-ms duck-egg-cold-ms duck-egg-hp-left
+        duck-egg-most duck-egg-hp duck-egg-tread-dm duck-egg-crack-ms duck-egg-cold-ms duck-egg-hp-left duck-egg-black
         duck-quack-first-ms duck-quack-gap-ms duck-quack-wind-ms duck-quack-m duck-fear-ms duck-horde-fear-ms duck-fear-bend
         duck-fear-lean-pct duck-fear-speed-pct duck-parry-ms
         duck-yank-gap-ms duck-yank-wind-ms duck-yank-lock-pct duck-yank-min-m duck-yank-m duck-yank-wide-dm duck-yank-to-m duck-yank-ms duck-yank-damage
@@ -80,6 +80,8 @@
 (defn duck-egg-crack-ms [] : I32 750)
 ;; nobody came: it goes cold
 (defn duck-egg-cold-ms [] : I32 80000)
+;; the n'th he puts down is a black one: two in seven, and never far apart (founder 2026-12-25: "make some of the eggs black". What for: story_jobs.prn)
+(defn duck-egg-black [(n : I32)] : I32 (if (< (mod (* (+ n 2) 5) 7) 2) 1 0))
 (defn duck-egg-hp-left [(hp : I32) (hit : I32)] : I32 (if (> hit hp) 0 (- hp hit)))
 
 ;; ---- the quack ---------------------------------------------------------------------------------------------------------------------
