@@ -24,7 +24,7 @@
 
 (module net/h2_wire)
 (import bytes)
-(export h2-frame-header-len h2-put-frame-header! h2-frame-len h2-frame-type h2-frame-flags h2-frame-stream
+(export h2-frame-header-len h2-get31 h2-put-frame-header! h2-frame-len h2-frame-type h2-frame-flags h2-frame-stream
         h2-frame-payload-off h2-frame-end h2-payload-start h2-payload-end
         h2-preface-len h2-put-preface! h2-put-settings! h2-put-settings-ack! h2-settings-count
         h2-settings-id h2-settings-value h2-put-window-update! h2-put-ping-ack! h2-put-rst-stream!
@@ -33,7 +33,7 @@
         h2-type-push-promise h2-type-ping h2-type-goaway h2-type-window-update h2-type-continuation
         h2-flag-end-stream h2-flag-ack h2-flag-end-headers h2-flag-padded h2-flag-priority
         hpack-static-count hpack-dyn-init! hpack-dyn-count hpack-dyn-size hpack-dyn-max
-        hpack-decode-block hpack-put-get-request!)
+        hpack-decode-block hpack-put-get-request! hpack-put-literal!)
 
 ;; ---- frame types and flags (RFC 9113 s6) --------------------------------------------------------
 
@@ -70,6 +70,12 @@
     (bit-or (shl (bytes-get b (+ p 1)) 16)
       (bit-or (shl (bytes-get b (+ p 2)) 8) (bytes-get b (+ p 3))))))
 
+;; 31-bit big-endian value: the top bit is reserved in stream ids and window increments and is ignored.
+(defn h2-get31 [(b : Bytes) (p : I32)] : I32
+  (bit-or (shl (bit-and (bytes-get b p) 127) 24)
+    (bit-or (shl (bytes-get b (+ p 1)) 16)
+      (bit-or (shl (bytes-get b (+ p 2)) 8) (bytes-get b (+ p 3))))))
+
 (defn h2-put-frame-header! [(out : Bytes) (op : I32) (len : I32) (type : I32) (flags : I32) (stream : I32)] : I32
   (if (or (< op 0) (or (< len 0) (or (> len 16777215) (or (< stream 0) (> (+ op 9) (bytes-len out)))))) -1
     (do (bytes-set! out op (bit-and (shr len 16) 255))
@@ -89,7 +95,7 @@
 (defn h2-frame-type [(b : Bytes) (pos : I32)] : I32 (if (= (h2w-have b pos 9) 0) -1 (bytes-get b (+ pos 3))))
 (defn h2-frame-flags [(b : Bytes) (pos : I32)] : I32 (if (= (h2w-have b pos 9) 0) -1 (bytes-get b (+ pos 4))))
 (defn h2-frame-stream [(b : Bytes) (pos : I32)] : I32
-  (if (= (h2w-have b pos 9) 0) -1 (bit-and (h2w-get32 b (+ pos 5)) 2147483647)))
+  (if (= (h2w-have b pos 9) 0) -1 (h2-get31 b (+ pos 5))))
 (defn h2-frame-payload-off [(b : Bytes) (pos : I32)] : I32 (if (= (h2w-have b pos 9) 0) -1 (+ pos 9)))
 
 ;; Position after the whole frame, or -1 if it has not fully arrived.
@@ -110,7 +116,7 @@
   (let [e (h2-frame-end b pos) f (h2-frame-flags b pos) s (h2-payload-start b pos)]
     (if (or (< e 0) (< s 0)) -1
       (let [pad (if (= (bit-and f 8) 0) 0 (bytes-get b (+ pos 9)))]
-        (if (> (+ s pad) e) -1 (- e pad))))))
+        (if (or (> s e) (> (+ s pad) e)) -1 (- e pad))))))
 
 ;; ---- connection setup ------------------------------------------------------------------------------
 
@@ -314,17 +320,37 @@
   (let [len (qpack-int-read b pos 7) il (qpack-int-len b pos 7)]
     (if (or (< len 0) (< il 0)) -1 (+ (+ pos il) len))))
 
-;; An indexed field (1xxxxxxx): "name: value\n".
-(defn hp-indexed! [(b : Bytes) (pos : I32) (end : I32) (dyn : Bytes) (out : Bytes) (op : I32)] : I32
-  (let [idx (qpack-int-read b pos 7) il (qpack-int-len b pos 7)
-        o1 (if (or (< idx 0) (< il 0)) -1 (hp-put-field! dyn out op idx 0))
+;; RFC 9113 s8.2.1. The output is "name: value\n" text, so a CR or LF inside a value would read back as another
+;; header line: such a field makes the response malformed. Names: not empty, printable, no upper case, and a
+;; colon only in front (a pseudo-header).
+(defn hp-name-char [(c : I32) (at : I32)] : I32
+  (if (or (< c 33) (> c 126)) 0
+    (if (and (>= c 65) (<= c 90)) 0
+      (if (and (= c 58) (> at 0)) 0 1))))
+
+(defn hp-name-ok [(b : Bytes) (s : I32) (e : I32)] : I32
+  (loop [i s ok (if (< s e) 1 0)]
+    (if (or (= ok 0) (>= i e)) ok
+      (recur (+ i 1) (hp-name-char (bytes-get b i) (- i s))))))
+
+(defn hp-value-char [(c : I32)] : I32
+  (if (or (= c 0) (or (= c 10) (= c 13))) 0 1))
+
+(defn hp-value-ok [(b : Bytes) (s : I32) (e : I32)] : I32
+  (loop [i s ok 1]
+    (if (or (= ok 0) (>= i e)) ok
+      (recur (+ i 1) (hp-value-char (bytes-get b i))))))
+
+;; An indexed field (1xxxxxxx): "name: value\n". Returns the new op or -1.
+(defn hp-indexed! [(b : Bytes) (pos : I32) (dyn : Bytes) (out : Bytes) (op : I32)] : I32
+  (let [idx (qpack-int-read b pos 7)
+        o1 (if (< idx 0) -1 (hp-put-field! dyn out op idx 0))
         o2 (if (< o1 0) -1 (h2w-lit! out o1 ": "))
-        o3 (if (< o2 0) -1 (hp-put-field! dyn out o2 idx 1))
-        o4 (if (< o3 0) -1 (h2w-lit! out o3 "\n"))]
-    (if (< o4 0) -1 (hpack-lines b (+ pos il) end dyn out o4))))
+        o3 (if (< o2 0) -1 (hp-put-field! dyn out o2 idx 1))]
+    (if (< o3 0) -1 (h2w-lit! out o3 "\n"))))
 
 ;; A literal field with `prefix`-bit name index (0 = literal name follows). insert = 1 adds it to the
-;; dynamic table (01xxxxxx), 0 does not (0000xxxx, 0001xxxx).
+;; dynamic table (01xxxxxx), 0 does not (0000xxxx, 0001xxxx). Returns the new op or -1.
 (defn hp-literal! [(b : Bytes) (pos : I32) (end : I32) (dyn : Bytes) (out : Bytes) (op : I32)
                    (prefix : I32) (insert : I32)] : I32
   (let [idx (qpack-int-read b pos prefix) il (qpack-int-len b pos prefix)
@@ -334,33 +360,76 @@
         o2 (if (< o1 0) -1 (h2w-lit! out o1 ": "))
         o3 (if (or (< o2 0) (or (< vpos 0) (>= vpos end))) -1 (hp-read-str! b vpos end out o2))
         o4 (if (< o3 0) -1 (h2w-lit! out o3 "\n"))
-        ins (if (or (< o4 0) (= insert 0)) 0 (hp-dyn-insert! dyn out op (- o1 op) o2 (- o3 o2)))]
-    (if (or (< o4 0) (< ins 0)) -1 (hpack-lines b (hp-str-end b vpos) end dyn out o4))))
+        ok (if (< o4 0) 0 (bit-and (hp-name-ok out op o1) (hp-value-ok out o2 o3)))
+        ins (if (or (= ok 0) (= insert 0)) 0 (hp-dyn-insert! dyn out op (- o1 op) o2 (- o3 o2)))]
+    (if (or (= ok 0) (< ins 0)) -1 o4)))
 
+(defn hp-field! [(b : Bytes) (pos : I32) (end : I32) (dyn : Bytes) (out : Bytes) (op : I32)] : I32
+  (let [f (bytes-get b pos)]
+    (if (>= f 128) (hp-indexed! b pos dyn out op)
+      (if (>= f 64) (hp-literal! b pos end dyn out op 6 1)
+        (if (>= f 32) -1
+          (hp-literal! b pos end dyn out op 4 0))))))
+
+;; Position after the field at pos (needs only the block, not the table), -1 if truncated.
+(defn hp-literal-end [(b : Bytes) (pos : I32) (prefix : I32)] : I32
+  (let [idx (qpack-int-read b pos prefix) il (qpack-int-len b pos prefix)]
+    (if (or (< idx 0) (< il 0)) -1
+      (let [v (if (= idx 0) (hp-str-end b (+ pos il)) (+ pos il))]
+        (if (< v 0) -1 (hp-str-end b v))))))
+
+(defn hp-field-end [(b : Bytes) (pos : I32)] : I32
+  (let [f (bytes-get b pos) il (qpack-int-len b pos 7)]
+    (if (>= f 128) (if (< il 0) -1 (+ pos il))
+      (hp-literal-end b pos (if (>= f 64) 6 4)))))
+
+;; Field by field in a LOOP: the block is the peer's, so a call per field would let it choose our stack depth.
 (defn hpack-lines [(b : Bytes) (pos : I32) (end : I32) (dyn : Bytes) (out : Bytes) (op : I32)] : I32
-  (if (< op 0) -1
-    (if (>= pos end) op
-      (let [f (bytes-get b pos)]
-        (if (>= f 128) (hp-indexed! b pos end dyn out op)
-          (if (>= f 64) (hp-literal! b pos end dyn out op 6 1)
-            (if (>= f 32)
-              (let [m (qpack-int-read b pos 5) il (qpack-int-len b pos 5)]
-                (if (or (< m 0) (or (< il 0) (< (hp-dyn-resize! dyn m) 0))) -1
-                  (hpack-lines b (+ pos il) end dyn out op)))
-              (hp-literal! b pos end dyn out op 4 0))))))))
+  (loop [p pos o op]
+    (if (or (< o 0) (or (< p 0) (> p end))) -1
+      (if (= p end) o
+        (let [np (hp-field-end b p)
+              no (hp-field! b p end dyn out o)]
+          (recur np no))))))
+
+;; Dynamic table size updates (001xxxxx) stand at the front of a block, at most two of them (RFC 7541 s4.2);
+;; anywhere else hp-field! refuses them. Returns the position after them, -1 on error.
+(defn hp-update! [(b : Bytes) (pos : I32) (end : I32) (dyn : Bytes)] : I32
+  (let [m (qpack-int-read b pos 5) il (qpack-int-len b pos 5)]
+    (if (or (< m 0) (or (< il 0) (> (+ pos il) end))) -1
+      (if (< (hp-dyn-resize! dyn m) 0) -1 (+ pos il)))))
+
+(defn hp-update-at [(b : Bytes) (pos : I32) (end : I32)] : I32
+  (if (>= pos end) 0 (if (= (bit-and (bytes-get b pos) 224) 32) 1 0)))
+
+(defn hp-updates! [(b : Bytes) (start : I32) (end : I32) (dyn : Bytes)] : I32
+  (loop [p start n 0]
+    (if (< p 0) -1
+      (if (= (hp-update-at b p end) 0) p
+        (if (>= n 2) -1
+          (recur (hp-update! b p end dyn) (+ n 1)))))))
 
 ;; Decode the header block b[start, end) against the connection's decoder table `dyn` into out as
 ;; "name: value\n" lines. Returns bytes written, or -1 on any error (bad index, bad Huffman, a size update
-;; above our limit, a truncated literal, output overflow). On -1 the connection must be torn down with
-;; COMPRESSION_ERROR: the table may be half-updated and no later block can be trusted.
+;; above our limit or after a field, a truncated literal, a field RFC 9113 s8.2.1 calls malformed, output
+;; overflow). On -1 the connection must be torn down with COMPRESSION_ERROR: the table may be half-updated
+;; and no later block can be trusted.
 (defn hpack-decode-block [(b : Bytes) (start : I32) (end : I32) (dyn : Bytes) (out : Bytes)] : I32
-  (if (or (< start 0) (> end (bytes-len b))) -1 (hpack-lines b start end dyn out 0)))
+  (if (or (< start 0) (> end (bytes-len b))) -1
+    (let [p (hp-updates! b start end dyn)]
+      (if (< p 0) -1 (hpack-lines b p end dyn out 0)))))
 
 ;; ---- HPACK encode: a GET ------------------------------------------------------------------------------
 
 (defn hp-put-str! [(out : Bytes) (op : I32) (v : Bytes)] : I32
   (let [p (qpack-put-int! out op 0 7 (bytes-len v))]
     (if (< p 0) -1 (h2w-copy! out p v (bytes-len v)))))
+
+;; One header with a literal name and value, without indexing. Returns new op or -1.
+(defn hpack-put-literal! [(out : Bytes) (op : I32) (name : Bytes) (value : Bytes)] : I32
+  (let [p1 (if (< op 0) -1 (qpack-put-int! out op 0 4 0))
+        p2 (if (< p1 0) -1 (hp-put-str! out p1 name))]
+    (if (< p2 0) -1 (hp-put-str! out p2 value))))
 
 ;; :method GET (2), :scheme https (7), :authority and :path as literals without indexing on their static
 ;; names (1, 4), then one extra literal pair (zero-length name skips it). Returns new op or -1.
@@ -372,6 +441,4 @@
         p5 (if (< p4 0) -1 (qpack-put-int! out p4 0 4 4))
         p6 (if (< p5 0) -1 (hp-put-str! out p5 path))]
     (if (or (< p6 0) (= (bytes-len xname) 0)) p6
-      (let [p7 (qpack-put-int! out p6 0 4 0)
-            p8 (if (< p7 0) -1 (hp-put-str! out p7 xname))]
-        (if (< p8 0) -1 (hp-put-str! out p8 xvalue))))))
+      (hpack-put-literal! out p6 xname xvalue))))

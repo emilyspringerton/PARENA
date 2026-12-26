@@ -1722,7 +1722,8 @@ test-sha2: build
 # integers come from net/h3_wire, so both modules are in the build.
 test-h2-wire: build
 	./parena build stdlib/bytes.prn stdlib/string.prn stdlib/net/h3_wire.prn stdlib/net/h2_wire.prn -o tests/test_h2_wire_gen.c
-	$(CC) -std=c99 -Wall -Wextra -DPARENA_NO_GRAPHICS -I runtime -I tests \n		tests/test_h2_wire.c runtime/parena_runtime.c -fsanitize=address,undefined -o /tmp/test_h2_wire_bin -lm
+	$(CC) -std=c99 -Wall -Wextra -DPARENA_NO_GRAPHICS -I runtime -I tests \
+		tests/test_h2_wire.c runtime/parena_runtime.c -fsanitize=address,undefined -o /tmp/test_h2_wire_bin -lm
 	/tmp/test_h2_wire_bin
 
 # test-quic-crypto -- crypto/quic_crypto.prn (RFC 9001 packet protection) over mbedTLS. Needs mbedTLS headers +

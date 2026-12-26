@@ -148,6 +148,30 @@ int main(void) {
       Bytes tiny = bytes_alloc_impl(&a, 4);
       CHECK(hpack_decode_block(H(&a, "82"), 0, 1, dyn, tiny) == -1, "output overflow is an error"); }
 
+    /* hostile blocks */
+    { Bytes o = bytes_alloc_impl(&a, 32768);
+      hpack_dyn_init_(dyn, 4096);
+      CHECK(hpack_decode_block(H(&a, "0001 78 06 610d 0a62 3a63"), 0, 10, dyn, o) == -1, "CR LF in a value is refused");
+      CHECK(hpack_decode_block(H(&a, "0001 78 01 00"), 0, 5, dyn, o) == -1, "NUL in a value is refused");
+      CHECK(hpack_decode_block(H(&a, "0001 58 01 61"), 0, 5, dyn, o) == -1, "an upper-case name is refused");
+      CHECK(hpack_decode_block(H(&a, "0003 613a62 01 61"), 0, 7, dyn, o) == -1, "a colon inside a name is refused");
+      CHECK(hpack_decode_block(H(&a, "0000 01 61"), 0, 4, dyn, o) == -1, "an empty name is refused");
+      CHECK(hpack_decode_block(H(&a, "4001 78 01 0a"), 0, 5, dyn, o) == -1 && hpack_dyn_count(dyn) == 0,
+            "a refused field is not put in the table");
+      CHECK(hpack_decode_block(H(&a, "82 20"), 0, 2, dyn, o) == -1, "a size update after a field is refused");
+      CHECK(hpack_decode_block(H(&a, "20 3f e1 1f 82"), 0, 5, dyn, o) > 0 && hpack_dyn_max(dyn) == 4096, "two size updates in front");
+      CHECK(hpack_decode_block(H(&a, "20 20 20 82"), 0, 4, dyn, o) == -1, "a third size update is refused");
+      Bytes many = bytes_alloc_impl(&a, 32768);
+      memset(many.data, 0x20, 32768); /* used to be one call deep per byte */
+      CHECK(hpack_decode_block(many, 0, 32768, dyn, o) == -1, "32768 size updates end at the third");
+      hpack_dyn_init_(dyn, 4096);
+      memset(many.data, 0x80 | 21, 32768); /* "age: " again and again */
+      CHECK(hpack_decode_block(many, 0, 5000, dyn, o) == 5000 * 6, "5000 indexed fields");
+      Bytes pz = H(&a, "000000 00 08 00000001");
+      CHECK(h2_payload_end(pz, 0) == -1, "a padded frame without its pad length is an error");
+      Bytes rs = H(&a, "000000 00 00 80000001");
+      CHECK(h2_frame_stream(rs, 0) == 1, "the reserved bit of a stream id is ignored"); }
+
     /* our GET encoder round-trips through our decoder, and frames as one HEADERS */
     { Bytes blk = bytes_alloc_impl(&a, 256), out = bytes_alloc_impl(&a, 512), fr = bytes_alloc_impl(&a, 512);
       int e = hpack_put_get_request_(blk, 0, S(&a, "example.com"), S(&a, "/index.html"), S(&a, "user-agent"), S(&a, "pellegrino"));
@@ -159,8 +183,9 @@ int main(void) {
       CHECK(hpack_dyn_count(dyn) == 0, "and touches no table (literals without indexing)");
       int f = h2_put_headers_(fr, 0, 1, blk, e, 1);
       CHECK(f == 9 + e && h2_frame_type(fr, 0) == 1 && h2_frame_flags(fr, 0) == 5 && h2_frame_stream(fr, 0) == 1,
-            "one HEADERS frame, END_HEADERS | END_STREAM, stream 1");
+            "one HEADERS frame, END_HEADERS | END_STREAM, stream 1"); }
 
+    arena_free_all(&a);
     printf("%s: %d failure(s)\n", failures ? "FAIL" : "OK", failures);
     return failures ? 1 : 0;
 }
