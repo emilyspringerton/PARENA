@@ -1,0 +1,97 @@
+;; shankpit/bigo-heli-rules -- The Men's helicopter in BIG_O: when it comes, how it flies, its gun, its missiles, and what brings it down.
+;;
+;; Founder 2026-12-25: "for 4 wrenches lets have them bring out the helicopter (give the helicopter a gatling gun like the big rig has that shows where he is
+;; shooting and similar indicator for oncoming missiles from the helicopter". SHANKPIT docs2/specs/BIGO_HELICOPTER.md.
+;;
+;; EVERYTHING IT DOES TO YOU IS ON THE GROUND BEFORE IT DOES IT. The gun's fire is a ring that comes after you, slower than you run; a missile's place is
+;; a ring that closes while it flies.
+;;
+;; Hosts: SHANKPIT/packages/simulation/bigo_heli.c (all of it), apps/lobby/src/bigo_heli_draw.c (what you see).
+;; Lengths are units (half a metre), speeds units a second, times ms, angles degrees. Everything is I32 and total.
+(module shankpit/bigo-heli-rules)
+(export heli-from heli-first-ms heli-gap-ms heli-come-u heli-far-u heli-gone-u heli-hp heli-hit-cap heli-rocket-pct heli-xp heli-flow heli-cash heli-score heli-packs
+        heli-speed heli-accel heli-climb heli-turn heli-round-u heli-round-deg heli-high-u heli-clear-u heli-post-ms
+        heli-sight-u heli-spot-u heli-spot-speed heli-choose heli-rest-ms heli-nose-deg heli-near-u
+        heli-gun-wind-ms heli-gun-ms heli-gun-gap-ms heli-gun-damage heli-gun-chase heli-gun-wide-dm heli-gun-short-u
+        heli-missiles heli-missile-gap-ms heli-missile-ms heli-missile-u heli-missile-damage heli-missile-lead heli-missile-wide-u
+        heli-smoke-pct heli-fire-pct heli-fall-ms heli-fall-u heli-fall-damage heli-wreck-ms heli-spin)
+
+;; ---- when -------------------------------------------------------------------------------------------------------------------------------------------
+;; from this many wrenches on (in ARCADE the clock's level: four and a half minutes)
+(defn heli-from [] : I32 4)
+(defn heli-first-ms [(story : I32)] : I32 (if (> story 0) 6000 16000))
+;; shot down: the next one, if they still want you
+(defn heli-gap-ms [(story : I32) (level : I32)] : I32 (- (if (> story 0) 75000 120000) (if (> level 4) 20000 0)))
+(defn heli-come-u [] : I32 430)
+;; so far from you it hurries; nobody wants you any more and it is so far off: it is gone
+(defn heli-far-u [] : I32 150)
+(defn heli-gone-u [] : I32 460)
+
+;; ---- what it takes ----------------------------------------------------------------------------------------------------------------------------------
+;; four or five magazines of a rifle in STORY; in ARCADE your backpack is shooting too
+(defn heli-hp [(story : I32) (level : I32) (secs : I32)] : I32
+  (if (> story 0) (if (> level 4) 1900 1500) (if (> secs 900) 9000 (+ 1800 (* secs 8)))))
+;; the most one hit takes; a rocket that meets it does this much of its damage, percent
+(defn heli-hit-cap [] : I32 520)
+(defn heli-rocket-pct [] : I32 280)
+(defn heli-xp [(level : I32)] : I32 (+ 60 (* 15 level)))
+(defn heli-flow [] : I32 120)
+(defn heli-cash [] : I32 650)
+(defn heli-score [] : I32 800)
+(defn heli-packs [] : I32 2)
+;; it smokes from here down, percent, and burns from here
+(defn heli-smoke-pct [] : I32 55)
+(defn heli-fire-pct [] : I32 25)
+;; it comes down spinning, and that is an explosion too
+(defn heli-fall-ms [] : I32 5200)
+(defn heli-fall-u [] : I32 17)
+(defn heli-fall-damage [] : I32 55)
+(defn heli-spin [] : I32 420)
+(defn heli-wreck-ms [] : I32 45000)
+
+;; ---- how it flies -----------------------------------------------------------------------------------------------------------------------------------
+;; what: 0 on its way to you, 1 round you, 2 while its gun runs, 3 going home
+(defn heli-speed [(what : I32)] : I32 (case what 0 84 1 54 2 34 3 74 54))
+(defn heli-accel [] : I32 44)
+(defn heli-climb [] : I32 28)
+(defn heli-turn [] : I32 115)
+;; round you: so far off, so many degrees at a time, and as low as it can and still see you: the n-th height it tries
+(defn heli-round-u [] : I32 62)
+(defn heli-round-deg [] : I32 48)
+(defn heli-high-u [(n : I32)] : I32 (case n 0 34 1 48 2 66 3 90 4 125 170))
+;; it keeps this far off whatever is solid; and looks for a new place after so long
+(defn heli-clear-u [] : I32 13)
+(defn heli-post-ms [] : I32 3200)
+
+;; ---- what it sees -----------------------------------------------------------------------------------------------------------------------------------
+;; so far with nothing between; and when they have lost you (STORY) only what its light falls on: so wide, going round where you were so fast
+(defn heli-sight-u [] : I32 170)
+(defn heli-spot-u [] : I32 13)
+(defn heli-spot-speed [] : I32 30)
+
+;; ---- what it does -----------------------------------------------------------------------------------------------------------------------------------
+;; 1 the gun, 2 missiles: turn about, and missiles first when you are in a car. n: how many times it has already
+(defn heli-choose [(n : I32) (car : I32)] : I32 (if (= (mod (+ n car) 2) 0) 1 2))
+(defn heli-rest-ms [(level : I32)] : I32 (if (> level 4) 1500 2500))
+;; it has to look at you that well, and be no nearer than this
+(defn heli-nose-deg [] : I32 26)
+(defn heli-near-u [] : I32 16)
+
+;; the gun is BIG RIG's smaller sister: it winds up, its fire begins this far short of you, and walks after you. You run faster (42, 57 with Shift)
+(defn heli-gun-wind-ms [(level : I32)] : I32 (if (> level 4) 800 1000))
+(defn heli-gun-ms [(level : I32)] : I32 (if (> level 4) 3600 2900))
+(defn heli-gun-gap-ms [] : I32 75)
+(defn heli-gun-damage [] : I32 4)
+(defn heli-gun-chase [(level : I32)] : I32 (if (> level 4) 36 31))
+(defn heli-gun-wide-dm [] : I32 38)
+(defn heli-gun-short-u [] : I32 30)
+
+;; missiles: so many, one after another. Each has its ring before it leaves; the first where you are, the next where you are going (percent of the way you
+;; would get), the others about you
+(defn heli-missiles [(level : I32)] : I32 (if (> level 4) 4 2))
+(defn heli-missile-gap-ms [] : I32 420)
+(defn heli-missile-ms [(dist : I32)] : I32 (+ 1350 (* 5 dist)))
+(defn heli-missile-u [] : I32 12)
+(defn heli-missile-damage [(level : I32)] : I32 (+ 30 (* 4 level)))
+(defn heli-missile-lead [(i : I32)] : I32 (case i 0 0 1 80 2 35 100))
+(defn heli-missile-wide-u [(i : I32)] : I32 (case i 0 0 1 0 2 13 9))
