@@ -12,12 +12,12 @@
 ;;           H a column
 ;;   things  a sculpture  b books, floor to ceiling  c chair  d desk with a screen  e bench  f coffee machine  g a bed of plants  h table to play on  k counter
 ;;           l standing lamp  m arcade cabinet  n pinball  p plant in a pot  q laboratory bench  s sofa  t small table  u stool at a counter  w blackboard on the wall
-;;           x glass case  j a sheet of coloured glass, two of them long  y piano  A seat in a hall  C computers  E the telescope  F fountain  G a glass floor with something under it  I the big tank  K stoves
+;;           x glass case  j a sheet of coloured glass, two of them long  y piano  A seat in a hall  C computers  E the telescope  F fountain  G a glass floor with something under it  I a tank on its own  Q an aquarium (campus-tank says how high it goes)  K stoves
 ;;           M apparatus  P a picture on the wall next to it  R a raptor in gold  S a stage  T long table  U table with a parasol  V a tank somebody floats in
 ;;           W water  Y gold, or what hangs over that spot  Z the one thing the room is about
 ;;   1 .. 9  somebody serves here: 1 coffee 2 noodles 3 the grill 4 the desk 5 ice cream 6 bread and soup 7 tea 8 the bar 9 pizza. In the vault: 1 a warm lamp, 2 a cold one
 (module shankpit/bigo-campus-plans)
-(export campus-row campus-houses campus-house campus-house-name campus-lifts campus-lift)
+(export campus-row campus-houses campus-house campus-house-name campus-lifts campus-lift campus-tanks campus-tank)
 
 ;; THE HELIX, storey -1
 (defn cp-0-b [(j : I32)] : String
@@ -31,18 +31,18 @@
     6 "#.......#..........................#vvv#"
     7 "#########..........................#vvv#"
     8 "#..*.....*.....*.....*.....*.....*.#vvv#"
-    9 "#......................................#"
-    10 "#...........H~~~~~~~~~~~~~~H...........#"
-    11 "#...........~..............~...........#"
-    12 "#...........~....GGGGGG....~..Y.Y.Y....#"
-    13 "#..V*....*..~..*.GGGGGG....~*....*.....#"
-    14 "#...........~....GGGGGG....~..Y.a.Y....#"
-    15 "#...........~....GGGGGG....~...........#"
-    16 "#..V........~....GGGGGG....~..Y.Y.Y....#"
-    17 "#...........~....GGGGGG....~...........#"
-    18 "#..*.....*..~..*.....*.....~*....*.....#"
-    19 "#...........H~~~~~~~~~~~~~~H...........#"
-    20 "#......................................#"
+    9 "#...........H~~~~~~~~~~~~~~H...........#"
+    10 "#...........~..............~...........#"
+    11 "#...........~...QQQQQQQQ...~...........#"
+    12 "#...........~...QQQQQQQQ...~..Y.Y.Y....#"
+    13 "#..V*....*..~..*QQQQQQQQ...~*....*.....#"
+    14 "#...........~...QQQQQQQQ...~..Y.a.Y....#"
+    15 "#...........~...QQQQQQQQ...~...........#"
+    16 "#..V........~...QQQQQQQQ...~..Y.Y.Y....#"
+    17 "#...........~...QQQQQQQQ...~...........#"
+    18 "#..*.....*..~..*QQQQQQQQ...~*....*.....#"
+    19 "#...........~........*.....~...........#"
+    20 "#...........H~~~~~~~~~~~~~~H...........#"
     21 "#......................................#"
     22 "#..CCCCC...............................#"
     23 "#..*.....*.....*.....*.....*.....*.....#"
@@ -70,14 +70,14 @@
     8 "#############..............#########ooo#"
     9 "#.............H..........H.............#"
     10 "=p......%%%%................%%%%.......="
-    11 "=.......%LLX................XLL%.......="
-    12 "#.*.x..*%LLX*...*oooooo*...*XLL%*....*p#"
-    13 "=.......%LLX.....oooooo.....XLL%.......="
-    14 "=.......%LLX.....oooooo.....XLL%.......="
-    15 "#.......%LLX.....oooooo.....XLL%...x...#"
-    16 "=.......%LLX.....oooooo.....XLL%.......="
-    17 "=.*....*%LLX*....oooooo*...*XLL%*....*.="
-    18 "#.....a.%LLX.....*..........XLL%.a.....#"
+    11 "=.......%LLX....oooooooo....XLL%.......="
+    12 "#.*.x..*%LLX*...oooooooo...*XLL%*....*p#"
+    13 "=.......%LLX....oooooooo....XLL%.......="
+    14 "=.......%LLX....oooooooo....XLL%.......="
+    15 "#.......%LLX....oooooooo....XLL%...x...#"
+    16 "=.......%LLX....oooooooo....XLL%.......="
+    17 "=.*....*%LLX*...oooooooo...*XLL%*....*.="
+    18 "#.....a.%LLX....oooooooo....XLL%.a.....#"
     19 "=.......%%%%................%%%%.......="
     20 "=.............H..........H.............="
     21 "#.................^^^^.................#"
@@ -273,8 +273,8 @@
     26 "=,,,,,,,,,,,,;;;;;;;;;;;;;;,,,,,,,,,,,,="
     27 "#,,,,,,,,,,,,;;;;;;;;;;;;;;,,,,,,,,,,,,#"
     28 "=,,*sssss*,,,*;;;;*;;;;*;;;,*,,sssss,,*="
-    29 "=,,,,,,,,,,,,;;;;;;;;;;;;;;,,,,,,*,,,,,="
-    30 "#,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,#"
+    29 "=,,,,,,,,,,,,;QQQQQQQQQQQQ;,,,,,,*,,,,,="
+    30 "#,,,,,,,,,,,,,QQQQQQQQQQQQ,,,,,,,,,,,,,#"
     31 "#==#==#==#==#==#==#==#==#==#==#==#==#==#"
     ""))
 
@@ -631,19 +631,19 @@
     11 "=#######DD################DD#########="
     12 "=...*....*....*....*....*....*....*..="
     13 "=p.............^^....................="
-    14 "=..............^^....gggggg...gggggg.="
-    15 "#..IIIIIIIIIII.^^....gggggg...gggggg.#"
-    16 "=..IIIIIIIIIII*^^..*.gggggg..*gggggg.="
-    17 "=..IIIIIIIIIII.^^....gggggg...gggggg.="
-    18 "=..IIIIIIIIIII.^^....gggggg...gggggg.="
-    19 "=..IIIIIIIIIII.^^....................="
-    20 "#..IIIIIIIIIII*^^..*....*..F.*....*..#"
-    21 "=..IIIIIIIIIII.......................="
-    22 "=..IIIIIIIIIII.......gggggg...gggggg.="
-    23 "=..IIIIIIIIIII.......gggggg...gggggg.="
-    24 "=..IIIIIIIIIII*....*.gggggg..*gggggg.="
-    25 "#..IIIIIIIIIII.......gggggg...gggggg.#"
-    26 "=....................gggggg...gggggg.="
+    14 "=..QQQQQQQQQQQ.^^....gggggg...gggggg.="
+    15 "#..QQQQQQQQQQQ.^^....gggggg...gggggg.#"
+    16 "=..QQQQQQQQQQQ*^^..*.gggggg..*gggggg.="
+    17 "=..QQQQQQQQQQQ.^^....gggggg...gggggg.="
+    18 "=..QQQQQQQQQQQ.^^....gggggg...gggggg.="
+    19 "=..............^^....................="
+    20 "#...*....*....*^^..*....*..F.*....*..#"
+    21 "=....................................="
+    22 "=..QQQQQQQQQQQ.......gggggg...gggggg.="
+    23 "=..QQQQQQQQQQQ.......gggggg...gggggg.="
+    24 "=..QQQQQQQQQQQ*....*.gggggg..*gggggg.="
+    25 "#..QQQQQQQQQQQ.......gggggg...gggggg.#"
+    26 "=..QQQQQQQQQQQ.......gggggg...gggggg.="
     27 "=............%%%%....................="
     28 "=..ee*.ee*.ee%LLX..*..ee*.ct.tc..kk*.="
     29 "=............%LLX............*.......="
@@ -867,13 +867,13 @@
     17 "=::::::::::::::::::::::::#```````````="
     18 "=:::::::::::::::::::::::P#```:::::*::="
     19 "=:::*::::*::::*::::*:#^^*#```KKKKKKKK="
-    20 "#::ctc::ctc::ctc:::::#^^:#```*:9::9::#"
-    21 "=::::::::::::::::::::#^^:#```kkkkkkkk="
-    22 "=::::::::::::::::::::#^^P#```````````="
-    23 "=::ctc::ctc::ctc:::::#^^:#```````````="
-    24 "#:::*::::*::::*::::*:#^^*#```*::::*::#"
-    25 "=::::::::::::::::::::#^^:#```KKKKKKKK="
-    26 "=::ctc::ctc::ctc:::::#^^P#```::8::8::="
+    20 "#::ctc::ctc::ctc:QQQ:#^^:#```*:9::9::#"
+    21 "=::::::::::::::::QQQ:#^^:#```kkkkkkkk="
+    22 "=::::::::::::::::QQQ:#^^P#```````````="
+    23 "=::ctc::ctc::ctc:QQQ:#^^:#```````````="
+    24 "#:::*::::*::::*::QQQ*#^^*#```*::::*::#"
+    25 "=::::::::::::::::QQQ:#^^:#```KKKKKKKK="
+    26 "=::ctc::ctc::ctc:QQQ:#^^P#```::8::8::="
     27 "=::::::::::::::::::::::::#```kkkkkkkk="
     28 "#::::::::::::::::::::::::#```::::::::#"
     29 "#===#===#===#===#===#===#===#===#===##"
@@ -1022,4 +1022,40 @@
     17 (case what 0 5 1 3 2 18 3 1 4 6 0)
     18 (case what 0 6 1 12 2 11 3 1 4 7 0)
     19 (case what 0 6 1 12 2 13 3 1 4 7 0)
+    0))
+
+;; the aquariums, and of each: 0 its house, 1, 2 its corner and 3, 4 its size in cells of the house, 5, 6 from which height to which, 7 it is round, 8, 9 the rows of the way through it, from .. up to (not with), 0 0: none, 10 who lives in it: 0 what swims round the thread 1 a sea 2 jellyfish 3 a reef
+(defn campus-tanks [] : I32 4)
+(defn campus-tank [(k : I32) (what : I32)] : I32
+  (case (+ (* 16 k) what)
+    1 16
+    2 11
+    3 8
+    4 8
+    5 -14
+    6 115
+    7 1
+    16 3
+    17 3
+    18 14
+    19 11
+    20 13
+    22 26
+    24 19
+    25 22
+    26 1
+    33 14
+    34 29
+    35 12
+    36 2
+    37 70
+    38 83
+    42 2
+    48 6
+    49 17
+    50 20
+    51 3
+    52 7
+    54 13
+    58 3
     0))

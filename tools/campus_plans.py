@@ -83,6 +83,11 @@ def bank_of(h, x, y, n, gate):
     b = 1 + max([l[4] for l in LIFTS], default=-1)
     for k in range(n): LIFTS.append((h, x + 2, y + 2 + 2 * k, gate, b))
 bank_of(0, 8, 10, 4, 1); bank_of(0, 28, 10, 4, -1)                           # two rows of four, face to face over the court
+# ---- the aquariums. Each: house, its corner and size in cells, from which height to which (units, from the ground), round or not, the rows of a way through it (0 0: none), who lives in it
+TANKS = ((0, 16, 11, 8, 8, -14, 115, 1, 0, 0, 0),                            # up all of the Helix' court, round the thread: from the vault to the glass
+         (3, 3, 14, 11, 13, 0, 26, 0, 19, 22, 1),                            # the sea of the hall of life, two storeys of it, and a glass tunnel through
+         (0, 14, 29, 12, 2, 70, 83, 0, 0, 0, 2),                             # jellyfish, behind the dance floor of the lounge
+         (6, 17, 20, 3, 7, 0, 13, 0, 0, 0, 3))                               # a reef, in the food court
 PAIRS = ((1, 6, 32, 1), (2, 26, 15, -1), (3, 13, 27, 1), (4, 1, 11, 1), (5, 1, 14, 1), (6, 10, 9, 1))      # and two in every other house with a stair
 def helix(court=True, fill='.', glass=2, lifts=True):
     f = F(40, 32, fill); f.outer(glass)
@@ -100,7 +105,7 @@ def stairs(f, s):
     return f
 
 f = helix(False, '.', 2, False)                                              # the lobby
-f.fill(17, 12, 22, 17, 'o')
+f.fill(16, 11, 23, 18, 'o')                                                   # the tank goes on down
 for x, gate in ((8, 1), (28, -1)): bank(f, x, 10, 4, gate)
 f.fill(18, 21, 21, 28, '^')
 f.door(17, 31, 6); f.door(1 - 1, 24, 2, True); f.door(39, 24, 2, True)
@@ -121,10 +126,10 @@ f.lamps(5, 5); f.pictures(12, 0, 27, 9, 4, 'n')
 plan(0, 0, f)
 
 f = F(40, 32, '.'); f.room(0, 0, 39, 31)                                      # the vault
-f.fill(17, 12, 22, 17, 'G')                                                   # where the thread comes up from
-for x, y, n in ((12, 10, 16), (12, 19, 16)): f.hwall(x, x + n - 1, y, '~')    # walls you go under
-f.vwall(12, 10, 19, '~'); f.vwall(27, 10, 19, '~')
-for x, y in ((12, 10), (27, 10), (12, 19), (27, 19)): f.put(x, y, 'H')
+f.fill(16, 11, 23, 18, 'Q')                                                   # where the thread comes up from, and the foot of the tank round it
+for x, y, n in ((12, 9, 16), (12, 20, 16)): f.hwall(x, x + n - 1, y, '~')    # walls you go under
+f.vwall(12, 9, 20, '~'); f.vwall(27, 9, 20, '~')
+for x, y in ((12, 9), (27, 9), (12, 20), (27, 20)): f.put(x, y, 'H')
 f.fill(36, 2, 38, 8, 'v'); f.vwall(35, 0, 8); f.put(35, 1, 'D')
 for x, y in ((3, 13), (3, 16)): f.put(x, y, 'V')
 f.stamp(16, 2, ['g1g.g2g']); f.stamp(16, 4, ['ggg.ggg'])                       # one lamp warm, one cold, and what grows between them
@@ -183,7 +188,7 @@ for y in (2, 5): f.hwall(2, 11, y, 'm')
 for y in (2, 5): f.hwall(28, 37, y, 'm')
 f.stamp(14, 1, ['bbbbbbbbbbbb', '.....1......', 'kkkkkkkkkkkk', 'uuuuuuuuuuuu'])
 f.stamp(5, 11, ['h']); f.stamp(33, 11, ['h']); f.stamp(4, 22, ['nn.nn', '.....', '.....', 'h..h.', '.....', '.....', 'sssss']); f.stamp(30, 22, ['.nn.nn', '......', '......', '.h..h.', '......', '......', '.sssss'])
-f.put(1, 19, 'm'); f.put(38, 19, 'm'); f.lamps(5, 4, 3, 4); plan(0, 5, f)
+f.put(1, 19, 'm'); f.put(38, 19, 'm'); f.lamps(5, 4, 3, 4); f.fill(14, 29, 25, 30, 'Q'); plan(0, 5, f)
 
 f = stairs(helix(fill='`'), 6)                                                # the ring: something goes round and round in it
 for x in range(2, 12, 3): f.vwall(x, 2, 6, 'C')
@@ -271,7 +276,7 @@ f.door(17, 35, 4); f.hwall(0, 37, 11); f.door(8, 11, 2); f.door(26, 11, 2); f.vw
 f.fill(1, 1, 18, 10, '`'); f.fill(20, 1, 36, 10, '`')
 f.stamp(2, 2, ['V..V..V..V..V.', '..............', '..............', '..............', 'V..V..V..V..V.', '..............', '..............', 'qqqq..qqqq....'])       # what is grown here
 f.stamp(21, 2, ['qqqq.qqqq.qqqq', '..............', '..c....c....c.', '..............', 'MMM..qqqq..CCC', '..............', '..............', 'dcd..dcd..dcd.'])
-f.fill(3, 15, 13, 25, 'I')                                                    # the sea
+f.fill(3, 14, 13, 18, 'Q'); f.fill(3, 22, 13, 26, 'Q')                        # the sea, and the way through it
 f.stamp(3, 28, ['ee..ee..ee']); f.stamp(2, 31, ['x..x..x']); f.put(1, 13, 'p'); f.put(16, 13, 'a')
 f.vwall(16, 28, 34, '.')
 for x0, y0, x1, y1 in ((21, 14, 26, 18), (30, 14, 35, 18), (21, 22, 26, 26), (30, 22, 35, 26), (21, 30, 26, 32), (30, 30, 35, 32)): f.fill(x0, y0, x1, y1, 'g')
@@ -336,7 +341,7 @@ f.fill(26, 1, 28, 28, '`')
 for y in (4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 22, 23): f.hwall(29, 36, y, '`')
 for y in (20, 23, 26):
     for x in (3, 8, 13): f.stamp(x, y, ['ctc'])
-f.stamp(14, 8, ['TTTT', 'cccc']); f.stamp(18, 2, ['bbbbbb', '......', 'bbbbbb', '......', 'bbbbbb']); f.fill(22, 19, 23, 26, '^'); f.vwall(21, 19, 27); f.put(21, 27, ':'); f.put(13, 16, 'a'); f.stamp(33, 13, ['ff'])
+f.stamp(14, 8, ['TTTT', 'cccc']); f.stamp(18, 2, ['bbbbbb', '......', 'bbbbbb', '......', 'bbbbbb']); f.fill(22, 19, 23, 26, '^'); f.vwall(21, 19, 27); f.put(21, 27, ':'); f.put(13, 16, 'a'); f.stamp(33, 13, ['ff']); f.fill(17, 20, 19, 26, 'Q')
 f.pictures(0, 0, 25, 29, 4, 'e'); f.lamps(5, 5, 4, 4); plan(6, 0, f)
 f = F(38, 30, ','); f.outer(3); f.fill(22, 19, 23, 26, 'o'); f.vwall(21, 19, 26)
 f.stamp(3, 3, ['mmmmmmm', '.......', '.......', 'mmmmmmm']); f.stamp(3, 10, ['h..h..h', '.......', '.......', 'h..h..h']); f.stamp(3, 18, ['nn.nn.nn']); f.stamp(3, 22, ['ss.t.ss', '.......', 'ss.t.ss'])
@@ -367,6 +372,7 @@ def write(path):
     out.append(';; houses, and of each: 0, 1 its north-west corner in cells of the campus, 2, 3 its size in cells, 4, 5 its storeys from .. up to (not with), 6 the side its door is on: 0 north 1 east 2 south 3 west\n(defn campus-houses [] : I32 %d)\n(defn campus-house [(h : I32) (what : I32)] : I32\n  (case h\n%s\n    0))\n' % (len(HOUSES), '\n'.join('    %d (case what 0 %d 1 %d 2 %d 3 %d 4 %d 5 %d 6 %d 0)' % (n, H['i'], H['j'], H['w'], H['d'], H['lo'], H['hi'], H['front']) for n, H in sorted(HOUSES.items()))))
     out.append('(defn campus-house-name [(h : I32)] : String\n  (case h\n%s\n    ""))\n' % '\n'.join('    %d "%s"' % (n, H['name']) for n, H in sorted(HOUSES.items())))
     out.append(';; the lifts, and of each: 0 its house, 1, 2 the middle of its shaft in cells of the house, 3 the side its gate is on along u (1 or -1), 4 its bank\n(defn campus-lifts [] : I32 %d)\n(defn campus-lift [(k : I32) (what : I32)] : I32\n  (case k\n%s\n    0))\n' % (len(LIFTS), '\n'.join('    %d (case what %s 0)' % (k, ' '.join('%d %s' % (e, v if v >= 0 else '(- 0 %d)' % -v) for e, v in enumerate(l))) for k, l in enumerate(LIFTS))))
+    out.append(';; the aquariums, and of each: 0 its house, 1, 2 its corner and 3, 4 its size in cells of the house, 5, 6 from which height to which, 7 it is round, 8, 9 the rows of the way through it, from .. up to (not with), 0 0: none, 10 who lives in it: 0 what swims round the thread 1 a sea 2 jellyfish 3 a reef\n(defn campus-tanks [] : I32 %d)\n(defn campus-tank [(k : I32) (what : I32)] : I32\n  (case (+ (* 16 k) what)\n%s\n    0))\n' % (len(TANKS), '\n'.join('    %d %d' % (16 * k + w, v) for k, t in enumerate(TANKS) for w, v in enumerate(t) if v)))
     open(path, 'w').write('\n'.join(out))
 if __name__ == '__main__':
     if len(sys.argv) > 3 and sys.argv[1] == 'show':
