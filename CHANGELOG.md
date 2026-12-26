@@ -1,4 +1,5 @@
 ## 2026-12-26
+- feat(shankpit): `bigo_squad_rules.prn`: `ride-kerb-u`, `ride-vain-ms`: their car goes to the kerb nearest to you, and gives up when it is not getting nearer.
 - feat(shankpit): `bigo_shark_rules.prn` (new), the tigersharks the enemy scientists made: whose they are, when one comes, how it fights on its feet and in the water, who lives in THE CRATER; eight phrases in thirteen languages.
 
 ## 2026-12-25
