@@ -320,27 +320,6 @@
   (let [len (qpack-int-read b pos 7) il (qpack-int-len b pos 7)]
     (if (or (< len 0) (< il 0)) -1 (+ (+ pos il) len))))
 
-;; RFC 9113 s8.2.1. The output is "name: value\n" text, so a CR or LF inside a value would read back as another
-;; header line: such a field makes the response malformed. Names: not empty, printable, no upper case, and a
-;; colon only in front (a pseudo-header).
-(defn hp-name-char [(c : I32) (at : I32)] : I32
-  (if (or (< c 33) (> c 126)) 0
-    (if (and (>= c 65) (<= c 90)) 0
-      (if (and (= c 58) (> at 0)) 0 1))))
-
-(defn hp-name-ok [(b : Bytes) (s : I32) (e : I32)] : I32
-  (loop [i s ok (if (< s e) 1 0)]
-    (if (or (= ok 0) (>= i e)) ok
-      (recur (+ i 1) (hp-name-char (bytes-get b i) (- i s))))))
-
-(defn hp-value-char [(c : I32)] : I32
-  (if (or (= c 0) (or (= c 10) (= c 13))) 0 1))
-
-(defn hp-value-ok [(b : Bytes) (s : I32) (e : I32)] : I32
-  (loop [i s ok 1]
-    (if (or (= ok 0) (>= i e)) ok
-      (recur (+ i 1) (hp-value-char (bytes-get b i))))))
-
 ;; An indexed field (1xxxxxxx): "name: value\n". Returns the new op or -1.
 (defn hp-indexed! [(b : Bytes) (pos : I32) (dyn : Bytes) (out : Bytes) (op : I32)] : I32
   (let [idx (qpack-int-read b pos 7)
@@ -360,7 +339,7 @@
         o2 (if (< o1 0) -1 (h2w-lit! out o1 ": "))
         o3 (if (or (< o2 0) (or (< vpos 0) (>= vpos end))) -1 (hp-read-str! b vpos end out o2))
         o4 (if (< o3 0) -1 (h2w-lit! out o3 "\n"))
-        ok (if (< o4 0) 0 (bit-and (hp-name-ok out op o1) (hp-value-ok out o2 o3)))
+        ok (if (< o4 0) 0 (field-ok out op o1 o2 o3))
         ins (if (or (= ok 0) (= insert 0)) 0 (hp-dyn-insert! dyn out op (- o1 op) o2 (- o3 o2)))]
     (if (or (= ok 0) (< ins 0)) -1 o4)))
 

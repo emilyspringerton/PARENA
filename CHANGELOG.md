@@ -1,4 +1,5 @@
 ## 2026-12-26
+- fix(net): `net/h3_wire.prn`: a header value could forge another header line over HTTP/3 (a CR or LF in it was passed through); QPACK now refuses the same malformed fields as HPACK (`field-ok`, shared by both). The QPACK decoder and `net/quic_client.prn`'s HTTP/1.1 head builder are loops: they called themselves once per field and once per byte of the peer's header block.
 - feat(shankpit): `bigo_campus_plans.prn`: `campus-lifts`, `campus-lift`: twenty lifts in banks, out of the same drawing as their shafts (`tools/campus_plans.py`); `bigo_campus_rules.prn`: `campus-lift-idle-ms`.
 - feat(net): `net/h2_client.prn` (new): an HTTP/2 GET client over `net/stream`, non-blocking, no heap, streaming into the page buffer; PELLEGRINO's HTTP/2. `make test-h2-client`. One stream at a time.
 - feat(net): `net/stream.prn`: ALPN on request (`stream-tls-offer-h2!`, `stream-tls-alpn`), binary-safe `stream-send-bytes` and `stream-pull-bytes`.

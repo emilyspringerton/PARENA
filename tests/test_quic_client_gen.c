@@ -132,7 +132,16 @@ int qpack_huffman_decode(Bytes, int, int, Bytes, int);
 int h3q_put_lit_(Bytes, int, char *);
 int h3q_read_str_(Bytes, int, int, int, Bytes, int);
 int h3q_str_end(Bytes, int, int);
+int field_name_char(int, int);
+int field_name_ok(Bytes, int, int);
+int field_value_ok(Bytes, int, int);
+int field_ok(Bytes, int, int, int, int);
 int qpack_decode_section(Bytes, int, int, Bytes);
+int h3q_indexed_(Bytes, int, Bytes, int);
+int h3q_value_(Bytes, int, int, Bytes, int, int);
+int h3q_nameref_(Bytes, int, int, Bytes, int);
+int h3q_line_(Bytes, int, int, Bytes, int);
+int h3q_line_end(Bytes, int);
 int h3q_lines(Bytes, int, int, Bytes, int);
 Bytes quic_hmac_sha256(Bytes, Bytes, Arena *);
 Bytes qc_gcm_seal(Bytes, Bytes, Bytes, Bytes, Arena *);
@@ -290,6 +299,7 @@ Bytes quic_connect(char *, int, int, int, Arena *);
 Bytes quic_connect_static(char *, int, int, int, Arena *);
 Bytes quic_headers_http1(Bytes, Arena *);
 int qcn_trim_partial(Bytes, int, int);
+int qcn_put_hdr_byte_(Bytes, int, int);
 int qcn_hdr_lines_(Bytes, Bytes, int, int, int, int);
 int qcn_skip_line(Bytes, int, int);
 int qcn_send_app_(Bytes, char *, char *, Arena *);
@@ -297,6 +307,7 @@ int qcn_retransmit_(Bytes, int, Arena *);
 int qcn_timers_(Bytes, Arena *);
 int qcn_drain_(Bytes, char *, Arena *);
 int qcn_complete_(Bytes);
+int qcn_complete_fail_(Bytes);
 int quic_pump(Bytes, char *, char *);
 int qcn_send_close_(Bytes, Arena *);
 int quic_close(Bytes);
@@ -377,8 +388,8 @@ int is_valid_i32_text_(char * s __attribute__((unused))) {
     return 0;
     } else {
     int __loop_result_0 __attribute__((unused));
-    int i = (starts_with_sign_(s) ? 1 : 0);
-    int ok = 1;
+    int i __attribute__((unused)) = (starts_with_sign_(s) ? 1 : 0);
+    int ok __attribute__((unused)) = 1;
     while (1) {
         if ((i >= n)) {
         __loop_result_0 = (ok && (n > (starts_with_sign_(s) ? 1 : 0)));
@@ -404,9 +415,9 @@ char * concat(char * a __attribute__((unused)), char * b __attribute__((unused))
 Vec split(char * s __attribute__((unused)), char * sep __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Vec result __attribute__((unused)) = vec_new(dest);
     Vec __loop_result_1 __attribute__((unused));
-    int start = 0;
-    int i = 0;
-    int n = length(s);
+    int start __attribute__((unused)) = 0;
+    int i __attribute__((unused)) = 0;
+    int n __attribute__((unused)) = length(s);
     while (1) {
         if ((i >= n)) {
         (void)(vec_push_(&(result), substring(s, start, i, dest)));
@@ -526,7 +537,7 @@ int quic_varint_read(Bytes b __attribute__((unused)), int pos __attribute__((unu
 
 int qw_put_be_(Bytes out __attribute__((unused)), int op __attribute__((unused)), int v __attribute__((unused)), int n __attribute__((unused))) {
     int __loop_result_2 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
         __loop_result_2 = (op + n);
@@ -712,7 +723,7 @@ int quic_pkt_pn_len(int first __attribute__((unused))) {
 
 int qw_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)), Bytes src __attribute__((unused)), int from __attribute__((unused)), int cnt __attribute__((unused))) {
     int __loop_result_3 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= cnt)) {
         __loop_result_3 = (op + cnt);
@@ -974,7 +985,7 @@ int quic_put_padding_(Bytes out __attribute__((unused)), int op __attribute__((u
     return -1;
     } else {
     int __loop_result_4 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
         __loop_result_4 = (op + n);
@@ -1235,7 +1246,7 @@ int h3w_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)),
     return -1;
     } else {
     int __loop_result_5 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= cnt)) {
         __loop_result_5 = (op + cnt);
@@ -1368,8 +1379,8 @@ char * h3q_hlen(void) {
 int h3q_sfield_start(int f __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_static();
     int __loop_result_6 __attribute__((unused));
-    int i = 0;
-    int seen = 0;
+    int i __attribute__((unused)) = 0;
+    int seen __attribute__((unused)) = 0;
     while (1) {
         if ((seen == f)) {
         __loop_result_6 = i;
@@ -1388,7 +1399,7 @@ int h3q_sfield_start(int f __attribute__((unused))) {
 int h3q_sfield_end(int start __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_static();
     int __loop_result_7 __attribute__((unused));
-    int i = start;
+    int i __attribute__((unused)) = start;
     while (1) {
         if ((char_at(s, i) == 124)) {
         __loop_result_7 = i;
@@ -1419,8 +1430,8 @@ int h3q_put_sfield_(Bytes out __attribute__((unused)), int op __attribute__((unu
     return -1;
     } else {
     int __loop_result_8 __attribute__((unused));
-    int i = st;
-    int o = op;
+    int i __attribute__((unused)) = st;
+    int o __attribute__((unused)) = op;
     while (1) {
         if ((i >= en)) {
         __loop_result_8 = o;
@@ -1496,8 +1507,8 @@ int h3q_count_len(int l __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_hlen();
     int want __attribute__((unused)) = (48 + l);
     int __loop_result_9 __attribute__((unused));
-    int i = 0;
-    int n = 0;
+    int i __attribute__((unused)) = 0;
+    int n __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 257)) {
         __loop_result_9 = n;
@@ -1517,8 +1528,8 @@ int h3q_nth_sym(int l __attribute__((unused)), int j __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_hlen();
     int want __attribute__((unused)) = (48 + l);
     int __loop_result_10 __attribute__((unused));
-    int i = 0;
-    int k = 0;
+    int i __attribute__((unused)) = 0;
+    int k __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 257)) {
         __loop_result_10 = -1;
@@ -1549,8 +1560,8 @@ int h3q_nth_sym(int l __attribute__((unused)), int j __attribute__((unused))) {
 
 int h3q_resolve(int code __attribute__((unused)), int len __attribute__((unused))) {
     int __loop_result_11 __attribute__((unused));
-    int l = 1;
-    int first = 0;
+    int l __attribute__((unused)) = 1;
+    int first __attribute__((unused)) = 0;
     while (1) {
         if ((l > len)) {
         __loop_result_11 = -1;
@@ -1582,10 +1593,10 @@ int qpack_huffman_decode(Bytes b __attribute__((unused)), int pos __attribute__(
     return -1;
     } else {
     int __loop_result_12 __attribute__((unused));
-    int bit = 0;
-    int code = 0;
-    int len = 0;
-    int o = op;
+    int bit __attribute__((unused)) = 0;
+    int code __attribute__((unused)) = 0;
+    int len __attribute__((unused)) = 0;
+    int o __attribute__((unused)) = op;
     while (1) {
         if ((bit >= (n * 8))) {
         if (((len <= 7) && (code == ((1 << len) - 1)))) {
@@ -1645,7 +1656,7 @@ int h3q_put_lit_(Bytes out __attribute__((unused)), int op __attribute__((unused
     return -1;
     } else {
     int __loop_result_13 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
         __loop_result_13 = (op + n);
@@ -1675,7 +1686,7 @@ int h3q_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused
     return -1;
     } else {
     int __loop_result_14 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= len)) {
         __loop_result_14 = (op + len);
@@ -1694,7 +1705,76 @@ int h3q_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused
 }
 
 int h3q_str_end(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int prefix __attribute__((unused))) {
-    return ((pos + qpack_int_len(b, pos, prefix)) + qpack_int_read(b, pos, prefix));
+    int il __attribute__((unused)) = qpack_int_len(b, pos, prefix);
+    int n __attribute__((unused)) = qpack_int_read(b, pos, prefix);
+    if (((il < 0) || (n < 0))) {
+    return -1;
+    } else {
+    return ((pos + il) + n);
+    }
+}
+
+int field_name_char(int c __attribute__((unused)), int at __attribute__((unused))) {
+    if (((c < 33) || (c > 126))) {
+    return 0;
+    } else {
+    if (((c >= 65) && (c <= 90))) {
+    return 0;
+    } else {
+    if (((c == 58) && (at > 0))) {
+    return 0;
+    } else {
+    return 1;
+    }
+    }
+    }
+}
+
+int field_name_ok(Bytes b __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
+    int __loop_result_15 __attribute__((unused));
+    int i __attribute__((unused)) = s;
+    int ok __attribute__((unused)) = ((s < e) ? 1 : 0);
+    while (1) {
+        if (((ok == 0) || (i >= e))) {
+        __loop_result_15 = ok;
+        break;
+        } else {
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = field_name_char(bytes_get(b, i), (i - s));
+        i = __recur_tmp_0;
+        ok = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_15;
+}
+
+int field_value_ok(Bytes b __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
+    int __loop_result_16 __attribute__((unused));
+    int i __attribute__((unused)) = s;
+    int ok __attribute__((unused)) = 1;
+    while (1) {
+        if (((ok == 0) || (i >= e))) {
+        __loop_result_16 = ok;
+        break;
+        } else {
+        int c __attribute__((unused)) = bytes_get(b, i);
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = (((c == 0) || ((c == 10) || (c == 13))) ? 0 : 1);
+        i = __recur_tmp_0;
+        ok = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_16;
+}
+
+int field_ok(Bytes b __attribute__((unused)), int ns __attribute__((unused)), int ne __attribute__((unused)), int vs __attribute__((unused)), int ve __attribute__((unused))) {
+    if ((field_name_ok(b, ns, ne) == 0)) {
+    return 0;
+    } else {
+    return field_value_ok(b, vs, ve);
+    }
 }
 
 int qpack_decode_section(Bytes b __attribute__((unused)), int start __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused))) {
@@ -1708,72 +1788,106 @@ int qpack_decode_section(Bytes b __attribute__((unused)), int start __attribute_
     }
 }
 
-int h3q_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
-    if ((op < 0)) {
-    return -1;
-    } else {
-    if ((pos >= end)) {
-    return op;
-    } else {
-    int f __attribute__((unused)) = bytes_get(b, pos);
-    if ((f >= 128)) {
-    if (((f & 64) == 0)) {
-    return -1;
-    } else {
+int h3q_indexed_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
     int idx __attribute__((unused)) = qpack_int_read(b, pos, 6);
-    int il __attribute__((unused)) = qpack_int_len(b, pos, 6);
-    if (((idx < 0) || ((il < 0) || (idx > 98)))) {
+    if ((((bytes_get(b, pos) & 64) == 0) || ((idx < 0) || (idx > 98)))) {
     return -1;
     } else {
     int o1 __attribute__((unused)) = h3q_put_sfield_(out, op, idx, 0);
     int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
     int o3 __attribute__((unused)) = ((o2 < 0) ? -1 : h3q_put_sfield_(out, o2, idx, 1));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    return h3q_lines(b, (pos + il), end, out, o4);
+    if ((o3 < 0)) {
+    return -1;
+    } else {
+    return h3q_put_lit_(out, o3, "\n");
     }
     }
+}
+
+int h3q_value_(Bytes b __attribute__((unused)), int vpos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused)), int o1 __attribute__((unused))) {
+    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
+    int o3 __attribute__((unused)) = (((o2 < 0) || ((vpos < 0) || (vpos >= end))) ? -1 : h3q_read_str_(b, vpos, 7, end, out, o2));
+    if ((o3 < 0)) {
+    return -1;
+    } else {
+    if ((field_ok(out, op, o1, o2, o3) == 0)) {
+    return -1;
+    } else {
+    return h3q_put_lit_(out, o3, "\n");
+    }
+    }
+}
+
+int h3q_nameref_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int idx __attribute__((unused)) = qpack_int_read(b, pos, 4);
+    if ((((bytes_get(b, pos) & 16) == 0) || ((idx < 0) || (idx > 98)))) {
+    return -1;
+    } else {
+    return h3q_value_(b, (pos + qpack_int_len(b, pos, 4)), end, out, op, h3q_put_sfield_(out, op, idx, 0));
+    }
+}
+
+int h3q_line_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int f __attribute__((unused)) = bytes_get(b, pos);
+    if ((f >= 128)) {
+    return h3q_indexed_(b, pos, out, op);
     } else {
     if ((f >= 64)) {
-    if (((f & 16) == 0)) {
-    return -1;
-    } else {
-    int idx __attribute__((unused)) = qpack_int_read(b, pos, 4);
-    int il __attribute__((unused)) = qpack_int_len(b, pos, 4);
-    if (((idx < 0) || ((il < 0) || (idx > 98)))) {
-    return -1;
-    } else {
-    int o1 __attribute__((unused)) = h3q_put_sfield_(out, op, idx, 0);
-    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
-    int vpos __attribute__((unused)) = (pos + il);
-    int o3 __attribute__((unused)) = (((o2 < 0) || (vpos >= end)) ? -1 : h3q_read_str_(b, vpos, 7, end, out, o2));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    if ((o4 < 0)) {
-    return -1;
-    } else {
-    return h3q_lines(b, h3q_str_end(b, vpos, 7), end, out, o4);
-    }
-    }
-    }
+    return h3q_nameref_(b, pos, end, out, op);
     } else {
     if ((f >= 32)) {
-    int npos __attribute__((unused)) = pos;
-    int o1 __attribute__((unused)) = h3q_read_str_(b, npos, 3, end, out, op);
-    int nend __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_str_end(b, npos, 3));
-    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
-    int o3 __attribute__((unused)) = (((o2 < 0) || (nend >= end)) ? -1 : h3q_read_str_(b, nend, 7, end, out, o2));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    if ((o4 < 0)) {
-    return -1;
-    } else {
-    return h3q_lines(b, h3q_str_end(b, nend, 7), end, out, o4);
-    }
+    return h3q_value_(b, h3q_str_end(b, pos, 3), end, out, op, h3q_read_str_(b, pos, 3, end, out, op));
     } else {
     return -1;
     }
     }
     }
+}
+
+int h3q_line_end(Bytes b __attribute__((unused)), int pos __attribute__((unused))) {
+    int f __attribute__((unused)) = bytes_get(b, pos);
+    int i6 __attribute__((unused)) = qpack_int_len(b, pos, 6);
+    int i4 __attribute__((unused)) = qpack_int_len(b, pos, 4);
+    if ((f >= 128)) {
+    if ((i6 < 0)) {
+    return -1;
+    } else {
+    return (pos + i6);
+    }
+    } else {
+    int v __attribute__((unused)) = ((f >= 64) ? ((i4 < 0) ? -1 : (pos + i4)) : h3q_str_end(b, pos, 3));
+    if ((v < 0)) {
+    return -1;
+    } else {
+    return h3q_str_end(b, v, 7);
     }
     }
+}
+
+int h3q_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int __loop_result_17 __attribute__((unused));
+    int p __attribute__((unused)) = pos;
+    int o __attribute__((unused)) = op;
+    while (1) {
+        if (((o < 0) || ((p < 0) || (p > end)))) {
+        __loop_result_17 = -1;
+        break;
+        } else {
+        if ((p == end)) {
+        __loop_result_17 = o;
+        break;
+        } else {
+        int np __attribute__((unused)) = h3q_line_end(b, p);
+        int no __attribute__((unused)) = h3q_line_(b, p, end, out, o);
+        int __recur_tmp_0 = np;
+        int __recur_tmp_1 = no;
+        p = __recur_tmp_0;
+        o = __recur_tmp_1;
+        continue;
+        }
+        }
+    }
+    return __loop_result_17;
 }
 
 Bytes quic_hmac_sha256(Bytes key __attribute__((unused)), Bytes data __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -1814,17 +1928,17 @@ Bytes quic_from_hex(char * h __attribute__((unused)), Arena *dest __attribute__(
     return bytes_alloc(0, dest);
     } else {
     Bytes out __attribute__((unused)) = bytes_alloc((n / 2), dest);
-    Bytes __loop_result_15 __attribute__((unused));
-    int i = 0;
+    Bytes __loop_result_18 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (n / 2))) {
-        __loop_result_15 = out;
+        __loop_result_18 = out;
         break;
         } else {
         int hi __attribute__((unused)) = qc_hexval(char_at(h, (i * 2)));
         int lo __attribute__((unused)) = qc_hexval(char_at(h, ((i * 2) + 1)));
         if (((hi < 0) || (lo < 0))) {
-        __loop_result_15 = bytes_alloc(0, dest);
+        __loop_result_18 = bytes_alloc(0, dest);
         break;
         } else {
         (void)(bytes_set_(out, i, ((hi * 16) + lo)));
@@ -1834,7 +1948,7 @@ Bytes quic_from_hex(char * h __attribute__((unused)), Arena *dest __attribute__(
         }
         }
     }
-    return __loop_result_15;
+    return __loop_result_18;
     }
 }
 
@@ -1843,11 +1957,11 @@ Bytes quic_initial_salt_v1(Arena *dest __attribute__((unused))) {
 }
 
 int qc_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)), Bytes src __attribute__((unused)), int cnt __attribute__((unused))) {
-    int __loop_result_16 __attribute__((unused));
-    int i = 0;
+    int __loop_result_19 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= cnt)) {
-        __loop_result_16 = (op + cnt);
+        __loop_result_19 = (op + cnt);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), bytes_get(src, i)));
@@ -1856,16 +1970,16 @@ int qc_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)), 
         continue;
         }
     }
-    return __loop_result_16;
+    return __loop_result_19;
 }
 
 int qc_copy_str_(Bytes out __attribute__((unused)), int op __attribute__((unused)), char * s __attribute__((unused))) {
     int n __attribute__((unused)) = length(s);
-    int __loop_result_17 __attribute__((unused));
-    int i = 0;
+    int __loop_result_20 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_17 = (op + n);
+        __loop_result_20 = (op + n);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), (char_at(s, i) & 255)));
@@ -1874,7 +1988,7 @@ int qc_copy_str_(Bytes out __attribute__((unused)), int op __attribute__((unused
         continue;
         }
     }
-    return __loop_result_17;
+    return __loop_result_20;
 }
 
 Bytes quic_hkdf_extract(Bytes salt __attribute__((unused)), Bytes ikm __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -1991,11 +2105,11 @@ Bytes quic_protect(Bytes key __attribute__((unused)), Bytes iv __attribute__((un
     int long_ __attribute__((unused)) = (bytes_get(header, 0) >= 128);
     int m0 __attribute__((unused)) = (bytes_get(mask, 0) & (long_ ? 15 : 31));
     (void)(bytes_set_(out, 0, (bytes_get(out, 0) ^ m0)));
-    Bytes __loop_result_18 __attribute__((unused));
-    int i = 0;
+    Bytes __loop_result_21 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= pnlen)) {
-        __loop_result_18 = out;
+        __loop_result_21 = out;
         break;
         } else {
         (void)(bytes_set_(out, (pn_off + i), (bytes_get(out, (pn_off + i)) ^ bytes_get(mask, (i + 1)))));
@@ -2004,7 +2118,7 @@ Bytes quic_protect(Bytes key __attribute__((unused)), Bytes iv __attribute__((un
         continue;
         }
     }
-    return __loop_result_18;
+    return __loop_result_21;
     }
     }
     }
@@ -2021,16 +2135,16 @@ int quic_unprotect_pn(Bytes pkt __attribute__((unused)), int pn_off __attribute_
     if (((pn_off + pnlen) > bytes_len(pkt))) {
     return -1;
     } else {
-    int __loop_result_19 __attribute__((unused));
-    int i = 0;
-    int v = 0;
+    int __loop_result_22 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    int v __attribute__((unused)) = 0;
     while (1) {
         if ((i >= pnlen)) {
-        __loop_result_19 = quic_decode_pn(largest, v, (8 * pnlen));
+        __loop_result_22 = quic_decode_pn(largest, v, (8 * pnlen));
         break;
         } else {
         if ((v > 8388607)) {
-        __loop_result_19 = -1;
+        __loop_result_22 = -1;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -2041,7 +2155,7 @@ int quic_unprotect_pn(Bytes pkt __attribute__((unused)), int pn_off __attribute_
         }
         }
     }
-    return __loop_result_19;
+    return __loop_result_22;
     }
     }
 }
@@ -2061,17 +2175,17 @@ Bytes quic_unprotect(Bytes pkt __attribute__((unused)), int pn_off __attribute__
     Bytes hdr __attribute__((unused)) = bytes_alloc(hl, dest);
     int a __attribute__((unused)) = qc_copy_(hdr, 0, pkt, hl);
     (void)(bytes_set_(hdr, 0, first));
-    Bytes __loop_result_20 __attribute__((unused));
-    int i = 0;
+    Bytes __loop_result_23 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= pnlen)) {
         int pn __attribute__((unused)) = quic_unprotect_pn(pkt, pn_off, hp, largest, dest);
         Bytes sealed __attribute__((unused)) = bytes_slice(pkt, hl, bytes_len(pkt), dest);
         if ((pn < 0)) {
-        __loop_result_20 = bytes_alloc(0, dest);
+        __loop_result_23 = bytes_alloc(0, dest);
         break;
         } else {
-        __loop_result_20 = qc_gcm_open(key, quic_nonce(iv, pn, dest), hdr, sealed, dest);
+        __loop_result_23 = qc_gcm_open(key, quic_nonce(iv, pn, dest), hdr, sealed, dest);
         break;
         }
         } else {
@@ -2081,7 +2195,7 @@ Bytes quic_unprotect(Bytes pkt __attribute__((unused)), int pn_off __attribute__
         continue;
         }
     }
-    return __loop_result_20;
+    return __loop_result_23;
     }
     }
 }
@@ -2133,11 +2247,11 @@ int qt_put24_(Bytes out __attribute__((unused)), int op __attribute__((unused)),
 
 int qt_put_bytes_(Bytes out __attribute__((unused)), int op __attribute__((unused)), Bytes src __attribute__((unused))) {
     int n __attribute__((unused)) = bytes_len(src);
-    int __loop_result_21 __attribute__((unused));
-    int i = 0;
+    int __loop_result_24 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_21 = (op + n);
+        __loop_result_24 = (op + n);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), bytes_get(src, i)));
@@ -2146,16 +2260,16 @@ int qt_put_bytes_(Bytes out __attribute__((unused)), int op __attribute__((unuse
         continue;
         }
     }
-    return __loop_result_21;
+    return __loop_result_24;
 }
 
 int qt_put_str_(Bytes out __attribute__((unused)), int op __attribute__((unused)), char * s __attribute__((unused))) {
     int n __attribute__((unused)) = length(s);
-    int __loop_result_22 __attribute__((unused));
-    int i = 0;
+    int __loop_result_25 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_22 = (op + n);
+        __loop_result_25 = (op + n);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), (char_at(s, i) & 255)));
@@ -2164,7 +2278,7 @@ int qt_put_str_(Bytes out __attribute__((unused)), int op __attribute__((unused)
         continue;
         }
     }
-    return __loop_result_22;
+    return __loop_result_25;
 }
 
 int qt_b_(Bytes out __attribute__((unused)), int p __attribute__((unused)), int v __attribute__((unused))) {
@@ -2258,11 +2372,11 @@ Bytes qt_hrr_random(Arena *dest __attribute__((unused))) {
 }
 
 int qt_bytes_eq_(Bytes a __attribute__((unused)), int ao __attribute__((unused)), Bytes b __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_23 __attribute__((unused));
-    int i = 0;
+    int __loop_result_26 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_23 = 1;
+        __loop_result_26 = 1;
         break;
         } else {
         if ((bytes_get(a, (ao + i)) == bytes_get(b, i))) {
@@ -2270,30 +2384,30 @@ int qt_bytes_eq_(Bytes a __attribute__((unused)), int ao __attribute__((unused))
         i = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_23 = 0;
+        __loop_result_26 = 0;
         break;
         }
         }
     }
-    return __loop_result_23;
+    return __loop_result_26;
 }
 
 int qt_ext_off(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), int t __attribute__((unused))) {
-    int __loop_result_24 __attribute__((unused));
-    int p = pos;
+    int __loop_result_27 __attribute__((unused));
+    int p __attribute__((unused)) = pos;
     while (1) {
         if (((p + 4) > end)) {
-        __loop_result_24 = -1;
+        __loop_result_27 = -1;
         break;
         } else {
         int et __attribute__((unused)) = qt_get16(b, p);
         int el __attribute__((unused)) = qt_get16(b, (p + 2));
         if ((((p + 4) + el) > end)) {
-        __loop_result_24 = -1;
+        __loop_result_27 = -1;
         break;
         } else {
         if ((et == t)) {
-        __loop_result_24 = (p + 4);
+        __loop_result_27 = (p + 4);
         break;
         } else {
         int __recur_tmp_0 = ((p + 4) + el);
@@ -2303,7 +2417,7 @@ int qt_ext_off(Bytes b __attribute__((unused)), int pos __attribute__((unused)),
         }
         }
     }
-    return __loop_result_24;
+    return __loop_result_27;
 }
 
 int qt_ext_len(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), int t __attribute__((unused))) {
@@ -2374,27 +2488,27 @@ Bytes qt_chain_from_certificate(Bytes b __attribute__((unused)), int pos __attri
     if ((lend > mend)) {
     return bytes_alloc(0, dest);
     } else {
-    Bytes __loop_result_25 __attribute__((unused));
-    double p = (lp + 3);
-    double op = 0;
+    Bytes __loop_result_28 __attribute__((unused));
+    double p __attribute__((unused)) = (lp + 3);
+    double op __attribute__((unused)) = 0;
     while (1) {
         if ((p >= lend)) {
-        __loop_result_25 = bytes_slice(out, 0, op, dest);
+        __loop_result_28 = bytes_slice(out, 0, op, dest);
         break;
         } else {
         if (((p + 3) > lend)) {
-        __loop_result_25 = bytes_alloc(0, dest);
+        __loop_result_28 = bytes_alloc(0, dest);
         break;
         } else {
         int cl __attribute__((unused)) = qt_get24(b, p);
         double el_at __attribute__((unused)) = ((p + 3) + cl);
         if (((cl <= 0) || ((el_at + 2) > lend))) {
-        __loop_result_25 = bytes_alloc(0, dest);
+        __loop_result_28 = bytes_alloc(0, dest);
         break;
         } else {
         int op1 __attribute__((unused)) = qt_put24_(out, op, cl);
-        int __let_val_0 __attribute__((unused));
-    int i = 0;
+        int __let_val_0 __attribute__((unused)) = {0};
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= cl)) {
         __let_val_0 = (op1 + cl);
@@ -2416,7 +2530,7 @@ Bytes qt_chain_from_certificate(Bytes b __attribute__((unused)), int pos __attri
         }
         }
     }
-    return __loop_result_25;
+    return __loop_result_28;
     }
     }
 }
@@ -2439,11 +2553,11 @@ int qt_cv_sig_off(Bytes b __attribute__((unused)), int pos __attribute__((unused
 
 Bytes qt_cv_content(Bytes transcript_hash __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Bytes out __attribute__((unused)) = bytes_alloc(((64 + 33) + (1 + bytes_len(transcript_hash))), dest);
-    int __loop_result_26 __attribute__((unused));
-    int i = 0;
+    int __loop_result_29 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 64)) {
-        __loop_result_26 = 0;
+        __loop_result_29 = 0;
         break;
         } else {
         (void)(bytes_set_(out, i, 32));
@@ -2470,11 +2584,11 @@ int qt_cv_verify(Bytes b __attribute__((unused)), int pos __attribute__((unused)
 
 Bytes qt_zeros(int n __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Bytes z __attribute__((unused)) = bytes_alloc(n, dest);
-    int __loop_result_27 __attribute__((unused));
-    int i = 0;
+    int __loop_result_30 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_27 = 0;
+        __loop_result_30 = 0;
         break;
         } else {
         (void)(bytes_set_(z, i, 0));
@@ -2639,11 +2753,11 @@ int cset_(Bytes c __attribute__((unused)), int i __attribute__((unused)), int v 
 }
 
 int cput_(Bytes c __attribute__((unused)), int off __attribute__((unused)), Bytes src __attribute__((unused)), int so __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_28 __attribute__((unused));
-    int i = 0;
+    int __loop_result_31 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_28 = (off + n);
+        __loop_result_31 = (off + n);
         break;
         } else {
         (void)(bytes_set_(c, (off + i), bytes_get(src, (so + i))));
@@ -2652,7 +2766,7 @@ int cput_(Bytes c __attribute__((unused)), int off __attribute__((unused)), Byte
         continue;
         }
     }
-    return __loop_result_28;
+    return __loop_result_31;
 }
 
 Bytes csl(Bytes c __attribute__((unused)), int off __attribute__((unused)), int n __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -2748,11 +2862,11 @@ int qcn_send(Bytes c __attribute__((unused)), int space __attribute__((unused)),
 
 int qcn_pad_copy_(Bytes payload __attribute__((unused)), Bytes frames __attribute__((unused)), int fl __attribute__((unused)), int want __attribute__((unused))) {
     (void)(cput_(payload, 0, frames, 0, fl));
-    int __loop_result_29 __attribute__((unused));
-    int i = fl;
+    int __loop_result_32 __attribute__((unused));
+    int i __attribute__((unused)) = fl;
     while (1) {
         if ((i >= want)) {
-        __loop_result_29 = 0;
+        __loop_result_32 = 0;
         break;
         } else {
         (void)(bytes_set_(payload, i, 0));
@@ -2761,7 +2875,7 @@ int qcn_pad_copy_(Bytes payload __attribute__((unused)), Bytes frames __attribut
         continue;
         }
     }
-    return __loop_result_29;
+    return __loop_result_32;
 }
 
 int qcn_rg_base(int space __attribute__((unused))) {
@@ -2784,11 +2898,11 @@ int qcn_rg_put_(Bytes c __attribute__((unused)), int base __attribute__((unused)
 
 int qcn_rg_insert_(Bytes c __attribute__((unused)), int space __attribute__((unused)), int base __attribute__((unused)), int n __attribute__((unused)), int i __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
     int last __attribute__((unused)) = ((n >= 24) ? 23 : n);
-    int __loop_result_30 __attribute__((unused));
-    int k = last;
+    int __loop_result_33 __attribute__((unused));
+    int k __attribute__((unused)) = last;
     while (1) {
         if ((k <= i)) {
-        __loop_result_30 = 0;
+        __loop_result_33 = 0;
         break;
         } else {
         (void)(qcn_rg_put_(c, base, k, qcn_rg_s(c, base, (k - 1)), qcn_rg_e(c, base, (k - 1))));
@@ -2802,11 +2916,11 @@ int qcn_rg_insert_(Bytes c __attribute__((unused)), int space __attribute__((unu
 }
 
 int qcn_rg_remove_(Bytes c __attribute__((unused)), int space __attribute__((unused)), int base __attribute__((unused)), int n __attribute__((unused)), int i __attribute__((unused))) {
-    int __loop_result_31 __attribute__((unused));
-    int k = i;
+    int __loop_result_34 __attribute__((unused));
+    int k __attribute__((unused)) = i;
     while (1) {
         if ((k >= (n - 1))) {
-        __loop_result_31 = 0;
+        __loop_result_34 = 0;
         break;
         } else {
         (void)(qcn_rg_put_(c, base, k, qcn_rg_s(c, base, (k + 1)), qcn_rg_e(c, base, (k + 1))));
@@ -2819,46 +2933,46 @@ int qcn_rg_remove_(Bytes c __attribute__((unused)), int space __attribute__((unu
 }
 
 int qcn_rg_note_(Bytes c __attribute__((unused)), int space __attribute__((unused)), int base __attribute__((unused)), int n __attribute__((unused)), int pn __attribute__((unused))) {
-    int __loop_result_32 __attribute__((unused));
-    int i = 0;
+    int __loop_result_35 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
         if ((n < 24)) {
-        __loop_result_32 = qcn_rg_insert_(c, space, base, n, n, pn, pn);
+        __loop_result_35 = qcn_rg_insert_(c, space, base, n, n, pn, pn);
         break;
         } else {
-        __loop_result_32 = 0;
+        __loop_result_35 = 0;
         break;
         }
         } else {
         int s __attribute__((unused)) = qcn_rg_s(c, base, i);
         int e __attribute__((unused)) = qcn_rg_e(c, base, i);
         if (((pn >= s) && (pn <= e))) {
-        __loop_result_32 = 0;
+        __loop_result_35 = 0;
         break;
         } else {
         if ((pn == (e + 1))) {
         if (((i > 0) && (qcn_rg_s(c, base, (i - 1)) == (pn + 1)))) {
         (void)(qcn_rg_put_(c, base, (i - 1), s, qcn_rg_e(c, base, (i - 1))));
-        __loop_result_32 = qcn_rg_remove_(c, space, base, n, i);
+        __loop_result_35 = qcn_rg_remove_(c, space, base, n, i);
         break;
         } else {
-        __loop_result_32 = qcn_rg_put_(c, base, i, s, pn);
+        __loop_result_35 = qcn_rg_put_(c, base, i, s, pn);
         break;
         }
         } else {
         if ((pn == (s - 1))) {
         if ((((i + 1) < n) && (qcn_rg_e(c, base, (i + 1)) == (pn - 1)))) {
         (void)(qcn_rg_put_(c, base, i, qcn_rg_s(c, base, (i + 1)), e));
-        __loop_result_32 = qcn_rg_remove_(c, space, base, n, (i + 1));
+        __loop_result_35 = qcn_rg_remove_(c, space, base, n, (i + 1));
         break;
         } else {
-        __loop_result_32 = qcn_rg_put_(c, base, i, pn, e);
+        __loop_result_35 = qcn_rg_put_(c, base, i, pn, e);
         break;
         }
         } else {
         if ((pn > e)) {
-        __loop_result_32 = qcn_rg_insert_(c, space, base, n, i, pn, pn);
+        __loop_result_35 = qcn_rg_insert_(c, space, base, n, i, pn, pn);
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -2870,7 +2984,7 @@ int qcn_rg_note_(Bytes c __attribute__((unused)), int space __attribute__((unuse
         }
         }
     }
-    return __loop_result_32;
+    return __loop_result_35;
 }
 
 int qcn_note_rx_(Bytes c __attribute__((unused)), int space __attribute__((unused)), int pn __attribute__((unused))) {
@@ -2926,11 +3040,11 @@ int qcn_flush_one(Bytes c __attribute__((unused)), int s __attribute__((unused))
 }
 
 int qcn_flush_acks(Bytes c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_33 __attribute__((unused));
-    int s = 0;
+    int __loop_result_36 __attribute__((unused));
+    int s __attribute__((unused)) = 0;
     while (1) {
         if ((s >= 3)) {
-        __loop_result_33 = 0;
+        __loop_result_36 = 0;
         break;
         } else {
         (void)((((cget(c, (12 + s)) == 1) && (cget(c, (15 + s)) == 1)) ? qcn_flush_one(c, s, dest) : 0));
@@ -2939,7 +3053,7 @@ int qcn_flush_acks(Bytes c __attribute__((unused)), Arena *dest __attribute__((u
         continue;
         }
     }
-    return __loop_result_33;
+    return __loop_result_36;
 }
 
 int qcn_have_slot(int list __attribute__((unused))) {
@@ -3074,13 +3188,13 @@ int qcn_stream_in_(Bytes c __attribute__((unused)), Bytes p __attribute__((unuse
 }
 
 int qcn_frames_(Bytes c __attribute__((unused)), int space __attribute__((unused)), Bytes p __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_34 __attribute__((unused));
-    int pos = 0;
-    int elicit = 0;
+    int __loop_result_37 __attribute__((unused));
+    int pos __attribute__((unused)) = 0;
+    int elicit __attribute__((unused)) = 0;
     while (1) {
         if ((pos >= bytes_len(p))) {
         (void)(((elicit == 1) ? cset_(c, (12 + space), 1) : 0));
-        __loop_result_34 = 0;
+        __loop_result_37 = 0;
         break;
         } else {
         int t __attribute__((unused)) = quic_frame_type(p, pos);
@@ -3088,7 +3202,7 @@ int qcn_frames_(Bytes c __attribute__((unused)), int space __attribute__((unused
         if (((t < 0) || (end < 0))) {
         (void)(cset_(c, 482, (1000 + t)));
         (void)(cset_(c, 483, pos));
-        __loop_result_34 = qcn_fail_(c, -5);
+        __loop_result_37 = qcn_fail_(c, -5);
         break;
         } else {
         if ((t == 0)) {
@@ -3131,7 +3245,7 @@ int qcn_frames_(Bytes c __attribute__((unused)), int space __attribute__((unused
         continue;
         } else {
         if (((t == 28) || (t == 29))) {
-        __loop_result_34 = qcn_fail_(c, -4);
+        __loop_result_37 = qcn_fail_(c, -4);
         break;
         } else {
         int __recur_tmp_0 = end;
@@ -3148,7 +3262,7 @@ int qcn_frames_(Bytes c __attribute__((unused)), int space __attribute__((unused
         }
         }
     }
-    return __loop_result_34;
+    return __loop_result_37;
 }
 
 int qcn_tr_append_(Bytes c __attribute__((unused)), int src_abs __attribute__((unused)), int n __attribute__((unused))) {
@@ -3221,11 +3335,11 @@ int qcn_ee_ok_(Bytes c __attribute__((unused)), int abs __attribute__((unused)),
 }
 
 int qcn_bytes_eq_c_(Bytes c __attribute__((unused)), int a __attribute__((unused)), Bytes b __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_35 __attribute__((unused));
-    int i = 0;
+    int __loop_result_38 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_35 = 1;
+        __loop_result_38 = 1;
         break;
         } else {
         if ((bytes_get(c, (a + i)) == bytes_get(b, i))) {
@@ -3233,12 +3347,12 @@ int qcn_bytes_eq_c_(Bytes c __attribute__((unused)), int a __attribute__((unused
         i = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_35 = 0;
+        __loop_result_38 = 0;
         break;
         }
         }
     }
-    return __loop_result_35;
+    return __loop_result_38;
 }
 
 int qcn_on_hs_msg_(Bytes c __attribute__((unused)), int abs __attribute__((unused)), int n __attribute__((unused)), char * host __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -3334,11 +3448,11 @@ int qcn_finish_handshake_(Bytes c __attribute__((unused)), Arena *dest __attribu
 
 int qcn_cput_ack(Bytes out __attribute__((unused)), Bytes ack __attribute__((unused))) {
     int n __attribute__((unused)) = bytes_len(ack);
-    int __loop_result_36 __attribute__((unused));
-    int i = 0;
+    int __loop_result_39 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_36 = n;
+        __loop_result_39 = n;
         break;
         } else {
         (void)(bytes_set_(out, i, bytes_get(ack, i)));
@@ -3347,22 +3461,22 @@ int qcn_cput_ack(Bytes out __attribute__((unused)), Bytes ack __attribute__((unu
         continue;
         }
     }
-    return __loop_result_36;
+    return __loop_result_39;
 }
 
 int qcn_tls_step_(Bytes c __attribute__((unused)), char * host __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_37 __attribute__((unused));
-    int guard = 0;
+    int __loop_result_40 __attribute__((unused));
+    int guard __attribute__((unused)) = 0;
     while (1) {
         if ((((guard > 12) || (!((cget(c, 0) == 0)))) || (cget(c, 1) >= 5))) {
-        __loop_result_37 = 0;
+        __loop_result_40 = 0;
         break;
         } else {
         int stage __attribute__((unused)) = cget(c, 1);
         int space __attribute__((unused)) = ((stage == 0) ? 0 : 1);
         int n __attribute__((unused)) = qcn_msg_avail(c, space);
         if ((n == 0)) {
-        __loop_result_37 = 0;
+        __loop_result_40 = 0;
         break;
         } else {
         int base __attribute__((unused)) = ((space == 0) ? qcn_o_cin0() : qcn_o_cin1());
@@ -3376,7 +3490,7 @@ int qcn_tls_step_(Bytes c __attribute__((unused)), char * host __attribute__((un
         }
         }
     }
-    return __loop_result_37;
+    return __loop_result_40;
 }
 
 Bytes qcn_app_flight(Bytes c __attribute__((unused)), char * host __attribute__((unused)), char * path __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -3488,18 +3602,18 @@ int qcn_packet_(Bytes c __attribute__((unused)), Bytes dg __attribute__((unused)
 }
 
 int qcn_datagram_(Bytes c __attribute__((unused)), Bytes dg __attribute__((unused)), char * host __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_38 __attribute__((unused));
-    int pos = 0;
-    int guard = 0;
+    int __loop_result_41 __attribute__((unused));
+    int pos __attribute__((unused)) = 0;
+    int guard __attribute__((unused)) = 0;
     while (1) {
         if (((pos >= bytes_len(dg)) || (guard > 4))) {
-        __loop_result_38 = 0;
+        __loop_result_41 = 0;
         break;
         } else {
         Bytes rest __attribute__((unused)) = ((pos == 0) ? dg : bytes_slice(dg, pos, bytes_len(dg), dest));
         int n __attribute__((unused)) = qcn_packet_(c, rest, host, dest);
         if ((n <= 0)) {
-        __loop_result_38 = 0;
+        __loop_result_41 = 0;
         break;
         } else {
         int __recur_tmp_0 = (pos + n);
@@ -3510,7 +3624,7 @@ int qcn_datagram_(Bytes c __attribute__((unused)), Bytes dg __attribute__((unuse
         }
         }
     }
-    return __loop_result_38;
+    return __loop_result_41;
 }
 
 int qcn_status_from_headers(Bytes hb __attribute__((unused)), int n __attribute__((unused))) {
@@ -3575,23 +3689,23 @@ int qcn_h3_frame_(Bytes c __attribute__((unused)), int rx __attribute__((unused)
 }
 
 int qcn_h3_parse_(Bytes c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_39 __attribute__((unused));
-    int guard = 0;
+    int __loop_result_42 __attribute__((unused));
+    int guard __attribute__((unused)) = 0;
     while (1) {
         if ((guard > 64)) {
-        __loop_result_39 = 0;
+        __loop_result_42 = 0;
         break;
         } else {
         int pos __attribute__((unused)) = cget(c, 29);
         int have __attribute__((unused)) = cget(c, 27);
         int rx __attribute__((unused)) = qcn_o_rx0();
         if ((pos >= have)) {
-        __loop_result_39 = 0;
+        __loop_result_42 = 0;
         break;
         } else {
         int end __attribute__((unused)) = h3_frame_end(c, (rx + pos));
         if (((end < 0) || ((end - rx) > have))) {
-        __loop_result_39 = 0;
+        __loop_result_42 = 0;
         break;
         } else {
         (void)(qcn_h3_frame_(c, rx, pos, end, dest));
@@ -3603,7 +3717,7 @@ int qcn_h3_parse_(Bytes c __attribute__((unused)), Arena *dest __attribute__((un
         }
         }
     }
-    return __loop_result_39;
+    return __loop_result_42;
 }
 
 int quic_status(Bytes c __attribute__((unused))) {
@@ -3703,11 +3817,11 @@ Bytes qcn_begin(Bytes c __attribute__((unused)), char * host __attribute__((unus
 }
 
 int qcn_zero_(Bytes c __attribute__((unused))) {
-    int __loop_result_40 __attribute__((unused));
-    int i = 0;
+    int __loop_result_43 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= bytes_len(c))) {
-        __loop_result_40 = 0;
+        __loop_result_43 = 0;
         break;
         } else {
         (void)(bytes_set_(c, i, 0));
@@ -3716,7 +3830,7 @@ int qcn_zero_(Bytes c __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_40;
+    return __loop_result_43;
 }
 
 Bytes quic_connect(char * host __attribute__((unused)), int port __attribute__((unused)), int body_cap __attribute__((unused)), int timeout_ms __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -3750,15 +3864,15 @@ Bytes quic_headers_http1(Bytes c __attribute__((unused)), Arena *dest __attribut
 }
 
 int qcn_trim_partial(Bytes out __attribute__((unused)), int floor __attribute__((unused)), int end __attribute__((unused))) {
-    int __loop_result_41 __attribute__((unused));
-    int j = end;
+    int __loop_result_44 __attribute__((unused));
+    int j __attribute__((unused)) = end;
     while (1) {
         if ((j <= floor)) {
-        __loop_result_41 = floor;
+        __loop_result_44 = floor;
         break;
         } else {
         if ((bytes_get(out, (j - 1)) == 10)) {
-        __loop_result_41 = j;
+        __loop_result_44 = j;
         break;
         } else {
         int __recur_tmp_0 = (j - 1);
@@ -3767,39 +3881,64 @@ int qcn_trim_partial(Bytes out __attribute__((unused)), int floor __attribute__(
         }
         }
     }
-    return __loop_result_41;
+    return __loop_result_44;
 }
 
-int qcn_hdr_lines_(Bytes c __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused)), int i __attribute__((unused)), int hl __attribute__((unused)), int line_start __attribute__((unused))) {
-    if ((i >= hl)) {
-    return op;
-    } else {
-    int b __attribute__((unused)) = bytes_get(c, (qcn_o_hdrs() + i));
-    if ((line_start && (b == 58))) {
-    return qcn_hdr_lines_(c, out, op, qcn_skip_line(c, i, hl), hl, 1);
-    } else {
+int qcn_put_hdr_byte_(Bytes out __attribute__((unused)), int op __attribute__((unused)), int b __attribute__((unused))) {
     if ((b == 10)) {
     (void)(bytes_set_(out, op, 13));
     (void)(bytes_set_(out, (op + 1), 10));
-    return qcn_hdr_lines_(c, out, (op + 2), (i + 1), hl, 1);
+    return (op + 2);
     } else {
     (void)(bytes_set_(out, op, b));
-    return qcn_hdr_lines_(c, out, (op + 1), (i + 1), hl, 0);
-    }
-    }
+    return (op + 1);
     }
 }
 
+int qcn_hdr_lines_(Bytes c __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused)), int from __attribute__((unused)), int hl __attribute__((unused)), int line_start __attribute__((unused))) {
+    int __loop_result_45 __attribute__((unused));
+    int i __attribute__((unused)) = from;
+    int o __attribute__((unused)) = op;
+    int st __attribute__((unused)) = (line_start ? 1 : 0);
+    while (1) {
+        if ((i >= hl)) {
+        __loop_result_45 = o;
+        break;
+        } else {
+        int b __attribute__((unused)) = bytes_get(c, (qcn_o_hdrs() + i));
+        if (((st == 1) && (b == 58))) {
+        int __recur_tmp_0 = qcn_skip_line(c, i, hl);
+        int __recur_tmp_1 = o;
+        int __recur_tmp_2 = 1;
+        i = __recur_tmp_0;
+        o = __recur_tmp_1;
+        st = __recur_tmp_2;
+        continue;
+        } else {
+        int no __attribute__((unused)) = qcn_put_hdr_byte_(out, o, b);
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = no;
+        int __recur_tmp_2 = ((b == 10) ? 1 : 0);
+        i = __recur_tmp_0;
+        o = __recur_tmp_1;
+        st = __recur_tmp_2;
+        continue;
+        }
+        }
+    }
+    return __loop_result_45;
+}
+
 int qcn_skip_line(Bytes c __attribute__((unused)), int i __attribute__((unused)), int hl __attribute__((unused))) {
-    int __loop_result_42 __attribute__((unused));
-    int k = i;
+    int __loop_result_46 __attribute__((unused));
+    int k __attribute__((unused)) = i;
     while (1) {
         if ((k >= hl)) {
-        __loop_result_42 = hl;
+        __loop_result_46 = hl;
         break;
         } else {
         if ((bytes_get(c, (qcn_o_hdrs() + k)) == 10)) {
-        __loop_result_42 = (k + 1);
+        __loop_result_46 = (k + 1);
         break;
         } else {
         int __recur_tmp_0 = (k + 1);
@@ -3808,7 +3947,7 @@ int qcn_skip_line(Bytes c __attribute__((unused)), int i __attribute__((unused))
         }
         }
     }
-    return __loop_result_42;
+    return __loop_result_46;
 }
 
 int qcn_send_app_(Bytes c __attribute__((unused)), char * host __attribute__((unused)), char * path __attribute__((unused)), Arena *t __attribute__((unused))) {
@@ -3857,16 +3996,16 @@ int qcn_timers_(Bytes c __attribute__((unused)), Arena *t __attribute__((unused)
 }
 
 int qcn_drain_(Bytes c __attribute__((unused)), char * host __attribute__((unused)), Arena *t __attribute__((unused))) {
-    int __loop_result_43 __attribute__((unused));
-    int n = 0;
+    int __loop_result_47 __attribute__((unused));
+    int n __attribute__((unused)) = 0;
     while (1) {
         if ((n >= 32)) {
-        __loop_result_43 = 0;
+        __loop_result_47 = 0;
         break;
         } else {
         Bytes dg __attribute__((unused)) = qcn_udp_recv(cget(c, 2), t);
         if ((bytes_len(dg) == 0)) {
-        __loop_result_43 = 0;
+        __loop_result_47 = 0;
         break;
         } else {
         (void)(qcn_datagram_(c, dg, host, t));
@@ -3887,6 +4026,11 @@ int qcn_complete_(Bytes c __attribute__((unused))) {
     return ((cget(c, 28) >= 0) && ((cget(c, 27) >= cget(c, 28)) && (cget(c, 29) == cget(c, 28))));
 }
 
+int qcn_complete_fail_(Bytes c __attribute__((unused))) {
+    (void)(cset_(c, 482, 5000));
+    return qcn_fail_(c, -5);
+}
+
 int quic_pump(Bytes c __attribute__((unused)), char * host __attribute__((unused)), char * path __attribute__((unused))) {
     if ((!((cget(c, 0) == 0)))) {
     return cget(c, 0);
@@ -3898,16 +4042,7 @@ int quic_pump(Bytes c __attribute__((unused)), char * host __attribute__((unused
     (void)(qcn_tls_step_(c, host, &(t)));
     (void)((((cget(c, 0) == 0) && ((cget(c, 34) == 0) && (cget(c, 17) == 1))) ? qcn_send_app_(c, host, path, &(t)) : 0));
     (void)(((cget(c, 0) == 0) ? qcn_h3_parse_(c, &(t)) : 0));
-    if (((cget(c, 0) == 0) && qcn_complete_(c))) {
-    if ((cget(c, 32) > 0)) {
-    (void)(cset_(c, 0, 1));
-    } else {
-    (void)(cset_(c, 482, 5000));
-    (void)(qcn_fail_(c, -5));
-    }
-    } else {
-    (void)(0);
-    }
+    (void)((((cget(c, 0) == 0) && qcn_complete_(c)) ? ((cget(c, 32) > 0) ? cset_(c, 0, 1) : qcn_complete_fail_(c)) : 0));
     (void)(qcn_flush_acks(c, &(t)));
     (void)(qcn_timers_(c, &(t)));
     return cget(c, 0);

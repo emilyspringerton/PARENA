@@ -17,7 +17,8 @@
         qpack-int-read qpack-int-len qpack-put-int!
         qpack-put-section-prefix! qpack-put-indexed-static! qpack-put-literal-nameref! qpack-put-literal!
         qpack-put-get-request! qpack-decode-section qpack-huffman-decode qpack-static-name-len
-        h3-static-count)
+        h3-static-count
+        field-name-ok field-value-ok field-ok)
 
 ;; ---- HTTP/3 frames: type varint, length varint, payload (RFC 9114 s7) --------------------------
 ;; DATA 0x0, HEADERS 0x1, CANCEL_PUSH 0x3, SETTINGS 0x4, PUSH_PROMISE 0x5, GOAWAY 0x7, MAX_PUSH_ID 0xd.
@@ -271,11 +272,36 @@
               (do (bytes-set! out (+ op i) (bytes-get b (+ (+ pos il) i))) (recur (+ i 1))))))))))
 
 (defn h3q-str-end [(b : Bytes) (pos : I32) (prefix : I32)] : I32
-  (+ (+ pos (qpack-int-len b pos prefix)) (qpack-int-read b pos prefix)))
+  (let [il (qpack-int-len b pos prefix) n (qpack-int-read b pos prefix)]
+    (if (or (< il 0) (< n 0)) -1 (+ (+ pos il) n))))
+
+;; Field names and values as RFC 9113 s8.2.1 / RFC 9114 s4.2 want them, for HPACK and QPACK alike. Both decoders
+;; write "name: value\n" text, so a CR or LF inside a value would read back as another header line: such a field
+;; makes the response malformed. Names: not empty, printable, no upper case, a colon only in front (pseudo-header).
+(defn field-name-char [(c : I32) (at : I32)] : I32
+  (if (or (< c 33) (> c 126)) 0
+    (if (and (>= c 65) (<= c 90)) 0
+      (if (and (= c 58) (> at 0)) 0 1))))
+
+(defn field-name-ok [(b : Bytes) (s : I32) (e : I32)] : I32
+  (loop [i s ok (if (< s e) 1 0)]
+    (if (or (= ok 0) (>= i e)) ok
+      (recur (+ i 1) (field-name-char (bytes-get b i) (- i s))))))
+
+(defn field-value-ok [(b : Bytes) (s : I32) (e : I32)] : I32
+  (loop [i s ok 1]
+    (if (or (= ok 0) (>= i e)) ok
+      (let [c (bytes-get b i)]
+        (recur (+ i 1) (if (or (= c 0) (or (= c 10) (= c 13))) 0 1))))))
+
+;; name in b[ns, ne), value in b[vs, ve)
+(defn field-ok [(b : Bytes) (ns : I32) (ne : I32) (vs : I32) (ve : I32)] : I32
+  (if (= (field-name-ok b ns ne) 0) 0 (field-value-ok b vs ve)))
 
 ;; Decode the encoded field section in b[start, end) into out as "name: value\n" lines.
 ;; Returns the number of bytes written, or -1 on any error, including a non-zero Required Insert Count
-;; or any dynamic-table reference (we advertise capacity 0, so a conforming peer sends none).
+;; or any dynamic-table reference (we advertise capacity 0, so a conforming peer sends none), and a field that
+;; field-ok refuses.
 (defn qpack-decode-section [(b : Bytes) (start : I32) (end : I32) (out : Bytes)] : I32
   (let [ric (qpack-int-read b start 8)
         p1 (+ start (qpack-int-len b start 8))
@@ -283,38 +309,50 @@
     (if (or (< ric 0) (or (> ric 0) (or (< dbl 0) (> end (bytes-len b))))) -1
       (h3q-lines b (+ p1 dbl) end out 0))))
 
+;; indexed field line, 1 T idx(6): T = 1, static only. New op or -1.
+(defn h3q-indexed! [(b : Bytes) (pos : I32) (out : Bytes) (op : I32)] : I32
+  (let [idx (qpack-int-read b pos 6)]
+    (if (or (= (bit-and (bytes-get b pos) 64) 0) (or (< idx 0) (> idx 98))) -1
+      (let [o1 (h3q-put-sfield! out op idx 0)
+            o2 (if (< o1 0) -1 (h3q-put-lit! out o1 ": "))
+            o3 (if (< o2 0) -1 (h3q-put-sfield! out o2 idx 1))]
+        (if (< o3 0) -1 (h3q-put-lit! out o3 "\n"))))))
+
+;; the ": value\n" half of a literal whose name is out[op, o1) and whose value starts at vpos
+(defn h3q-value! [(b : Bytes) (vpos : I32) (end : I32) (out : Bytes) (op : I32) (o1 : I32)] : I32
+  (let [o2 (if (< o1 0) -1 (h3q-put-lit! out o1 ": "))
+        o3 (if (or (< o2 0) (or (< vpos 0) (>= vpos end))) -1 (h3q-read-str! b vpos 7 end out o2))]
+    (if (< o3 0) -1
+      (if (= (field-ok out op o1 o2 o3) 0) -1 (h3q-put-lit! out o3 "\n")))))
+
+;; literal with name reference, 0 1 N T idx(4): T = 1, static only
+(defn h3q-nameref! [(b : Bytes) (pos : I32) (end : I32) (out : Bytes) (op : I32)] : I32
+  (let [idx (qpack-int-read b pos 4)]
+    (if (or (= (bit-and (bytes-get b pos) 16) 0) (or (< idx 0) (> idx 98))) -1
+      (h3q-value! b (+ pos (qpack-int-len b pos 4)) end out op (h3q-put-sfield! out op idx 0)))))
+
+(defn h3q-line! [(b : Bytes) (pos : I32) (end : I32) (out : Bytes) (op : I32)] : I32
+  (let [f (bytes-get b pos)]
+    (if (>= f 128) (h3q-indexed! b pos out op)
+      (if (>= f 64) (h3q-nameref! b pos end out op)
+        ;; literal with literal name, 0 0 1 N H nlen(3); below 32 are the post-base (dynamic) forms
+        (if (>= f 32) (h3q-value! b (h3q-str-end b pos 3) end out op (h3q-read-str! b pos 3 end out op))
+          -1)))))
+
+;; position after the line at pos, -1 if it is cut off
+(defn h3q-line-end [(b : Bytes) (pos : I32)] : I32
+  (let [f (bytes-get b pos)
+        i6 (qpack-int-len b pos 6)
+        i4 (qpack-int-len b pos 4)]
+    (if (>= f 128) (if (< i6 0) -1 (+ pos i6))
+      (let [v (if (>= f 64) (if (< i4 0) -1 (+ pos i4)) (h3q-str-end b pos 3))]
+        (if (< v 0) -1 (h3q-str-end b v 7))))))
+
+;; Line by line in a LOOP: the section is the peer's, so a call per line would let it choose our stack depth.
 (defn h3q-lines [(b : Bytes) (pos : I32) (end : I32) (out : Bytes) (op : I32)] : I32
-  (if (< op 0) -1
-    (if (>= pos end) op
-      (let [f (bytes-get b pos)]
-        (if (>= f 128)
-          ;; indexed field line: bit6 T=1 static only
-          (if (= (bit-and f 64) 0) -1
-            (let [idx (qpack-int-read b pos 6) il (qpack-int-len b pos 6)]
-              (if (or (< idx 0) (or (< il 0) (> idx 98))) -1
-                (let [o1 (h3q-put-sfield! out op idx 0)
-                      o2 (if (< o1 0) -1 (h3q-put-lit! out o1 ": "))
-                      o3 (if (< o2 0) -1 (h3q-put-sfield! out o2 idx 1))
-                      o4 (if (< o3 0) -1 (h3q-put-lit! out o3 "\n"))]
-                  (h3q-lines b (+ pos il) end out o4)))))
-          (if (>= f 64)
-            ;; literal with name reference: 0 1 N T idx(4)
-            (if (= (bit-and f 16) 0) -1
-              (let [idx (qpack-int-read b pos 4) il (qpack-int-len b pos 4)]
-                (if (or (< idx 0) (or (< il 0) (> idx 98))) -1
-                  (let [o1 (h3q-put-sfield! out op idx 0)
-                        o2 (if (< o1 0) -1 (h3q-put-lit! out o1 ": "))
-                        vpos (+ pos il)
-                        o3 (if (or (< o2 0) (>= vpos end)) -1 (h3q-read-str! b vpos 7 end out o2))
-                        o4 (if (< o3 0) -1 (h3q-put-lit! out o3 "\n"))]
-                    (if (< o4 0) -1 (h3q-lines b (h3q-str-end b vpos 7) end out o4))))))
-            (if (>= f 32)
-              ;; literal with literal name: 0 0 1 N H nlen(3)
-              (let [npos pos
-                    o1 (h3q-read-str! b npos 3 end out op)
-                    nend (if (< o1 0) -1 (h3q-str-end b npos 3))
-                    o2 (if (< o1 0) -1 (h3q-put-lit! out o1 ": "))
-                    o3 (if (or (< o2 0) (>= nend end)) -1 (h3q-read-str! b nend 7 end out o2))
-                    o4 (if (< o3 0) -1 (h3q-put-lit! out o3 "\n"))]
-                (if (< o4 0) -1 (h3q-lines b (h3q-str-end b nend 7) end out o4)))
-              -1)))))))
+  (loop [p pos o op]
+    (if (or (< o 0) (or (< p 0) (> p end))) -1
+      (if (= p end) o
+        (let [np (h3q-line-end b p)
+              no (h3q-line! b p end out o)]
+          (recur np no))))))

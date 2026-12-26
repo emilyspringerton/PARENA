@@ -69,6 +69,25 @@ int main(void) {
       Bytes tiny = bytes_alloc_impl(&a, 4);
       CHECK(qpack_decode_section(mk(&a, "\x00\x00\xd1", 3), 0, 3, tiny) == -1, "output overflow -> -1"); }
 
+    /* hostile sections: a field that would forge a header line, or that RFC 9114 s4.2 calls malformed */
+    { Bytes dec = bytes_alloc_impl(&a, 65536);
+#define SEC(lit) qpack_decode_section(mk(&a, "\x00\x00" lit, (int)sizeof("\x00\x00" lit) - 1), 0, (int)sizeof("\x00\x00" lit) - 1, dec)
+      CHECK(SEC("\x21x\x01y") == 5 && memcmp(dec.data, "x: y\n", 5) == 0, "a plain literal");
+      CHECK(SEC("\x21x\x06" "a\r\nb:c") == -1, "CR LF in a literal value -> -1");
+      CHECK(SEC("\x21x\x03" "a\nb") == -1, "LF alone -> -1");
+      CHECK(SEC("\x5c\x03" "a\nb") == -1, "LF in a value behind a static name -> -1");
+      CHECK(SEC("\x21x\x01\x00") == -1, "NUL in a value -> -1");
+      CHECK(SEC("\x21X\x01y") == -1, "an upper-case name -> -1");
+      CHECK(SEC("\x23" "a:b" "\x01y") == -1, "a colon inside a name -> -1");
+      CHECK(SEC("\x23" "a\nb" "\x01y") == -1, "LF in a name -> -1");
+      CHECK(SEC("\x20\x01y") == -1, "an empty name -> -1");
+      CHECK(SEC("\xd9\x21x") == -1, "a line cut off behind its name -> -1");
+      unsigned char *many = malloc(6002); /* used to be one call deep per line */
+      many[0] = many[1] = 0; memset(many + 2, 0xd1, 6000);
+      CHECK(qpack_decode_section(mk(&a, many, 6002), 0, 4002, dec) == 4000 * 13, "4000 indexed lines");
+      CHECK(qpack_decode_section(mk(&a, many, 6002), 0, 6002, dec) == -1, "6000 of them do not fit the output -> -1");
+      free(many); }
+
     /* static table spot checks via decode of indexed lines */
     { Bytes dec = bytes_alloc_impl(&a, 256);
       int e = qpack_decode_section(mk(&a, "\x00\x00\xd1\xd7\xff\x23", 6), 0, 6, dec);  /* 17, 23, 98 */

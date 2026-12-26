@@ -75,7 +75,16 @@ int qpack_huffman_decode(Bytes, int, int, Bytes, int);
 int h3q_put_lit_(Bytes, int, char *);
 int h3q_read_str_(Bytes, int, int, int, Bytes, int);
 int h3q_str_end(Bytes, int, int);
+int field_name_char(int, int);
+int field_name_ok(Bytes, int, int);
+int field_value_ok(Bytes, int, int);
+int field_ok(Bytes, int, int, int, int);
 int qpack_decode_section(Bytes, int, int, Bytes);
+int h3q_indexed_(Bytes, int, Bytes, int);
+int h3q_value_(Bytes, int, int, Bytes, int, int);
+int h3q_nameref_(Bytes, int, int, Bytes, int);
+int h3q_line_(Bytes, int, int, Bytes, int);
+int h3q_line_end(Bytes, int);
 int h3q_lines(Bytes, int, int, Bytes, int);
 
 static inline int *int_box(Arena *dest, int v) {
@@ -182,8 +191,8 @@ int is_valid_i32_text_(char * s __attribute__((unused))) {
     return 0;
     } else {
     int __loop_result_0 __attribute__((unused));
-    int i = (starts_with_sign_(s) ? 1 : 0);
-    int ok = 1;
+    int i __attribute__((unused)) = (starts_with_sign_(s) ? 1 : 0);
+    int ok __attribute__((unused)) = 1;
     while (1) {
         if ((i >= n)) {
         __loop_result_0 = (ok && (n > (starts_with_sign_(s) ? 1 : 0)));
@@ -209,9 +218,9 @@ char * concat(char * a __attribute__((unused)), char * b __attribute__((unused))
 Vec split(char * s __attribute__((unused)), char * sep __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Vec result __attribute__((unused)) = vec_new(dest);
     Vec __loop_result_1 __attribute__((unused));
-    int start = 0;
-    int i = 0;
-    int n = length(s);
+    int start __attribute__((unused)) = 0;
+    int i __attribute__((unused)) = 0;
+    int n __attribute__((unused)) = length(s);
     while (1) {
         if ((i >= n)) {
         (void)(vec_push_(&(result), substring(s, start, i, dest)));
@@ -376,7 +385,7 @@ int h3w_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)),
     return -1;
     } else {
     int __loop_result_2 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= cnt)) {
         __loop_result_2 = (op + cnt);
@@ -509,8 +518,8 @@ char * h3q_hlen(void) {
 int h3q_sfield_start(int f __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_static();
     int __loop_result_3 __attribute__((unused));
-    int i = 0;
-    int seen = 0;
+    int i __attribute__((unused)) = 0;
+    int seen __attribute__((unused)) = 0;
     while (1) {
         if ((seen == f)) {
         __loop_result_3 = i;
@@ -529,7 +538,7 @@ int h3q_sfield_start(int f __attribute__((unused))) {
 int h3q_sfield_end(int start __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_static();
     int __loop_result_4 __attribute__((unused));
-    int i = start;
+    int i __attribute__((unused)) = start;
     while (1) {
         if ((char_at(s, i) == 124)) {
         __loop_result_4 = i;
@@ -560,8 +569,8 @@ int h3q_put_sfield_(Bytes out __attribute__((unused)), int op __attribute__((unu
     return -1;
     } else {
     int __loop_result_5 __attribute__((unused));
-    int i = st;
-    int o = op;
+    int i __attribute__((unused)) = st;
+    int o __attribute__((unused)) = op;
     while (1) {
         if ((i >= en)) {
         __loop_result_5 = o;
@@ -637,8 +646,8 @@ int h3q_count_len(int l __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_hlen();
     int want __attribute__((unused)) = (48 + l);
     int __loop_result_6 __attribute__((unused));
-    int i = 0;
-    int n = 0;
+    int i __attribute__((unused)) = 0;
+    int n __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 257)) {
         __loop_result_6 = n;
@@ -658,8 +667,8 @@ int h3q_nth_sym(int l __attribute__((unused)), int j __attribute__((unused))) {
     char *s __attribute__((unused)) = h3q_hlen();
     int want __attribute__((unused)) = (48 + l);
     int __loop_result_7 __attribute__((unused));
-    int i = 0;
-    int k = 0;
+    int i __attribute__((unused)) = 0;
+    int k __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 257)) {
         __loop_result_7 = -1;
@@ -690,8 +699,8 @@ int h3q_nth_sym(int l __attribute__((unused)), int j __attribute__((unused))) {
 
 int h3q_resolve(int code __attribute__((unused)), int len __attribute__((unused))) {
     int __loop_result_8 __attribute__((unused));
-    int l = 1;
-    int first = 0;
+    int l __attribute__((unused)) = 1;
+    int first __attribute__((unused)) = 0;
     while (1) {
         if ((l > len)) {
         __loop_result_8 = -1;
@@ -723,10 +732,10 @@ int qpack_huffman_decode(Bytes b __attribute__((unused)), int pos __attribute__(
     return -1;
     } else {
     int __loop_result_9 __attribute__((unused));
-    int bit = 0;
-    int code = 0;
-    int len = 0;
-    int o = op;
+    int bit __attribute__((unused)) = 0;
+    int code __attribute__((unused)) = 0;
+    int len __attribute__((unused)) = 0;
+    int o __attribute__((unused)) = op;
     while (1) {
         if ((bit >= (n * 8))) {
         if (((len <= 7) && (code == ((1 << len) - 1)))) {
@@ -786,7 +795,7 @@ int h3q_put_lit_(Bytes out __attribute__((unused)), int op __attribute__((unused
     return -1;
     } else {
     int __loop_result_10 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
         __loop_result_10 = (op + n);
@@ -816,7 +825,7 @@ int h3q_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused
     return -1;
     } else {
     int __loop_result_11 __attribute__((unused));
-    int i = 0;
+    int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= len)) {
         __loop_result_11 = (op + len);
@@ -835,7 +844,76 @@ int h3q_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused
 }
 
 int h3q_str_end(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int prefix __attribute__((unused))) {
-    return ((pos + qpack_int_len(b, pos, prefix)) + qpack_int_read(b, pos, prefix));
+    int il __attribute__((unused)) = qpack_int_len(b, pos, prefix);
+    int n __attribute__((unused)) = qpack_int_read(b, pos, prefix);
+    if (((il < 0) || (n < 0))) {
+    return -1;
+    } else {
+    return ((pos + il) + n);
+    }
+}
+
+int field_name_char(int c __attribute__((unused)), int at __attribute__((unused))) {
+    if (((c < 33) || (c > 126))) {
+    return 0;
+    } else {
+    if (((c >= 65) && (c <= 90))) {
+    return 0;
+    } else {
+    if (((c == 58) && (at > 0))) {
+    return 0;
+    } else {
+    return 1;
+    }
+    }
+    }
+}
+
+int field_name_ok(Bytes b __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
+    int __loop_result_12 __attribute__((unused));
+    int i __attribute__((unused)) = s;
+    int ok __attribute__((unused)) = ((s < e) ? 1 : 0);
+    while (1) {
+        if (((ok == 0) || (i >= e))) {
+        __loop_result_12 = ok;
+        break;
+        } else {
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = field_name_char(bytes_get(b, i), (i - s));
+        i = __recur_tmp_0;
+        ok = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_12;
+}
+
+int field_value_ok(Bytes b __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
+    int __loop_result_13 __attribute__((unused));
+    int i __attribute__((unused)) = s;
+    int ok __attribute__((unused)) = 1;
+    while (1) {
+        if (((ok == 0) || (i >= e))) {
+        __loop_result_13 = ok;
+        break;
+        } else {
+        int c __attribute__((unused)) = bytes_get(b, i);
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = (((c == 0) || ((c == 10) || (c == 13))) ? 0 : 1);
+        i = __recur_tmp_0;
+        ok = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_13;
+}
+
+int field_ok(Bytes b __attribute__((unused)), int ns __attribute__((unused)), int ne __attribute__((unused)), int vs __attribute__((unused)), int ve __attribute__((unused))) {
+    if ((field_name_ok(b, ns, ne) == 0)) {
+    return 0;
+    } else {
+    return field_value_ok(b, vs, ve);
+    }
 }
 
 int qpack_decode_section(Bytes b __attribute__((unused)), int start __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused))) {
@@ -849,71 +927,105 @@ int qpack_decode_section(Bytes b __attribute__((unused)), int start __attribute_
     }
 }
 
-int h3q_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
-    if ((op < 0)) {
-    return -1;
-    } else {
-    if ((pos >= end)) {
-    return op;
-    } else {
-    int f __attribute__((unused)) = bytes_get(b, pos);
-    if ((f >= 128)) {
-    if (((f & 64) == 0)) {
-    return -1;
-    } else {
+int h3q_indexed_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
     int idx __attribute__((unused)) = qpack_int_read(b, pos, 6);
-    int il __attribute__((unused)) = qpack_int_len(b, pos, 6);
-    if (((idx < 0) || ((il < 0) || (idx > 98)))) {
+    if ((((bytes_get(b, pos) & 64) == 0) || ((idx < 0) || (idx > 98)))) {
     return -1;
     } else {
     int o1 __attribute__((unused)) = h3q_put_sfield_(out, op, idx, 0);
     int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
     int o3 __attribute__((unused)) = ((o2 < 0) ? -1 : h3q_put_sfield_(out, o2, idx, 1));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    return h3q_lines(b, (pos + il), end, out, o4);
+    if ((o3 < 0)) {
+    return -1;
+    } else {
+    return h3q_put_lit_(out, o3, "\n");
     }
     }
+}
+
+int h3q_value_(Bytes b __attribute__((unused)), int vpos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused)), int o1 __attribute__((unused))) {
+    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
+    int o3 __attribute__((unused)) = (((o2 < 0) || ((vpos < 0) || (vpos >= end))) ? -1 : h3q_read_str_(b, vpos, 7, end, out, o2));
+    if ((o3 < 0)) {
+    return -1;
+    } else {
+    if ((field_ok(out, op, o1, o2, o3) == 0)) {
+    return -1;
+    } else {
+    return h3q_put_lit_(out, o3, "\n");
+    }
+    }
+}
+
+int h3q_nameref_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int idx __attribute__((unused)) = qpack_int_read(b, pos, 4);
+    if ((((bytes_get(b, pos) & 16) == 0) || ((idx < 0) || (idx > 98)))) {
+    return -1;
+    } else {
+    return h3q_value_(b, (pos + qpack_int_len(b, pos, 4)), end, out, op, h3q_put_sfield_(out, op, idx, 0));
+    }
+}
+
+int h3q_line_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int f __attribute__((unused)) = bytes_get(b, pos);
+    if ((f >= 128)) {
+    return h3q_indexed_(b, pos, out, op);
     } else {
     if ((f >= 64)) {
-    if (((f & 16) == 0)) {
-    return -1;
-    } else {
-    int idx __attribute__((unused)) = qpack_int_read(b, pos, 4);
-    int il __attribute__((unused)) = qpack_int_len(b, pos, 4);
-    if (((idx < 0) || ((il < 0) || (idx > 98)))) {
-    return -1;
-    } else {
-    int o1 __attribute__((unused)) = h3q_put_sfield_(out, op, idx, 0);
-    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
-    int vpos __attribute__((unused)) = (pos + il);
-    int o3 __attribute__((unused)) = (((o2 < 0) || (vpos >= end)) ? -1 : h3q_read_str_(b, vpos, 7, end, out, o2));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    if ((o4 < 0)) {
-    return -1;
-    } else {
-    return h3q_lines(b, h3q_str_end(b, vpos, 7), end, out, o4);
-    }
-    }
-    }
+    return h3q_nameref_(b, pos, end, out, op);
     } else {
     if ((f >= 32)) {
-    int npos __attribute__((unused)) = pos;
-    int o1 __attribute__((unused)) = h3q_read_str_(b, npos, 3, end, out, op);
-    int nend __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_str_end(b, npos, 3));
-    int o2 __attribute__((unused)) = ((o1 < 0) ? -1 : h3q_put_lit_(out, o1, ": "));
-    int o3 __attribute__((unused)) = (((o2 < 0) || (nend >= end)) ? -1 : h3q_read_str_(b, nend, 7, end, out, o2));
-    int o4 __attribute__((unused)) = ((o3 < 0) ? -1 : h3q_put_lit_(out, o3, "\n"));
-    if ((o4 < 0)) {
-    return -1;
-    } else {
-    return h3q_lines(b, h3q_str_end(b, nend, 7), end, out, o4);
-    }
+    return h3q_value_(b, h3q_str_end(b, pos, 3), end, out, op, h3q_read_str_(b, pos, 3, end, out, op));
     } else {
     return -1;
     }
     }
     }
+}
+
+int h3q_line_end(Bytes b __attribute__((unused)), int pos __attribute__((unused))) {
+    int f __attribute__((unused)) = bytes_get(b, pos);
+    int i6 __attribute__((unused)) = qpack_int_len(b, pos, 6);
+    int i4 __attribute__((unused)) = qpack_int_len(b, pos, 4);
+    if ((f >= 128)) {
+    if ((i6 < 0)) {
+    return -1;
+    } else {
+    return (pos + i6);
+    }
+    } else {
+    int v __attribute__((unused)) = ((f >= 64) ? ((i4 < 0) ? -1 : (pos + i4)) : h3q_str_end(b, pos, 3));
+    if ((v < 0)) {
+    return -1;
+    } else {
+    return h3q_str_end(b, v, 7);
     }
     }
+}
+
+int h3q_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int __loop_result_14 __attribute__((unused));
+    int p __attribute__((unused)) = pos;
+    int o __attribute__((unused)) = op;
+    while (1) {
+        if (((o < 0) || ((p < 0) || (p > end)))) {
+        __loop_result_14 = -1;
+        break;
+        } else {
+        if ((p == end)) {
+        __loop_result_14 = o;
+        break;
+        } else {
+        int np __attribute__((unused)) = h3q_line_end(b, p);
+        int no __attribute__((unused)) = h3q_line_(b, p, end, out, o);
+        int __recur_tmp_0 = np;
+        int __recur_tmp_1 = no;
+        p = __recur_tmp_0;
+        o = __recur_tmp_1;
+        continue;
+        }
+        }
+    }
+    return __loop_result_14;
 }
 

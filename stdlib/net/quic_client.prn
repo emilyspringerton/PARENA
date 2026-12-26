@@ -757,17 +757,21 @@
     (if (<= j floor) floor
       (if (= (bytes-get out (- j 1)) 10) j (recur (- j 1))))))
 
-;; copy "name: value\n" lines from the headers region as CRLF lines, skipping ":pseudo" ones
-(defn qcn-hdr-lines! [(c : Bytes) (out : Bytes) (op : I32) (i : I32) (hl : I32) (line-start : Bool)] : I32
-  (if (>= i hl) op
-    (let [b (bytes-get c (+ (qcn-o-hdrs) i))]
-      (if (and line-start (= b 58))
-        (qcn-hdr-lines! c out op (qcn-skip-line c i hl) hl true)
-        (if (= b 10)
-          (do (bytes-set! out op 13) (bytes-set! out (+ op 1) 10)
-              (qcn-hdr-lines! c out (+ op 2) (+ i 1) hl true))
-          (do (bytes-set! out op b)
-              (qcn-hdr-lines! c out (+ op 1) (+ i 1) hl false)))))))
+;; copy "name: value\n" lines from the headers region as CRLF lines, skipping ":pseudo" ones (one loop: a call per
+;; byte of an 8 KiB head needed more stack than a Windows thread may have)
+(defn qcn-put-hdr-byte! [(out : Bytes) (op : I32) (b : I32)] : I32
+  (if (= b 10)
+    (do (bytes-set! out op 13) (bytes-set! out (+ op 1) 10) (+ op 2))
+    (do (bytes-set! out op b) (+ op 1))))
+
+(defn qcn-hdr-lines! [(c : Bytes) (out : Bytes) (op : I32) (from : I32) (hl : I32) (line-start : Bool)] : I32
+  (loop [i from o op st (if line-start 1 0)]
+    (if (>= i hl) o
+      (let [b (bytes-get c (+ (qcn-o-hdrs) i))]
+        (if (and (= st 1) (= b 58))
+          (recur (qcn-skip-line c i hl) o 1)
+          (let [no (qcn-put-hdr-byte! out o b)]
+            (recur (+ i 1) no (if (= b 10) 1 0))))))))
 
 (defn qcn-skip-line [(c : Bytes) (i : I32) (hl : I32)] : I32
   (loop [k i]
