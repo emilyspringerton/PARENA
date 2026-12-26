@@ -1,0 +1,72 @@
+;; stdlib/papercraft/touch_mod.prn -- what a thumb on the glass means in PAPERCRAFT's native client (the Android APK, and any
+;; desktop touch screen). PAPERCRAFT/apps/client/src/touch.c is only plumbing: it reads SDL finger events, asks these, and hands
+;; the game a stick, a look delta and held buttons. Same idea as shankpit/touch_rules.prn (the SHANKPIT_OG APK), but measured so
+;; that a circle is a circle on every phone: button positions are permille of the screen HEIGHT, counted from the bottom-right
+;; corner, and the client draws each button from the same numbers it is tested with.
+;;
+;; Everything is I32 and total: no state, no allocation.
+(module papercraft/touch-mod)
+(export pc-touch-none pc-touch-move pc-touch-look pc-touch-fire pc-touch-jump pc-touch-crouch pc-touch-use pc-touch-weapon
+        pc-touch-first-button pc-touch-last-button pc-touch-button-right pc-touch-button-bottom pc-touch-button-radius
+        pc-touch-region-at pc-touch-region-turns pc-touch-stick-radius-px pc-touch-stick-axis-permille pc-touch-look-permille)
+
+(defn pc-touch-none [] : I32 0)
+(defn pc-touch-move [] : I32 1)
+(defn pc-touch-look [] : I32 2)
+(defn pc-touch-fire [] : I32 3)
+(defn pc-touch-jump [] : I32 4)
+(defn pc-touch-crouch [] : I32 5)
+(defn pc-touch-use [] : I32 6)
+(defn pc-touch-weapon [] : I32 7)
+(defn pc-touch-first-button [] : I32 3)
+(defn pc-touch-last-button [] : I32 7)
+
+;; Where a button's centre is, from the right and the bottom edge, and how big it is: permille of the screen's height.
+(defn pc-touch-button-right [(region : I32)] : I32 (case region 3 230 4 190 5 520 6 480 7 700 0))
+(defn pc-touch-button-bottom [(region : I32)] : I32 (case region 3 270 4 560 5 150 6 420 7 330 0))
+(defn pc-touch-button-radius [(region : I32)] : I32 (case region 3 145 4 105 5 95 6 95 7 80 0))
+
+(defn pc-touch-in-circle [(dx : I32) (dy : I32) (r : I32)] : Bool (<= (+ (* dx dx) (* dy dy)) (* r r)))
+(defn pc-touch-on-button [(region : I32) (right : I32) (bottom : I32)] : Bool
+  (pc-touch-in-circle (- right (pc-touch-button-right region)) (- bottom (pc-touch-button-bottom region))
+                      (pc-touch-button-radius region)))
+
+;; Which control a finger that just landed belongs to. A button wins over the stick and look zones. left-w: permille of the
+;; screen's width from the left edge; the stick has the left 40%.
+(defn pc-touch-region-at [(right-h : I32) (bottom-h : I32) (left-w : I32)] : I32
+  (cond
+    ((pc-touch-on-button 3 right-h bottom-h) 3)
+    ((pc-touch-on-button 4 right-h bottom-h) 4)
+    ((pc-touch-on-button 5 right-h bottom-h) 5)
+    ((pc-touch-on-button 6 right-h bottom-h) 6)
+    ((pc-touch-on-button 7 right-h bottom-h) 7)
+    ((< left-w 400) 1)
+    (true 2)))
+
+;; Dragging FIRE turns you too: that is how a thumb aims while it shoots. The other buttons are taps.
+(defn pc-touch-region-turns [(region : I32)] : Bool (or (= region 2) (= region 3)))
+
+;; The stick's travel before it saturates: 14% of the short edge, never under 48 px.
+(defn pc-touch-stick-radius-px [(short-edge-px : I32)] : I32
+  (let [r (/ (* short-edge-px 14) 100)]
+    (if (< r 48) 48 r)))
+
+(defn pc-touch-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
+(defn pc-touch-clamp [(lo : I32) (hi : I32) (x : I32)] : I32 (if (< x lo) lo (if (> x hi) hi x)))
+
+;; One stick axis, -1000..1000. The inner 12% is dead (a resting thumb must not drift); the rest is stretched back to the full
+;; range, so there is no jump at the edge of the dead zone.
+(defn pc-touch-stick-scaled [(raw : I32)] : I32
+  (cond
+    ((< (pc-touch-abs raw) 120) 0)
+    ((< raw 0) (- 0 (/ (* (- (pc-touch-abs raw) 120) 1000) 880)))
+    (true (/ (* (- raw 120) 1000) 880))))
+(defn pc-touch-stick-axis-permille [(offset-px : I32) (radius-px : I32)] : I32
+  (if (<= radius-px 0) 0
+    (pc-touch-stick-scaled (pc-touch-clamp -1000 1000 (/ (* offset-px 1000) radius-px)))))
+
+;; How far a drag turns you: permille of what the same drag of a mouse would, on a screen this high (a small phone's thumb has
+;; less glass to cross than a tablet's, so it is worth more).
+(defn pc-touch-look-permille [(screen-h-px : I32)] : I32
+  (if (<= screen-h-px 0) 1400
+    (pc-touch-clamp 700 2600 (/ 1950000 screen-h-px))))

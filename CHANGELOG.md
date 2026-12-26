@@ -1,4 +1,5 @@
 ## 2026-12-26
+- feat(papercraft): `touch_mod.prn` (new): what a thumb on the glass means in PAPERCRAFT's Android client: buttons, stick, look.
 - feat(shankpit): `run_player_rules.prn`, `run_tape_rules.prn`: a day of STORY on tape: what there is to see in it (`rp-busy`), the way over its quiet (`rp-quiet-to`), its chapters' ranks, its picture, what kind of day it was (`rl-title`), the light of an hour (`rl-sky`); STORY's days and ARCADE's runs each have their own shelf; 30 phrases in thirteen languages.
 - feat(shankpit): `bigo_squad_rules.prn`: `ride-kerb-u`, `ride-vain-ms`: their car goes to the kerb nearest to you, and gives up when it is not getting nearer.
 - feat(shankpit): `bigo_shark_rules.prn` (new), the tigersharks the enemy scientists made: whose they are, when one comes, how it fights on its feet and in the water, who lives in THE CRATER; eight phrases in thirteen languages.
