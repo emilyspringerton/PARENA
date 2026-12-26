@@ -8,7 +8,7 @@
 (export campus-cells campus-story-patch campus-patch campus-patches campus-storey campus-rail-pm campus-gap-pm campus-door-pm
         campus-lake campus-lake-deep-pm campus-vault-deep campus-floor-kind campus-storey-name campus-wall-pm campus-lamp-pm
         campus-shop-name campus-shop-dish campus-shop-price campus-shop-heal campus-shop-shield campus-shop-awake-s campus-shops
-        campus-lift-ms campus-lift-door-ms campus-lift-near-cu campus-pictures campus-picture-name)
+        campus-lift-ms campus-lift-door-ms campus-lift-near-cu campus-lift-idle-ms campus-pictures campus-picture-name)
 
 (defn campus-cells [] : I32 156)
 
@@ -133,3 +133,5 @@
 (defn campus-lift-ms [] : I32 1100)
 (defn campus-lift-door-ms [] : I32 700)
 (defn campus-lift-near-cu [] : I32 1100)
+;; so long until one of a bank goes somewhere by itself: somebody up there has pressed a button (roll 0..99)
+(defn campus-lift-idle-ms [(roll : I32)] : I32 (+ 1600 (* roll 34)))

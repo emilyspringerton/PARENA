@@ -17,4 +17,4 @@
 ;;           W water  Y gold, or what hangs over that spot  Z the one thing the room is about
 ;;   1 .. 9  somebody serves here: 1 coffee 2 noodles 3 the grill 4 the desk 5 ice cream 6 bread and soup 7 tea 8 the bar 9 pizza. In the vault: 1 a warm lamp, 2 a cold one
 (module shankpit/bigo-campus-plans)
-(export campus-row campus-houses campus-house campus-house-name)
+(export campus-row campus-houses campus-house campus-house-name campus-lifts campus-lift)

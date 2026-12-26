@@ -75,12 +75,20 @@ def plan(n, s, f): PLANS[(n, s)] = f.rows()
 
 # ---- 0 THE HELIX: 40 x 32, the vault and nine storeys. The court is x 14..25, y 10..19; the lifts stand either side of it --------------------------------------
 house(0, 'THE HELIX', 58, 10, 40, 32, -1, 9, 2)
+LIFTS = []       # (house, i, j, gate, bank): the middle of each shaft in cells of its house; which side its gate is on; which bank it is of
+def bank(f, x, y, n, gate):
+    """n lifts in a row down the page, 4 cells deep and 2n + 2 long, their gates to the right (1) or to the left (-1)"""
+    f.room(x, y, x + 3, y + 2 * n + 1, '%', 'L'); f.vwall(x + 3 if gate > 0 else x, y + 1, y + 2 * n, 'X')
+def bank_of(h, x, y, n, gate):
+    b = 1 + max([l[4] for l in LIFTS], default=-1)
+    for k in range(n): LIFTS.append((h, x + 2, y + 2 + 2 * k, gate, b))
+bank_of(0, 8, 10, 4, 1); bank_of(0, 28, 10, 4, -1)                           # two rows of four, face to face over the court
+PAIRS = ((1, 6, 32, 1), (2, 26, 15, -1), (3, 13, 27, 1), (4, 1, 11, 1), (5, 1, 14, 1), (6, 10, 9, 1))      # and two in every other house with a stair
 def helix(court=True, fill='.', glass=2, lifts=True):
     f = F(40, 32, fill); f.outer(glass)
     if court: f.fill(14, 10, 25, 19, 'o')
     if lifts:
-        for x, gate in ((8, 11), (28, 28)):
-            f.room(x, 13, x + 3, 16, '%', 'L'); f.put(gate, 14, 'X'); f.put(gate, 15, 'X')
+        for x, gate in ((8, 1), (28, -1)): bank(f, x, 10, 4, gate)
     return f
 def stairs(f, s):
     """odd storeys go up on the west side, even ones on the east; the one below has left a hole on the other"""
@@ -93,7 +101,7 @@ def stairs(f, s):
 
 f = helix(False, '.', 2, False)                                              # the lobby
 f.fill(17, 12, 22, 17, 'o')
-for x, gate in ((8, 11), (28, 28)): f.room(x, 13, x + 3, 16, '%', 'L'); f.put(gate, 14, 'X'); f.put(gate, 15, 'X')
+for x, gate in ((8, 1), (28, -1)): bank(f, x, 10, 4, gate)
 f.fill(18, 21, 21, 28, '^')
 f.door(17, 31, 6); f.door(1 - 1, 24, 2, True); f.door(39, 24, 2, True)
 for x in (14, 25):
@@ -199,7 +207,7 @@ for y in (4, 26):
     for x in (3, 9, 17, 22, 30, 36): f.put(x, y, 'x')
 for x in (9, 30): f.stamp(x, 24 if x == 9 else 24, ['x']); f.put(x, 28, 'x')
 f.stamp(18, 24, ['R']); f.stamp(21, 24, ['R']); f.stamp(18, 28, ['cTTc']); f.lamps(5, 5, 4, 3)
-for x, y in ((14, 2), (19, 2), (24, 2), (17, 6), (21, 6), (15, 29), (23, 29), (30, 19), (35, 19), (30, 9)): f.stamp(x, y, ['jj'])      # sheets of coloured glass
+for x, y in ((14, 2), (19, 2), (24, 2), (17, 6), (21, 6), (15, 29), (23, 29), (33, 19), (36, 19), (33, 9)): f.stamp(x, y, ['jj'])      # sheets of coloured glass
 for x, y in ((15, 4), (24, 4), (15, 24), (24, 24), (33, 11), (36, 13), (33, 15), (6, 10), (6, 16), (37, 2), (2, 26)): f.stamp(x, y, ['j', 'j'])
 plan(0, 8, f)
 
@@ -342,6 +350,11 @@ f = F(9, 8, '`'); f.outer(2); f.door(3, 0, 3); f.stamp(1, 5, ['kkkkkk.', '..1.1.
 house(8, 'THE ICE HOUSE', 87, 86, 9, 8, 0, 1, 0)
 f = F(9, 8, '`'); f.outer(2); f.door(3, 0, 3); f.stamp(1, 5, ['kkkkkk.', '..5.5..'][0:2]); f.stamp(1, 2, ['c.....c']); f.put(4, 3, '*'); plan(8, 0, f)
 
+for h, x, y, gate in PAIRS:
+    bank_of(h, x, y, 2, gate)
+    for s in range(HOUSES[h]['lo'], HOUSES[h]['hi']):
+        f = F(1, 1); f.g = [list(r) for r in PLANS[(h, s)]]; f.d, f.w = len(f.g), len(f.g[0]); bank(f, x, y, 2, gate); PLANS[(h, s)] = f.rows()
+
 HEADER = open(__file__.replace('campus_plans.py', 'campus_plans_header.txt')).read()
 def write(path):
     out = [HEADER]
@@ -353,6 +366,7 @@ def write(path):
     out.append(';; row j of storey s of house h, west to east; "" there is none\n(defn campus-row [(h : I32) (s : I32) (j : I32)] : String\n  (case (+ (* 16 h) (+ s 1))\n%s\n    ""))\n' % '\n'.join('    %d (%s j)' % (16 * h + s + 1, fn) for h, s, fn in names))
     out.append(';; houses, and of each: 0, 1 its north-west corner in cells of the campus, 2, 3 its size in cells, 4, 5 its storeys from .. up to (not with), 6 the side its door is on: 0 north 1 east 2 south 3 west\n(defn campus-houses [] : I32 %d)\n(defn campus-house [(h : I32) (what : I32)] : I32\n  (case h\n%s\n    0))\n' % (len(HOUSES), '\n'.join('    %d (case what 0 %d 1 %d 2 %d 3 %d 4 %d 5 %d 6 %d 0)' % (n, H['i'], H['j'], H['w'], H['d'], H['lo'], H['hi'], H['front']) for n, H in sorted(HOUSES.items()))))
     out.append('(defn campus-house-name [(h : I32)] : String\n  (case h\n%s\n    ""))\n' % '\n'.join('    %d "%s"' % (n, H['name']) for n, H in sorted(HOUSES.items())))
+    out.append(';; the lifts, and of each: 0 its house, 1, 2 the middle of its shaft in cells of the house, 3 the side its gate is on along u (1 or -1), 4 its bank\n(defn campus-lifts [] : I32 %d)\n(defn campus-lift [(k : I32) (what : I32)] : I32\n  (case k\n%s\n    0))\n' % (len(LIFTS), '\n'.join('    %d (case what %s 0)' % (k, ' '.join('%d %s' % (e, v if v >= 0 else '(- 0 %d)' % -v) for e, v in enumerate(l))) for k, l in enumerate(LIFTS))))
     open(path, 'w').write('\n'.join(out))
 if __name__ == '__main__':
     if len(sys.argv) > 3 and sys.argv[1] == 'show':

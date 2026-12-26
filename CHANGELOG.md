@@ -1,4 +1,5 @@
 ## 2026-12-26
+- feat(shankpit): `bigo_campus_plans.prn`: `campus-lifts`, `campus-lift`: twenty lifts in banks, out of the same drawing as their shafts (`tools/campus_plans.py`); `bigo_campus_rules.prn`: `campus-lift-idle-ms`.
 - feat(net): `net/h2_client.prn` (new): an HTTP/2 GET client over `net/stream`, non-blocking, no heap, streaming into the page buffer; PELLEGRINO's HTTP/2. `make test-h2-client`. One stream at a time.
 - feat(net): `net/stream.prn`: ALPN on request (`stream-tls-offer-h2!`, `stream-tls-alpn`), binary-safe `stream-send-bytes` and `stream-pull-bytes`.
 - fix(net): `net/h2_wire.prn`: the HPACK decoder is a loop (a hostile block could overflow the stack) and refuses header fields with CR, LF or NUL, upper-case or empty names, and misplaced table size updates. `make test-h2-wire` runs again: its test file and recipe were both broken.
