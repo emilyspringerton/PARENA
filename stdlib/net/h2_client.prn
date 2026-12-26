@@ -1,0 +1,342 @@
+;; stdlib/net/h2_client.prn -- an HTTP/2 (RFC 9113) GET client over net/stream and net/h2_wire: one connection,
+;; one request, non-blocking. PELLEGRINO's second transport beside net/quic_client.
+;;
+;; The document goes straight to the page: the response head is appended to the selected stream bank as an
+;; HTTP/1.1 head ("HTTP/1.1 200 H2\r\nname: value\r\n...\r\n\r\n") the moment it is decoded, and each DATA
+;; frame's payload behind it the moment the frame is whole. A host that paints an HTTP/1 stream as it lands
+;; paints this one the same way and needs no second pipeline.
+;;
+;; Use:   (stream-tls-offer-h2! 1)  (stream-connect-tls host port)  (stream-tls-offer-h2! 0)
+;;        if (stream-tls-alpn) is "h2":  (h2-start! authority path user-agent accept dest)
+;;        then (h2-pump! fd) from the frame loop until it returns 2 (whole response) or < 0, then stream-close.
+;;
+;; h2-pump! returns  0 nothing new   1 something arrived   2 the response is complete
+;;                  -4 the connection ended before the response did (what is on the page is cut short)
+;;                  -5 the server broke the protocol (h2-error-code: what we told it in GOAWAY)
+;;                  -6 no room: the page buffer is full, or the request does not fit
+;;                  -7 the server refused or reset the request (h2-error-code: its reason; 13 = HTTP_1_1_REQUIRED)
+;; After any of the last five it keeps returning the same value until the next h2-start!.
+;;
+;; No allocation: the connection lives in the runtime's static regions (h2_region_impl), so there is ONE, and
+;; h2-start! takes it over. Everything the server controls has a ceiling: 16384 bytes a frame (what we never
+;; raised), 32 KiB a header block, 32 CONTINUATION frames, 32 KiB of decoded head, the page buffer, and a
+;; 1 MiB flow-control window that is enforced, not just announced.
+;;
+;; Honest limits: GET only; one stream, so nothing is multiplexed yet; no server push (refused in SETTINGS, and
+;; a PUSH_PROMISE is an error); 1xx heads and trailers are read and dropped; a Content-Length that disagrees with
+;; the body is not checked (END_STREAM decides); the server's SETTINGS are acknowledged and otherwise unused,
+;; since each of them limits things we never send.
+
+(module net/h2_client)
+(import bytes string net/h3_wire net/h2_wire net/stream)
+(export h2-start! h2-feed! h2-drive! h2-flush! h2-pump! h2-status h2-http-status h2-error-code h2-body-len
+        h2-window h2-out-len)
+
+(defn h2c-region [(k : I32)] : Bytes
+  #target
+  {:c (inline-c "h2_region_impl(k)")})
+(defn h2c-in [] : Bytes (h2c-region 1))
+(defn h2c-out [] : Bytes (h2c-region 2))
+(defn h2c-block [] : Bytes (h2c-region 3))
+(defn h2c-head [] : Bytes (h2c-region 4))
+(defn h2c-dyn [] : Bytes (h2c-region 5))
+(defn h2c-line [] : Bytes (h2c-region 6))
+
+;; ---- state cells (region 0, 31-bit values) ---------------------------------------------------------
+;;  0 status (0 running, 1 complete, 100 + n = failed with -n)   1 next frame's position in `in`
+;;  2 bytes held in `in`   3 bytes waiting in `out`   4 header block bytes   5 a header block is unfinished
+;;  6 it ends the stream   7 SETTINGS seen   8 final status code (0 = no head yet)   9 DATA not yet credited
+;; 10 error code   11 body bytes   12 CONTINUATION frames in this block   13 sending has failed
+
+(defn h2c-get [(i : I32)] : I32 (h2-get31 (h2c-region 0) (* i 4)))
+(defn h2c-set! [(i : I32) (v : I32)] : I32
+  (do (h2w-put32! (h2c-region 0) (* i 4) v) v))
+
+(defn h2-status [] : I32
+  (let [s (h2c-get 0)] (if (>= s 100) (- 100 s) s)))
+(defn h2-http-status [] : I32 (h2c-get 8))
+(defn h2-error-code [] : I32 (h2c-get 10))
+(defn h2-body-len [] : I32 (h2c-get 11))
+(defn h2-out-len [] : I32 (h2c-get 3))
+(defn h2-window [] : I32 1048576)
+
+;; the new end of `out` after a h2-put-* (or its -1, which leaves what was queued as it was)
+(defn h2c-queued! [(op : I32)] : I32
+  (if (< op 0) -1 (h2c-set! 3 op)))
+
+(defn h2c-fail! [(st : I32) (code : I32)] : I32
+  (if (= (h2c-get 0) 0)
+    (do (h2c-set! 0 (- 100 st))
+        (h2c-set! 10 code)
+        (h2c-queued! (h2-put-goaway! (h2c-out) (h2c-get 3) 0 code))
+        st)
+    (h2-status)))
+
+;; the peer's own reason: nothing to tell it
+(defn h2c-refused! [(code : I32)] : I32
+  (do (h2c-set! 0 107) (h2c-set! 10 code) -7))
+
+(defn h2c-complete! [] : I32
+  (do (h2c-set! 0 1)
+      (h2c-queued! (h2-put-goaway! (h2c-out) (h2c-get 3) 0 0))
+      1))
+
+;; ---- the request ------------------------------------------------------------------------------------
+
+(defn h2c-reset! [] : I32
+  (do (loop [i 0] (if (>= i 16) 0 (do (h2c-set! i 0) (recur (+ i 1)))))
+      (hpack-dyn-init! (h2c-dyn) 4096)))
+
+;; preface, SETTINGS, the connection window raised to the stream window's size, HEADERS with END_STREAM
+(defn h2c-opening! [(n : I32)] : I32
+  (let [o (h2c-out)
+        p1 (h2-put-preface! o 0)
+        p2 (h2-put-settings! o p1 (h2-window))
+        p3 (if (< p2 0) -1 (h2-put-window-update! o p2 0 (- (h2-window) 65535)))
+        p4 (if (or (< p3 0) (> n 16384)) -1 (h2-put-headers! o p3 1 (h2c-block) n 1))]
+    (if (< p4 0) (h2c-fail! -6 0) (h2c-set! 3 p4))))
+
+;; Take the connection over and queue the whole opening flight. 0, or -6 if the request does not fit.
+(defn h2-start! [(authority : String @ Region) (path : String @ Region) (agent : String @ Region) (accept : String @ Region)
+                 (dest : Arena @ Region)] : I32
+  (let [z (h2c-reset!)
+        b (h2c-block)
+        n1 (hpack-put-get-request! b 0 (bytes-from-string authority dest) (bytes-from-string path dest)
+                                   (bytes-from-string "user-agent" dest) (bytes-from-string agent dest))
+        n2 (hpack-put-literal! b n1 (bytes-from-string "accept" dest) (bytes-from-string accept dest))
+        r (if (< n2 0) (h2c-fail! -6 0) (h2c-opening! n2))]
+    (if (< r 0) -6 0)))
+
+;; ---- the response head --------------------------------------------------------------------------------
+
+(defn h2c-digit [(b : Bytes) (i : I32)] : I32
+  (let [c (bytes-get b i)] (if (or (< c 48) (> c 57)) -1000 (- c 48))))
+
+(defn h2c-is-status [(b : Bytes) (n : I32)] : I32
+  (if (and (>= n 13) (= (bytes-get b 0) 58))
+    (loop [i 1 ok 1]
+      (if (or (= ok 0) (>= i 9)) ok
+        (recur (+ i 1) (if (= (bytes-get b i) (char-at ":status: " i)) 1 0))))
+    0))
+
+;; NNN of a head whose first line is ":status: NNN"; -1 otherwise
+(defn h2c-status-of [(b : Bytes) (n : I32)] : I32
+  (if (or (= (h2c-is-status b n) 0) (not (= (bytes-get b 12) 10))) -1
+    (let [v (+ (* 100 (h2c-digit b 9)) (+ (* 10 (h2c-digit b 10)) (h2c-digit b 11)))]
+      (if (< v 100) -1 v))))
+
+(defn h2c-line-end [(b : Bytes) (from : I32) (n : I32)] : I32
+  (loop [i from] (if (or (>= i n) (= (bytes-get b i) 10)) i (recur (+ i 1)))))
+
+;; "HTTP/1.1 NNN H2" + CR LF in the line region; its last two bytes are the CR LF every header line borrows
+(defn h2c-status-line! [(st : I32)] : I32
+  (let [l (h2c-line)
+        p1 (h2w-lit! l 0 "HTTP/1.1 ")]
+    (do (bytes-set! l p1 (+ 48 (/ st 100)))
+        (bytes-set! l (+ p1 1) (+ 48 (mod (/ st 10) 10)))
+        (bytes-set! l (+ p1 2) (+ 48 (mod st 10)))
+        (h2w-lit! l (+ p1 3) " H2\r\n"))))
+
+;; Header lines from `from` on to the page, CR LF for LF, then the blank line. A pseudo-header behind the first
+;; line is malformed: -5. A full page buffer: -6.
+(defn h2c-emit-lines! [(b : Bytes) (from : I32) (n : I32) (crlf : I32)] : I32
+  (loop [i from r 0]
+    (if (< r 0) -6
+      (if (>= i n) (stream-append-bytes (h2c-line) crlf 2)
+        (if (= (bytes-get b i) 58) -5
+          (let [e (h2c-line-end b i n)
+                a (stream-append-bytes b i (- e i))
+                c (if (< a 0) -1 (stream-append-bytes (h2c-line) crlf 2))]
+            (recur (+ e 1) c)))))))
+
+(defn h2c-emit-head! [(st : I32) (n : I32) (es : I32)] : I32
+  (let [ln (h2c-status-line! st)
+        a (stream-append-bytes (h2c-line) 0 ln)
+        r (if (< a 0) -6 (h2c-emit-lines! (h2c-head) 13 n (- ln 2)))]
+    (if (< r 0) (h2c-fail! (if (= r -5) -5 -6) (if (= r -5) 1 8))
+      (let [s (h2c-set! 8 st)]
+        (if (= es 1) (h2c-complete!) 0)))))
+
+;; a decoded head of n bytes: interim (dropped), final (to the page), or trailers (dropped, they end the stream)
+(defn h2c-on-head! [(n : I32) (es : I32)] : I32
+  (if (> (h2c-get 8) 0)
+    (if (= es 1) (h2c-complete!) (h2c-fail! -5 1))
+    (let [st (h2c-status-of (h2c-head) n)]
+      (if (or (< st 0) (= st 101)) (h2c-fail! -5 1)
+        (if (>= st 200) (h2c-emit-head! st n es)
+          (if (= es 1) (h2c-fail! -5 1) 0))))))
+
+(defn h2c-block-done! [(es : I32)] : I32
+  (let [c (h2c-set! 5 0)
+        n (hpack-decode-block (h2c-block) 0 (h2c-get 4) (h2c-dyn) (h2c-head))]
+    (if (< n 0) (h2c-fail! -5 9) (h2c-on-head! n es))))
+
+;; in[s, e) behind the header block collected so far; 0, or -1 when it does not fit
+(defn h2c-collect! [(s : I32) (e : I32)] : I32
+  (let [at (h2c-get 4) n (- e s) b (h2c-block) src (h2c-in)]
+    (if (> (+ at n) (bytes-len b)) -1
+      (do (loop [i 0] (if (>= i n) 0 (do (bytes-set! b (+ at i) (bytes-get src (+ s i))) (recur (+ i 1)))))
+          (h2c-set! 4 (+ at n))
+          0))))
+
+(defn h2c-more-later! [(es : I32)] : I32
+  (do (h2c-set! 5 1) (h2c-set! 6 es) 0))
+
+(defn h2c-headers! [(p : I32) (flags : I32)] : I32
+  (let [s (h2-payload-start (h2c-in) p)
+        e (h2-payload-end (h2c-in) p)
+        es (bit-and flags 1)
+        z (h2c-set! 4 0)
+        k (h2c-set! 12 0)]
+    (if (or (< s 0) (< e s)) (h2c-fail! -5 1)
+      (if (< (h2c-collect! s e) 0) (h2c-fail! -5 11)
+        (if (= (bit-and flags 4) 0) (h2c-more-later! es) (h2c-block-done! es))))))
+
+(defn h2c-continuation! [(p : I32) (e : I32) (flags : I32)] : I32
+  (let [k (h2c-set! 12 (+ (h2c-get 12) 1))]
+    (if (= (h2c-get 5) 0) (h2c-fail! -5 1)
+      (if (or (> k 32) (< (h2c-collect! (+ p 9) e) 0)) (h2c-fail! -5 11)
+        (if (= (bit-and flags 4) 0) 0 (h2c-block-done! (h2c-get 6)))))))
+
+;; ---- DATA, and the credit for it -----------------------------------------------------------------------
+
+;; Half a window used up: give it back, on the connection and (while it is open) on the stream.
+(defn h2c-credit! [(n : I32)] : I32
+  (do (h2c-queued! (h2-put-window-update! (h2c-out) (h2c-get 3) 0 n))
+      (h2c-queued! (h2-put-window-update! (h2c-out) (h2c-get 3) 1 n))
+      (h2c-set! 9 0)))
+
+;; the whole frame counts against the window, padding too (s6.9.1)
+(defn h2c-data! [(p : I32) (e : I32) (flags : I32)] : I32
+  (let [s (h2-payload-start (h2c-in) p)
+        pe (h2-payload-end (h2c-in) p)
+        used (h2c-set! 9 (+ (h2c-get 9) (- (- e p) 9)))]
+    (if (or (= (h2c-get 8) 0) (or (< s 0) (< pe s))) (h2c-fail! -5 1)
+      (if (> used (h2-window)) (h2c-fail! -5 3)
+        (if (< (stream-append-bytes (h2c-in) s (- pe s)) 0) (h2c-fail! -6 8)
+          (let [t (h2c-set! 11 (+ (h2c-get 11) (- pe s)))]
+            (if (= (bit-and flags 1) 1) (h2c-complete!)
+              (if (>= used (/ (h2-window) 2)) (h2c-credit! used) 0))))))))
+
+;; ---- the connection's own frames --------------------------------------------------------------------------
+
+(defn h2c-settings! [(p : I32) (len : I32) (flags : I32)] : I32
+  (if (= (bit-and flags 1) 1)
+    (if (= len 0) 0 (h2c-fail! -5 6))
+    (if (< (h2-settings-count (h2c-in) p) 0) (h2c-fail! -5 6)
+      (do (h2c-set! 7 1)
+          (h2c-queued! (h2-put-settings-ack! (h2c-out) (h2c-get 3)))))))
+
+(defn h2c-ping! [(p : I32) (len : I32) (flags : I32)] : I32
+  (if (not (= len 8)) (h2c-fail! -5 6)
+    (if (= (bit-and flags 1) 1) 0
+      (h2c-queued! (h2-put-ping-ack! (h2c-out) (h2c-get 3) (h2c-in) p)))))
+
+;; A GOAWAY that names stream 1 or later still lets the response finish (a server shutting down politely).
+(defn h2c-goaway! [(p : I32) (len : I32)] : I32
+  (if (< len 8) (h2c-fail! -5 6)
+    (if (< (h2-get31 (h2c-in) (+ p 9)) 1) (h2c-refused! (h2-get31 (h2c-in) (+ p 13))) 0)))
+
+(defn h2c-conn-frame! [(t : I32) (p : I32) (len : I32) (flags : I32)] : I32
+  (cond
+    ((= t 4) (h2c-settings! p len flags))
+    ((= t 6) (h2c-ping! p len flags))
+    ((= t 7) (h2c-goaway! p len))
+    ((= t 8) (if (= len 4) 0 (h2c-fail! -5 6)))
+    ((> t 9) 0)
+    (true (h2c-fail! -5 1))))
+
+(defn h2c-stream-frame! [(t : I32) (p : I32) (e : I32) (flags : I32)] : I32
+  (cond
+    ((= t 0) (h2c-data! p e flags))
+    ((= t 1) (h2c-headers! p flags))
+    ((= t 2) 0)
+    ((= t 3) (if (= (- e p) 13) (h2c-refused! (h2-get31 (h2c-in) (+ p 9))) (h2c-fail! -5 6)))
+    ((= t 8) (if (= (- e p) 13) 0 (h2c-fail! -5 6)))
+    ((= t 9) (h2c-continuation! p e flags))
+    ((> t 9) 0)
+    (true (h2c-fail! -5 1))))
+
+;; One whole frame in[p, e). SETTINGS must come first; an unfinished header block admits only its CONTINUATION;
+;; no stream but 0 and 1 exists (PRIORITY and unknown types may name others and mean nothing to us).
+(defn h2c-frame! [(p : I32) (e : I32)] : I32
+  (let [b (h2c-in) t (h2-frame-type b p) flags (h2-frame-flags b p) sid (h2-frame-stream b p)]
+    (if (and (= (h2c-get 7) 0) (or (not (= t 4)) (= (bit-and flags 1) 1))) (h2c-fail! -5 1)
+      (if (and (= (h2c-get 5) 1) (not (and (= t 9) (= sid 1)))) (h2c-fail! -5 1)
+        (if (= sid 0) (h2c-conn-frame! t p (- (- e p) 9) flags)
+          (if (= sid 1) (h2c-stream-frame! t p e flags)
+            (if (or (= t 2) (> t 9)) 0 (h2c-fail! -5 1))))))))
+
+;; ---- driving it ---------------------------------------------------------------------------------------------
+
+;; End of the frame at p if all of it is here; -1 not yet; -2 longer than we allow
+(defn h2c-next-end [(p : I32) (have : I32)] : I32
+  (if (< (- have p) 9) -1
+    (let [l (h2-frame-len (h2c-in) p)]
+      (if (> l 16384) -2 (if (> (+ (+ p 9) l) have) -1 (+ (+ p 9) l))))))
+
+(defn h2c-take! [(p : I32) (e : I32)] : I32
+  (do (h2c-set! 1 e) (h2c-frame! p e) 0))
+
+;; Every whole frame received so far, or as many as leave room for their answers in `out` (h2-flush! and call
+;; again). Returns how many.
+(defn h2-drive! [] : I32
+  (loop [n 0]
+    (if (or (not (= (h2c-get 0) 0)) (> (h2c-get 3) 7168)) n
+      (let [p (h2c-get 1) e (h2c-next-end p (h2c-get 2))]
+        (if (= e -2) (do (h2c-fail! -5 6) n)
+          (if (< e 0) n
+            (let [t (h2c-take! p e)] (recur (+ n 1)))))))))
+
+;; Move the unfinished frame to the front of `in`.
+(defn h2c-compact! [] : I32
+  (let [p (h2c-get 1) n (- (h2c-get 2) p) b (h2c-in)]
+    (if (= p 0) 0
+      (do (loop [i 0] (if (>= i n) 0 (do (bytes-set! b i (bytes-get b (+ p i))) (recur (+ i 1)))))
+          (h2c-set! 1 0)
+          (h2c-set! 2 n)
+          0))))
+
+;; Bytes that came from somewhere other than h2-pump!'s socket (tests). n, or -1 if they do not fit.
+(defn h2-feed! [(src : Bytes) (off : I32) (n : I32)] : I32
+  (let [c (h2c-compact!) have (h2c-get 2) b (h2c-in)]
+    (if (or (< off 0) (or (< n 0) (or (> (+ off n) (bytes-len src)) (> (+ have n) (bytes-len b))))) -1
+      (do (loop [i 0] (if (>= i n) 0 (do (bytes-set! b (+ have i) (bytes-get src (+ off i))) (recur (+ i 1)))))
+          (h2c-set! 2 (+ have n))
+          n))))
+
+;; Send what is queued. A failed send is not the end of the response: the server may have said everything and
+;; closed before our last ACK, and what it said is still to be read. The read side decides.
+(defn h2-flush! [(fd : I32)] : I32
+  (let [n (h2c-get 3)
+        r (if (or (= n 0) (= (h2c-get 13) 1)) 0 (stream-send-bytes fd (h2c-out) 0 n))]
+    (do (h2c-set! 3 0)
+        (if (< r 0) (h2c-set! 13 1) 0)
+        r)))
+
+(defn h2c-settle! [(fd : I32)] : I32
+  (loop [n (h2-drive!)]
+    (let [f (h2-flush! fd)]
+      (if (= n 0) 0 (recur (h2-drive!))))))
+
+(defn h2c-ended! [] : I32
+  (do (h2c-set! 0 104) -4))
+
+(defn h2c-verdict [(progress : I32)] : I32
+  (let [s (h2-status)] (if (= s 0) progress (if (= s 1) 2 s))))
+
+(defn h2c-arrived! [(fd : I32) (n : I32)] : I32
+  (do (h2c-set! 2 (+ (h2c-get 2) n))
+      (h2c-settle! fd)
+      (h2c-verdict 1)))
+
+(defn h2c-pull! [(fd : I32)] : I32
+  (let [f (h2-flush! fd)
+        c (h2c-compact!)
+        have (h2c-get 2)
+        r (stream-pull-bytes fd (h2c-in) have (- (bytes-len (h2c-in)) have))]
+    (if (> r 0) (h2c-arrived! fd r) (if (= r 0) 0 (h2c-ended!)))))
+
+;; One step: at most one read. See the header for the return values.
+(defn h2-pump! [(fd : I32)] : I32
+  (if (= (h2c-get 0) 0) (h2c-pull! fd) (h2c-verdict 0)))
