@@ -157,6 +157,14 @@ const angd = (a, b) => { const d = ((b - a) % 360 + 540) % 360 - 180; return d; 
   const [a4, b4] = hero(), side4 = a4 * fwd[1] - b4 * fwd[0];
   ok(Math.sign(side4) === Math.sign(side) && Math.abs(side4) > 8 && Math.abs(angd(y4, gf(G.hyaw))) < 1, `while the right button steers, D strafes (${side4.toFixed(1)})`);
 }
+{ // Num Lock and the arrow keys (founder 2026-12-25)
+  const goes = (n = 30) => { const a = hero(); frame(n); const b = hero(); return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+  place(0, 0); frame(60); tap(144); const on = goes(); tap(144); frame(20); const off = goes(); ok(on > 8 && off < 0.5, `Num Lock: he goes on by himself (${on.toFixed(1)}), and again: he stops`);
+  tap(144); goes(10); tap(83); frame(30); ok(goes() < 0.5, 'S ends it as well');
+  place(0, 0); frame(60); let h = gf(G.hyaw), c = gf(G.yaw); hold(39, 30); ok(angd(c, gf(G.yaw)) < -60 && Math.abs(angd(h, gf(G.hyaw))) < 1, `the right arrow turns the camera alone (${angd(c, gf(G.yaw)).toFixed(0)})`);
+  const q = gf(G.pitch); hold(38, 10); ok(gf(G.pitch) > q + 8, 'the up arrow tilts it'); hold(40, 10);
+  h = gf(G.hyaw); x.sp_key(87, 1); hold(37, 60); ok(Math.abs(angd(h, gf(G.hyaw))) < 1 && Math.abs(angd(gf(G.yaw), h)) > 60, 'he runs straight on while you look round'); frame(120); ok(Math.abs(angd(gf(G.yaw), gf(G.hyaw))) < 3, 'and it comes back behind him'); x.sp_key(87, 0); frame(5);
+}
 for (let i = 0; i < 12; i++) { x.sp_zoom(1); frame(2); }
 frame(120);
 ok(gi(G.fp) === 1, `the wheel zooms all the way in to first person, like WoW (arm ${(gi(G.arm) / 1000).toFixed(1)})`);

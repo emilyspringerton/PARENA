@@ -48,6 +48,8 @@
 ;;                    "can we make it so that other players are tab targetable? currently you cant cast spells on other characters via
 ;;                    the gui only via the chat"): a hero is picked by its SVPEERS key, and the selection is published on REFLUX for
 ;;                    sv_ui.prn to put on a cast.
+;;   the arrows       (founder 2026-12-25) turn and tilt the camera alone: run on and look behind you.
+;;   Num Lock         (founder 2026-12-25) autorun; W or S, or Num Lock again, ends it.
 ;;   the wheel        zooms out to 90 units (was 40).
 ;;
 ;; Not done, named: the crosshair is still drawn in third person;
@@ -79,7 +81,45 @@
 (defn sp-cam-follow [(m : I32)] : Unit (gi! (g-svc-follow) (clamp-i m 0 2)))
 (defn sp-cam-follow-get [] : I32 (gi (g-svc-follow)))
 (defn svc-follow-cycle! [] : Unit (gi! (g-svc-follow) (if (>= (gi (g-svc-follow)) 2) 0 (+ (gi (g-svc-follow)) 1))))
-(defn svc-held? [] : Bool (or (right-down?) (!= (gi (g-svc-hold)) 0)))
+;; founder 2026-12-25: "make numlock toggle autorun just like world of warcraft and make the arrow keys rotate the camera". The arrows turn the
+;; camera alone, so the hero can run on and look behind; let go and it comes back behind a hero on the move (the follow style says when, as ever).
+;; While the menu, the crafting window or a townsperson's talk is up, the arrows are theirs.
+(defn g-svc-auto [] : I32 794)        ; 1 = the hero goes on by himself
+(defn g-svc-look [] : I32 795)        ; 1 = the arrows have turned the camera off his back (the regular view: he does not face where it looks)
+(defn g-svc-ylast [] : I32 796)       ; F32: the camera's yaw when the last tick was done with it: what is different now is the mouse's
+(defn svc-numlock [] : I32 144)
+(defn svc-keys-free? [] : Bool (and (= (gi (g-svu-open)) 0) (and (= (gi (g-svcr-open)) 0) (not (svsay-open?)))))
+(defn svc-arrow-x [] : F32 (if (svc-keys-free?) (- (bool-f (key-down? (kc-right))) (bool-f (key-down? (kc-left)))) 0.0))
+(defn svc-arrow-y [] : F32 (if (svc-keys-free?) (- (bool-f (key-down? (kc-up))) (bool-f (key-down? (kc-down)))) 0.0))
+(defn svc-held? [] : Bool (or (or (!= (svc-arrow-x) 0.0) (!= (svc-arrow-y) 0.0)) (or (right-down?) (!= (gi (g-svc-hold)) 0))))
+(defn svc-goes? [] : Bool (or (!= (gf (g-cmd-fwd)) 0.0) (!= (gf (g-cmd-str)) 0.0)))
+;; Num Lock: on until it is pressed again, or W or S, or the stick is pulled, or both mouse buttons run, or a click sends him somewhere, or he falls
+(defn svc-auto-cmd! [] : Unit
+  (do
+    (when (or (or (and (svc-keys-free?) (or (key-hit? (kc-w)) (key-hit? (kc-s)))) (> (fabs (any-pad-axis 2)) 0.5))
+              (or (!= (gi (g-svc-run)) 0) (or (not (alive? 0)) (or (= (gi (g-svc-dest)) 1) (> (gi (g-svc-atk)) 0)))))
+      (gi! (g-svc-auto) 0))
+    (when (and (key-hit? (svc-numlock)) (alive? 0))
+      (do (gi! (g-svc-auto) (- 1 (gi (g-svc-auto)))) (gi! (g-svc-dest) 0) (gi! (g-svc-atk) 0)))
+    (when (!= (gi (g-svc-auto)) 0) (gf! (g-cmd-fwd) 1.0))))
+(defn svc-arrow-cmd! [] : Unit
+  (let [(x : F32) (svc-arrow-x) (y : F32) (svc-arrow-y) goes (svc-goes?)
+        (by : F32) (svc-dyaw (gf (g-svc-ylast)) (gf (g-cam-yaw)))]
+    (when (!= (gi (g-svc-look)) 0)
+      (cond (or (not (svc-tp?)) (or (svc-td?) (or (!= (gi (g-svc-steer)) 0) (!= (gi (g-svc-run)) 0)))) (gi! (g-svc-look) 0)
+            (or (= by 0.0) (!= (gi (g-svc-hold)) 0)) unit
+            goes (gf! (g-svc-hyaw) (norm-yaw (+ (gf (g-svc-hyaw)) by)))
+            :else (gi! (g-svc-look) 0)))
+    (when (!= x 0.0)
+      (do (when (and (svc-tp?) (and (= (gi (g-svc-look)) 0) (not (svc-td?))))
+            (do (gi! (g-svc-look) 1) (when goes (gf! (g-svc-hyaw) (gf (g-cam-yaw))))))
+          (gf! (g-cam-yaw) (norm-yaw (- (gf (g-cam-yaw)) (* x (svc-td-turn)))))))
+    (when (!= y 0.0) (gf! (g-cam-pitch) (clamp-f (+ (gf (g-cam-pitch)) (* y 1.4)) -85.0 (if (svc-tp?) 40.0 85.0))))))
+(defn svc-look-back! [] : Unit
+  (do (when (and (!= (gi (g-svc-look)) 0) (and (not (svc-held?)) (and (svc-goes?) (!= (gi (g-svc-follow)) 2))))
+        (let [(off : F32) (svc-dyaw (gf (g-cam-yaw)) (gf (g-svc-hyaw)))]
+          (if (< (fabs off) 0.5) (gi! (g-svc-look) 0) (gf! (g-cam-yaw) (norm-yaw (+ (gf (g-cam-yaw)) (* (svc-td-follow) off)))))))
+      (gf! (g-svc-ylast) (gf (g-cam-yaw)))))
 
 (defn g-svc-run [] : I32 745)         ; 1 = both mouse buttons are down: run the way the camera looks
 (defn g-svc-sel [] : I32 746)         ; the Tab selection: engine slot + 1, 0 none
@@ -129,7 +169,7 @@
 
 (defn svc-reset! [] : Unit
   (do (gi! (g-svc-dest) 0) (gi! (g-svc-stuck) 0)
-      (gi! (g-svc-mark) 0) (gi! (g-svc-fire) 0) (gi! (g-svc-atk) 0) (gf! (g-svc-hyaw) 0.0)
+      (gi! (g-svc-mark) 0) (gi! (g-svc-fire) 0) (gi! (g-svc-atk) 0) (gf! (g-svc-hyaw) 0.0) (gi! (g-svc-auto) 0) (gi! (g-svc-look) 0)
       ;; the view the player last chose survives a new run; the first run is top-down
       (if (= (gi (g-svc-view)) 1)
           (do (gi! (g-svc-arm) 0) (gi! (g-svc-target) 0) (gi! (g-svc-fp) 1))
@@ -319,8 +359,11 @@
     (svu-cmd!)                                                    ; before this tick's menu keys could change it (the menu's CRAFT row), and
                                                                   ; the menu, the bars (sv_ui.prn), before the steering reads WASD
     (svc-view-key!)
+    (svc-auto-cmd!)
     (svc-td-cmd!)
+    (svc-arrow-cmd!)
     (svc-cmd!)
+    (svc-look-back!)
     ;; first person (the Skyrim view): a server swing swings a fist or blade where the hero looks; a gun is not fired for it
     (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
     (gi! (g-svm-swing) 0)))
@@ -466,7 +509,7 @@
       (do
         (when (> (gi (g-svc-mark)) 0) (gi! (g-svc-mark) (- (gi (g-svc-mark)) 1)))
         ;; WASD / the stick drives as before, facing the camera's forward (top-down: the hero's own facing, which A / D turn)
-        (when (and (= wasd 1) (not (svc-td?))) (gf! (g-svc-hyaw) (gf (g-cam-yaw))))
+        (when (and (= wasd 1) (and (not (svc-td?)) (= (gi (g-svc-look)) 0))) (gf! (g-svc-hyaw) (gf (g-cam-yaw))))
         (when (= (gi (g-svc-dest)) 1)
           (let [(dx : F32) (- (gf (g-svc-dx)) (p-x 0))
                 (dz : F32) (- (gf (g-svc-dz)) (p-z 0))
