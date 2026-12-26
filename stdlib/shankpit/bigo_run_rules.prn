@@ -363,7 +363,7 @@
   (cond ((< seconds 90) (if (> public 0) 1 0)) ((> seconds 330) 5) (true (/ (- seconds 30) 60))))
 ;; how many in a squad; graves = you hold GRAVEDIGGER
 (defn bigo-men-squad [(level : I32) (graves : I32)] : I32
-  (+ (if (> graves 0) 1 0) (cond ((<= level 1) 1) ((<= level 3) 2) ((= level 4) 3) (true 4))))
+  (+ (if (> graves 0) 1 0) (if (<= level 1) 2 (+ level 1))))
 ;; from one squad to the next, and how many are on foot at once at most
 (defn bigo-men-every-ms [(level : I32) (public : I32)] : I32 (/ (- 44000 (* level 4000)) (if (> public 0) 2 1)))
 (defn bigo-men-max [(level : I32)] : I32 (+ level 2))

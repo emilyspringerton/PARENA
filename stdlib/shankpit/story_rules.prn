@@ -13,7 +13,7 @@
         story-crime story-heat-max story-stars story-star-at story-cool story-cool-after-ms story-blind-after-ms
         story-purse story-fare-cash story-crate-cash story-shrine-cash story-wallet-cash story-boss-cash story-bill story-owned
         story-good-price story-shelf story-shop-sells story-paint-next story-guns story-gun-order story-heal
-        story-aside-u story-aside-kmh story-aside-cu story-car-pct story-nose story-men-eyes story-men-most story-men-blades story-blade-pct story-told-heat story-shot-excuse-u story-quiet-u story-door-men-u
+        story-aside-u story-aside-kmh story-aside-cu story-car-pct story-nose story-men-eyes story-men-most story-men-squad story-men-blades story-blade-pct story-told-heat story-shot-excuse-u story-quiet-u story-door-men-u
         story-car-kind story-car-paint story-car-near
         traffic-cars traffic-kmh traffic-turn-kmh traffic-scared-kmh traffic-lane-cu traffic-take-kmh traffic-patience-ms traffic-scared-ms traffic-turn traffic-parked)
 
@@ -65,7 +65,10 @@
   (let [v (case what 0 62 1 44 2 30 3 14 4 900 0)]
     (if (and (= phase 3) (< what 3)) (/ (* v 2) 3) v)))
 ;; how many of them on foot at once
-(defn story-men-most [(stars : I32)] : I32 (case stars 0 0 1 1 2 2 3 4 4 5 7))
+;; (founder 2026-12-25: "lets up the response of the men": three, four, a hit squad of six, the same with a helicopter over them, and eight)
+(defn story-men-most [(stars : I32)] : I32 (case stars 0 0 1 3 2 4 3 6 4 6 8))
+;; how many come at a time: as many as there may be
+(defn story-men-squad [(stars : I32)] : I32 (story-men-most stars))
 ;; and how many in a hundred of them come with a sword: nobody draws one over a wrench or two
 (defn story-men-blades [(stars : I32)] : I32 (case stars 0 0 1 0 2 0 3 30 4 45 60))
 ;; and what their cuts are worth, percent of ARCADE's: you are not there to fence
@@ -81,8 +84,8 @@
 
 ;; ---- heat ----------------------------------------------------------------------------------------------------------------------
 ;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it,
-;; 5 somebody pulled out of a car
-(defn story-crime [(what : I32)] : I32 (case what 0 90 1 90 2 70 3 90 4 7 5 30 0))
+;; 5 somebody pulled out of a car. (One of The Men was 90 when they came one at a time)
+(defn story-crime [(what : I32)] : I32 (case what 0 90 1 50 2 70 3 90 4 7 5 30 0))
 (defn story-heat-max [] : I32 1500)
 ;; from how much on there are this many stars
 (defn story-star-at [(stars : I32)] : I32 (case stars 0 0 1 40 2 230 3 480 4 820 1220))
@@ -99,7 +102,7 @@
 (defn story-fare-cash [(xp : I32)] : I32 (* xp 4))
 (defn story-crate-cash [] : I32 25)
 (defn story-shrine-cash [] : I32 250)
-(defn story-wallet-cash [(stars : I32)] : I32 (+ 20 (* 10 stars)))
+(defn story-wallet-cash [(stars : I32)] : I32 (+ 12 (* 8 stars)))
 (defn story-boss-cash [] : I32 2500)
 ;; what it costs to be put back together
 (defn story-bill [(money : I32)] : I32 (/ money 10))

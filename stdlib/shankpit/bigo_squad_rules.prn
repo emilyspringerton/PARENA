@@ -1,0 +1,148 @@
+;; shankpit/bigo-squad-rules -- The Men as a squad (BIG_O): who they are, who may shoot, who goes round, what they throw and when they talk.
+;;
+;; Founder 2026-12-25: "lets up the response of the men ... 3 wrenches should be like a hit squad like a swat team / even the 1 and 2 wrench response ....
+;; the men are pretty non dynamic characters to fight currently lets have it more like the squad of commandos from half life 1 or 2".
+;; SHANKPIT docs2/specs/BIGO_SQUADS.md is the whole of it. The idea, from those games: only a few of them shoot at once, and the rest use the time.
+;;
+;; Hosts: SHANKPIT/packages/simulation/bigo_squad.c (their head), witness_ai.c (their feet and hands), apps/lobby/src/bigo_client.c (what you see).
+;; Lengths are units (half a metre), times ms, angles degrees. Everything is I32 and total. level: 1..5, wrenches in STORY, the clock in ARCADE.
+(module shankpit/bigo-squad-rules)
+(export squad-kit squad-blades squad-hp-pct squad-rounds squad-gap-ms squad-rest-ms squad-damage squad-hit-pct squad-range squad-whole squad-mag squad-reload-ms squad-pace
+        squad-slots squad-rushes squad-react-ms squad-turn-ms squad-job
+        squad-flank-deg squad-flank-u squad-go-ms squad-come-u squad-fan-deg squad-step-u squad-near-u squad-far-u squad-bound-ms squad-sweep-u squad-pin-ms squad-hide-ms squad-flinch-pct squad-flinch-again-ms squad-rush-ms squad-rush-rest-ms squad-lane-cu
+        squad-nade-first-ms squad-nade-gap-ms squad-nade-min-u squad-nade-max-u squad-nade-still-ms squad-nade-still-u squad-nade-hidden-ms squad-nade-mates-u squad-nade-wind-ms squad-nade-fly-ms squad-nade-fuse-ms
+        squad-nade-u squad-nade-damage squad-nade-fall squad-nade-wall-pct squad-nade-off-u squad-evade-u squad-evade-ms
+        squad-say-ms squad-say-again-ms squad-say-gap-ms squad-hear-u
+        squad-aim-ms squad-aim-lock-ms squad-aim-rest-ms squad-aim-near-u squad-aim-off-cu squad-aim-damage squad-shield-deg squad-shield-takes squad-shield-turn)
+
+;; ---- who comes --------------------------------------------------------------------------------------------------------------------------------------
+;; 1 a suit with a submachine gun, 2 the one who gives the orders, 3 a suit with a shotgun; from three wrenches on it is the hit squad: 4 a rifle, 5 a breacher
+;; with a shotgun, 6 the one behind the shield, 7 the one a long way back with the red light. n: how many of them have come already
+(defn squad-kit [(level : I32) (n : I32)] : I32
+  (if (< level 3)
+    (case (mod n 4) 0 2 1 1 2 3 1)
+    (case (mod n 8) 0 6 1 5 2 4 3 4 4 7 5 5 6 4 4)))
+;; and so many of them at most with a sword instead (sword-foe-pct and story-men-blades still say how likely)
+(defn squad-blades [(level : I32)] : I32 (if (< level 4) 1 2))
+;; of what one of The Men can take at that level (bigo-men-hp), percent: there are more of them than there were, and they do not stand there
+(defn squad-hp-pct [(kit : I32)] : I32 (case kit 1 70 2 80 3 80 4 90 5 105 6 110 7 65 100))
+
+;; ---- their guns -------------------------------------------------------------------------------------------------------------------------------------
+;; so many rounds in a burst, so long between two of them, and so long before the next burst
+(defn squad-rounds [(kit : I32)] : I32 (case kit 1 4 2 4 3 1 4 5 5 1 6 2 7 1 1))
+(defn squad-gap-ms [(kit : I32)] : I32 (case kit 6 240 4 85 95))
+(defn squad-rest-ms [(kit : I32) (level : I32)] : I32
+  (case kit 1 (- 1250 (* 60 level)) 2 (- 1250 (* 60 level)) 3 1150 4 (- 1150 (* 50 level)) 5 950 6 1000 7 2600 1200))
+;; what one round does, and how often it finds somebody who stands still, near, in the open, percent (witness_ai.c: less far off, on the move, behind cover)
+(defn squad-damage [(kit : I32) (level : I32)] : I32
+  (case kit 3 (+ 8 (* 2 level)) 5 (+ 9 (* 2 level)) 6 4 7 24 (+ 3 (/ level 4))))
+(defn squad-hit-pct [(kit : I32)] : I32 (case kit 3 88 5 88 4 40 6 42 7 100 36))
+;; how far they fight, and how near a shotgun is all of it: from there it falls off to nothing at the end of its range. 0: a bullet is a bullet
+(defn squad-range [(kit : I32)] : I32 (case kit 3 40 5 34 4 74 6 46 7 110 62))
+(defn squad-whole [(kit : I32)] : I32 (case kit 3 11 5 10 0))
+;; bursts before he has to change it, and how long that takes: he does it behind something if there is something
+(defn squad-mag [(kit : I32)] : I32 (case kit 3 5 5 6 7 4 5))
+(defn squad-reload-ms [(kit : I32)] : I32 (case kit 3 2400 5 2200 1900))
+;; how fast he goes when he goes, percent of a run
+(defn squad-pace [(kit : I32)] : I32 (case kit 6 52 7 85 100))
+
+;; ---- who may do what --------------------------------------------------------------------------------------------------------------------------------
+;; so many of them fire at once, and so many come running at once. The others are on their way round you
+(defn squad-slots [(level : I32)] : I32 (cond ((< level 4) 2) (true 3)))
+(defn squad-rushes [(level : I32)] : I32 (if (< level 3) 1 2))
+(defn squad-react-ms [(level : I32)] : I32 (- 620 (* 40 level)))
+;; he has had his turn: somebody else who sees you may have it, and he goes somewhere else (a little later when nobody waits for it)
+(defn squad-turn-ms [] : I32 4200)
+;; what one of them does next: 1 fights, 2 goes round, 3 gets behind something, 4 fires at where you were, 5 comes nearer while another covers him, 6 covers him,
+;; 7 comes at you, 8 looks for you, 9 stays back and aims, 10 comes from where he is to where you are.
+;; (lost over nine seconds is only ever said when they really do not know where you are: STORY)
+;; empty: his magazine; hurt: he has just been hit hard; sees: he does; slot: there is room for him to fire; anyone: somebody sees you; lost: ms since anyone
+;; did; dist: to where they think you are; his: it is his half's turn to move; rush: there is room for him to come running
+(defn squad-job [(kit : I32) (empty : I32) (hurt : I32) (sees : I32) (slot : I32) (anyone : I32) (lost : I32) (dist : I32) (his : I32) (rush : I32)] : I32
+  (cond
+    ((and (> empty 0) (!= kit 6)) 3)
+    ((and (> hurt 0) (!= kit 6)) 3)
+    ((> dist 105) 10)
+    ((= kit 6) (if (> lost 9000) 8 7))
+    ((and (= kit 7) (> sees 0) (> dist (squad-aim-near-u))) 9)
+    ((and (> rush 0) (< lost 4000) (or (= kit 3) (= kit 5)) (< dist 62)) 7)
+    ((> sees 0) (if (> slot 0) 1 2))
+    ((> anyone 0) 2)
+    ((and (< lost (squad-pin-ms)) (> slot 0) (< dist (squad-range kit))) 4)
+    ((< dist (squad-near-u)) 8)
+    ((> dist (squad-far-u)) 10)
+    ((> lost 12000) 8)
+    ((> his 0) 5)
+    (true 6)))
+
+;; ---- where ------------------------------------------------------------------------------------------------------------------------------------------
+;; round you: so many degrees from where he is, seen from you, and that far off. roll 0..99
+(defn squad-flank-deg [(roll : I32)] : I32 (+ 62 (/ (* roll 50) 100)))
+(defn squad-flank-u [(kit : I32)] : I32 (case kit 3 19 5 18 7 72 4 36 30))
+(defn squad-go-ms [] : I32 6500)
+;; on their way to you they fan out: to so far from you, each so many degrees from the next
+(defn squad-come-u [] : I32 40)
+(defn squad-fan-deg [] : I32 34)
+;; nearer by so much at a time, to so near; and then the other half
+(defn squad-step-u [] : I32 17)
+(defn squad-near-u [] : I32 17)
+(defn squad-far-u [] : I32 58)
+(defn squad-bound-ms [] : I32 2300)
+(defn squad-sweep-u [] : I32 38)
+;; they go on firing at the place you were last seen for so long
+(defn squad-pin-ms [] : I32 2600)
+;; hit for so much of what he can take in one go he gets out of it, for so long, and not again for a while
+(defn squad-flinch-pct [] : I32 34)
+(defn squad-hide-ms [] : I32 2100)
+(defn squad-flinch-again-ms [] : I32 6500)
+;; one who comes running gives up after so long, and then lets somebody else
+(defn squad-rush-ms [] : I32 5200)
+(defn squad-rush-rest-ms [] : I32 4500)
+;; one of theirs this near the line to you: he does not fire
+(defn squad-lane-cu [] : I32 230)
+
+;; ---- what they throw --------------------------------------------------------------------------------------------------------------------------------
+;; not at once, and not often; only when you sit still (within so much, for so long), or behind something, and none of theirs is near where it will lie
+(defn squad-nade-first-ms [(level : I32)] : I32 (if (< level 3) 7000 4500))
+(defn squad-nade-gap-ms [(level : I32)] : I32 (- 17000 (* level 1900)))
+(defn squad-nade-min-u [] : I32 15)
+(defn squad-nade-max-u [] : I32 64)
+(defn squad-nade-still-ms [] : I32 2400)
+(defn squad-nade-still-u [] : I32 7)
+(defn squad-nade-hidden-ms [] : I32 1500)
+(defn squad-nade-mates-u [] : I32 11)
+;; the arm goes back for so long, it flies for so long, and then it lies there till the fuse is out: time to walk away, not to think about it
+(defn squad-nade-wind-ms [] : I32 520)
+(defn squad-nade-fly-ms [(dist : I32)] : I32 (+ 760 (* 9 dist)))
+(defn squad-nade-fuse-ms [] : I32 2700)
+(defn squad-nade-u [] : I32 10)
+(defn squad-nade-damage [(level : I32)] : I32 (+ 34 (* 4 level)))
+;; what is left of it, percent, at dist of 0..100 percent of the way out; and behind a wall
+(defn squad-nade-fall [(out : I32)] : I32 (cond ((< out 35) 100) ((> out 99) 0) (true (- 135 out))))
+(defn squad-nade-wall-pct [] : I32 25)
+;; it has to come down within so much of where he wants it, or he does not throw it
+(defn squad-nade-off-u [] : I32 8)
+;; and yours: they run from it
+(defn squad-evade-u [] : I32 15)
+(defn squad-evade-ms [] : I32 1300)
+
+;; ---- the radio --------------------------------------------------------------------------------------------------------------------------------------
+;; how long a word stands over his head; the same one again; and between any two; how far off you can read it
+(defn squad-say-ms [] : I32 1700)
+(defn squad-say-again-ms [] : I32 6500)
+(defn squad-say-gap-ms [] : I32 950)
+(defn squad-hear-u [] : I32 95)
+
+;; ---- the red light, and the shield ------------------------------------------------------------------------------------------------------------------
+;; it finds you and stays on you for so long; for the last of it it does not move any more; then he fires along it. Off the line by so much, and he has missed
+(defn squad-aim-ms [] : I32 1900)
+(defn squad-aim-lock-ms [] : I32 420)
+(defn squad-aim-rest-ms [] : I32 2400)
+(defn squad-aim-near-u [] : I32 26)
+(defn squad-aim-off-cu [] : I32 190)
+(defn squad-aim-damage [(level : I32)] : I32 (+ 16 (* 3 level)))
+;; so many degrees either side of where he looks, nothing gets past it
+(defn squad-shield-deg [] : I32 58)
+;; it holds so much, and then it is in pieces; and he does not turn round fast with it, degrees a second: go round him
+(defn squad-shield-takes [(level : I32)] : I32 (+ 420 (* 60 level)))
+(defn squad-shield-turn [] : I32 74)

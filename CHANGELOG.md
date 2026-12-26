@@ -1,4 +1,5 @@
 ## 2026-12-25
+- feat(shankpit): `bigo_squad_rules.prn` (new), The Men as a squad: who comes at how many wrenches and with what, who may fire, what each does next (`squad-job`), where to, their guns, grenades, radio, the shield and the red light. `story-men-squad` and new numbers in `story-men-most` and `bigo-men-squad`; twenty phrases in thirteen languages.
 - feat(shankpit): `bow_rules.prn` (new), weapon 7: how a bow draws, when it shoots, how hard and how fast the arrow goes. "FLASHLIGHT" is "BOW" in thirteen languages; the bow's range for a cast.
 - feat(shankpit): two phrases in thirteen languages: GEOMETRY: FULL, GEOMETRY: SIMPLE.
 - feat(shankpit): three phrases in thirteen languages: WEATHER: FULL, WEATHER: LEGACY, SETTINGS.
