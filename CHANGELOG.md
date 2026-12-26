@@ -1,3 +1,6 @@
+## 2026-12-26
+- feat(shankpit): `bigo_shark_rules.prn` (new), the tigersharks the enemy scientists made: whose they are, when one comes, how it fights on its feet and in the water, who lives in THE CRATER; eight phrases in thirteen languages.
+
 ## 2026-12-25
 - feat(shankpit): `bigo_heli_rules.prn` (new), The Men's helicopter: when it comes, how it flies, its gun, its missiles, what brings it down. `squad-blades`: how many of a squad may carry a sword.
 - feat(shankpit): `bigo_squad_rules.prn` (new), The Men as a squad: who comes at how many wrenches and with what, who may fire, what each does next (`squad-job`), where to, their guns, grenades, radio, the shield and the red light. `story-men-squad` and new numbers in `story-men-most` and `bigo-men-squad`; twenty phrases in thirteen languages.

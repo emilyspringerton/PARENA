@@ -1,0 +1,159 @@
+;; shankpit/bigo-shark-rules -- the tigersharks in BIG_O: whose they are, when they come, how one fights on its feet and in the water, what it does to you and you to it.
+;;
+;; The founder's model (tigershark_rigged.glb, 2026-12-26): a shark on two legs, wrapped hands, claws, a tail. The enemy scientists made them. One goes with a
+;; scientist and keeps between the two of you; one lives in the sea of the cities that have a sea; THE CRATER is where they are made.
+;; SHANKPIT docs2/specs/BIGO_TIGERSHARK.md is the whole of it.
+;;
+;; Hosts: SHANKPIT/packages/simulation/bigo_shark.c (what it does), apps/lobby/src/bigo_shark_draw.c (what you see).
+;; Lengths: u = units (half a metre), cu = hundredths of one; speeds u a second; angles degrees. Everything is I32 and total.
+(module shankpit/bigo-shark-rules)
+(export shark-scale-cu shark-clip-ms shark-most shark-guards shark-with shark-hp shark-xp shark-flow shark-cash
+        shark-pace shark-accel shark-turn shark-gravity shark-vault-cu shark-climb-over-cu shark-climb-us
+        shark-breath-ms shark-tired-ms shark-tired-pct shark-see-u shark-lose-u shark-far-u shark-heel-u shark-blood-pct
+        shark-move shark-bite-run-u shark-lunge-u shark-claw-step-u shark-bite-dmg shark-claw-dmg shark-kick-dmg shark-kick-ms shark-kick-gap-ms shark-kick-lead-pct shark-other-bite shark-rest-ms shark-prowl-u shark-again-pct
+        shark-part-pct shark-reel-at shark-reel-window-ms shark-reel-ms shark-reel-gap-ms shark-cold-pct shark-dead-ms
+        shark-sea-first-ms shark-sea-gap-ms shark-sea-come-u shark-sea-circle-u shark-sea-circle-ms shark-sea-dive-ms shark-sea-dive-cu shark-sea-bite shark-sea-lose-ms
+        crater-sharks crater-keeper-hp crater-keeper-cash crater-come-u crater-gone-u crater-ring-u
+        shark-swim-cu shark-swim-pace shark-swim-turn shark-beach-u shark-boat-slow-pct shark-ram)
+
+;; ---- the body ---------------------------------------------------------------------------------------------------------------------------------------
+;; the model stands 1.965 m; a metre of it is this many hundredths of a unit: 8.4 units, a head and a half over everybody else
+(defn shark-scale-cu [] : I32 430)
+;; how long each of its clips is: idle-stand walk run hop jump jump-flip climb sneak1 attack1 attack2 attack3 idle-check-behind death
+(defn shark-clip-ms [(clip : I32)] : I32
+  (case clip 0 4000 1 1000 2 600 3 700 4 1500 5 1500 6 1200 7 1800 8 1000 9 1200 10 1400 11 5000 12 2600 1000))
+
+;; ---- how many, and what they are worth --------------------------------------------------------------------------------------------------------------
+(defn shark-most [] : I32 4)
+;; at the heels of scientists, at one time. The first scientist of a run comes alone, every other one after him brings one. nth: which one this is, from 1
+(defn shark-guards [] : I32 2)
+(defn shark-with [(nth : I32)] : I32 (if (and (> nth 1) (= (mod nth 2) 0)) 1 0))
+;; n: how many there have been before it. sea: 1 it lives in the water
+(defn shark-hp [(n : I32) (sea : I32)] : I32
+  (if (> sea 0) 900 (if (> n 6) 2400 (+ 1080 (* n 220)))))
+(defn shark-xp [] : I32 90)
+(defn shark-flow [] : I32 45)
+;; STORY: what somebody pays for the jaw
+(defn shark-cash [] : I32 380)
+
+;; ---- on its feet ------------------------------------------------------------------------------------------------------------------------------------
+;; you walk 42 units a second and run 57: it is a little faster than that, for as long as its breath lasts (shark-breath-ms), and then you get away from it.
+;; act: 0 at his heels, 1 at you, 2 round you between two attacks, 3 back to the water. left: how far still.
+;; blood: you are bleeding, and it has the smell of it: then you do not outrun it
+(defn shark-pace [(act : I32) (left : I32) (blood : I32)] : I32
+  (case act
+    0 (cond ((< left 3) 0) ((< left 10) 12) ((< left 26) 36) (true 53))
+    1 (if (> blood 0) 66 61)
+    2 (if (< left 2) 0 24)
+    3 48
+    40))
+;; so long at a run after you, and it has to go slower for so long, at so much of its pace
+(defn shark-breath-ms [] : I32 3600)
+(defn shark-tired-ms [] : I32 2400)
+(defn shark-tired-pct [] : I32 58)
+;; under this much of your health it smells it
+(defn shark-blood-pct [] : I32 35)
+(defn shark-accel [] : I32 95)
+(defn shark-turn [(speed : I32)] : I32 (if (> speed 60) 150 (- 360 (/ (* speed 7) 2))))
+(defn shark-gravity [] : I32 62)
+;; what stands in its way and is no higher than this it goes over; what is higher it climbs, if you are up there
+(defn shark-vault-cu [] : I32 620)
+(defn shark-climb-over-cu [] : I32 900)
+(defn shark-climb-us [] : I32 22)
+
+;; ---- whose it is ------------------------------------------------------------------------------------------------------------------------------------
+;; it stands this far from its maker, on the side you are on
+(defn shark-heel-u [] : I32 9)
+;; it goes for you when you are this near to it or to him, and gives up when you are this far from him. With him dead nobody calls it back
+(defn shark-see-u [] : I32 84)
+(defn shark-lose-u [] : I32 160)
+(defn shark-far-u [] : I32 330)
+
+;; ---- the fight ----------------------------------------------------------------------------------------------------------------------------------------
+;; what it does next: 0 nothing yet, 1 the bite (a lunge, 15 units), 2 the claws (two of them), 3 the kick (a jump, over a house if one is in the way; a ring on the
+;; ground is where it comes down; it turns to you while it crouches),
+;; 4 up to where you are. m: hundredths of a unit to you; off: degrees off its nose; over: how much higher you are; roll 0..99; kick: it may again
+(defn shark-move [(m : I32) (off : I32) (over : I32) (roll : I32) (kick : I32)] : I32
+  (cond
+    ((> off 115) 0)
+    ((and (> kick 0) (and (and (> m 1900) (< m 5600)) (and (< over 421) (> over -1400)))) (if (< roll 70) 3 0))
+    ((> off 52) 0)
+    ((> over 420) (if (and (> kick 0) (and (< m 3200) (< over 1500))) 4 0))
+    ((< over -1400) 0)
+    ((< m 780) (if (< roll 58) 2 1))
+    ((< m 1500) (if (< roll 82) 1 2))
+    (true 0)))
+;; the bite is made at a run: it keeps so much of its speed while it draws its head back, and then goes at most so fast, straight. Backwards you do not get
+;; away from it; sideways you do
+(defn shark-bite-run-u [] : I32 46)
+(defn shark-lunge-u [] : I32 92)
+;; and the claws step after you
+(defn shark-claw-step-u [] : I32 40)
+(defn shark-bite-dmg [] : I32 20)
+(defn shark-claw-dmg [] : I32 11)
+;; where it comes down: m hundredths of a unit from the middle of the ring
+(defn shark-kick-dmg [(m : I32)] : I32
+  (cond ((< m 260) 26) ((> m 650) 0) (true (- 26 (/ (* (- m 260) 16) 390)))))
+;; how long it is in the air, m units away; from one kick to the next; how much of where you will be it reckons with: not always the same, so that neither
+;; standing nor running on is always right. roll 0..99
+;; try: 0 straight at you, 1 to 4 higher and higher, over what stands between
+(defn shark-kick-ms [(m : I32) (try : I32)] : I32 (+ (+ 540 (* m 8)) (* try 240)))
+(defn shark-kick-gap-ms [(wild : I32)] : I32 (if (> wild 0) 2700 4300))
+(defn shark-kick-lead-pct [(roll : I32)] : I32 (if (< roll 35) 20 (if (< roll 70) 65 100)))
+;; whoever else is in its way
+(defn shark-other-bite [] : I32 80)
+;; after an attack it goes round you for so long: that is when you see its gills. n: how many there have been
+(defn shark-rest-ms [(n : I32) (wild : I32)] : I32
+  (let [base (if (> n 6) 760 (- 1180 (* n 70)))] (if (> wild 0) (/ (* base 6) 10) base)))
+;; how wide it goes round you. n: attacks so far: every third time far enough out for a kick
+(defn shark-prowl-u [(n : I32)] : I32 (if (= (mod n 3) 2) 27 (if (= (mod n 3) 1) 14 17)))
+;; hurt, or with nobody to hold it, it does not always let you go after one: so often, of a hundred, it goes on at once
+(defn shark-again-pct [(wild : I32) (hp-pct : I32)] : I32 (if (> wild 0) (if (< hp-pct 50) 55 38) (if (< hp-pct 50) 25 0)))
+
+;; ---- what you do to it ------------------------------------------------------------------------------------------------------------------------------------
+;; 1 the body, 2 the head, 3 the gills, 4 an arm or a leg, 5 the tail, 6 its back: shark skin
+(defn shark-part-pct [(part : I32)] : I32 (case part 2 150 3 320 4 75 5 50 6 55 100))
+;; so much inside so long and it reels, for so long; and not again for a while
+(defn shark-reel-at [] : I32 260)
+(defn shark-reel-window-ms [] : I32 1300)
+(defn shark-reel-ms [] : I32 1000)
+(defn shark-reel-gap-ms [] : I32 7000)
+(defn shark-cold-pct [] : I32 60)
+(defn shark-dead-ms [] : I32 15000)
+
+;; ---- THE CRATER ---------------------------------------------------------------------------------------------------------------------------------------
+;; an island that is a ring, with the sea in it and a rock in the middle: a scientist has settled on the rock, and what swims round it is his. You see them when
+;; you are this near to its shore; you have left when you are this far from its middle
+(defn crater-sharks [] : I32 2)
+(defn crater-keeper-hp [] : I32 900)
+(defn crater-keeper-cash [] : I32 1800)
+(defn crater-come-u [] : I32 110)
+(defn crater-gone-u [] : I32 340)
+;; how wide they go round the rock
+(defn crater-ring-u [] : I32 30)
+
+;; ---- in the water -----------------------------------------------------------------------------------------------------------------------------------------
+;; a unit's hundredths of water under it before it swims
+(defn shark-swim-cu [] : I32 430)
+;; you swim 25 units a second, a boat does 72. act: 0 coming, 1 round you, 2 down under you, 3 up at you, 4 off again, 5 behind a boat
+(defn shark-swim-pace [(act : I32)] : I32 (case act 0 52 1 40 2 34 3 60 4 46 5 66 44))
+(defn shark-swim-turn [] : I32 130)
+;; you have to have been in it this long; and after one is dead or has lost you, this long
+(defn shark-sea-first-ms [(story : I32)] : I32 (if (> story 0) 12000 7000))
+(defn shark-sea-gap-ms [(story : I32) (dead : I32)] : I32 (if (> story 0) (if (> dead 0) 300000 90000) (if (> dead 0) 70000 25000)))
+(defn shark-sea-come-u [] : I32 80)
+;; the fin goes round you, nearer and nearer, for so long; the first time longest
+(defn shark-sea-circle-ms [(n : I32)] : I32 (if (> n 0) 3600 6800))
+(defn shark-sea-circle-u [(ms : I32) (lasts : I32)] : I32
+  (if (or (< lasts 1) (> ms lasts)) 15 (+ 15 (/ (* 20 (- lasts ms)) lasts))))
+;; then it goes under: that is the warning
+(defn shark-sea-dive-ms [] : I32 1250)
+(defn shark-sea-dive-cu [] : I32 850)
+(defn shark-sea-bite [] : I32 24)
+;; you have been out of the water this long: it has lost you
+(defn shark-sea-lose-ms [] : I32 16000)
+;; it comes up the beach after you, no further than this from the water
+(defn shark-beach-u [] : I32 46)
+;; a boat that does less than this much of its best speed it rams; so much of the hull goes with it
+(defn shark-boat-slow-pct [] : I32 42)
+(defn shark-ram [] : I32 56)
