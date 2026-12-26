@@ -28,6 +28,7 @@ t /trailers ok 60 200
 t /bighead ok 70 200
 t /pings ok 80 200
 t /goaway ok 90 200
+t /mux mux
 t /noroom fail -7 7
 t /reset fail -7 2
 t /h11 fail -7 13

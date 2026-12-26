@@ -4281,17 +4281,27 @@ static size_t g_stream_len = 0;
 #ifndef PARENA_IMAGE_MAX
 #define PARENA_IMAGE_MAX (2u * 1024u * 1024u)
 #endif
-static char g_stream_img_buf[PARENA_IMAGE_MAX + 1];
-static size_t g_stream_img_len = 0;
+/* Banks 2 .. 1 + PARENA_STREAM_SUBS: one per sub-resource arriving at the same time (net/h2_client's streams), the
+ * size of bank 1 each. BSS: a bank nobody writes to costs address space, not memory. */
+#ifndef PARENA_STREAM_SUBS
+#define PARENA_STREAM_SUBS 6
+#endif
+static char g_stream_img_buf[1 + PARENA_STREAM_SUBS][PARENA_IMAGE_MAX + 1];
+static size_t g_stream_img_len[1 + PARENA_STREAM_SUBS];
 static int g_stream_bank = 0;
-static inline char *stream_cur_buf(void) { return g_stream_bank ? g_stream_img_buf : g_stream_buf; }
-static inline size_t stream_cur_len(void) { return g_stream_bank ? g_stream_img_len : g_stream_len; }
+static inline char *stream_cur_buf(void) { return g_stream_bank ? g_stream_img_buf[g_stream_bank - 1] : g_stream_buf; }
+static inline size_t stream_cur_len(void) { return g_stream_bank ? g_stream_img_len[g_stream_bank - 1] : g_stream_len; }
 static inline size_t stream_cur_max(void) { return g_stream_bank ? (size_t)PARENA_IMAGE_MAX : (size_t)PARENA_STREAM_MAX; }
 static inline void stream_cur_set_len(size_t n) {
-    if (g_stream_bank) { g_stream_img_len = n; g_stream_img_buf[n] = '\0'; }
+    if (g_stream_bank) { g_stream_img_len[g_stream_bank - 1] = n; g_stream_img_buf[g_stream_bank - 1][n] = '\0'; }
     else { g_stream_len = n; g_stream_buf[n] = '\0'; }
 }
-static inline int stream_bank_impl(int b) { int old = g_stream_bank; g_stream_bank = b ? 1 : 0; return old; }
+/* a number that names no bank selects bank 1, as every non-zero number did when there were two */
+static inline int stream_bank_impl(int b) {
+    int old = g_stream_bank;
+    g_stream_bank = b == 0 ? 0 : (b > 0 && b <= 1 + PARENA_STREAM_SUBS) ? b : 1;
+    return old;
+}
 
 static inline int stream_set_nonblocking(parena_sock_t s) {
 #ifdef _WIN32
@@ -5054,7 +5064,7 @@ static inline int stream_pull_bytes_impl(int fd, Bytes dst, int off, int n) {
  *   0 state cells   1 received frames   2 frames to send   3 header block   4 decoded head   5 HPACK table
  *   6 one short line */
 #define PARENA_H2_REGIONS 7
-static unsigned char g_h2_state[256], g_h2_in[65536], g_h2_out[8192], g_h2_block[32768], g_h2_head[32768],
+static unsigned char g_h2_state[512], g_h2_in[65536], g_h2_out[8192], g_h2_block[32768], g_h2_head[32768],
     g_h2_dyn[12 + 4096], g_h2_line[64];
 static inline Bytes h2_region_impl(int k) {
     static const struct { unsigned char *p; int n; } r[PARENA_H2_REGIONS] = {

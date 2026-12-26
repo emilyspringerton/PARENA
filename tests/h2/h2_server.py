@@ -7,7 +7,9 @@ checks the CLIENT: a frame it calls a protocol error is written to ERRLOG, and t
 Bodies are pattern(n) (test_h2_client.c knows the same formula). Paths: /ok /empty /missing /big (5 MB, so several
 windows) /slow (5 pieces, 0.1 s apart) /chop (one byte per TLS record) /padded /early (103 first) /trailers
 /bighead (a head over 16 KB: CONTINUATION) /pings /goaway (polite GOAWAY, then the body) /noroom (our stream is left
-out) /reset /h11 (RST_STREAM HTTP_1_1_REQUIRED) /cut (closed in mid-body)."""
+out) /reset /h11 (RST_STREAM HTTP_1_1_REQUIRED) /cut (closed in mid-body) /mux (sends the start of the page, then
+NOTHING until six more requests, /sub/BYTES, have come in on the same connection; then all seven in turns: a client
+that asks for them one after the other never gets an answer)."""
 import socket, ssl, sys, threading, time
 import h2.config, h2.connection, h2.errors, h2.events, h2.exceptions
 
@@ -21,6 +23,7 @@ class Conn:
         self.s, self.errlog = sock, errlog
         self.c = h2.connection.H2Connection(h2.config.H2Configuration(client_side=False, header_encoding="utf-8"))
         self.request = None
+        self.subs = []
         self.chop = False
         self.pings = 0
 
@@ -38,7 +41,10 @@ class Conn:
             return False
         for e in self.c.receive_data(d):
             if isinstance(e, h2.events.RequestReceived):
-                self.request = (e.stream_id, dict(e.headers))
+                if self.request is None:
+                    self.request = (e.stream_id, dict(e.headers))
+                else:
+                    self.subs.append((e.stream_id, dict(e.headers)[":path"]))
             elif isinstance(e, h2.events.PingAckReceived):
                 self.pings += 1
             elif isinstance(e, h2.events.ConnectionTerminated) and e.error_code != 0:
@@ -118,6 +124,28 @@ class Conn:
             self.c.reset_stream(sid, h2.errors.ErrorCodes.INTERNAL_ERROR); self.flush()
         elif path == "/h11":
             self.c.reset_stream(sid, h2.errors.ErrorCodes.HTTP_1_1_REQUIRED); self.flush()
+        elif path == "/mux":
+            self.c.send_headers(sid, head); self.body(sid, pattern(100), end=False)
+            while len(self.subs) < 6:
+                if not self.read():
+                    raise RuntimeError("only %d of 6 sub-requests came" % len(self.subs))
+            left = {sid: pattern(300000)}
+            for i, p in self.subs:
+                left[i] = pattern(int(p.split("/")[2]))
+                self.c.send_headers(i, head)
+            while left:
+                moved = False
+                for i in list(left):
+                    n = min(self.c.local_flow_control_window(i), 1000 + 37 * i, len(left[i]))
+                    if n > 0:
+                        self.c.send_data(i, left[i][:n], end_stream=(n == len(left[i])))
+                        left[i] = left[i][n:]
+                        moved = True
+                    if not left[i]:
+                        del left[i]
+                self.flush()
+                if not moved and not self.read():
+                    raise RuntimeError("client left with streams unfinished")
         elif path == "/cut":
             self.c.send_headers(sid, head); self.body(sid, pattern(100), end=False)
             self.s.unwrap()

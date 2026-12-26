@@ -103,7 +103,8 @@
   {:c (inline-c "stream_close_impl(fd)")})
 
 ;; select the receive buffer stream-pull/buf/len/reset act on: 0 = page (default, PARENA_STREAM_MAX),
-;; 1 = image bank (PARENA_IMAGE_MAX, 2 MiB). Returns the previously selected bank.
+;; 1 = image bank (PARENA_IMAGE_MAX, 2 MiB), 2..7 = the same size again, one for each sub-resource net/h2_client
+;; receives at the same time. Returns the previously selected bank.
 (defn stream-bank [(b : I32)] : I32
   #target
   {:c (inline-c "stream_bank_impl(b)")})
