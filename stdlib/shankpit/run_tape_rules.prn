@@ -13,7 +13,7 @@
 ;; run_player_rules.prn.) Pure and total over I32, so
 ;; the C client, a WASM viewer and a server all read the same bytes the same way.
 (module shankpit/run-tape-rules)
-(export tape-version tape-zero-ms tape-world-ms tape-flush-ms tape-tail-ms tape-worth-ms tape-keep-mb
+(export tape-version tape-zero-ms tape-world-ms tape-flush-ms tape-tail-ms tape-worth-ms tape-keep-mb tape-note-ms
         tape-scale tape-zig tape-unzig tape-byte-count tape-byte tape-gather
         tape-between tape-blend tape-turn tape-jumped
         tape-buttons tape-over
@@ -36,10 +36,13 @@
 (defn tape-tail-ms [] : I32 4000)
 
 ;; ---- which to keep -------------------------------------------------------------------------------------------------
-;; less play than this is somebody changing their mind
-(defn tape-worth-ms [] : I32 3000)
-;; all of them together, in megabytes; past it the oldest go
-(defn tape-keep-mb [] : I32 512)
+;; less play than this is somebody changing their mind. story: 1 = a day of STORY, where you may only have looked out of the door
+(defn tape-worth-ms [(story : I32)] : I32 (if (= story 1) 20000 3000))
+;; all of them together, in megabytes; past it the oldest go. ARCADE's runs and STORY's days each have their own shelf: neither pushes
+;; the other off it. One that is marked to be kept does not count and never goes
+(defn tape-keep-mb [(story : I32)] : I32 (if (= story 1) 512 512))
+;; what is on it so far, in a line beside it, this often: a phone that closes the app in the middle of it leaves no end to read
+(defn tape-note-ms [] : I32 10000)
 
 ;; ---- how exact -----------------------------------------------------------------------------------------------------
 ;; steps to one of a thing: 0 a whole number, 1 a place (a 256th of a unit), 2 an angle (a 64th of a degree), 3 a share or a speed

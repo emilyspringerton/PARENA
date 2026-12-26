@@ -12,8 +12,10 @@
         rp-speeds rp-speed rp-speed-normal rp-speed-step rp-skip-ms rp-hide-ms rp-tap-ms rp-tap-side rp-tap rp-drag-ms
         rp-bar-ms rp-bar-px rp-resume rp-watched-pm
         rp-mark-gap-ms rp-mark-rank rp-mark-level rp-heat-bars rp-heat-pm
-        rp-picture-w rp-picture-h rp-picture-first-ms rp-picture-worth
-        rl-before rl-scroll-max rl-fling rl-sorts)
+        rp-busy rp-quiet-from-ms rp-quiet-to rp-quiet-shown-ms
+        rp-picture-w rp-picture-h rp-picture-first-ms rp-picture-worth rp-picture-day rp-picture-gap-ms
+        rl-before rl-scroll-max rl-fling rl-sorts
+        rl-night rl-wild rl-title rl-title-name rl-sky)
 
 ;; ---- the reader that runs ahead ----------------------------------------------------------------------------------------
 ;; the whole state is put by this often, for a tape this long (all of them together stay under 120)
@@ -65,16 +67,32 @@
   (cond ((or (<= ms 0) (<= len 0)) 0) ((> ms (- len 6000)) 1000) (true (/ (/ ms 10) (+ 1 (/ len 10000))))))
 
 ;; ---- what there is to see --------------------------------------------------------------------------------------------------------
-;; Marks on the bar: 1 a level, 2 BIG RIG wakes, 3 he is scrap, 4 THE DUCK comes, 5 he is beaten, 6 a legendary sword, 7 the end.
-;; two closer than this are one, and the better one stays
+;; Marks on the bar: 1 a level, 2 BIG RIG wakes, 3 he is scrap, 4 THE DUCK comes, 5 he is beaten, 6 a legendary sword, 7 the end. And on
+;; a day of STORY: 8 wrenches (arg: how many), 9 They have lost you, 10 a fare has paid, 11 something bought, 12 a job begins, 13 and ends,
+;; 14 GUNN's business goes on, 15 treasure, 16 an island, 17 midnight, 18 your own bed. Two closer than this are one, and the better one stays
 (defn rp-mark-gap-ms [(len : I32)] : I32 (if (> (/ len 40) 2500) (/ len 40) 2500))
-(defn rp-mark-rank [(kind : I32)] : I32 (case kind 1 1 2 5 3 4 4 6 5 5 6 4 7 9 0))
+(defn rp-mark-rank [(kind : I32) (arg : I32)] : I32
+  (case kind 1 1 2 5 3 4 4 6 5 5 6 4 7 9 8 (+ 2 arg) 9 2 10 3 11 3 12 5 13 8 14 6 15 8 16 4 17 2 18 9 0))
 ;; which levels get one: every one of the first ten, then every fifth
 (defn rp-mark-level [(level : I32)] : I32 (if (or (<= level 10) (= (mod level 5) 0)) 1 0))
 ;; the curve over the bar: how much was going on, by kills, in so many steps; the busiest is 1000
 (defn rp-heat-bars [] : I32 96)
 (defn rp-heat-pm [(here : I32) (before : I32) (after : I32) (most : I32)] : I32
   (if (<= most 0) 0 (let [k (/ (* 250 (+ (+ before after) (* 2 here))) most)] (if (> k 1000) 1000 k))))
+
+;; ---- the quiet of a day -----------------------------------------------------------------------------------------------------------------
+;; A day of STORY is mostly walking and driving about, so what stands over its bar is not the dead but everything there was to see: how
+;; much, 0 nothing at all. kills: in this look; stars: the wrenches out for you, blind: 1 = They have lost sight of you; boss: 1 = one is up;
+;; hands: 1 = you shoot, or were hurt; doing: 1 = somebody speaks, a fare rides, you are at a counter or carry the case
+(defn rp-busy [(kills : I32) (stars : I32) (blind : I32) (boss : I32) (hands : I32) (doing : I32)] : I32
+  (let [n (+ (+ (* 120 (if (> kills 5) 5 kills)) (* stars (if (= blind 1) 60 110))) (+ (* 400 boss) (+ (* 160 hands) (* 70 doing))))]
+    (if (> n 1000) 1000 n)))
+;; Where nothing at all happens for long there is a way over it. It has been quiet for so long
+(defn rp-quiet-from-ms [] : I32 3000)
+;; and the next thing is at next: where to land, a moment before it; -1: it is not worth it
+(defn rp-quiet-to [(now : I32) (next : I32)] : I32 (if (>= (- next now) 15000) (- next 2500) -1))
+;; it is offered for this long, and after that whenever the controls are up
+(defn rp-quiet-shown-ms [] : I32 7000)
 
 ;; ---- the picture on the list ----------------------------------------------------------------------------------------------------------
 ;; taken as you arrive and when the cards come up, where nobody feels it; the liveliest one is kept. A run that has none gets one while
@@ -85,6 +103,13 @@
 ;; bodies: how many stand in front of you; near: of those, close by; boss: 1 = one is in the picture. dead: 1 = you are
 (defn rp-picture-worth [(bodies : I32) (near : I32) (boss : I32) (dead : I32)] : I32
   (- (+ (+ (* 10 (if (> bodies 24) 24 bodies)) (* 14 (if (> near 8) 8 near))) (* 260 boss)) (* 200 dead)))
+
+;; A day of STORY has no cards. It is taken when: 0 you wake, 1 you come to a counter, 2 the menu comes up, 3 a fare pays, 4 a job is done,
+;; 5 a chest opens, 6 there are this many wrenches out for you, 7 you die. What that adds to who is in it, -1 not then
+(defn rp-picture-day [(why : I32) (stars : I32)] : I32
+  (case why 0 0 1 60 2 110 3 160 4 520 5 560 6 (if (< stars 3) -1 (* 130 stars)) 7 40 -1))
+;; and not twice in this long
+(defn rp-picture-gap-ms [] : I32 15000)
 
 ;; ---- the list ---------------------------------------------------------------------------------------------------------------------------
 ;; its orders: 0 the newest first, 1 the best score, 2 the longest. 1 = a goes before b
@@ -98,3 +123,53 @@
 ;; let go of while it moves, it runs on: its speed after dt milliseconds
 (defn rl-fling [(v : I32) (dt : I32)] : I32
   (let [n (- v (/ (* v (if (> dt 100) 100 dt)) 330))] (if (and (< n 24) (> n -24)) 0 n)))
+
+;; ---- the days of STORY on it -----------------------------------------------------------------------------------------------------------
+;; one that begins at this hour is called a night
+(defn rl-night [(hour : I32)] : I32 (if (or (>= hour 19) (< hour 5)) 1 0))
+;; how wild it was, for the order "wildest first": the most wrenches, then the dead, then the money
+(defn rl-wild [(stars : I32) (kills : I32) (earned : I32)] : I32
+  (+ (* 1000000 stars) (+ (* 1000 (if (> kills 999) 999 kills)) (if (> (/ earned 100) 999) 999 (/ earned 100)))))
+;; what kind of day it was: one thing, the one you would tell somebody. job: 1 = one was done; down: 1 THE DUCK, 2 BIG RIG; dug: treasure;
+;; isle: 1 = you were on one; bought: 1 = you did
+(defn rl-title [(job : I32) (down : I32) (dug : I32) (stars : I32) (isle : I32) (kills : I32) (fares : I32) (bought : I32)] : I32
+  (cond ((= job 1) 1)
+        ((= down 1) 2)
+        ((> dug 0) 3)
+        ((= down 2) 4)
+        ((>= stars 4) 5)
+        ((= isle 1) 6)
+        ((>= kills 40) 7)
+        ((>= fares 3) 8)
+        ((>= stars 1) 9)
+        ((= bought 1) 10)
+        ((>= fares 1) 8)
+        (true 0)))
+;; 1, a job, goes by its own name (job-name)
+(defn rl-title-name [(t : I32)] : String
+  (case t
+    0 "A QUIET DAY"
+    2 "THE DUCK IS SATISFIED"
+    3 "TREASURE"
+    4 "BIG RIG IS SCRAP"
+    5 "THE WHOLE CITY WAS AFTER YOU"
+    6 "A DAY BY THE SEA"
+    7 "THE DEAD KEPT YOU BUSY"
+    8 "A DAY AT THE WHEEL"
+    9 "TROUBLE WITH THE MEN"
+    10 "A LITTLE SHOPPING"
+    ""))
+;; the light of the hour, for the thin line that says which part of a day it is: red, green, blue (0, 1, 2), of 255
+(defn rl-between [(m : I32) (from : I32) (to : I32) (a : I32) (b : I32)] : I32 (+ a (/ (* (- b a) (- m from)) (- to from))))
+(defn rl-sky-night [(c : I32)] : I32 (case c 0 44 1 52 2 112 0))
+(defn rl-sky-dawn [(c : I32)] : I32 (case c 0 240 1 150 2 112 0))
+(defn rl-sky-day [(c : I32)] : I32 (case c 0 140 1 194 2 238 0))
+(defn rl-sky-dusk [(c : I32)] : I32 (case c 0 236 1 112 2 84 0))
+(defn rl-sky [(minute : I32) (c : I32)] : I32
+  (cond ((< minute 300) (rl-sky-night c))
+        ((< minute 390) (rl-between minute 300 390 (rl-sky-night c) (rl-sky-dawn c)))
+        ((< minute 510) (rl-between minute 390 510 (rl-sky-dawn c) (rl-sky-day c)))
+        ((< minute 1020) (rl-sky-day c))
+        ((< minute 1140) (rl-between minute 1020 1140 (rl-sky-day c) (rl-sky-dusk c)))
+        ((< minute 1260) (rl-between minute 1140 1260 (rl-sky-dusk c) (rl-sky-night c)))
+        (true (rl-sky-night c))))
