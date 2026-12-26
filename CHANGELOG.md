@@ -1,4 +1,7 @@
 ## 2026-12-26
+- feat(net): `net/h2_client.prn` (new): an HTTP/2 GET client over `net/stream`, non-blocking, no heap, streaming into the page buffer; PELLEGRINO's HTTP/2. `make test-h2-client`. One stream at a time.
+- feat(net): `net/stream.prn`: ALPN on request (`stream-tls-offer-h2!`, `stream-tls-alpn`), binary-safe `stream-send-bytes` and `stream-pull-bytes`.
+- fix(net): `net/h2_wire.prn`: the HPACK decoder is a loop (a hostile block could overflow the stack) and refuses header fields with CR, LF or NUL, upper-case or empty names, and misplaced table size updates. `make test-h2-wire` runs again: its test file and recipe were both broken.
 - feat(papercraft): `arcade_move_mod.prn`, `arcade_weapon_mod.prn`, `arcade_ctf_mod.prn`, `arcade_map_mod.prn`, `arcade_bot_mod.prn` (new): PAPERCRAFT's ARCADE: 460's movement and weapons, capture the flag and its map rotation, three maps, and what the bots want.
 - feat(papercraft): `lan_mod.prn` (new): who may join a LAN game without an account (private addresses, nobody else), and the ports one lives on.
 - feat(papercraft): `touch_mod.prn` (new): what a thumb on the glass means in PAPERCRAFT's Android client: buttons, stick, look.

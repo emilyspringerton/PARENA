@@ -5272,7 +5272,11 @@ Result boxing), one stream at a time, 16 MiB static receive buffer (BSS — work
   `stream-tls-heap-peak` (needs `-DPARENA_TLS_HEAP_STATS` + `MBEDTLS_MEMORY_DEBUG`).
 - `linebuf-*` (one static line-input buffer), `slot-get`/`slot-set` (1024 static int cells, `PARENA_SLOTS`), `cururl-*`.
 
-Honest limits: blocking DNS and TLS handshake (10 s cap); one stream; no ALPN/HTTP/2 yet; TLS 1.3
+- For HTTP/2 (2026-12-26): `stream-tls-offer-h2! 1` makes the next `stream-connect-tls` offer `h2` then `http/1.1` (ALPN; off by
+  default, so an HTTP/1 caller is never answered in frames) and `stream-tls-alpn` is the server's pick, "" for none.
+  `stream-send-bytes [fd src off n]` and `stream-pull-bytes [fd dst off n]` are binary-safe and leave the stream buffer alone.
+
+Honest limits: blocking DNS and TLS handshake (10 s cap); one stream; TLS 1.3
 session tickets are accepted and ignored (no resumption). Tests: `make test-net-stream` (hermetic
 loopback), `make test-net-stream-tls` (local `openssl s_server`: trusted → response, untrusted /
 wrong-host → code 3, unreadable bundle → code 4; plus stale/superseded handles, fd guards, a cwd
@@ -5312,6 +5316,20 @@ Built for PELLEGRINO (kanban #650-#654; Core Deps Are PARENA-First). Layering, b
 | `net/quic_client` | non-blocking connection engine + HTTP/3 GET | aioquic server: loss, reorder, bad certs |
 
 Build flags: `PARENA_WITH_QUIC_CRYPTO` (+ `PARENA_WITH_TLS` for certificate validation), link mbedcrypto/mbedx509 and `runtime/aead/monocypher.c`. Public API: `quic-connect(host, port, body-cap, timeout-ms, dest) -> conn`, `quic-pump(conn, host, path) -> 0 | 1 | <0`, then `quic-http-status`, `quic-body-off/-len`, `quic-headers-off/-len` (offsets into the conn block), `quic-close`. Status codes are documented at the top of `net/quic_client.prn`, along with everything deliberately not built. Tests: `make test-quic-wire test-h3-wire test-quic-crypto test-quic-client` (the last two need `MBEDTLS_DIR`/`MBEDTLS_LIB`; the last also python3 + aioquic + openssl).
+
+## net/h2_wire, net/h2_client -- HTTP/2 (2026-12-26)
+
+| module | what | verified against |
+|---|---|---|
+| `net/h2_wire` | HTTP/2 frames, HPACK with the dynamic table | RFC 7541 Appendix C, hostile blocks |
+| `net/h2_client` | non-blocking GET client over `net/stream` that streams into the page buffer | 200000 mutated conversations under ASan + UBSan; hyper-h2 over TLS |
+
+`(h2-start! authority path user-agent accept dest)` on a connection whose `stream-tls-alpn` is "h2", then `(h2-pump! fd)` from the
+frame loop: 0 nothing new, 1 something arrived, 2 complete, < 0 failed (codes and limits at the top of `net/h2_client.prn`).
+The response lands on the selected stream bank as an HTTP/1.1 head and the body behind it, as it arrives. One connection, in
+the runtime's static regions; GET only; one stream, so no multiplexing yet. Build with `string bytes net/stream net/h3_wire
+net/h2_wire net/h2_client` in that order. Tests: `make test-h2-wire test-h2-client` (the TLS half of the second needs
+`MBEDTLS_DIR`/`MBEDTLS_LIB`, python3 + h2 and openssl).
 
 ## brawlpit -- BRAWLPIT, the platform fighter, as a wasm32 module + its generated page host (2026-10-16)
 
