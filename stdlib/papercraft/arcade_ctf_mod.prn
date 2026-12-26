@@ -1,0 +1,52 @@
+;; stdlib/papercraft/arcade_ctf_mod.prn -- capture the flag: who may take which flag, what a capture is, when a match is over, which
+;; map is next, and who plays when there are not enough people. SHANKPIT's CTF-B rules, but a flag is taken by touching it.
+;; Teams are 0 (red) and 1 (blue). A flag is 0 = at home, 1 = carried, 2 = lying about. Host: PAPERCRAFT/packages/arcade/arc_sim.c.
+(module papercraft/arcade-ctf-mod)
+(export pc-ctf-touch pc-ctf-captures pc-ctf-drop-ticks pc-ctf-score-limit pc-ctf-match-ticks pc-ctf-break-ticks pc-ctf-result
+        pc-ctf-next-map pc-ctf-team-for-join pc-ctf-bots-for-team pc-ctf-map-count)
+
+(defn pc-ctf-near [(dist-sq : F32) (dy : F32) (r : F32)] : Bool
+  (and (< dist-sq (* r r)) (and (> dy -9.0) (< dy 9.0))))
+;; Somebody is this near a flag: 0 = nothing happens, 1 = they take it, 2 = they send their own flag home.
+(defn pc-ctf-touch [(flag-team : I32) (team : I32) (state : I32) (dist-sq : F32) (dy : F32)] : I32
+  (cond
+    ((= state 1) 0)
+    ((not (pc-ctf-near dist-sq dy 6.0)) 0)
+    ((!= flag-team team) 1)
+    ((= state 2) 2)
+    (true 0)))
+;; Carrying theirs, standing at home, and ours is there.
+(defn pc-ctf-captures [(carrying : Bool) (own-state : I32) (dist-sq : F32) (dy : F32)] : Bool
+  (and carrying (and (= own-state 0) (pc-ctf-near dist-sq dy 9.0))))
+
+(defn pc-ctf-drop-ticks [] : I32 750)          ; 12 s on the ground, then it goes home by itself
+(defn pc-ctf-score-limit [] : I32 3)
+(defn pc-ctf-match-ticks [] : I32 22500)       ; 6 minutes
+(defn pc-ctf-break-ticks [] : I32 560)         ; 9 s to read the score
+;; -1 = play on, 0 / 1 = that team won, 2 = nobody did.
+(defn pc-ctf-result [(red : I32) (blue : I32) (ticks-left : I32)] : I32
+  (cond
+    ((>= red (pc-ctf-score-limit)) 0)
+    ((>= blue (pc-ctf-score-limit)) 1)
+    ((> ticks-left 0) -1)
+    ((> red blue) 0)
+    ((> blue red) 1)
+    (true 2)))
+
+;; The rotation (arcade_map_mod.prn has the maps): each once, then round again.
+(defn pc-ctf-map-count [] : I32 3)
+(defn pc-ctf-next-map [(map : I32)] : I32 (mod (+ map 1) (pc-ctf-map-count)))
+
+;; A person joins the side with fewer people; if that is even, the side that is behind.
+(defn pc-ctf-team-for-join [(reds : I32) (blues : I32) (red-score : I32) (blue-score : I32)] : I32
+  (cond
+    ((< reds blues) 0)
+    ((< blues reds) 1)
+    ((< blue-score red-score) 1)
+    (true 0)))
+;; Bots make it four a side, and never leave a side short-handed.
+(defn pc-ctf-bots-for-team [(people : I32) (others : I32)] : I32
+  (cond
+    ((and (< people 4) (< others 4)) (- 4 people))
+    ((< people others) (- others people))
+    (true 0)))

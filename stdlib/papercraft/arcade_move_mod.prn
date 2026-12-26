@@ -1,0 +1,58 @@
+;; stdlib/papercraft/arcade_move_mod.prn -- how a body moves in ARCADE: shankpit-460's movement (GF/gf/engine/sp_phys.prn), as
+;; decisions a host asks for. One tick is 16 ms, one unit is 460's. The server and the client's prediction ask the same functions, so
+;; what a player sees when they press a key is what the server will say a moment later.
+;; Host: PAPERCRAFT/packages/arcade/arc_sim.c.
+(module papercraft/arcade-move-mod)
+(export pc-arc-tick-ms pc-arc-friction-scale pc-arc-wish-speed pc-arc-push pc-arc-gravity pc-arc-jump-speed pc-arc-half-width
+        pc-arc-height pc-arc-eye pc-arc-contact pc-arc-fall-y)
+
+(defn pc-arc-tick-ms [] : I32 16)
+(defn pc-arc-max-speed [] : F32 0.95)
+
+(defn pc-arc-friction-drop [(speed : F32) (crouch : Bool)] : F32
+  (cond
+    ((and crouch (> speed 0.75)) (* speed 0.01))          ; crouching at a run is a slide
+    (crouch (* speed 0.45))
+    ((< speed 0.1) 0.015)
+    (true (* speed 0.15))))
+;; What the speed over the ground is multiplied by, each tick. In the air: nothing is lost.
+(defn pc-arc-friction-scale [(speed : F32) (ground : Bool) (crouch : Bool)] : F32
+  (cond
+    ((< speed 0.001) 0.0)
+    ((not ground) 1.0)
+    ((< speed (pc-arc-friction-drop speed crouch)) 0.0)
+    (true (/ (- speed (pc-arc-friction-drop speed crouch)) speed))))
+
+;; How fast they want to go, for a stick pushed this far (0..1). A slide cannot be steered.
+(defn pc-arc-wish-speed [(push : F32) (speed : F32) (ground : Bool) (crouch : Bool)] : F32
+  (cond
+    ((and crouch (and ground (> speed 0.75))) 0.0)
+    ((and crouch (and ground (> push 0.37))) 0.35)
+    ((> push 1.0) (pc-arc-max-speed))
+    (true (* push (pc-arc-max-speed)))))
+;; How much of that is added this tick, when they already go `current` that way.
+(defn pc-arc-push [(wish : F32) (current : F32)] : F32
+  (cond
+    ((<= (- wish current) 0.0) 0.0)
+    ((> (- wish current) 0.57) 0.57)
+    (true (- wish current))))
+
+;; Holding jump makes you light: that is the whole of 460's air game. (460 pulls twice a tick; this is both.)
+(defn pc-arc-gravity [(jump : Bool)] : F32 (if jump 0.05 0.15))
+(defn pc-arc-jump-speed [] : F32 0.95)
+(defn pc-arc-half-width [] : F32 0.97)
+(defn pc-arc-height [(crouch : Bool)] : F32 (if crouch 3.235 6.47))
+(defn pc-arc-eye [(crouch : Bool)] : F32 (if crouch 2.2 5.2))
+;; Below this somebody has left the world.
+(defn pc-arc-fall-y [] : F32 -40.0)
+
+(defn pc-arc-abs [(x : F32)] : F32 (if (< x 0.0) (- 0.0 x) x))
+;; A body is inside a box: 0 = it came from above and stands on it, 1 = push it out along x, 2 = along z, 3 = it bumped its head.
+;; before-y: the feet a tick ago; tall: the body; bottom, top: the box's; dx, dz: from the box's middle to the body; w, d: the box.
+;; (460 has no 3: a jump under a roof threw you out of its side.)
+(defn pc-arc-contact [(before-y : F32) (tall : F32) (bottom : F32) (top : F32) (dx : F32) (dz : F32) (w : F32) (d : F32)] : I32
+  (cond
+    ((>= before-y (- top 0.001)) 0)
+    ((<= (+ before-y tall) (+ bottom 0.001)) 3)
+    ((> (- (pc-arc-abs dx) (/ w 2.0)) (- (pc-arc-abs dz) (/ d 2.0))) 1)
+    (true 2)))

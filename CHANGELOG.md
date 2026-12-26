@@ -1,4 +1,5 @@
 ## 2026-12-26
+- feat(papercraft): `arcade_move_mod.prn`, `arcade_weapon_mod.prn`, `arcade_ctf_mod.prn`, `arcade_map_mod.prn`, `arcade_bot_mod.prn` (new): PAPERCRAFT's ARCADE: 460's movement and weapons, capture the flag and its map rotation, three maps, and what the bots want.
 - feat(papercraft): `lan_mod.prn` (new): who may join a LAN game without an account (private addresses, nobody else), and the ports one lives on.
 - feat(papercraft): `touch_mod.prn` (new): what a thumb on the glass means in PAPERCRAFT's Android client: buttons, stick, look.
 - feat(shankpit): `run_player_rules.prn`, `run_tape_rules.prn`: a day of STORY on tape: what there is to see in it (`rp-busy`), the way over its quiet (`rp-quiet-to`), its chapters' ranks, its picture, what kind of day it was (`rl-title`), the light of an hour (`rl-sky`); STORY's days and ARCADE's runs each have their own shelf; 30 phrases in thirteen languages.

@@ -1,0 +1,33 @@
+;; stdlib/papercraft/arcade_bot_mod.prn -- what a bot wants, and how good it is at it. The host knows the way there and who is in
+;; sight (PAPERCRAFT/packages/arcade/arc_bots.c); this says where to go, what to hold, how fast it turns and when it pulls the trigger.
+;; SHANKPIT's CTF intents, with one of the four staying home.
+(module papercraft/arcade-bot-mod)
+(export pc-bot-goal pc-bot-weapon pc-bot-turn pc-bot-error pc-bot-fires pc-bot-reaction-ticks pc-bot-strafes pc-bot-sight)
+
+;; 0 = their flag, 1 = our flag, 2 = our base.   nr: the bot's place in its team, 0..3.  Flags: 0 home, 1 carried, 2 lying about.
+(defn pc-bot-goal [(nr : I32) (carrying : Bool) (ours : I32) (theirs : I32)] : I32
+  (cond
+    (carrying (if (and (= ours 2) (= nr 0)) 1 2))          ; with ours gone too, wait at home for it
+    ((= ours 2) (if (= (mod nr 4) 1) 0 1))
+    ((= ours 1) (if (or (= (mod nr 4) 1) (= (mod nr 4) 2)) 0 1))   ; two after the thief, two still for theirs
+    ((and (= (mod nr 4) 3) (!= theirs 1)) 2)               ; the guard; with theirs on its way home it goes to meet it
+    (true 0)))
+(defn pc-bot-weapon [(dist : F32) (nr : I32)] : I32
+  (cond
+    ((< dist 9.0) 0)
+    ((< dist 40.0) 3)
+    ((and (> dist 170.0) (= (mod nr 4) 3)) 4)
+    ((and (> dist 90.0) (= (mod nr 2) 1)) 1)
+    (true 2)))
+(defn pc-bot-sight [] : F32 260.0)
+(defn pc-bot-reaction-ticks [(nr : I32)] : I32 (+ 22 (* 6 (mod nr 4))))
+;; degrees a tick
+(defn pc-bot-turn [(off : F32)] : F32
+  (cond ((> off 60.0) 7.0) ((> off 12.0) 4.0) (true 1.4)))
+;; how far off it aims, in degrees, for somebody this far away who moves this fast; a host makes it wander
+(defn pc-bot-error [(dist : F32) (speed : F32)] : F32
+  (+ 1.6 (+ (* 4.2 speed) (/ 40.0 (+ dist 8.0)))))
+(defn pc-bot-fires [(off : F32) (seen-ticks : I32) (nr : I32)] : Bool
+  (and (< off 5.0) (> seen-ticks (pc-bot-reaction-ticks nr))))
+;; somebody with a flag runs; anybody else dances
+(defn pc-bot-strafes [(carrying : Bool) (dist : F32)] : Bool (and (not carrying) (< dist 110.0)))

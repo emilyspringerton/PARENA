@@ -1,0 +1,57 @@
+;; stdlib/papercraft/arcade_weapon_mod.prn -- what is in a player's hands in ARCADE, and what it does to the other one.
+;; 460's guns with 460's numbers. Slots 0-4 are the knife, magnum, AR, shotgun and sniper (the ids weapon_mod.prn uses); 5 is the
+;; enemy flag: whoever carries it cannot shoot, only swing it (SHANKPIT's CTF-B). Times are ticks of 16 ms.
+;; Host: PAPERCRAFT/packages/arcade/arc_sim.c.
+(module papercraft/arcade-weapon-mod)
+(export pc-arw-flag pc-arw-count pc-arw-damage pc-arw-pellets pc-arw-cooldown pc-arw-spread pc-arw-ammo-max pc-arw-range pc-arw-reload-ticks
+        pc-arw-automatic pc-arw-in-hand pc-arw-zoom pc-arw-body-radius pc-arw-body-y pc-arw-head-radius pc-arw-head-y pc-arw-hurt
+        pc-arw-shield-after pc-arw-health-after pc-arw-health-max pc-arw-shield-max pc-arw-shield-delay pc-arw-shield-next
+        pc-arw-respawn-ticks pc-arw-protect-ticks pc-arw-rewind-ticks)
+
+(defn pc-arw-flag [] : I32 5)
+(defn pc-arw-count [] : I32 5)
+(defn pc-arw-damage [(w : I32)] : I32 (case w 0 200 1 45 2 20 3 16 4 101 5 80 0))
+(defn pc-arw-pellets [(w : I32)] : I32 (if (= w 3) 8 1))
+(defn pc-arw-cooldown [(w : I32)] : I32 (case w 0 20 1 25 2 6 3 40 4 70 5 28 20))
+(defn pc-arw-spread [(w : I32)] : F32 (case w 2 0.02 3 0.075 0.0))
+(defn pc-arw-ammo-max [(w : I32)] : I32 (case w 1 6 2 30 3 8 4 5 0))         ; 0 = it needs none
+(defn pc-arw-range [(w : I32)] : F32 (case w 0 13.0 5 15.0 1500.0))
+(defn pc-arw-reload-ticks [(left : I32)] : I32 (if (> left 0) 42 60))
+(defn pc-arw-automatic [(w : I32)] : Bool (= w 2))
+(defn pc-arw-in-hand [(wanted : I32) (now : I32) (carrying : Bool)] : I32
+  (cond
+    (carrying (pc-arw-flag))
+    ((and (>= wanted 0) (< wanted (pc-arw-count))) wanted)
+    ((= now (pc-arw-flag)) 2)
+    (true now)))
+;; the field of view, in degrees, when the player looks down the sights
+(defn pc-arw-zoom [(w : I32)] : F32 (case w 4 22.0 1 55.0 2 60.0 80.0))
+
+;; Where a bullet finds somebody: two balls. Crouching, they are half as high.
+(defn pc-arw-body-radius [] : F32 2.3)
+(defn pc-arw-body-y [(crouch : Bool)] : F32 (if crouch 1.2 2.4))
+(defn pc-arw-head-radius [] : F32 1.1)
+(defn pc-arw-head-y [(crouch : Bool)] : F32 (if crouch 2.6 5.6))
+
+;; A head counts three times, once the shield is gone. Fresh from the spawn nothing counts, nor from your own side.
+(defn pc-arw-hurt [(damage : I32) (head : Bool) (shield : I32) (protected : I32) (friend : Bool)] : I32
+  (cond
+    (friend 0)
+    ((> protected 0) 0)
+    ((and head (<= shield 0)) (* damage 3))
+    (true damage)))
+(defn pc-arw-shield-after [(shield : I32) (hurt : I32)] : I32 (if (> shield hurt) (- shield hurt) 0))
+(defn pc-arw-health-after [(health : I32) (shield : I32) (hurt : I32)] : I32
+  (cond
+    ((<= hurt shield) health)
+    ((>= (- hurt shield) health) 0)
+    (true (- health (- hurt shield)))))
+(defn pc-arw-health-max [] : I32 100)
+(defn pc-arw-shield-max [] : I32 100)
+(defn pc-arw-shield-delay [] : I32 180)
+(defn pc-arw-shield-next [(shield : I32) (delay : I32)] : I32 (if (and (= delay 0) (< shield (pc-arw-shield-max))) (+ shield 1) shield))
+(defn pc-arw-respawn-ticks [] : I32 180)
+(defn pc-arw-protect-ticks [] : I32 90)
+;; A shot is judged by what the shooter saw. Never more than this long ago: past that, being shot behind a wall is the worse wrong.
+(defn pc-arw-rewind-ticks [(asked : I32)] : I32
+  (cond ((< asked 0) 0) ((> asked 16) 16) (true asked)))
