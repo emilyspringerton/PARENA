@@ -31,18 +31,23 @@ char * concat(char *, char *, Arena *);
 Vec split(char *, char *, Arena *);
 int stream_connect(char *, int);
 int stream_connect_tls(char *, int);
+int stream_tls_offer_h2_(int);
+char * stream_tls_alpn();
 int stream_tls_code();
 char * stream_tls_error();
 char * stream_tls_page();
 char * stream_tls_info();
 int stream_tls_heap_peak();
 int stream_send(int, char *);
+int stream_send_bytes(int, Bytes, int, int);
 int stream_pull(int);
+int stream_pull_bytes(int, Bytes, int, int);
 char * stream_buf();
 int stream_len();
 int stream_reset();
 int stream_close(int);
 int stream_bank(int);
+int stream_append_bytes(Bytes, int, int);
 Bytes stream_copy_bytes(int, Arena *);
 int css_append(int, int);
 char * css_buf();
@@ -134,8 +139,8 @@ int is_valid_i32_text_(char * s __attribute__((unused))) {
     return 0;
     } else {
     int __loop_result_0 __attribute__((unused));
-    int i = (starts_with_sign_(s) ? 1 : 0);
-    int ok = 1;
+    int i __attribute__((unused)) = (starts_with_sign_(s) ? 1 : 0);
+    int ok __attribute__((unused)) = 1;
     while (1) {
         if ((i >= n)) {
         __loop_result_0 = (ok && (n > (starts_with_sign_(s) ? 1 : 0)));
@@ -161,9 +166,9 @@ char * concat(char * a __attribute__((unused)), char * b __attribute__((unused))
 Vec split(char * s __attribute__((unused)), char * sep __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Vec result __attribute__((unused)) = vec_new(dest);
     Vec __loop_result_1 __attribute__((unused));
-    int start = 0;
-    int i = 0;
-    int n = length(s);
+    int start __attribute__((unused)) = 0;
+    int i __attribute__((unused)) = 0;
+    int n __attribute__((unused)) = length(s);
     while (1) {
         if ((i >= n)) {
         (void)(vec_push_(&(result), substring(s, start, i, dest)));
@@ -201,6 +206,14 @@ int stream_connect_tls(char * host __attribute__((unused)), int port __attribute
     return (stream_connect_tls_impl(host, port));
 }
 
+int stream_tls_offer_h2_(int on __attribute__((unused))) {
+    return (stream_tls_offer_h2_impl(on));
+}
+
+char * stream_tls_alpn(void) {
+    return (stream_tls_alpn_impl());
+}
+
 int stream_tls_code(void) {
     return (stream_tls_code_impl());
 }
@@ -225,8 +238,16 @@ int stream_send(int fd __attribute__((unused)), char * data __attribute__((unuse
     return (stream_send_impl(fd, data));
 }
 
+int stream_send_bytes(int fd __attribute__((unused)), Bytes src __attribute__((unused)), int off __attribute__((unused)), int n __attribute__((unused))) {
+    return (stream_send_bytes_impl(fd, src, off, n));
+}
+
 int stream_pull(int fd __attribute__((unused))) {
     return (stream_pull_impl(fd));
+}
+
+int stream_pull_bytes(int fd __attribute__((unused)), Bytes dst __attribute__((unused)), int off __attribute__((unused)), int n __attribute__((unused))) {
+    return (stream_pull_bytes_impl(fd, dst, off, n));
 }
 
 char * stream_buf(void) {
@@ -247,6 +268,10 @@ int stream_close(int fd __attribute__((unused))) {
 
 int stream_bank(int b __attribute__((unused))) {
     return (stream_bank_impl(b));
+}
+
+int stream_append_bytes(Bytes src __attribute__((unused)), int off __attribute__((unused)), int n __attribute__((unused))) {
+    return (stream_append_bytes_impl(src, off, n));
 }
 
 Bytes stream_copy_bytes(int off __attribute__((unused)), Arena *dest __attribute__((unused))) {

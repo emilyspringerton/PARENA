@@ -4526,6 +4526,14 @@ static inline int stream_tls_fail_rc(int code, const char *what, int rc) {
     return -1;
 }
 
+/* ALPN (RFC 7301): off by default, so a plain HTTP/1 caller never sees h2 frames. stream_tls_offer_h2_impl(1)
+ * before stream_connect_tls_impl offers "h2" then "http/1.1"; the server's pick is kept in g_stream_tls_alpn. */
+static int g_stream_tls_offer_h2 = 0;
+static char g_stream_tls_alpn[16];
+#ifdef MBEDTLS_SSL_ALPN
+static const char *g_stream_tls_alpn_list[] = {"h2", "http/1.1", NULL};
+#endif
+
 static int g_stream_tls_ca_rc = 0; /* set once a CA parse ran out of heap: tells "heap too small" from "no file" */
 
 static inline int stream_tls_try_ca(const char *path) {
@@ -4674,6 +4682,7 @@ static inline void stream_tls_teardown(void) {
 static inline int stream_connect_tls_impl(const char *host, int port) {
     g_stream_tls_code = 0;
     g_stream_tls_err[0] = '\0';
+    g_stream_tls_alpn[0] = '\0';
     if (g_stream_tls.active) stream_tls_teardown();
     if (stream_tls_global_init() != 0) return -1;
     int fd = stream_connect_impl(host, port);
@@ -4693,6 +4702,12 @@ static inline int stream_connect_tls_impl(const char *host, int port) {
     mbedtls_ssl_conf_authmode(&g_stream_tls.conf, MBEDTLS_SSL_VERIFY_REQUIRED); /* never optional */
     mbedtls_ssl_conf_ca_chain(&g_stream_tls.conf, &g_stream_tls_ca, NULL);
     mbedtls_ssl_conf_rng(&g_stream_tls.conf, mbedtls_ctr_drbg_random, &g_stream_tls_drbg);
+#ifdef MBEDTLS_SSL_ALPN
+    if (g_stream_tls_offer_h2) {
+        rc = mbedtls_ssl_conf_alpn_protocols(&g_stream_tls.conf, g_stream_tls_alpn_list);
+        if (rc != 0) { stream_tls_fail_rc(2, "TLS ALPN", rc); goto fail; }
+    }
+#endif
     rc = mbedtls_ssl_setup(&g_stream_tls.ssl, &g_stream_tls.conf);
     if (rc != 0) { stream_tls_fail_rc(2, "TLS setup", rc); goto fail; }
     rc = mbedtls_ssl_set_hostname(&g_stream_tls.ssl, host); /* SNI and the verified name */
@@ -4742,6 +4757,12 @@ static inline int stream_connect_tls_impl(const char *host, int port) {
             goto fail;
         }
     }
+#ifdef MBEDTLS_SSL_ALPN
+    {
+        const char *ap = mbedtls_ssl_get_alpn_protocol(&g_stream_tls.ssl);
+        if (ap) snprintf(g_stream_tls_alpn, sizeof g_stream_tls_alpn, "%s", ap);
+    }
+#endif
     g_stream_tls_gen = (g_stream_tls_gen + 1) & 0x3FFF;
     g_stream_tls.handle = PARENA_TLS_HANDLE_BIT | (g_stream_tls_gen << 16) | fd;
     g_stream_tls.active = 1;
@@ -4755,6 +4776,15 @@ fail:
 static inline int stream_tls_owns(int h) { return g_stream_tls.active && g_stream_tls.handle == h; }
 
 /* "TLSv1.3 TLS1-3-AES-256-GCM-SHA384" for the live session, "" otherwise (static, valid until next call) */
+/* 1 = offer h2 (then http/1.1) via ALPN on the next stream_connect_tls_impl; 0 = no ALPN. Returns the old value. */
+static inline int stream_tls_offer_h2_impl(int on) {
+    int old = g_stream_tls_offer_h2;
+    g_stream_tls_offer_h2 = on ? 1 : 0;
+    return old;
+}
+/* the ALPN protocol the server chose for the live session ("h2", "http/1.1"), "" if none / no ALPN */
+static inline char *stream_tls_alpn_impl(void) { return g_stream_tls.active ? g_stream_tls_alpn : (char *)""; }
+
 static inline char *stream_tls_info_impl(void) {
     static char info[128];
     info[0] = '\0';
@@ -4764,8 +4794,9 @@ static inline char *stream_tls_info_impl(void) {
     return info;
 }
 
-static inline int stream_tls_send(const char *s) {
-    size_t len = strlen(s), off = 0;
+/* binary-safe: exactly len bytes (an HTTP/2 frame is full of zero bytes) */
+static inline int stream_tls_send_n(const char *s, size_t len) {
+    size_t off = 0;
     int spins = 0;
     while (off < len) {
         int n = mbedtls_ssl_write(&g_stream_tls.ssl, (const unsigned char *)s + off, len - off);
@@ -4776,22 +4807,20 @@ static inline int stream_tls_send(const char *s) {
     }
     return 0;
 }
+static inline int stream_tls_send(const char *s) { return stream_tls_send_n(s, strlen(s)); }
 
-static inline int stream_tls_pull(void) {
-    if (stream_cur_len() >= stream_cur_max()) return -2;
+/* up to `room` decrypted bytes into dst: n>0, 0 nothing yet, -1 authenticated end or socket error, -3 end
+ * without a close_notify */
+static inline int stream_tls_read_n(char *dst, size_t room) {
     if (mbedtls_ssl_get_bytes_avail(&g_stream_tls.ssl) == 0) {
         int r = stream_tls_wait(g_stream_tls.fd, 0, 0);
         if (r < 0) return -1;
         if (r == 0) return 0;
     }
-    size_t room = stream_cur_max() - stream_cur_len();
     if (room > 16384) room = 16384; /* one TLS record */
     for (int tries = 0; tries < 4; tries++) {
-        int n = mbedtls_ssl_read(&g_stream_tls.ssl, (unsigned char *)stream_cur_buf() + stream_cur_len(), room);
-        if (n > 0) {
-            stream_cur_set_len(stream_cur_len() + (size_t)n);
-            return n;
-        }
+        int n = mbedtls_ssl_read(&g_stream_tls.ssl, (unsigned char *)dst, room);
+        if (n > 0) return n;
         if (n == MBEDTLS_ERR_SSL_WANT_READ || n == MBEDTLS_ERR_SSL_WANT_WRITE) return 0;
 #ifdef MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET
         if (n == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) continue; /* TLS 1.3 post-handshake */
@@ -4801,11 +4830,22 @@ static inline int stream_tls_pull(void) {
     }
     return 0;
 }
+
+static inline int stream_tls_pull(void) {
+    if (stream_cur_len() >= stream_cur_max()) return -2;
+    int n = stream_tls_read_n(stream_cur_buf() + stream_cur_len(), stream_cur_max() - stream_cur_len());
+    if (n > 0) stream_cur_set_len(stream_cur_len() + (size_t)n);
+    return n;
+}
 #else /* !PARENA_WITH_TLS */
 static inline int stream_connect_tls_impl(const char *host, int port) { (void)host; (void)port; return -1; }
 static inline int stream_tls_owns(int h) { (void)h; return 0; }
 static inline char *stream_tls_info_impl(void) { return ""; }
+static inline int stream_tls_offer_h2_impl(int on) { (void)on; return 0; }
+static inline char *stream_tls_alpn_impl(void) { return ""; }
 static inline int stream_tls_send(const char *s) { (void)s; return -1; }
+static inline int stream_tls_send_n(const char *s, size_t len) { (void)s; (void)len; return -1; }
+static inline int stream_tls_read_n(char *dst, size_t room) { (void)dst; (void)room; return -1; }
 static inline int stream_tls_pull(void) { return -1; }
 static inline void stream_tls_teardown(void) {}
 #endif /* PARENA_WITH_TLS */
@@ -4941,10 +4981,10 @@ static inline int stream_tls_heap_peak_impl(void) {
 #endif
 }
 
-static inline int stream_send_impl(int fd, const char *s) {
-    if (stream_tls_is_handle(fd)) return stream_tls_owns(fd) ? stream_tls_send(s) : -1;
+static inline int stream_send_n_impl(int fd, const char *s, size_t len) {
+    if (stream_tls_is_handle(fd)) return stream_tls_owns(fd) ? stream_tls_send_n(s, len) : -1;
     if (!stream_fd_ok(fd)) return -1;
-    size_t len = strlen(s), off = 0;
+    size_t off = 0;
     int spins = 0;
     while (off < len) {
         int n = (int)send((parena_sock_t)fd, s + off, (int)(len - off), 0);
@@ -4959,6 +4999,13 @@ static inline int stream_send_impl(int fd, const char *s) {
         select(fd + 1, NULL, &wf, NULL, &tv);
     }
     return 0;
+}
+static inline int stream_send_impl(int fd, const char *s) { return stream_send_n_impl(fd, s, strlen(s)); }
+/* binary-safe send of src[off, off+n): 0 ok, -1 failure or out-of-range slice */
+static inline int stream_send_bytes_impl(int fd, Bytes src, int off, int n) {
+    if (off < 0 || n < 0 || off > src.len || n > src.len - off) return -1;
+    if (n == 0) return 0;
+    return stream_send_n_impl(fd, (const char *)src.data + off, (size_t)n);
 }
 
 static inline int stream_pull_impl(int fd) {
@@ -4980,6 +5027,44 @@ static inline int stream_pull_impl(int fd) {
     if (n <= 0) return -1;
     stream_cur_set_len(stream_cur_len() + (size_t)n);
     return n;
+}
+
+/* Like stream_pull_impl, but the bytes land in dst[off, off+n) and the page/image banks are not touched: for a
+ * protocol whose bytes on the wire are not the document (HTTP/2 frames). Same returns; -2 = no room given. */
+static inline int stream_pull_bytes_impl(int fd, Bytes dst, int off, int n) {
+    if (off < 0 || n < 0 || off > dst.len || n > dst.len - off) return -1;
+    if (n == 0) return -2;
+    if (stream_tls_is_handle(fd)) return stream_tls_owns(fd) ? stream_tls_read_n((char *)dst.data + off, (size_t)n) : -1;
+    if (!stream_fd_ok(fd)) return -1;
+    fd_set rf;
+    FD_ZERO(&rf);
+    FD_SET((parena_sock_t)fd, &rf);
+    struct timeval tv;
+    tv.tv_sec = 0;
+    tv.tv_usec = 0;
+    int r = select(fd + 1, &rf, NULL, NULL, &tv);
+    if (r < 0) return -1;
+    if (r == 0) return 0;
+    int got = (int)recv((parena_sock_t)fd, (char *)dst.data + off, n > 65536 ? 65536 : n, 0);
+    return got > 0 ? got : -1;
+}
+
+/* net/h2_client's one connection, in BSS (no malloc). Separate regions rather than one block with offsets, so
+ * bytes_set_impl's bounds check holds for each of them: a bad length in a frame cannot reach a neighbour.
+ *   0 state cells   1 received frames   2 frames to send   3 header block   4 decoded head   5 HPACK table
+ *   6 one short line */
+#define PARENA_H2_REGIONS 7
+static unsigned char g_h2_state[256], g_h2_in[65536], g_h2_out[8192], g_h2_block[32768], g_h2_head[32768],
+    g_h2_dyn[12 + 4096], g_h2_line[64];
+static inline Bytes h2_region_impl(int k) {
+    static const struct { unsigned char *p; int n; } r[PARENA_H2_REGIONS] = {
+        {g_h2_state, (int)sizeof g_h2_state}, {g_h2_in, (int)sizeof g_h2_in},       {g_h2_out, (int)sizeof g_h2_out},
+        {g_h2_block, (int)sizeof g_h2_block}, {g_h2_head, (int)sizeof g_h2_head},   {g_h2_dyn, (int)sizeof g_h2_dyn},
+        {g_h2_line, (int)sizeof g_h2_line}};
+    Bytes b;
+    b.data = (k >= 0 && k < PARENA_H2_REGIONS) ? r[k].p : NULL;
+    b.len = (k >= 0 && k < PARENA_H2_REGIONS) ? r[k].n : 0;
+    return b;
 }
 
 static inline char *stream_buf_impl(void) { return stream_cur_buf(); }

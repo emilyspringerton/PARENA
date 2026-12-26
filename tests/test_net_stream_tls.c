@@ -16,6 +16,9 @@
  *   truncation       a stream that ends without close_notify reports -3, a clean one -1
  *   deadline         a silent peer and a byte-dripping peer both hit the handshake cap (code 2)
  *   EINTR            a SIGALRM storm during connect/handshake does not fail a good connection
+ * ALPN and the binary halves (HTTP/2's transport):
+ *   offered/not      nothing is offered unless asked for; the server's pick is reported; no overlap still connects
+ *   echo             every byte value, zeros included, survives stream-send-bytes / stream-pull-bytes, bounds hold
  *
  * Built with -DPARENA_TLS_SKIP_SYSTEM_BUNDLES (simulates a machine without a system store) and a
  * short -DPARENA_TLS_HANDSHAKE_MS. Skips (exit 0, says so) when the openssl CLI is not installed;
@@ -60,6 +63,7 @@ static int mkcert(const char *name, const char *cn) {
     return system(cmd);
 }
 
+static const char *g_alpn = NULL; /* spawn_server: protocols the next s_server accepts, NULL = no ALPN */
 static pid_t spawn_server(const char *name, int port) {
     pid_t pid = fork();
     assert(pid >= 0);
@@ -71,7 +75,7 @@ static pid_t spawn_server(const char *name, int port) {
         freopen("/dev/null", "w", stdout);
         freopen("/dev/null", "w", stderr);
         execlp("openssl", "openssl", "s_server", "-accept", acc, "-cert", cert, "-key", key, "-www", "-quiet",
-               (char *)NULL);
+               g_alpn ? "-alpn" : (char *)NULL, g_alpn, (char *)NULL);
         _exit(127);
     }
     for (int i = 0; i < 100; i++) {
@@ -168,6 +172,12 @@ static const char SRV_PY[] =
     "            for _ in range(5000):\n"
     "                c.sendall(b'\\x00')\n"
     "                time.sleep(0.02)\n"
+    "        elif mode == 'echo':\n"
+    "            s = ctx.wrap_socket(c, server_side=True)\n"
+    "            while True:\n"
+    "                d = s.recv(4096)\n"
+    "                if not d: break\n"
+    "                s.sendall(d)\n"
     "        else:\n"
     "            s = ctx.wrap_socket(c, server_side=True)\n"
     "            s.recv(4096)\n"
@@ -331,6 +341,59 @@ static int case_deadline(int port) {
     return 0;
 }
 
+/* what the server picks when we offer h2 (offer = 1) or nothing (0); the response must arrive either way */
+static int alpn_case(int port, int offer, const char *want) {
+    setenv("SSL_CERT_FILE", g_good, 1);
+    if (strcmp(stream_tls_alpn(), "") != 0) return 1; /* no session yet */
+    if (stream_tls_offer_h2_(offer) != 0) return 2;   /* off unless somebody turned it on */
+    int h = stream_connect_tls((char *)"localhost", port);
+    if (h < 0) return 3;
+    if (stream_tls_offer_h2_(0) != offer) return 4;
+    if (strcmp(stream_tls_alpn(), want) != 0) return 5;
+    if (stream_send(h, (char *)"GET / HTTP/1.0\r\nHost: x\r\n\r\n") != 0) return 6;
+    int spins = 0, r;
+    do {
+        r = stream_pull(h);
+        if (r == 0) { usleep(5000); if (++spins > 1000) return 7; }
+    } while (r >= 0);
+    if (strstr(stream_buf(), "HTTP/1.0 200 ok") == NULL) return 8;
+    stream_close(h);
+    if (strcmp(stream_tls_alpn(), "") != 0) return 9; /* a closed session has no protocol */
+    return 0;
+}
+static int case_alpn_h2(int port) { return alpn_case(port, 1, "h2"); }
+static int case_alpn_h1(int port) { return alpn_case(port, 1, "http/1.1"); }
+static int case_alpn_none(int port) { return alpn_case(port, 1, ""); }
+static int case_alpn_not_offered(int port) { return alpn_case(port, 0, ""); }
+
+static int case_echo_bytes(int port) {
+    setenv("SSL_CERT_FILE", g_good, 1);
+    static unsigned char out[20000], in[20002];
+    for (int i = 0; i < 20000; i++) out[i] = (unsigned char)(i * 7 + i / 256); /* every value, zeros too */
+    memset(in, 0xEE, sizeof in);
+    Bytes o = {out, 20000}, d = {in + 1, 20000}; /* a guard byte on each side of d */
+    int h = stream_connect_tls((char *)"localhost", port);
+    if (h < 0) return 1;
+    if (stream_send_bytes(h, o, 0, 20001) != -1 || stream_send_bytes(h, o, -1, 5) != -1 ||
+        stream_send_bytes(h, o, 19999, 2) != -1) return 2;
+    if (stream_send_bytes(h, o, 0, 0) != 0) return 3;
+    if (stream_send_bytes(h, o, 0, 3) != 0 || stream_send_bytes(h, o, 3, 19997) != 0) return 4;
+    if (stream_pull_bytes(h, d, 0, 20001) != -1 || stream_pull_bytes(h, d, 20001, 0) != -1) return 5;
+    if (stream_pull_bytes(h, d, 0, 0) != -2) return 6;
+    int have = 0, spins = 0;
+    while (have < 20000) {
+        int r = stream_pull_bytes(h, d, have, 20000 - have);
+        if (r < 0) return 7;
+        if (r == 0) { usleep(2000); if (++spins > 2000) return 8; }
+        have += r;
+    }
+    if (memcmp(out, in + 1, 20000) != 0 || in[0] != 0xEE || in[20001] != 0xEE) return 9;
+    if (stream_len() != 0) return 10; /* the page buffer was never touched */
+    if (stream_close(h) != 0) return 11;
+    if (stream_send_bytes(h, o, 0, 3) != -1 || stream_pull_bytes(h, d, 0, 3) != -1) return 12;
+    return 0;
+}
+
 static void on_alarm(int sig) { (void)sig; }
 static int case_eintr(int port) {
     setenv("SSL_CERT_FILE", g_good, 1);
@@ -397,6 +460,11 @@ int main(int argc, char **argv) {
         int pt = free_port(), pn = free_port(), ps = free_port(), pd = free_port();
         pid_t a = spawn_py("truncate", pt), b = spawn_py("notify", pn), c = spawn_py("silent", ps),
               d = spawn_py("drip", pd);
+        int pe = free_port();
+        pid_t e = spawn_py("echo", pe);
+        assert(run_fn(case_echo_bytes, pe) == 0 && "binary send / pull must carry every byte and keep their bounds");
+        kill(e, SIGTERM);
+        waitpid(e, NULL, 0);
         assert(run_fn(case_truncated, pt) == 0 && "an end without close_notify must report -3");
         assert(run_fn(case_clean_end, pn) == 0 && "an authenticated close_notify must report -1");
         assert(run_fn(case_deadline, ps) == 0 && "a silent peer must hit the handshake cap (code 2)");
@@ -405,6 +473,21 @@ int main(int argc, char **argv) {
         waitpid(a, NULL, 0); waitpid(b, NULL, 0); waitpid(c, NULL, 0); waitpid(d, NULL, 0);
     } else {
         printf("test_net_stream_tls: python3 cases skipped (no python3)\n");
+    }
+
+    static const struct { const char *server; case_fn f; } alpn[] = {
+        {"h2,http/1.1", case_alpn_h2}, {"http/1.1", case_alpn_h1}, {NULL, case_alpn_none},
+        {"h2,http/1.1", case_alpn_not_offered}};
+    for (int i = 0; i < 4; i++) {
+        int pa = free_port();
+        g_alpn = alpn[i].server;
+        pid_t sa = spawn_server("good", pa);
+        g_alpn = NULL;
+        int rc = run_fn(alpn[i].f, pa);
+        if (rc != 0) printf("ALPN case %d failed at step %d\n", i, rc);
+        assert(rc == 0 && "ALPN: offered only on request, the server's choice reported");
+        kill(sa, SIGTERM);
+        waitpid(sa, NULL, 0);
     }
 
     int p2 = free_port();

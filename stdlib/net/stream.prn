@@ -7,8 +7,8 @@
 ;; then work on it unchanged. Certificate verification is always on.
 
 (module net/stream)
-(export stream-connect stream-connect-tls stream-tls-code stream-tls-error stream-tls-page stream-tls-info stream-tls-heap-peak
-        stream-send stream-pull stream-buf stream-len stream-reset stream-close stream-bank stream-copy-bytes stream-append-bytes
+(export stream-connect stream-connect-tls stream-tls-offer-h2! stream-tls-alpn stream-tls-code stream-tls-error stream-tls-page stream-tls-info stream-tls-heap-peak
+        stream-send stream-send-bytes stream-pull stream-pull-bytes stream-buf stream-len stream-reset stream-close stream-bank stream-copy-bytes stream-append-bytes
         css-append css-buf css-len css-reset
         linebuf-append linebuf-backspace linebuf-clear linebuf-get linebuf-len
         cururl-set cururl-get slot-get slot-set)
@@ -23,6 +23,17 @@
 (defn stream-connect-tls [(host : String @ Region) (port : I32)] : I32
   #target
   {:c (inline-c "stream_connect_tls_impl(host, port)")})
+
+;; ALPN: 1 = the next stream-connect-tls offers "h2" then "http/1.1"; 0 (the default) = no ALPN, so a
+;; plain HTTP/1 caller can never be answered in h2 frames. Returns the previous setting.
+(defn stream-tls-offer-h2! [(on : I32)] : I32
+  #target
+  {:c (inline-c "stream_tls_offer_h2_impl(on)")})
+
+;; the protocol the server picked over ALPN for the live session: "h2", "http/1.1", or "" (none offered/chosen)
+(defn stream-tls-alpn [] : String
+  #target
+  {:c (inline-c "stream_tls_alpn_impl()")})
 
 ;; why the last stream-connect-tls failed: 0 none, 1 connect, 2 handshake, 3 certificate rejected,
 ;; 4 no CA bundle, 5 this build has no TLS
@@ -55,12 +66,24 @@
   #target
   {:c (inline-c "stream_send_impl(fd, data)")})
 
+;; binary-safe send of src[off, off+n) (HTTP/2 frames carry zero bytes; stream-send stops at the first one).
+;; 0 ok, -1 failure or a slice outside src
+(defn stream-send-bytes [(fd : I32) (src : Bytes) (off : I32) (n : I32)] : I32
+  #target
+  {:c (inline-c "stream_send_bytes_impl(fd, src, off, n)")})
+
 ;; n>0 bytes appended to the stream buffer; 0 = nothing yet; -1 = closed (for TLS: an authenticated
 ;; close_notify) or error; -2 = buffer full; -3 = TLS stream ended WITHOUT a close_notify (TCP EOF, reset
 ;; or alert) -- the body may be truncated
 (defn stream-pull [(fd : I32)] : I32
   #target
   {:c (inline-c "stream_pull_impl(fd)")})
+
+;; Like stream-pull, but into dst[off, off+n) instead of the stream buffer (HTTP/2: the bytes on the wire are frames,
+;; not the page). Same returns; -2 = n is 0.
+(defn stream-pull-bytes [(fd : I32) (dst : Bytes) (off : I32) (n : I32)] : I32
+  #target
+  {:c (inline-c "stream_pull_bytes_impl(fd, dst, off, n)")})
 
 ;; The received bytes so far (one static NUL-terminated buffer; valid until stream-reset)
 (defn stream-buf [] : String
