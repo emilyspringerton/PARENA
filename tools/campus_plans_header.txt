@@ -1,0 +1,20 @@
+;; stdlib/shankpit/bigo_campus_plans.prn -- the floor plans of NEWELL UNIVERSITY, the campus in BIG_O's cities.
+;;
+;; Founder 2026-12-26: "we want a science center ... make it even better more art, more dining facilities, coffee shops, basically like a university
+;; campus". (GF, her other rewrite, has a Newell University of its own: a grand hotel of a building. This one is a campus: nothing of it is copied.)
+;;
+;; A letter is a cell of 4 x 4 units. Walls run through the middle of their cells. North is up. Everything about a room follows from its letters: the
+;; boxes you bump into (SHANKPIT packages/world/bigo_campus.c), what is drawn (apps/lobby/src/campus_*.h), where people sit, queue and work, and the
+;; ways between (packages/simulation/bigo_campus_life.c). Drafted with tools/campus_plans.py; to change one thing, change its letter here.
+;;
+;;   walls   # solid   = windows, to the outside   % glass, floor to ceiling   D a way through   ~ stops short of the floor: slide   X a lift's gate   L its shaft
+;;   floors  . , : ; `  the storey's five kinds (campus-floor)   * with a lamp over it   o open to the storey below   ^ v < > stairs, going up that way
+;;           H a column
+;;   things  a sculpture  b books, floor to ceiling  c chair  d desk with a screen  e bench  f coffee machine  g a bed of plants  h table to play on  k counter
+;;           l standing lamp  m arcade cabinet  n pinball  p plant in a pot  q laboratory bench  s sofa  t small table  u stool at a counter  w blackboard on the wall
+;;           x glass case  y piano  A seat in a hall  C computers  E the telescope  F fountain  G a glass floor with something under it  I the big tank  K stoves
+;;           M apparatus  P a picture on the wall next to it  R a raptor in gold  S a stage  T long table  U table with a parasol  V a tank somebody floats in
+;;           W water  Y gold, or what hangs over that spot  Z the one thing the room is about
+;;   1 .. 9  somebody serves here: 1 coffee 2 noodles 3 the grill 4 the desk 5 ice cream 6 bread and soup 7 tea 8 the bar 9 pizza. In the vault: 1 a warm lamp, 2 a cold one
+(module shankpit/bigo-campus-plans)
+(export campus-row campus-houses campus-house campus-house-name)

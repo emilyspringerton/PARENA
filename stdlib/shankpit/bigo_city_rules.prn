@@ -64,7 +64,7 @@
 ;; the most a street may climb from one crossing to the next. Over the 176 between them, with the roll of it and the hump, 12 degrees
 (defn bigo-hill-step [] : I32 20)
 ;; how much of the hill a district leaves, thousandths: a car park is level (BIG RIG lives there), shops want nearly that, houses love it
-(defn bigo-hill-keep-pm [(district : I32)] : I32 (case district 0 600 1 750 2 420 3 650 4 0 5 500 9 550 10 700 11 300 1000))
+(defn bigo-hill-keep-pm [(district : I32)] : I32 (case district 0 600 1 750 2 420 3 650 4 0 5 500 9 550 10 700 11 300 14 0 1000))
 ;; how far a street may sag or hump half way
 (defn bigo-hill-bulge [] : I32 3)
 ;; how far a street with houses along both sides swings out to one side half way between two crossings, units; 0 = straight. Never more
@@ -198,7 +198,7 @@
 (defn bigo-prop-lamp-gap [] : I32 72)
 ;; does this district have its wires on poles? Downtown, the civic blocks and the parks have theirs underground
 (defn bigo-prop-poles [(district : I32)] : I32
-  (cond ((= district 0) 0) ((= district 3) 0) ((= district 4) 0) (true 1)))
+  (cond ((= district 0) 0) ((= district 3) 0) ((= district 4) 0) ((= district 14) 0) (true 1)))
 ;; how many poles to a street, and how many wires between them
 (defn bigo-prop-poles-street [] : I32 3)
 (defn bigo-prop-wires [] : I32 3)
@@ -352,7 +352,7 @@
 (defn bigo-kind-hill-pm [(kind : I32)] : I32 (case kind 0 1000 1 620 2 260 3 1900 4 380 5 900 6 1150 7 300 8 330 1000))
 ;; what a district leaves of its hill, as bigo-hill-keep-pm. In a town this steep whatever is big is built down on the flat
 (defn bigo-kind-keep-pm [(kind : I32) (district : I32)] : I32
-  (if (= kind 3) (case district 0 260 1 340 2 260 3 300 4 0 5 260 10 420 11 200 8 800 1000) (bigo-hill-keep-pm district)))
+  (if (= kind 3) (case district 0 260 1 340 2 260 3 300 4 0 5 260 10 420 11 200 8 800 14 0 1000) (bigo-hill-keep-pm district)))
 (defn bigo-kind-step [(kind : I32)] : I32 (case kind 3 34 20))
 
 ;; ---- what is built ----

@@ -1,0 +1,103 @@
+;; stdlib/shankpit/bigo_campus_rules.prn -- NEWELL UNIVERSITY: the numbers and the names. The plans are bigo_campus_plans.prn.
+;;
+;; Founder 2026-12-26: "make it even better more art, more dining facilities, coffee shops, basically like a university campus".
+;; The campus is three blocks by three, 156 x 156 cells of 4 units, on level ground. Its two streets each way are walks: nobody drives there. The host is
+;; SHANKPIT packages/world/bigo_campus.c (where it lies, what stands in it), bigo_campus_life.c (who is there), apps/lobby/src/campus_*.h (what it looks like).
+;; Pure and total over I32.
+(module shankpit/bigo-campus-rules)
+(export campus-cells campus-story-patch campus-patch campus-patches campus-storey campus-rail-pm campus-gap-pm campus-door-pm
+        campus-lake campus-lake-deep-pm campus-vault-deep campus-floor-kind campus-storey-name campus-wall-pm campus-lamp-pm
+        campus-shop-name campus-shop-dish campus-shop-price campus-shop-heal campus-shop-shield campus-shop-awake-s campus-shops
+        campus-lift-ms campus-lift-door-ms campus-lift-near-cu)
+
+(defn campus-cells [] : I32 156)
+
+;; ---- where it lies ------------------------------------------------------------------------------------------------------------------------------------------
+;; A patch of the city is three blocks by three. STORY's is the one north of the patch you live in (what 0: along x, 1: along z)
+(defn campus-story-patch [(what : I32)] : I32 (if (= what 0) -1 -2))
+;; the ones a city of ARCADE tries, one after the other: all of them next to the four you start between. The first that has no sea, no highway and no landmark in it
+(defn campus-patches [] : I32 8)
+(defn campus-patch [(k : I32) (what : I32)] : I32
+  (case k 0 (if (= what 0) -1 -2) 1 (if (= what 0) 0 1) 2 (if (= what 0) 0 -2) 3 (if (= what 0) -1 1) 4 (if (= what 0) -2 -1) 5 (if (= what 0) 1 0) 6 (if (= what 0) -2 0) (if (= what 0) 1 -1)))
+
+;; ---- how high things are, units; pm: hundredths ------------------------------------------------------------------------------------------------------------------
+(defn campus-storey [] : I32 14)
+(defn campus-rail-pm [] : I32 330)
+;; what is left under a wall that stops short of the floor: you are 3.2 high when you slide, and 6.5 when you do not
+(defn campus-gap-pm [] : I32 390)
+(defn campus-door-pm [] : I32 920)
+;; the lake before the gate, in cells: 0, 1 its corner, 2, 3 its size, 4, 5 the bridge over it (from, to; along the way in)
+(defn campus-lake [(what : I32)] : I32 (case what 0 59 1 116 2 38 3 25 4 74 5 82 0))
+(defn campus-lake-deep-pm [] : I32 260)
+(defn campus-vault-deep [] : I32 14)
+
+;; ---- floors --------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; the five a plan can ask for (. , : ; ` are 0 to 4): 0 black marble 1 pale stone 2 carpet 3 boards 4 tiles that light up 5 white tiles 6 glass
+(defn campus-floor-kind [(house : I32) (which : I32)] : I32
+  (case which 0 (if (= house 0) 0 1) 1 2 2 3 3 4 5))
+;; the paint of a storey's walls (ch 0..2), thousandths
+(defn campus-wall-pm [(house : I32) (storey : I32) (ch : I32)] : I32
+  (case house
+    0 (case storey
+        -1 (case ch 0 250 1 262 300)
+        0 (case ch 0 300 1 236 210)
+        1 (case ch 0 880 1 860 820)
+        2 (case ch 0 800 1 860 880)
+        3 (case ch 0 560 1 420 300)
+        4 (case ch 0 300 1 380 340)
+        5 (case ch 0 170 1 120 250)
+        6 (case ch 0 420 1 470 520)
+        7 (case ch 0 420 1 150 150)
+        (case ch 0 760 1 820 880))
+    1 (case ch 0 760 1 660 500)
+    2 (case ch 0 720 1 590 430)
+    3 (case ch 0 820 1 880 850)
+    4 (case ch 0 190 1 220 360)
+    5 (case ch 0 930 1 920 900)
+    6 (case storey 0 (case ch 0 860 1 760 610) (case ch 0 250 1 200 330))
+    (case ch 0 880 1 820 720)))
+;; the light of its lamps (ch 0..2), thousandths; 3 how much there is without them
+(defn campus-lamp-pm [(house : I32) (storey : I32) (ch : I32)] : I32
+  (case house
+    0 (case storey
+        -1 (case ch 0 620 1 700 2 860 240)
+        0 (case ch 0 1000 1 880 2 700 330)
+        2 (case ch 0 820 1 960 2 1000 460)
+        5 (case ch 0 860 1 420 2 940 220)
+        6 (case ch 0 560 1 840 2 1000 300)
+        8 (case ch 0 760 1 900 2 1000 420)
+        (case ch 0 1000 1 900 2 740 380))
+    3 (case ch 0 860 1 960 2 900 520)
+    4 (case ch 0 700 1 720 2 1000 230)
+    5 (case ch 0 1000 1 960 2 880 520)
+    6 (case storey 1 (case ch 0 1000 1 520 2 760 260) (case ch 0 1000 1 900 2 720 430))
+    (case ch 0 1000 1 890 2 700 400)))
+(defn campus-storey-name [(house : I32) (storey : I32)] : String
+  (case house
+    0 (case storey -1 "THE VAULT" 0 "THE LOBBY" 1 "THE GALLERY" 2 "LABORATORIES" 3 "LECTURES" 4 "FACULTY" 5 "THE GAMING LOUNGE" 6 "THE RING" 7 "THE SKY ROOM" 8 "THE GLASS ROOM" "")
+    1 (case storey 0 "READING ROOM" 1 "THE STACKS" 2 "RARE BOOKS" "")
+    2 (case storey 0 "THE GREAT HALL" 1 "THE LONG BAR" "")
+    3 (case storey 0 "SEA AND FOREST" 1 "TEA IN THE TREES" "")
+    4 (case storey 0 "THE PENDULUM" 1 "THE TELESCOPE" "")
+    5 (case storey 0 "PICTURES" 1 "MUSIC AND CLAY" "")
+    6 (case storey 0 "THE FOOD COURT" 1 "THE GAME ROOM" "")
+    ""))
+
+;; ---- what there is to eat and drink, by the number on the plan -------------------------------------------------------------------------------------------------------------------
+(defn campus-shops [] : I32 9)
+(defn campus-shop-name [(n : I32)] : String
+  (case n 1 "HALF-LIFE COFFEE" 2 "STRING THEORY NOODLES" 3 "BUNSEN BURGERS" 5 "ABSOLUTE ZERO" 6 "PRIMORDIAL SOUP" 7 "THE STEEP CURVE" 8 "THE EVENT HORIZON" 9 "PI" ""))
+(defn campus-shop-dish [(n : I32)] : String
+  (case n 1 "A COFFEE" 2 "NOODLES" 3 "A BURGER" 5 "AN ICE CREAM" 6 "SOUP AND BREAD" 7 "A POT OF TEA" 8 "SOMETHING STRONG" 9 "A SLICE" ""))
+;; dollars, in STORY
+(defn campus-shop-price [(n : I32)] : I32 (case n 1 4 2 12 3 10 5 5 6 6 7 5 8 9 9 7 0))
+;; health back, shield back, seconds wide awake (you run faster)
+(defn campus-shop-heal [(n : I32)] : I32 (case n 1 5 2 100 3 70 5 25 6 50 7 15 8 0 9 45 0))
+(defn campus-shop-shield [(n : I32)] : I32 (case n 7 40 8 60 0))
+(defn campus-shop-awake-s [(n : I32)] : I32 (case n 1 60 7 20 0))
+
+;; ---- lifts ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; from one storey to the next; the doors; how near its gate you have to be for it to come (hundredths of a unit)
+(defn campus-lift-ms [] : I32 1100)
+(defn campus-lift-door-ms [] : I32 700)
+(defn campus-lift-near-cu [] : I32 1100)

@@ -1,0 +1,87 @@
+;; stdlib/shankpit/bigo_campus_folk_rules.prn -- who is at NEWELL UNIVERSITY, when, and what for.
+;;
+;; Founder 2026-12-26: "more dining facilities, coffee shops, basically like a university campus". A campus is people going from one thing to the next:
+;; lectures on the hour, everybody at lunch at once, the lounge in the evening, one light on in the library at three in the morning. The host
+;; (SHANKPIT packages/simulation/bigo_campus_life.c) has some forty of them about you at a time, each on a seat, at a counter or on their way.
+;; Minutes are the city's own clock, 0..1439. Pure and total over I32.
+(module shankpit/bigo-campus-folk-rules)
+(export campus-busy-pct campus-stay-min campus-walk-cu campus-run-cu campus-outside campus-again-pct campus-fear-u campus-bang-u campus-alarm-ms campus-folk-hp
+        campus-bite campus-bite-ms campus-turn-ms campus-dead-ms campus-word-ms campus-open campus-served-ms campus-awake-pct campus-gold-dollars campus-gold-heat campus-gold-xp campus-gold-days campus-guard-u campus-guard-ms campus-guard-pct campus-guard-dmg campus-guard-hits campus-cross-ms campus-look-pct)
+
+(defn campus-open [(minute : I32)] : I32 (if (and (>= minute 420) (< minute 1380)) 1 0))
+(defn campus-lecture [(minute : I32)] : I32 (if (and (and (>= minute 540) (< minute 1020)) (< (mod minute 60) 50)) 1 0))
+(defn campus-mealtime [(minute : I32)] : I32
+  (cond ((and (>= minute 450) (< minute 570)) 45) ((and (>= minute 705) (< minute 840)) 80) ((and (>= minute 1050) (< minute 1200)) 65) (true 22)))
+;; how many of a kind of place have somebody in them. kind: 0 a seat at a table 1 a desk 2 a stool at a counter 3 a sofa 4 a bench indoors 5 a seat in a hall 6 before a
+;; shelf of books 7 before a picture 8 at a game 9 at a laboratory bench 10 behind a counter 11 at the blackboard 12 on guard 13 a bench out of doors 14 a table out of
+;; doors 15 looking at something out of doors. house, storey: bigo_campus_plans.prn's
+(defn campus-busy-pct [(kind : I32) (house : I32) (storey : I32) (minute : I32)] : I32
+  (cond
+    ((= kind 12) 100)
+    ((= kind 10) (if (= (campus-open minute) 1) 100 0))
+    ((= (campus-open minute) 0) (if (and (= house 1) (<= kind 1)) 9 2))
+    ((= kind 11) (if (= (campus-lecture minute) 1) 100 0))
+    ((= kind 5) (cond ((= house 4) (if (>= minute 1080) 55 25)) ((= (campus-lecture minute) 1) 68) (true 6)))
+    ((<= kind 4)
+      (cond ((or (= house 2) (or (= house 6) (>= house 7))) (campus-mealtime minute))
+            ((and (= house 0) (= storey 7)) (if (>= minute 1050) 70 (campus-mealtime minute)))
+            ((and (= house 0) (= storey 5)) (if (>= minute 1020) 65 18))
+            ((and (= house 0) (= storey 3)) (if (= (campus-lecture minute) 1) 60 8))
+            ((= house 1) (if (< minute 1200) 46 28))
+            (true (if (< minute 1080) 48 16))))
+    ((= kind 8) (if (>= minute 1020) 62 20))
+    ((= kind 9) (if (and (>= minute 540) (< minute 1110)) 46 10))
+    ((>= kind 13) (cond ((>= minute 1140) 12) (true (+ 14 (/ (campus-mealtime minute) 2)))))
+    (true (if (< minute 1200) 24 10))))
+;; how long somebody stays, minutes of the city's clock. roll: 0..99
+(defn campus-stay-min [(kind : I32) (roll : I32)] : I32
+  (cond ((or (= kind 6) (or (= kind 7) (= kind 15))) (+ 6 (/ roll 9))) ((= kind 5) (+ 40 (/ roll 8))) ((>= kind 10) 9000) (true (+ 18 (/ (* roll 3) 5)))))
+;; hundredths of a unit a second. (A crossing is a walk: the ones who are late are late)
+(defn campus-walk-cu [(roll : I32)] : I32 (cond ((< roll 8) 1750) (true (+ 850 (* roll 4)))))
+(defn campus-run-cu [(roll : I32)] : I32 (+ 2400 (* roll 7)))
+;; how many are out of doors on their way somewhere, of those about you
+(defn campus-outside [(minute : I32)] : I32
+  (cond ((= (campus-open minute) 0) 2) ((and (< minute 1020) (>= (mod minute 60) 48)) 18) ((and (>= minute 1140) true) 7) (true 11)))
+;; done with one thing: what part of them finds another here, before they leave
+(defn campus-again-pct [] : I32 62)
+;; when they speak, how long before the other one does
+(defn campus-word-ms [] : I32 2300)
+;; of those who sit alone, how many look up as you go by
+(defn campus-look-pct [] : I32 45)
+
+;; ---- trouble ------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn campus-fear-u [] : I32 34)
+(defn campus-bang-u [] : I32 95)
+(defn campus-alarm-ms [] : I32 26000)
+(defn campus-folk-hp [] : I32 60)
+(defn campus-bite [] : I32 34)
+(defn campus-bite-ms [] : I32 900)
+(defn campus-turn-ms [(roll : I32)] : I32 (+ 3500 (* roll 45)))
+(defn campus-dead-ms [] : I32 24000)
+
+;; ---- a counter ----------------------------------------------------------------------------------------------------------------------------------------------------------
+;; ARCADE pays for nothing, but not twice in a row: how long until the same counter serves you again
+(defn campus-served-ms [] : I32 25000)
+;; wide awake: how much faster you run, percent
+(defn campus-awake-pct [] : I32 14)
+
+;; ---- its guards: men in black, two in the lobby and four in the vault. They shoot the dead who come near, and you, once you have taken gold, hurt one of
+;; them or fired a shot down there. They never leave their posts
+(defn campus-guard-u [] : I32 58)
+;; from one shot of his to the next (roll 0..99)
+(defn campus-guard-ms [(roll : I32)] : I32 (+ 620 (* roll 7)))
+;; does he hit, percent: one of the dead; you, so far off, and less when you slide or run. moves: 0 you stand 1 you run 2 you slide
+(defn campus-guard-pct [(dead : I32) (dist : I32) (moves : I32)] : I32
+  (if (= dead 1) 78 (- (- 62 (/ (if (> dist 60) 60 dist) 2)) (case moves 1 14 2 26 0))))
+(defn campus-guard-dmg [] : I32 34)
+(defn campus-guard-hits [] : I32 6)
+;; how long they are cross with you
+(defn campus-cross-ms [] : I32 40000)
+
+;; ---- the vault ------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; a stack of what is in it: dollars and wrenches in STORY, biomatter in ARCADE
+(defn campus-gold-dollars [] : I32 750)
+(defn campus-gold-heat [] : I32 1)
+(defn campus-gold-xp [] : I32 40)
+;; STORY: so many days later there is more of it down there
+(defn campus-gold-days [] : I32 7)

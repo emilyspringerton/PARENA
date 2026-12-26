@@ -1449,9 +1449,129 @@
       "从头播放，或前一天" "從頭播放，或前一天" "最初から、またはその前" "처음부터, 또는 그 이전" "จากต้น หรือสิ่งที่เกิดก่อนหน้า" "TỪ ĐẦU, HOẶC CHUYỆN TRƯỚC ĐÓ" "DARI AWAL, ATAU YANG SEBELUMNYA" "शुरू से, या उससे पहले का")
     637 (say-in l "A QUIET NIGHT" "UNA NOCHE TRANQUILA" "UNE NUIT TRANQUILLE" "EINE RUHIGE NACHT" "UMA NOITE TRANQUILA"
       "平静的一夜" "平靜的一夜" "静かな夜" "조용한 밤" "คืนอันเงียบสงบ" "MỘT ĐÊM YÊN Ả" "MALAM YANG TENANG" "एक शांत रात")
+    ;; ---- Newell University: the place, its houses and their storeys (bigo_campus_rules.prn)
+    638 (say-in l "NEWELL UNIVERSITY" "UNIVERSIDAD NEWELL" "UNIVERSITÉ NEWELL" "NEWELL-UNIVERSITÄT" "UNIVERSIDADE NEWELL"
+      "纽厄尔大学" "紐厄爾大學" "ニューウェル大学" "뉴웰 대학교" "มหาวิทยาลัยนิวเวลล์" "ĐẠI HỌC NEWELL" "UNIVERSITAS NEWELL" "न्यूवेल विश्वविद्यालय")
+    639 (say-in l "THE HELIX" "LA HÉLICE" "L'HÉLICE" "DIE HELIX" "A HÉLICE"
+      "螺旋楼" "螺旋樓" "らせん館" "나선관" "อาคารเกลียว" "TÒA XOẮN ỐC" "GEDUNG HELIKS" "हेलिक्स भवन")
     ""))
 
-(defn words-count [] : I32 638)
+(defn words-page-20 [(i : I32) (l : I32)] : String
+  (case i
+    640 (say-in l "THE LIBRARY" "LA BIBLIOTECA" "LA BIBLIOTHÈQUE" "DIE BIBLIOTHEK" "A BIBLIOTECA"
+      "图书馆" "圖書館" "図書館" "도서관" "หอสมุด" "THƯ VIỆN" "PERPUSTAKAAN" "पुस्तकालय")
+    641 (say-in l "THE REFECTORY" "EL REFECTORIO" "LE RÉFECTOIRE" "DIE MENSA" "O REFEITÓRIO"
+      "大食堂" "大食堂" "大食堂" "대식당" "โรงอาหารใหญ่" "NHÀ ĂN LỚN" "RUANG MAKAN BESAR" "भोजनशाला")
+    642 (say-in l "THE HALL OF LIFE" "LA SALA DE LA VIDA" "LA GALERIE DE LA VIE" "DIE HALLE DES LEBENS" "O SALÃO DA VIDA"
+      "生命馆" "生命館" "生命の館" "생명관" "โถงแห่งชีวิต" "SẢNH SỰ SỐNG" "BALAI KEHIDUPAN" "जीवन भवन")
+    643 (say-in l "THE OBSERVATORY" "EL OBSERVATORIO" "L'OBSERVATOIRE" "DIE STERNWARTE" "O OBSERVATÓRIO"
+      "天文台" "天文臺" "天文台" "천문대" "หอดูดาว" "ĐÀI THIÊN VĂN" "OBSERVATORIUM" "वेधशाला")
+    644 (say-in l "THE ARTS" "LAS ARTES" "LES ARTS" "DIE KÜNSTE" "AS ARTES"
+      "艺术馆" "藝術館" "芸術館" "예술관" "หอศิลป์" "NHÀ NGHỆ THUẬT" "GEDUNG SENI" "कला भवन")
+    645 (say-in l "THE UNION" "LA CASA DEL ESTUDIANTE" "LE FOYER ÉTUDIANT" "DAS STUDENTENHAUS" "O GRÊMIO"
+      "学生会馆" "學生會館" "学生会館" "학생회관" "ตึกสโมสรนักศึกษา" "NHÀ SINH VIÊN" "GEDUNG MAHASISWA" "छात्र भवन")
+    646 (say-in l "THE KIOSK" "EL QUIOSCO" "LE KIOSQUE" "DER KIOSK" "O QUIOSQUE"
+      "小卖亭" "小賣亭" "売店" "매점" "ซุ้มกาแฟ" "QUẦY NHỎ" "KIOS" "कियोस्क")
+    647 (say-in l "THE ICE HOUSE" "LA CASA DEL HIELO" "LA GLACIÈRE" "DAS EISHAUS" "A CASA DO GELO"
+      "冰屋" "冰屋" "氷の家" "얼음집" "บ้านน้ำแข็ง" "NHÀ BĂNG" "RUMAH ES" "बर्फ़ घर")
+    648 (say-in l "THE VAULT" "LA BÓVEDA" "LA CHAMBRE FORTE" "DER TRESOR" "O COFRE"
+      "金库" "金庫" "金庫" "금고" "ห้องนิรภัย" "HẦM KHO BÁU" "RUANG BRANKAS" "तिजोरी")
+    649 (say-in l "THE LOBBY" "EL VESTÍBULO" "LE HALL" "DIE LOBBY" "O SAGUÃO"
+      "大堂" "大廳" "ロビー" "로비" "ล็อบบี้" "SẢNH CHÍNH" "LOBI" "लॉबी")
+    650 (say-in l "THE GAMING LOUNGE" "LA SALA DE JUEGOS" "LE SALON DE JEU" "DIE GAMING-LOUNGE" "O LOUNGE DE GAMES"
+      "电竞休息厅" "電競休息廳" "ゲームラウンジ" "게이밍 라운지" "เลานจ์เกม" "PHÒNG CHƠI GAME" "LOUNGE GAME" "गेमिंग लाउंज")
+    651 (say-in l "LABORATORIES" "LABORATORIOS" "LABORATOIRES" "LABORE" "LABORATÓRIOS"
+      "实验室" "實驗室" "研究室" "실험실" "ห้องทดลอง" "PHÒNG THÍ NGHIỆM" "LABORATORIUM" "प्रयोगशालाएँ")
+    652 (say-in l "LECTURES" "AULAS" "AMPHITHÉÂTRES" "HÖRSÄLE" "AUDITÓRIOS"
+      "讲堂" "講堂" "講義室" "강의실" "ห้องบรรยาย" "GIẢNG ĐƯỜNG" "RUANG KULIAH" "व्याख्यान कक्ष")
+    653 (say-in l "FACULTY" "PROFESORADO" "PROFESSEURS" "PROFESSOREN" "PROFESSORES"
+      "教授办公室" "教授辦公室" "教授室" "교수실" "ห้องอาจารย์" "PHÒNG GIÁO SƯ" "RUANG DOSEN" "प्राध्यापक")
+    654 (say-in l "THE GALLERY" "LA GALERÍA" "LA GALERIE" "DIE GALERIE" "A GALERIA"
+      "画廊" "畫廊" "ギャラリー" "갤러리" "แกลเลอรี" "PHÒNG TRANH" "GALERI" "दीर्घा")
+    655 (say-in l "THE SKY ROOM" "LA SALA DEL CIELO" "LA SALLE DU CIEL" "DER HIMMELSSAAL" "A SALA DO CÉU"
+      "天空厅" "天空廳" "スカイルーム" "스카이룸" "ห้องลอยฟ้า" "PHÒNG TRÊN MÂY" "RUANG LANGIT" "आकाश कक्ष")
+    656 (say-in l "THE GLASS ROOM" "LA SALA DE CRISTAL" "LA SALLE DE VERRE" "DER GLASRAUM" "A SALA DE VIDRO"
+      "玻璃厅" "玻璃廳" "ガラスの間" "유리의 방" "ห้องกระจก" "PHÒNG KÍNH" "RUANG KACA" "काँच का कमरा")
+    657 (say-in l "READING ROOM" "SALA DE LECTURA" "SALLE DE LECTURE" "LESESAAL" "SALA DE LEITURA"
+      "阅览室" "閱覽室" "閲覧室" "열람실" "ห้องอ่านหนังสือ" "PHÒNG ĐỌC" "RUANG BACA" "वाचनालय")
+    658 (say-in l "THE STACKS" "LAS ESTANTERÍAS" "LES RAYONNAGES" "DIE MAGAZINE" "AS ESTANTES"
+      "书库" "書庫" "書庫" "서고" "ชั้นหนังสือ" "KHO SÁCH" "RAK BUKU" "किताबों की अलमारियाँ")
+    659 (say-in l "RARE BOOKS" "LIBROS RAROS" "LIVRES RARES" "SELTENE BÜCHER" "LIVROS RAROS"
+      "珍本书室" "珍本書室" "貴重書" "희귀 도서" "หนังสือหายาก" "SÁCH QUÝ HIẾM" "BUKU LANGKA" "दुर्लभ पुस्तकें")
+    660 (say-in l "THE GREAT HALL" "EL GRAN SALÓN" "LA GRANDE SALLE" "DER GROSSE SAAL" "O GRANDE SALÃO"
+      "大厅" "大廳" "大広間" "대연회장" "ห้องโถงใหญ่" "ĐẠI SẢNH" "AULA BESAR" "महाकक्ष")
+    661 (say-in l "THE FOOD COURT" "LOS PUESTOS DE COMIDA" "LES COMPTOIRS" "DIE IMBISSMEILE" "A PRAÇA DE ALIMENTAÇÃO"
+      "美食广场" "美食廣場" "フードコート" "푸드코트" "ศูนย์อาหาร" "KHU ẨM THỰC" "PUJASERA" "फ़ूड कोर्ट")
+    662 (say-in l "SEA AND FOREST" "MAR Y BOSQUE" "MER ET FORÊT" "MEER UND WALD" "MAR E FLORESTA"
+      "海与林" "海與林" "海と森" "바다와 숲" "ทะเลและป่า" "BIỂN VÀ RỪNG" "LAUT DAN HUTAN" "सागर और वन")
+    663 (say-in l "TEA IN THE TREES" "TÉ ENTRE LOS ÁRBOLES" "LE THÉ DANS LES ARBRES" "TEE IN DEN BÄUMEN" "CHÁ ENTRE AS ÁRVORES"
+      "树上茶座" "樹上茶座" "木の上のお茶" "나무 위의 찻집" "น้ำชาบนยอดไม้" "TRÀ TRÊN CÂY" "TEH DI ATAS POHON" "पेड़ों में चाय")
+    664 (say-in l "THE PENDULUM" "EL PÉNDULO" "LE PENDULE" "DAS PENDEL" "O PÊNDULO"
+      "傅科摆" "傅科擺" "振り子" "진자" "ลูกตุ้ม" "CON LẮC" "PENDULUM" "लोलक")
+    665 (say-in l "THE TELESCOPE" "EL TELESCOPIO" "LE TÉLESCOPE" "DAS TELESKOP" "O TELESCÓPIO"
+      "望远镜" "望遠鏡" "望遠鏡" "망원경" "กล้องโทรทรรศน์" "KÍNH THIÊN VĂN" "TELESKOP" "दूरबीन")
+    666 (say-in l "PICTURES" "CUADROS" "TABLEAUX" "BILDER" "QUADROS"
+      "绘画" "繪畫" "絵画" "그림" "ภาพวาด" "TRANH" "LUKISAN" "चित्र")
+    667 (say-in l "MUSIC AND CLAY" "MÚSICA Y BARRO" "MUSIQUE ET ARGILE" "MUSIK UND TON" "MÚSICA E BARRO"
+      "音乐与陶艺" "音樂與陶藝" "音楽と陶芸" "음악과 도예" "ดนตรีและดินเผา" "ÂM NHẠC VÀ GỐM" "MUSIK DAN TANAH LIAT" "संगीत और मिट्टी")
+    668 (say-in l "THE LONG BAR" "LA BARRA LARGA" "LE LONG COMPTOIR" "DIE LANGE THEKE" "O BALCÃO LONGO"
+      "长吧台" "長吧檯" "ロングバー" "긴 바" "บาร์ยาว" "QUẦY BAR DÀI" "BAR PANJANG" "लंबा बार")
+    669 (say-in l "THE GAME ROOM" "LA SALA DE MÁQUINAS" "LA SALLE D'ARCADE" "DER SPIELSAAL" "O FLIPERAMA"
+      "游戏室" "遊戲室" "ゲーム室" "오락실" "ห้องเกม" "PHÒNG TRÒ CHƠI" "RUANG PERMAINAN" "खेल कक्ष")
+    670 (say-in l "THE RING" "EL ANILLO" "L'ANNEAU" "DER RING" "O ANEL"
+      "冰环" "冰環" "リンク" "링" "ลานวงแหวน" "VÒNG TRÒN" "CINCIN" "वलय")
+    ;; ---- its counters, what they sell and what it does for you
+    671 (say-in l "HALF-LIFE COFFEE" "CAFÉ VIDA MEDIA" "CAFÉ DEMI-VIE" "CAFÉ HALBWERTSZEIT" "CAFÉ MEIA-VIDA"
+      "半衰期咖啡" "半衰期咖啡" "半減期コーヒー" "반감기 커피" "กาแฟครึ่งชีวิต" "CÀ PHÊ CHU KỲ BÁN RÃ" "KOPI WAKTU PARUH" "अर्ध-आयु कॉफ़ी")
+    ""))
+
+(defn words-page-21 [(i : I32) (l : I32)] : String
+  (case i
+    672 (say-in l "STRING THEORY NOODLES" "FIDEOS TEORÍA DE CUERDAS" "NOUILLES THÉORIE DES CORDES" "STRINGTHEORIE-NUDELN" "MACARRÃO TEORIA DAS CORDAS"
+      "弦理论面馆" "弦理論麵館" "ひも理論ヌードル" "끈이론 국수" "ก๋วยเตี๋ยวทฤษฎีสตริง" "MÌ LÝ THUYẾT DÂY" "MI TEORI DAWAI" "स्ट्रिंग थ्योरी नूडल्स")
+    673 (say-in l "BUNSEN BURGERS" "HAMBURGUESAS BUNSEN" "BURGERS BUNSEN" "BUNSENBURGER" "HAMBÚRGUERES BUNSEN"
+      "本生汉堡" "本生漢堡" "ブンゼンバーガー" "분젠 버거" "บุนเซนเบอร์เกอร์" "BURGER BUNSEN" "BURGER BUNSEN" "बुन्सेन बर्गर")
+    674 (say-in l "ABSOLUTE ZERO" "CERO ABSOLUTO" "ZÉRO ABSOLU" "ABSOLUTER NULLPUNKT" "ZERO ABSOLUTO"
+      "绝对零度" "絕對零度" "絶対零度" "절대 영도" "ศูนย์สัมบูรณ์" "ĐỘ KHÔNG TUYỆT ĐỐI" "NOL MUTLAK" "परम शून्य")
+    675 (say-in l "PRIMORDIAL SOUP" "SOPA PRIMORDIAL" "SOUPE PRIMITIVE" "URSUPPE" "SOPA PRIMORDIAL"
+      "原始汤" "原始湯" "原始スープ" "원시 수프" "ซุปดึกดำบรรพ์" "SÚP NGUYÊN THỦY" "SUP PURBA" "आदिम सूप")
+    676 (say-in l "THE STEEP CURVE" "LA CURVA EMPINADA" "LA COURBE RAIDE" "DIE STEILE KURVE" "A CURVA DE INFUSÃO"
+      "陡峭茶曲线" "陡峭茶曲線" "急カーブ茶房" "가파른 찻집" "โค้งชันโรงชา" "ĐƯỜNG CONG TRÀ" "KURVA SEDUH" "खड़ी चाय")
+    677 (say-in l "THE EVENT HORIZON" "EL HORIZONTE DE SUCESOS" "L'HORIZON DES ÉVÉNEMENTS" "DER EREIGNISHORIZONT" "O HORIZONTE DE EVENTOS"
+      "事件视界" "事件視界" "事象の地平面" "사건의 지평선" "ขอบฟ้าเหตุการณ์" "CHÂN TRỜI SỰ KIỆN" "CAKRAWALA PERISTIWA" "घटना क्षितिज")
+    678 (say-in l "A COFFEE" "UN CAFÉ" "UN CAFÉ" "EIN KAFFEE" "UM CAFÉ"
+      "一杯咖啡" "一杯咖啡" "コーヒー" "커피 한 잔" "กาแฟหนึ่งแก้ว" "MỘT LY CÀ PHÊ" "SECANGKIR KOPI" "एक कॉफ़ी")
+    679 (say-in l "A BURGER" "UNA HAMBURGUESA" "UN BURGER" "EIN BURGER" "UM HAMBÚRGUER"
+      "一个汉堡" "一個漢堡" "ハンバーガー" "햄버거" "เบอร์เกอร์หนึ่งชิ้น" "MỘT CÁI BURGER" "SEBUAH BURGER" "एक बर्गर")
+    680 (say-in l "AN ICE CREAM" "UN HELADO" "UNE GLACE" "EIN EIS" "UM SORVETE"
+      "一份冰淇淋" "一份冰淇淋" "アイスクリーム" "아이스크림" "ไอศกรีมหนึ่งถ้วย" "MỘT CÂY KEM" "ES KRIM" "एक आइसक्रीम")
+    681 (say-in l "SOUP AND BREAD" "SOPA Y PAN" "SOUPE ET PAIN" "SUPPE UND BROT" "SOPA E PÃO"
+      "汤和面包" "湯和麵包" "スープとパン" "수프와 빵" "ซุปกับขนมปัง" "SÚP VÀ BÁNH MÌ" "SUP DAN ROTI" "सूप और रोटी")
+    682 (say-in l "A POT OF TEA" "UNA TETERA" "UNE THÉIÈRE" "EINE KANNE TEE" "UM BULE DE CHÁ"
+      "一壶茶" "一壺茶" "ポットのお茶" "차 한 주전자" "ชาหนึ่งกา" "MỘT ẤM TRÀ" "SETEKO TEH" "एक केतली चाय")
+    683 (say-in l "SOMETHING STRONG" "ALGO FUERTE" "QUELQUE CHOSE DE FORT" "ETWAS STARKES" "ALGO FORTE"
+      "来杯烈的" "來杯烈的" "強い一杯" "독한 한 잔" "ของแรงๆ สักแก้ว" "MỘT LY THẬT MẠNH" "YANG KERAS" "कुछ तगड़ा")
+    684 (say-in l "A SLICE" "UNA PORCIÓN" "UNE PART" "EIN STÜCK" "UMA FATIA"
+      "一块派" "一塊派" "一切れ" "한 조각" "หนึ่งชิ้น" "MỘT MIẾNG" "SEPOTONG" "एक टुकड़ा")
+    685 (say-in l "%s  $%d" "%s  $%d" "%s  %d $" "%s  %d $" "%s  $%d"
+      "%s  $%d" "%s  $%d" "%s  $%d" "%s  $%d" "%s  $%d" "%s  $%d" "%s  $%d" "%s  $%d")
+    686 (say-in l "+%d HEALTH" "+%d DE VIDA" "+%d VIE" "+%d LEBEN" "+%d DE VIDA"
+      "+%d 生命" "+%d 生命" "体力 +%d" "체력 +%d" "เลือด +%d" "+%d MÁU" "+%d NYAWA" "+%d सेहत")
+    687 (say-in l "+%d SHIELD" "+%d DE ESCUDO" "+%d BOUCLIER" "+%d SCHILD" "+%d DE ESCUDO"
+      "+%d 护盾" "+%d 護盾" "シールド +%d" "방어막 +%d" "โล่ +%d" "+%d KHIÊN" "+%d PERISAI" "+%d ढाल")
+    688 (say-in l "FASTER FOR %d S" "MÁS RÁPIDO DURANTE %d S" "PLUS VITE PENDANT %d S" "%d S LANG SCHNELLER" "MAIS RÁPIDO POR %d S"
+      "加速 %d 秒" "加速 %d 秒" "%d 秒間 速く走れる" "%d초 동안 더 빠르게" "เร็วขึ้น %d วินาที" "NHANH HƠN TRONG %d GIÂY" "LEBIH CEPAT SELAMA %d DTK" "%d सेकंड तक तेज़")
+    689 (say-in l "NOT ENOUGH MONEY" "NO TIENES SUFICIENTE DINERO" "PAS ASSEZ D'ARGENT" "NICHT GENUG GELD" "DINHEIRO INSUFICIENTE"
+      "钱不够" "錢不夠" "お金が足りない" "돈이 모자라다" "เงินไม่พอ" "KHÔNG ĐỦ TIỀN" "UANG TIDAK CUKUP" "पैसे कम हैं")
+    690 (say-in l "YOU JUST HAD ONE" "ACABAS DE TOMAR UNO" "TU VIENS D'EN PRENDRE UN" "DU HATTEST GERADE EINEN" "VOCÊ ACABOU DE TOMAR UM"
+      "你刚刚来过一份" "你剛剛來過一份" "さっき頼んだばかり" "방금 하나 드셨습니다" "เพิ่งได้ไปเอง" "BẠN VỪA DÙNG RỒI" "BARU SAJA DAPAT SATU" "अभी तो लिया था")
+    691 (say-in l "TAKE THE GOLD" "COGE EL ORO" "PRENDS L'OR" "NIMM DAS GOLD" "PEGUE O OURO"
+      "拿走黄金" "拿走黃金" "金塊を取る" "금괴를 챙긴다" "เอาทองไป" "LẤY VÀNG" "AMBIL EMASNYA" "सोना उठाओ")
+    692 (say-in l "HAVE LUNCH AT NEWELL UNIVERSITY" "ALMUERZA EN LA UNIVERSIDAD NEWELL" "DÉJEUNE À L'UNIVERSITÉ NEWELL" "ISS IN DER NEWELL-UNIVERSITÄT ZU MITTAG" "ALMOCE NA UNIVERSIDADE NEWELL"
+      "去纽厄尔大学吃午饭" "去紐厄爾大學吃午飯" "ニューウェル大学で昼食をとる" "뉴웰 대학교에서 점심 먹기" "กินข้าวเที่ยงที่มหาวิทยาลัยนิวเวลล์" "ĂN TRƯA Ở ĐẠI HỌC NEWELL" "MAKAN SIANG DI UNIVERSITAS NEWELL" "न्यूवेल विश्वविद्यालय में दोपहर का खाना खाओ")
+    ""))
+
+(defn words-count [] : I32 693)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -1474,4 +1594,6 @@
     17 (words-page-17 i l)
     18 (words-page-18 i l)
     19 (words-page-19 i l)
+    20 (words-page-20 i l)
+    21 (words-page-21 i l)
     ""))
