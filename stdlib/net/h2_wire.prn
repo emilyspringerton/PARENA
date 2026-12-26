@@ -27,7 +27,7 @@
 (export h2-frame-header-len h2-get31 h2-put-frame-header! h2-frame-len h2-frame-type h2-frame-flags h2-frame-stream
         h2-frame-payload-off h2-frame-end h2-payload-start h2-payload-end
         h2-preface-len h2-put-preface! h2-put-settings! h2-put-settings-ack! h2-settings-count
-        h2-settings-id h2-settings-value h2-put-window-update! h2-put-ping-ack! h2-put-rst-stream!
+        h2-settings-id h2-settings-value h2-put-window-update! h2-put-ping-ack! h2-put-ping! h2-put-rst-stream!
         h2-put-goaway! h2-put-headers! h2-put-data!
         h2-type-data h2-type-headers h2-type-priority h2-type-rst-stream h2-type-settings
         h2-type-push-promise h2-type-ping h2-type-goaway h2-type-window-update h2-type-continuation
@@ -165,6 +165,12 @@
         (loop [i 0]
           (if (>= i 8) (+ p 8)
             (do (bytes-set! out (+ p i) (bytes-get b (+ (+ pos 9) i))) (recur (+ i 1)))))))))
+
+;; A PING of our own (8 zero bytes): the peer must answer it at once, whatever its streams are waiting for.
+(defn h2-put-ping! [(out : Bytes) (op : I32)] : I32
+  (let [p (h2-put-frame-header! out op 8 6 0 0)]
+    (if (or (< p 0) (> (+ p 8) (bytes-len out))) -1
+      (loop [i 0] (if (>= i 8) (+ p 8) (do (bytes-set! out (+ p i) 0) (recur (+ i 1))))))))
 
 (defn h2-put-rst-stream! [(out : Bytes) (op : I32) (stream : I32) (code : I32)] : I32
   (let [p (h2-put-frame-header! out op 4 3 0 stream)]

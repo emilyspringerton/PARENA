@@ -159,6 +159,7 @@ int h2_settings_id(Bytes, int, int);
 int h2_settings_value(Bytes, int, int);
 int h2_put_window_update_(Bytes, int, int, int);
 int h2_put_ping_ack_(Bytes, int, Bytes, int);
+int h2_put_ping_(Bytes, int);
 int h2_put_rst_stream_(Bytes, int, int, int);
 int h2_put_goaway_(Bytes, int, int, int);
 int h2w_copy_(Bytes, int, Bytes, int);
@@ -241,6 +242,9 @@ int h2c_wipe_bank_(int);
 int h2c_request_on_(int, char *, char *, char *, char *, Arena *);
 int h2_request_(char *, char *, char *, char *, Arena *);
 int h2_release_(int);
+int h2_can_request();
+int h2c_release_all_();
+int h2_next_page_(char *, char *, char *, char *, Arena *);
 int h2c_digit(Bytes, int);
 int h2c_is_status(Bytes, int);
 int h2c_status_of(Bytes, int);
@@ -1649,6 +1653,28 @@ int h2_put_ping_ack_(Bytes out __attribute__((unused)), int op __attribute__((un
     }
 }
 
+int h2_put_ping_(Bytes out __attribute__((unused)), int op __attribute__((unused))) {
+    int p __attribute__((unused)) = h2_put_frame_header_(out, op, 8, 6, 0, 0);
+    if (((p < 0) || ((p + 8) > bytes_len(out)))) {
+    return -1;
+    } else {
+    int __loop_result_17 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= 8)) {
+        __loop_result_17 = (p + 8);
+        break;
+        } else {
+        (void)(bytes_set_(out, (p + i), 0));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_17;
+    }
+}
+
 int h2_put_rst_stream_(Bytes out __attribute__((unused)), int op __attribute__((unused)), int stream __attribute__((unused)), int code __attribute__((unused))) {
     int p __attribute__((unused)) = h2_put_frame_header_(out, op, 4, 3, 0, stream);
     if (((p < 0) || ((p + 4) > bytes_len(out)))) {
@@ -1671,11 +1697,11 @@ int h2w_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)),
     if (((op < 0) || ((n > bytes_len(src)) || ((op + n) > bytes_len(out))))) {
     return -1;
     } else {
-    int __loop_result_17 __attribute__((unused));
+    int __loop_result_18 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_17 = (op + n);
+        __loop_result_18 = (op + n);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), bytes_get(src, i)));
@@ -1684,7 +1710,7 @@ int h2w_copy_(Bytes out __attribute__((unused)), int op __attribute__((unused)),
         continue;
         }
     }
-    return __loop_result_17;
+    return __loop_result_18;
     }
 }
 
@@ -1716,12 +1742,12 @@ char * hp_static(void) {
 
 int hp_sfield_start(int f __attribute__((unused))) {
     char *s __attribute__((unused)) = hp_static();
-    int __loop_result_18 __attribute__((unused));
+    int __loop_result_19 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int seen __attribute__((unused)) = 0;
     while (1) {
         if ((seen == f)) {
-        __loop_result_18 = i;
+        __loop_result_19 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -1731,16 +1757,16 @@ int hp_sfield_start(int f __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_18;
+    return __loop_result_19;
 }
 
 int hp_sfield_end(int start __attribute__((unused))) {
     char *s __attribute__((unused)) = hp_static();
-    int __loop_result_19 __attribute__((unused));
+    int __loop_result_20 __attribute__((unused));
     int i __attribute__((unused)) = start;
     while (1) {
         if ((char_at(s, i) == 124)) {
-        __loop_result_19 = i;
+        __loop_result_20 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -1748,7 +1774,7 @@ int hp_sfield_end(int start __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_19;
+    return __loop_result_20;
 }
 
 int hp_put_sfield_(Bytes out __attribute__((unused)), int op __attribute__((unused)), int idx __attribute__((unused)), int which __attribute__((unused))) {
@@ -1758,12 +1784,12 @@ int hp_put_sfield_(Bytes out __attribute__((unused)), int op __attribute__((unus
     if (((op < 0) || ((op + (en - st)) > bytes_len(out)))) {
     return -1;
     } else {
-    int __loop_result_20 __attribute__((unused));
+    int __loop_result_21 __attribute__((unused));
     int i __attribute__((unused)) = st;
     int o __attribute__((unused)) = op;
     while (1) {
         if ((i >= en)) {
-        __loop_result_20 = o;
+        __loop_result_21 = o;
         break;
         } else {
         (void)(bytes_set_(out, o, (char_at(s, i) & 255)));
@@ -1774,7 +1800,7 @@ int hp_put_sfield_(Bytes out __attribute__((unused)), int op __attribute__((unus
         continue;
         }
     }
-    return __loop_result_20;
+    return __loop_result_21;
     }
 }
 
@@ -1815,12 +1841,12 @@ int hpack_dyn_max(Bytes dyn __attribute__((unused))) {
 }
 
 int hp_dyn_off(Bytes dyn __attribute__((unused)), int k __attribute__((unused))) {
-    int __loop_result_21 __attribute__((unused));
+    int __loop_result_22 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int off __attribute__((unused)) = 12;
     while (1) {
         if ((i >= k)) {
-        __loop_result_21 = off;
+        __loop_result_22 = off;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -1830,7 +1856,7 @@ int hp_dyn_off(Bytes dyn __attribute__((unused)), int k __attribute__((unused)))
         continue;
         }
     }
-    return __loop_result_21;
+    return __loop_result_22;
 }
 
 int hp_dyn_drop_last_(Bytes dyn __attribute__((unused))) {
@@ -1860,11 +1886,11 @@ int hp_dyn_clear_(Bytes dyn __attribute__((unused))) {
 }
 
 int hp_dyn_shift_(Bytes dyn __attribute__((unused)), int used __attribute__((unused)), int d __attribute__((unused))) {
-    int __loop_result_22 __attribute__((unused));
+    int __loop_result_23 __attribute__((unused));
     int i __attribute__((unused)) = ((12 + used) - 1);
     while (1) {
         if ((i < 12)) {
-        __loop_result_22 = 0;
+        __loop_result_23 = 0;
         break;
         } else {
         (void)(bytes_set_(dyn, (i + d), bytes_get(dyn, i)));
@@ -1873,17 +1899,17 @@ int hp_dyn_shift_(Bytes dyn __attribute__((unused)), int used __attribute__((unu
         continue;
         }
     }
-    return __loop_result_22;
+    return __loop_result_23;
 }
 
 int hp_dyn_write_(Bytes dyn __attribute__((unused)), Bytes src __attribute__((unused)), int ns __attribute__((unused)), int nl __attribute__((unused)), int vs __attribute__((unused)), int vl __attribute__((unused))) {
     (void)(hp_put_u16_(dyn, 12, nl));
     (void)(hp_put_u16_(dyn, 14, vl));
-    int __loop_result_23 __attribute__((unused));
+    int __loop_result_24 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= nl)) {
-        __loop_result_23 = 0;
+        __loop_result_24 = 0;
         break;
         } else {
         (void)(bytes_set_(dyn, (16 + i), bytes_get(src, (ns + i))));
@@ -1892,11 +1918,11 @@ int hp_dyn_write_(Bytes dyn __attribute__((unused)), Bytes src __attribute__((un
         continue;
         }
     }
-    int __loop_result_24 __attribute__((unused));
+    int __loop_result_25 __attribute__((unused));
     int j __attribute__((unused)) = 0;
     while (1) {
         if ((j >= vl)) {
-        __loop_result_24 = 0;
+        __loop_result_25 = 0;
         break;
         } else {
         (void)(bytes_set_(dyn, ((16 + nl) + j), bytes_get(src, (vs + j))));
@@ -1946,11 +1972,11 @@ int hp_put_dfield_(Bytes dyn __attribute__((unused)), Bytes out __attribute__((u
     if (((op < 0) || ((op + n) > bytes_len(out)))) {
     return -1;
     } else {
-    int __loop_result_25 __attribute__((unused));
+    int __loop_result_26 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_25 = (op + n);
+        __loop_result_26 = (op + n);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), bytes_get(dyn, (st + i))));
@@ -1959,7 +1985,7 @@ int hp_put_dfield_(Bytes dyn __attribute__((unused)), Bytes out __attribute__((u
         continue;
         }
     }
-    return __loop_result_25;
+    return __loop_result_26;
     }
 }
 
@@ -1991,11 +2017,11 @@ int hp_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused)
     if (((op + len) > bytes_len(out))) {
     return -1;
     } else {
-    int __loop_result_26 __attribute__((unused));
+    int __loop_result_27 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= len)) {
-        __loop_result_26 = (op + len);
+        __loop_result_27 = (op + len);
         break;
         } else {
         (void)(bytes_set_(out, (op + i), bytes_get(b, ((pos + il) + i))));
@@ -2004,7 +2030,7 @@ int hp_read_str_(Bytes b __attribute__((unused)), int pos __attribute__((unused)
         continue;
         }
     }
-    return __loop_result_26;
+    return __loop_result_27;
     }
     }
     }
@@ -2097,16 +2123,16 @@ int hp_field_end(Bytes b __attribute__((unused)), int pos __attribute__((unused)
 }
 
 int hpack_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes dyn __attribute__((unused)), Bytes out __attribute__((unused)), int op __attribute__((unused))) {
-    int __loop_result_27 __attribute__((unused));
+    int __loop_result_28 __attribute__((unused));
     int p __attribute__((unused)) = pos;
     int o __attribute__((unused)) = op;
     while (1) {
         if (((o < 0) || ((p < 0) || (p > end)))) {
-        __loop_result_27 = -1;
+        __loop_result_28 = -1;
         break;
         } else {
         if ((p == end)) {
-        __loop_result_27 = o;
+        __loop_result_28 = o;
         break;
         } else {
         int np __attribute__((unused)) = hp_field_end(b, p);
@@ -2119,7 +2145,7 @@ int hpack_lines(Bytes b __attribute__((unused)), int pos __attribute__((unused))
         }
         }
     }
-    return __loop_result_27;
+    return __loop_result_28;
 }
 
 int hp_update_(Bytes b __attribute__((unused)), int pos __attribute__((unused)), int end __attribute__((unused)), Bytes dyn __attribute__((unused))) {
@@ -2149,20 +2175,20 @@ int hp_update_at(Bytes b __attribute__((unused)), int pos __attribute__((unused)
 }
 
 int hp_updates_(Bytes b __attribute__((unused)), int start __attribute__((unused)), int end __attribute__((unused)), Bytes dyn __attribute__((unused))) {
-    int __loop_result_28 __attribute__((unused));
+    int __loop_result_29 __attribute__((unused));
     int p __attribute__((unused)) = start;
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((p < 0)) {
-        __loop_result_28 = -1;
+        __loop_result_29 = -1;
         break;
         } else {
         if ((hp_update_at(b, p, end) == 0)) {
-        __loop_result_28 = p;
+        __loop_result_29 = p;
         break;
         } else {
         if ((n >= 2)) {
-        __loop_result_28 = -1;
+        __loop_result_29 = -1;
         break;
         } else {
         int __recur_tmp_0 = hp_update_(b, p, end, dyn);
@@ -2174,7 +2200,7 @@ int hp_updates_(Bytes b __attribute__((unused)), int start __attribute__((unused
         }
         }
     }
-    return __loop_result_28;
+    return __loop_result_29;
 }
 
 int hpack_decode_block(Bytes b __attribute__((unused)), int start __attribute__((unused)), int end __attribute__((unused)), Bytes dyn __attribute__((unused)), Bytes out __attribute__((unused))) {
@@ -2349,12 +2375,12 @@ int h2_stream_error(int s __attribute__((unused))) {
 }
 
 int h2_running(void) {
-    int __loop_result_29 __attribute__((unused));
+    int __loop_result_30 __attribute__((unused));
     int s __attribute__((unused)) = 0;
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((s >= h2_streams())) {
-        __loop_result_29 = n;
+        __loop_result_30 = n;
         break;
         } else {
         int __recur_tmp_0 = (s + 1);
@@ -2364,39 +2390,18 @@ int h2_running(void) {
         continue;
         }
     }
-    return __loop_result_29;
-}
-
-int h2c_find(int sid __attribute__((unused))) {
-    int __loop_result_30 __attribute__((unused));
-    int s __attribute__((unused)) = 0;
-    while (1) {
-        if ((s >= h2_streams())) {
-        __loop_result_30 = -1;
-        break;
-        } else {
-        if ((h2c_sget(s, 0) == sid)) {
-        __loop_result_30 = s;
-        break;
-        } else {
-        int __recur_tmp_0 = (s + 1);
-        s = __recur_tmp_0;
-        continue;
-        }
-        }
-    }
     return __loop_result_30;
 }
 
-int h2c_free(void) {
+int h2c_find(int sid __attribute__((unused))) {
     int __loop_result_31 __attribute__((unused));
-    int s __attribute__((unused)) = 1;
+    int s __attribute__((unused)) = 0;
     while (1) {
         if ((s >= h2_streams())) {
         __loop_result_31 = -1;
         break;
         } else {
-        if ((h2c_sget(s, 0) == 0)) {
+        if ((h2c_sget(s, 0) == sid)) {
         __loop_result_31 = s;
         break;
         } else {
@@ -2407,6 +2412,27 @@ int h2c_free(void) {
         }
     }
     return __loop_result_31;
+}
+
+int h2c_free(void) {
+    int __loop_result_32 __attribute__((unused));
+    int s __attribute__((unused)) = 1;
+    while (1) {
+        if ((s >= h2_streams())) {
+        __loop_result_32 = -1;
+        break;
+        } else {
+        if ((h2c_sget(s, 0) == 0)) {
+        __loop_result_32 = s;
+        break;
+        } else {
+        int __recur_tmp_0 = (s + 1);
+        s = __recur_tmp_0;
+        continue;
+        }
+        }
+    }
+    return __loop_result_32;
 }
 
 int h2c_queued_(int op __attribute__((unused))) {
@@ -2432,11 +2458,11 @@ int h2c_reset_(int s __attribute__((unused)), int st __attribute__((unused)), in
 int h2c_over_(int st __attribute__((unused)), int code __attribute__((unused))) {
     (void)(h2c_set_(0, (100 - st)));
     (void)(h2c_set_(10, code));
-    int __loop_result_32 __attribute__((unused));
+    int __loop_result_33 __attribute__((unused));
     int s __attribute__((unused)) = 0;
     while (1) {
         if ((s >= h2_streams())) {
-        __loop_result_32 = 0;
+        __loop_result_33 = 0;
         break;
         } else {
         int e __attribute__((unused)) = ((h2_stream_status(s) == 0) ? h2c_stream_end_(s, st, code) : 0);
@@ -2464,11 +2490,11 @@ int h2c_complete_(int s __attribute__((unused))) {
 }
 
 int h2c_clear_(void) {
-    int __loop_result_33 __attribute__((unused));
+    int __loop_result_34 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= 80)) {
-        __loop_result_33 = 0;
+        __loop_result_34 = 0;
         break;
         } else {
         (void)(h2c_set_(i, 0));
@@ -2504,11 +2530,11 @@ int h2c_open_(int s __attribute__((unused)), int n __attribute__((unused)), int 
     if ((e < 0)) {
     return -1;
     } else {
-    int __loop_result_34 __attribute__((unused));
+    int __loop_result_35 __attribute__((unused));
     int f __attribute__((unused)) = 1;
     while (1) {
         if ((f >= 8)) {
-        __loop_result_34 = 0;
+        __loop_result_35 = 0;
         break;
         } else {
         (void)(h2c_sset_(s, f, 0));
@@ -2584,6 +2610,51 @@ int h2_release_(int s __attribute__((unused))) {
     }
 }
 
+int h2_can_request(void) {
+    if (((!((h2c_get(0) == 0))) || ((h2c_get(14) == 1) || ((h2c_get(7) == 0) || (h2c_get(13) == 1))))) {
+    return 0;
+    } else {
+    if ((h2c_get(15) < 1)) {
+    return 0;
+    } else {
+    return 1;
+    }
+    }
+}
+
+int h2c_release_all_(void) {
+    int __loop_result_36 __attribute__((unused));
+    int s __attribute__((unused)) = 0;
+    while (1) {
+        if ((s >= h2_streams())) {
+        __loop_result_36 = 0;
+        break;
+        } else {
+        (void)(h2_release_(s));
+        int __recur_tmp_0 = (s + 1);
+        s = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_36;
+}
+
+int h2_next_page_(char * authority __attribute__((unused)), char * path __attribute__((unused)), char * agent __attribute__((unused)), char * accept __attribute__((unused)), Arena *dest __attribute__((unused))) {
+    if ((h2_can_request() == 0)) {
+    return -1;
+    } else {
+    int r __attribute__((unused)) = h2c_release_all_();
+    int n __attribute__((unused)) = h2c_encode_(authority, path, agent, accept, dest);
+    int e __attribute__((unused)) = h2c_open_(0, n, h2c_get(3));
+    if ((e < 0)) {
+    return -1;
+    } else {
+    (void)(h2c_queued_(h2_put_ping_(h2c_out(), h2c_get(3))));
+    return 0;
+    }
+    }
+}
+
 int h2c_digit(Bytes b __attribute__((unused)), int i __attribute__((unused))) {
     int c __attribute__((unused)) = bytes_get(b, i);
     if (((c < 48) || (c > 57))) {
@@ -2595,12 +2666,12 @@ int h2c_digit(Bytes b __attribute__((unused)), int i __attribute__((unused))) {
 
 int h2c_is_status(Bytes b __attribute__((unused)), int n __attribute__((unused))) {
     if (((n >= 13) && (bytes_get(b, 0) == 58))) {
-    int __loop_result_35 __attribute__((unused));
+    int __loop_result_37 __attribute__((unused));
     int i __attribute__((unused)) = 1;
     int ok __attribute__((unused)) = 1;
     while (1) {
         if (((ok == 0) || (i >= 9))) {
-        __loop_result_35 = ok;
+        __loop_result_37 = ok;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -2610,7 +2681,7 @@ int h2c_is_status(Bytes b __attribute__((unused)), int n __attribute__((unused))
         continue;
         }
     }
-    return __loop_result_35;
+    return __loop_result_37;
     } else {
     return 0;
     }
@@ -2630,11 +2701,11 @@ int h2c_status_of(Bytes b __attribute__((unused)), int n __attribute__((unused))
 }
 
 int h2c_line_end(Bytes b __attribute__((unused)), int from __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_36 __attribute__((unused));
+    int __loop_result_38 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if (((i >= n) || (bytes_get(b, i) == 10))) {
-        __loop_result_36 = i;
+        __loop_result_38 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -2642,16 +2713,16 @@ int h2c_line_end(Bytes b __attribute__((unused)), int from __attribute__((unused
         continue;
         }
     }
-    return __loop_result_36;
+    return __loop_result_38;
 }
 
 int h2c_late_pseudo(Bytes b __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_37 __attribute__((unused));
+    int __loop_result_39 __attribute__((unused));
     int i __attribute__((unused)) = 13;
     int bad __attribute__((unused)) = 0;
     while (1) {
         if (((bad == 1) || (i >= n))) {
-        __loop_result_37 = bad;
+        __loop_result_39 = bad;
         break;
         } else {
         int e __attribute__((unused)) = h2c_line_end(b, i, n);
@@ -2662,7 +2733,7 @@ int h2c_late_pseudo(Bytes b __attribute__((unused)), int n __attribute__((unused
         continue;
         }
     }
-    return __loop_result_37;
+    return __loop_result_39;
 }
 
 int h2c_status_line_(int st __attribute__((unused))) {
@@ -2675,16 +2746,16 @@ int h2c_status_line_(int st __attribute__((unused))) {
 }
 
 int h2c_emit_lines_(Bytes b __attribute__((unused)), int from __attribute__((unused)), int n __attribute__((unused)), int crlf __attribute__((unused))) {
-    int __loop_result_38 __attribute__((unused));
+    int __loop_result_40 __attribute__((unused));
     int i __attribute__((unused)) = from;
     int r __attribute__((unused)) = 0;
     while (1) {
         if ((r < 0)) {
-        __loop_result_38 = -1;
+        __loop_result_40 = -1;
         break;
         } else {
         if ((i >= n)) {
-        __loop_result_38 = stream_append_bytes(h2c_line(), crlf, 2);
+        __loop_result_40 = stream_append_bytes(h2c_line(), crlf, 2);
         break;
         } else {
         int e __attribute__((unused)) = h2c_line_end(b, i, n);
@@ -2698,7 +2769,7 @@ int h2c_emit_lines_(Bytes b __attribute__((unused)), int from __attribute__((unu
         }
         }
     }
-    return __loop_result_38;
+    return __loop_result_40;
 }
 
 int h2c_emit_head_(int s __attribute__((unused)), int st __attribute__((unused)), int n __attribute__((unused)), int es __attribute__((unused))) {
@@ -2767,11 +2838,11 @@ int h2c_collect_(int s __attribute__((unused)), int e __attribute__((unused))) {
     if (((at + n) > bytes_len(b))) {
     return -1;
     } else {
-    int __loop_result_39 __attribute__((unused));
+    int __loop_result_41 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_39 = 0;
+        __loop_result_41 = 0;
         break;
         } else {
         (void)(bytes_set_(b, (at + i), bytes_get(src, (s + i))));
@@ -2898,11 +2969,11 @@ int h2c_settings_(int p __attribute__((unused)), int len __attribute__((unused))
     if ((n < 0)) {
     return h2c_fail_(6);
     } else {
-    int __loop_result_40 __attribute__((unused));
+    int __loop_result_42 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_40 = 0;
+        __loop_result_42 = 0;
         break;
         } else {
         (void)(h2c_setting_(h2_settings_id(h2c_in(), p, i), ((p + 11) + (i * 6))));
@@ -2936,11 +3007,11 @@ int h2c_goaway_(int p __attribute__((unused)), int len __attribute__((unused))) 
     int last __attribute__((unused)) = h2_get31(h2c_in(), (p + 9));
     int code __attribute__((unused)) = h2_get31(h2c_in(), (p + 13));
     int g __attribute__((unused)) = h2c_set_(14, 1);
-    int __loop_result_41 __attribute__((unused));
+    int __loop_result_43 __attribute__((unused));
     int s __attribute__((unused)) = 0;
     while (1) {
         if ((s >= h2_streams())) {
-        __loop_result_41 = 0;
+        __loop_result_43 = 0;
         break;
         } else {
         int r __attribute__((unused)) = (((h2_stream_status(s) == 0) && (h2c_sget(s, 0) > last)) ? h2c_stream_end_(s, -7, code) : 0);
@@ -2949,7 +3020,7 @@ int h2c_goaway_(int p __attribute__((unused)), int len __attribute__((unused))) 
         continue;
         }
     }
-    return __loop_result_41;
+    return __loop_result_43;
     }
 }
 
@@ -3047,22 +3118,22 @@ int h2c_take_(int p __attribute__((unused)), int e __attribute__((unused))) {
 }
 
 int h2_drive_(void) {
-    int __loop_result_42 __attribute__((unused));
+    int __loop_result_44 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((!((h2c_get(0) == 0))) || (h2c_get(3) > 7168))) {
-        __loop_result_42 = n;
+        __loop_result_44 = n;
         break;
         } else {
         int p __attribute__((unused)) = h2c_get(1);
         int e __attribute__((unused)) = h2c_next_end(p, h2c_get(2));
         if ((e == -2)) {
         (void)(h2c_fail_(6));
-        __loop_result_42 = n;
+        __loop_result_44 = n;
         break;
         } else {
         if ((e < 0)) {
-        __loop_result_42 = n;
+        __loop_result_44 = n;
         break;
         } else {
         int t __attribute__((unused)) = h2c_take_(p, e);
@@ -3073,7 +3144,7 @@ int h2_drive_(void) {
         }
         }
     }
-    return __loop_result_42;
+    return __loop_result_44;
 }
 
 int h2c_compact_(void) {
@@ -3083,11 +3154,11 @@ int h2c_compact_(void) {
     if ((p == 0)) {
     return 0;
     } else {
-    int __loop_result_43 __attribute__((unused));
+    int __loop_result_45 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_43 = 0;
+        __loop_result_45 = 0;
         break;
         } else {
         (void)(bytes_set_(b, i, bytes_get(b, (p + i))));
@@ -3109,11 +3180,11 @@ int h2_feed_(Bytes src __attribute__((unused)), int off __attribute__((unused)),
     if (((off < 0) || ((n < 0) || (((off + n) > bytes_len(src)) || ((have + n) > bytes_len(b)))))) {
     return -1;
     } else {
-    int __loop_result_44 __attribute__((unused));
+    int __loop_result_46 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_44 = 0;
+        __loop_result_46 = 0;
         break;
         } else {
         (void)(bytes_set_(b, (have + i), bytes_get(src, (off + i))));
@@ -3136,12 +3207,12 @@ int h2_flush_(int fd __attribute__((unused))) {
 }
 
 int h2c_settle_(int fd __attribute__((unused))) {
-    int __loop_result_45 __attribute__((unused));
+    int __loop_result_47 __attribute__((unused));
     int n __attribute__((unused)) = h2_drive_();
     while (1) {
         int f __attribute__((unused)) = h2_flush_(fd);
         if ((n == 0)) {
-        __loop_result_45 = 0;
+        __loop_result_47 = 0;
         break;
         } else {
         int __recur_tmp_0 = h2_drive_();
@@ -3149,7 +3220,7 @@ int h2c_settle_(int fd __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_45;
+    return __loop_result_47;
 }
 
 int h2c_arrived_(int fd __attribute__((unused)), int n __attribute__((unused))) {

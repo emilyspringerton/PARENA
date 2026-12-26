@@ -151,8 +151,13 @@ class Conn:
             self.s.unwrap()
             return
         self.s.settimeout(3)
+        if path != "/mux":
+            self.subs = []
         while self.read():
-            pass
+            while path != "/mux" and self.subs:  # another page on the same connection
+                i, p = self.subs.pop(0)
+                self.c.send_headers(i, [(":status", "200"), ("x-path", p)])
+                self.body(i, pattern(int(p.split("/")[2])))
 
 
 def one(sock, ctx, errlog):

@@ -12,6 +12,7 @@
 ;;        from the frame loop:           (h2-pump! fd), then look at (h2-stream-status s)
 ;;        a sub-resource at any time:    (h2-request! authority path user-agent accept dest) -> s
 ;;        read bank s + 1, then          (h2-release! s)
+;;        the next page, same origin:    (h2-next-page! authority path user-agent accept dest)      ;; stream 0 again
 ;;        at the end:                    (h2-close! fd), (stream-close fd)
 ;;
 ;; h2-pump!   0 nothing new   1 something arrived   < 0 the CONNECTION is over, and every unfinished stream with it:
@@ -23,6 +24,11 @@
 ;;           -7 the server refused or reset it (h2-stream-error s: its reason; 13 = HTTP_1_1_REQUIRED)
 ;; h2-request!   s   0 not now (six are running, the server's limit is reached, or nothing was sent yet: ask again
 ;;           later)   -1 never on this connection
+;;
+;; h2-next-page!  0 asked   -1 this connection takes no more requests (over, GOAWAY, too long a request): open another.
+;;           Everything the last page still had running is cancelled. A PING goes with it: a server that is only slow
+;;           answers that at once, so a connection on which NOTHING arrives has died without a word (h2-pump! cannot
+;;           tell). Keep pumping between pages, or the server's goodbye goes unnoticed.
 ;;
 ;; No allocation: the connection lives in the runtime's static regions (h2_region_impl), so there is ONE, and
 ;; h2-start! takes it over. Everything the server controls has a ceiling: 16384 bytes a frame (what we never raised),
@@ -36,7 +42,7 @@
 
 (module net/h2_client)
 (import bytes string net/h3_wire net/h2_wire net/stream)
-(export h2-start! h2-request! h2-release! h2-close! h2-feed! h2-drive! h2-flush! h2-pump! h2-conn-status h2-error-code
+(export h2-start! h2-can-request h2-next-page! h2-request! h2-release! h2-close! h2-feed! h2-drive! h2-flush! h2-pump! h2-conn-status h2-error-code
         h2-stream-status h2-http-status h2-stream-error h2-body-len h2-running h2-bank h2-streams h2-window h2-out-len)
 
 (defn h2c-region [(k : I32)] : Bytes
@@ -205,6 +211,24 @@
   (if (= (h2c-valid s) 0) 0
     (let [c (if (and (= (h2-stream-status s) 0) (= (h2c-get 0) 0)) (h2c-reset! s -6 8) 0)]
       (h2c-sset! s 0 0))))
+
+;; Would the connection take another request? (The server has introduced itself, nobody has said goodbye.)
+(defn h2-can-request [] : I32
+  (if (or (not (= (h2c-get 0) 0)) (or (= (h2c-get 14) 1) (or (= (h2c-get 7) 0) (= (h2c-get 13) 1)))) 0
+    (if (< (h2c-get 15) 1) 0 1)))
+
+(defn h2c-release-all! [] : I32
+  (loop [s 0] (if (>= s (h2-streams)) 0 (do (h2-release! s) (recur (+ s 1))))))
+
+;; The caller empties bank 0 itself, as it does before h2-start!.
+(defn h2-next-page! [(authority : String @ Region) (path : String @ Region) (agent : String @ Region)
+                     (accept : String @ Region) (dest : Arena @ Region)] : I32
+  (if (= (h2-can-request) 0) -1
+    (let [r (h2c-release-all!)
+          n (h2c-encode! authority path agent accept dest)
+          e (h2c-open! 0 n (h2c-get 3))]
+      (if (< e 0) -1
+        (do (h2c-queued! (h2-put-ping! (h2c-out) (h2c-get 3))) 0)))))
 
 ;; ---- response heads --------------------------------------------------------------------------------------
 

@@ -70,6 +70,10 @@ int main(void) {
       int e = h2_put_ping_ack_(o, 0, ping, 0);
       CHECK(e == 17 && h2_frame_flags(o, 0) == 1 && memcmp(o.data + 9, ping.data + 9, 8) == 0, "PING ACK echoes 8 bytes"); }
 
+    { Bytes o = bytes_alloc_impl(&a, 17), t = bytes_alloc_impl(&a, 16);
+      CHECK(h2_put_ping_(o, 0) == 17 && h2_frame_type(o, 0) == 6 && h2_frame_flags(o, 0) == 0 && h2_frame_end(o, 0) == 17, "PING of our own");
+      CHECK(h2_put_ping_(t, 0) == -1, "which needs 17 bytes"); }
+
     /* padded + priority HEADERS: pad length 2, 5 priority bytes, 3 block bytes, 2 pad bytes */
     { Bytes f = H(&a, "00000b 01 2c 00000001 02 8000000010 828487 0000");
       CHECK(h2_frame_end(f, 0) == 20, "padded HEADERS frame end");

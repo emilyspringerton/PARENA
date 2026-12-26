@@ -5327,7 +5327,8 @@ Build flags: `PARENA_WITH_QUIC_CRYPTO` (+ `PARENA_WITH_TLS` for certificate vali
 `(h2-start! authority path user-agent accept dest)` on a connection whose `stream-tls-alpn` is "h2", then `(h2-pump! fd)` from the
 frame loop: 0 nothing new, 1 something arrived, < 0 the connection is over. `(h2-stream-status 0)` is the page: 0 running, 1
 complete, < 0 failed (codes and limits at the top of `net/h2_client.prn`). `(h2-request! ...)` asks for a sub-resource on the same
-connection at any time and names it 1..6; `h2-release!` gives the place back. Responses land as an HTTP/1.1 head and the body
+connection at any time and names it 1..6; `h2-release!` gives the place back. `(h2-next-page! ...)` puts the next page of the
+same origin on the connection instead of opening another. Responses land as an HTTP/1.1 head and the body
 behind it, as they arrive: the page in stream bank 0, stream s in bank s + 1. One connection, in the runtime's static regions;
 GET only; no priorities. Build with `string bytes net/stream net/h3_wire
 net/h2_wire net/h2_client` in that order. Tests: `make test-h2-wire test-h2-client` (the TLS half of the second needs

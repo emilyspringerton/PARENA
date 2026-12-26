@@ -29,6 +29,7 @@ t /bighead ok 70 200
 t /pings ok 80 200
 t /goaway ok 90 200
 t /mux mux
+t /ok again /next/2500000 2500000
 t /noroom fail -7 7
 t /reset fail -7 2
 t /h11 fail -7 13

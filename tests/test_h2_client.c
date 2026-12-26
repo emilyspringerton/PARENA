@@ -209,6 +209,40 @@ static void many_streams(void) {
             "three streams at once: every byte is credited to its stream and to the connection, once"); }
 }
 
+/* ---- one page after another on the same connection ---- */
+static int next(const char *path) { return h2_next_page_((char *)"example.com", (char *)path, (char *)"UA/1", (char *)"*/*", &A); }
+static void next_pages(void) {
+    start(); CHECK(h2_can_request() == 0 && next("/2") == -1, "no next page before the server's SETTINGS");
+    hello(); good_response(); drive_only(); h2c_set_(3, 0);
+    CHECK(h2_can_request() == 1 && next("/2") == 0 && h2_stream_status(0) == 0 && h2_http_status(0) == 0 && h2_body_len(0) == 0, "the next page starts clean");
+    { Bytes o = h2c_out(); int e = h2_frame_end(o, 0);
+      CHECK(h2_frame_type(o, 0) == 1 && h2_frame_stream(o, 0) == 3 && h2_frame_type(o, e) == 6 && h2_frame_flags(o, e) == 0 && h2_out_len() == e + 17,
+            "it is one HEADERS on a new stream and a PING, no second preface"); }
+    stream_reset(); h2c_set_(3, 0); frame(6, 1, 0, "\0\0\0\0\0\0\0\0", 8); frame(1, 4, 3, CT, sizeof CT - 1); frame(0, 1, 3, "<p>one two", 10); drive_only();
+    CHECK(h2_stream_status(0) == 1 && page_is(GOOD), "and its response lands on the page");
+
+    /* leaving a page that is still streaming, with sub-resources under way */
+    THREE(); frame(1, 4, 1, "\x88\x40\x01q\x01z", 6); frame(0, 0, 1, "old page", 8); drive_only(); h2c_set_(3, 0);
+    CHECK(next("/2") == 0 && h2_running() == 1 && h2_stream_status(1) == 2 && h2_stream_status(2) == 2, "what the old page had running is given up");
+    { Bytes o = h2c_out(); int rst = 0, p = 0;
+      for (; h2_frame_type(o, p) == 3; p = h2_frame_end(o, p)) rst += h2_get31(o, p + 9) == 8;
+      CHECK(rst == 3 && h2_frame_type(o, p) == 1 && h2_frame_stream(o, p) == 7, "three RST_STREAM CANCEL, then stream 7"); }
+    stream_reset(); h2c_set_(3, 0);
+    frame(0, 0, 1, "old page, late", 14); frame(1, 5, 3, H200, 1); frame(0, 1, 1, "", 0); frame(1, 4, 7, "\x88\xbe", 2); frame(0, 1, 7, "new", 3); drive_only();
+    CHECK(h2_conn_status() == 0 && h2_stream_status(0) == 1 && page_is(HEAD "q: z\r\n\r\nnew"), "late frames of the old page do not land on the new one");
+    { int ok = 1; hello(); drive_only();
+      for (int i = 0; i < 5000 && ok; i++) { unsigned sid = 2u * (unsigned)i + 1; stream_reset(); fn = 0; frame(1, 4, sid, H200, 1); frame(0, 1, sid, "abc", 3); drive_only();
+          ok = page_is(HEAD "\r\nabc"); h2c_set_(3, 0); if (next("/n") != 0) ok = 0; }
+      CHECK(ok && h2_conn_status() == 0, "5000 pages on one connection"); }
+
+    hello(); good_response(); { unsigned char g[8]; u32(g, 1); u32(g + 4, 0); frame(7, 0, 0, g, 8); } drive_only();
+    CHECK(h2_can_request() == 0 && next("/2") == -1 && h2_stream_status(0) == 1, "after GOAWAY: no next page, the last one stands");
+    hello(); good_response(); frame(4, 0, 0, "\0\3\0\0\0\0", 6); drive_only();
+    CHECK(next("/2") == -1, "nor when the server allows no streams at all");
+    { static char longp[8190]; memset(longp, 'a', sizeof longp - 1); longp[0] = '/'; hello(); good_response(); drive_only(); h2c_set_(3, 0);
+      CHECK(next(longp) == -1 && next("/2") == 0, "nor for a request that does not fit"); }
+}
+
 static void in_process(void) {
     /* the opening flight */
     stream_reset();
@@ -347,6 +381,7 @@ static void in_process(void) {
       CHECK(r == -6 && i > 1000 && h2_conn_status() == 0 && said_rst(1, 8), "a page over the buffer is cancelled"); }
 
     many_streams();
+    next_pages();
 
     /* mutations of a busy, valid conversation: no crash, no sanitizer report, and the state stays in range */
     { static unsigned char base[4096]; int bn, done = 0, broken = 0, open = 0;
@@ -390,6 +425,19 @@ static int over_tls(int argc, char **argv) {
         }
         if (r == 0) { usleep(1000); if (++idle > 8000) { printf("FAIL: stalled at %d bytes, %d running\n", h2_body_len(0), h2_running()); return 1; } }
         if (h2_stream_status(0) < 0) break;
+    }
+    /* HOST PORT PATH again PATH2 BYTES: the page, a pause, then PATH2 on the same connection */
+    if (strcmp(argv[4], "again") == 0 && argc >= 7 && r >= 0) {
+        int want = atoi(argv[6]), first = h2_stream_status(0), n;
+        for (int i = 0; i < 200; i++) { usleep(1000); r = h2_pump_(fd); }
+        stream_reset();
+        n = r < 0 ? r : h2_next_page_((char *)"localhost", argv[5], (char *)"UA/1", (char *)"*/*", &A);
+        for (idle = 0; n == 0 && r >= 0 && h2_stream_status(0) == 0 && idle < 8000; idle++) { r = h2_pump_(fd); if (r == 0) usleep(1000); else idle = 0; }
+        int hl = stream_len() - want, bad = first != 1 || n != 0 || h2_stream_status(0) != 1 || h2_body_len(0) != want || hl < 19;
+        for (int i = 0; !bad && i < want; i++) if ((unsigned char)stream_buf()[hl + i] != (unsigned char)(i * 31 + i / 251)) bad = 1;
+        h2_close_(fd); stream_close(fd);
+        printf("%s: %s then %s on one connection -> %d, body %d\n", bad ? "FAIL" : "PASS", argv[3], argv[5], h2_stream_status(0), h2_body_len(0));
+        return bad;
     }
     int rc = r < 0 ? r : h2_stream_status(0), code = r < 0 ? h2_error_code() : h2_stream_error(0);
     if (strcmp(argv[4], "mux") == 0) {
