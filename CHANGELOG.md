@@ -1,4 +1,5 @@
 ## 2026-12-25
+- fix(survival): Hamr World's top-down view has World of Warcraft's keys again: A / D (and the stick) turn the hero and the camera with him, Q / E strafe; A / D strafe too while the right button steers or both buttons run. 8dabb1c had swapped them on 2026-12-03. The bundles that carry survival.wasm (SHANKPIT's netkit, WOTAN) are not rebuilt.
 - feat(shankpit): `bigo_squad_rules.prn` (new), The Men as a squad: who comes at how many wrenches and with what, who may fire, what each does next (`squad-job`), where to, their guns, grenades, radio, the shield and the red light. `story-men-squad` and new numbers in `story-men-most` and `bigo-men-squad`; twenty phrases in thirteen languages.
 - feat(shankpit): `bow_rules.prn` (new), weapon 7: how a bow draws, when it shoots, how hard and how fast the arrow goes. "FLASHLIGHT" is "BOW" in thirteen languages; the bow's range for a cast.
 - feat(shankpit): two phrases in thirteen languages: GEOMETRY: FULL, GEOMETRY: SIMPLE.

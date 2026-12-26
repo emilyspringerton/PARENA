@@ -325,7 +325,10 @@
     (when (and (= (gi (g-svm-swing)) 1) (and (not (svc-tp?)) (wpn-melee? (p-weapon 0)))) (gi! (g-cmd-fire) 1))
     (gi! (g-svm-swing) 0)))
 
-;; the top-down view's controls (founder 2026-12-03 swap): Q / E turn the hero, A / D (and the stick's x, in cmd-str) strafe, E is not the ability
+;; the top-down view's controls, World of Warcraft's (founder 2026-12-01, and again 2026-12-25: "we need it to do q and e strafe and a and d rotate
+;; the character and the camera just like world of warcraft"): A / D (and the stick's x, both in cmd-str) turn the hero, Q / E strafe, E is not the
+;; ability. 8dabb1c (2026-12-03) had them the other way round; leave them be. While the right button steers, or both run, the camera has the
+;; turning, so A / D strafe too, as WoW's do.
 (defn svc-td-cmd! [] : Unit
   (when (and (svc-td?) (svc-tp?))
     (do
@@ -333,9 +336,10 @@
         (do (gi! (g-svc-view) 0) (gf! (g-svc-hyaw) (gf (g-cam-yaw))) (gf! (g-cam-pitch) (svc-td-pitch))))
       ;; the menu (sv_ui.prn) has A / D as back / choose: while it is up the keys are its
       (when (= (gi (g-svu-open)) 0)
-      ;; founder 2026-12-03: "qe rotates ad strafe" (swapped from the first layout): Q / E turn the hero, A / D (and the stick) strafe
-      (let [(turn : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))
-            (strafe : F32) (gf (g-cmd-str))]
+      (let [mouse (or (!= (gi (g-svc-steer)) 0) (!= (gi (g-svc-run)) 0))
+            (side : F32) (- (bool-f (key-down? (kc-e))) (bool-f (key-down? (kc-q))))
+            (turn : F32) (if mouse 0.0 (gf (g-cmd-str)))
+            (strafe : F32) (if mouse (clamp-f (+ side (gf (g-cmd-str))) -1.0 1.0) side)]
         (gi! (g-svc-moved) (b2i (!= turn 0.0)))
         (when (!= turn 0.0) (gi! (g-svc-turned) 1))
         (when (!= turn 0.0)
