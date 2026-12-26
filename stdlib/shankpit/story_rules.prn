@@ -84,16 +84,19 @@
 
 ;; ---- heat ----------------------------------------------------------------------------------------------------------------------
 ;; what each thing is worth: 0 a citizen killed, 1 one of The Men, 2 a car blown up, 3 a petrol pump, 4 a shot where somebody hears it,
-;; 5 somebody pulled out of a car. (One of The Men was 90 when they came one at a time)
-(defn story-crime [(what : I32)] : I32 (case what 0 90 1 50 2 70 3 90 4 7 5 30 0))
+;; 5 somebody pulled out of a car. (Founder 2026-12-25, after a day at 50 for one of The Men: "revert the change you made about making
+;; killing one of the men give less wrench response")
+(defn story-crime [(what : I32)] : I32 (case what 0 90 1 90 2 70 3 90 4 7 5 30 0))
 (defn story-heat-max [] : I32 1500)
 ;; from how much on there are this many stars
 (defn story-star-at [(stars : I32)] : I32 (case stars 0 0 1 40 2 230 3 480 4 820 1220))
 (defn story-stars [(heat : I32)] : I32
   (cond ((< heat 40) 0) ((< heat 230) 1) ((< heat 480) 2) ((< heat 820) 3) ((< heat 1220) 4) (true 5)))
-;; out of their sight for so long and it cools, so much a second; and after so long they only know where you were
-(defn story-cool-after-ms [] : I32 4500)
-(defn story-cool [(stars : I32)] : I32 (+ 16 (* 4 stars)))
+;; out of their sight for so long and it cools, so much a second; and after so long they only know where you were. ("my wrenches went
+;; down super fast way too fast": it was 4.5 s and 20 to 36 a second. From five wrenches it is now three minutes, half a minute or more
+;; to a wrench, and one Man killed is twenty seconds of nobody seeing you)
+(defn story-cool-after-ms [] : I32 10000)
+(defn story-cool [(stars : I32)] : I32 (+ 3 (* 2 stars)))
 (defn story-blind-after-ms [] : I32 2500)
 
 ;; ---- money ---------------------------------------------------------------------------------------------------------------------
