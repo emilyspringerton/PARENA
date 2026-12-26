@@ -1,0 +1,26 @@
+;; stdlib/papercraft/lan_mod.prn -- playing on the local network: which ports a game lives on, and who may walk in without an account.
+;;
+;; A LAN game has no IDUNA: the server a client starts for itself (or apps/server --lan) takes a ticket any client can write. That is
+;; only right as long as nobody outside the building can reach it, so a --lan server answers private addresses and no others, even if
+;; someone forwards the port. This file is that rule. Host: PAPERCRAFT/apps/server/src/main.c, apps/client/src/lan.c.
+(module papercraft/lan-mod)
+(export on-papercraft-lan-address-allowed on-papercraft-lan-port on-papercraft-lan-port-count on-papercraft-lan-scan-every-ms
+        on-papercraft-lan-forget-after-ms)
+
+;; The first two numbers of an IPv4 address. Loopback, 10/8, 172.16/12, 192.168/16, and link-local (two machines and a cable).
+;; Not 100.64/10: that is the phone company's side of a phone, with strangers on it.
+(defn on-papercraft-lan-address-allowed [(a : I32) (b : I32)] : Bool
+  (cond
+    ((= a 127) true)
+    ((= a 10) true)
+    ((and (= a 192) (= b 168)) true)
+    ((and (= a 172) (and (>= b 16) (<= b 31))) true)
+    ((and (= a 169) (= b 254)) true)
+    (true false)))
+
+;; A game takes the first free of these: a second game on the same machine gets the next one. A scan asks all of them.
+(defn on-papercraft-lan-port-count [] : I32 4)
+(defn on-papercraft-lan-port [(try : I32)] : I32 (+ 7799 (mod try 4)))
+
+(defn on-papercraft-lan-scan-every-ms [] : I32 1500)
+(defn on-papercraft-lan-forget-after-ms [] : I32 5000)
