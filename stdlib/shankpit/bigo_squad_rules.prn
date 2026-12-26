@@ -13,7 +13,8 @@
         squad-nade-first-ms squad-nade-gap-ms squad-nade-min-u squad-nade-max-u squad-nade-still-ms squad-nade-still-u squad-nade-hidden-ms squad-nade-mates-u squad-nade-wind-ms squad-nade-fly-ms squad-nade-fuse-ms
         squad-nade-u squad-nade-damage squad-nade-fall squad-nade-wall-pct squad-nade-off-u squad-evade-u squad-evade-ms
         squad-say-ms squad-say-again-ms squad-say-gap-ms squad-hear-u
-        squad-aim-ms squad-aim-lock-ms squad-aim-rest-ms squad-aim-near-u squad-aim-off-cu squad-aim-damage squad-shield-deg squad-shield-takes squad-shield-turn)
+        squad-aim-ms squad-aim-lock-ms squad-aim-rest-ms squad-aim-near-u squad-aim-off-cu squad-aim-damage squad-shield-deg squad-shield-takes squad-shield-turn
+        ride-call-ms ride-van ride-seats ride-come-u ride-kmh ride-stop-u ride-near-u ride-door-ms ride-out-ms ride-stuck-ms ride-long-ms ride-bail-pct ride-again-ms ride-keep ride-keep-ms)
 
 ;; ---- who comes --------------------------------------------------------------------------------------------------------------------------------------
 ;; 1 a suit with a submachine gun, 2 the one who gives the orders, 3 a suit with a shotgun; from three wrenches on it is the hit squad: 4 a rifle, 5 a breacher
@@ -26,6 +27,33 @@
 (defn squad-blades [(level : I32)] : I32 (if (< level 4) 1 2))
 ;; of what one of The Men can take at that level (bigo-men-hp), percent: there are more of them than there were, and they do not stand there
 (defn squad-hp-pct [(kit : I32)] : I32 (case kit 1 70 2 80 3 80 4 90 5 105 6 110 7 65 100))
+
+;; ---- how they come ----------------------------------------------------------------------------------------------------------------------------------
+;; Founder 2026-12-25: "the squad like insta spawned on me they need to like drive up or take longer to arrive something". So: somebody calls it in, that takes a while; a car
+;; sets off from streets away; it stops short of you, and they get out of it. (On foot, out of a side street, only where no car can come: islands, a world with no streets)
+(defn ride-call-ms [(level : I32)] : I32 (- 9000 (* 1000 level)))
+;; the hit squad has a van, and whoever does not fit in it a car; 0 their sedan, 1 the van. n: which car of this squad it is
+(defn ride-van [(level : I32) (n : I32)] : I32 (if (and (>= level 3) (= n 0)) 1 0))
+;; how many sit in it, the driver too
+(defn ride-seats [(van : I32)] : I32 (if (= van 1) 6 4))
+;; from how far (and up to a third more), and how fast
+(defn ride-come-u [] : I32 185)
+(defn ride-kmh [(level : I32)] : I32 (+ 60 (* 5 level)))
+;; it stops this far from you when it sees you, this near when it does not
+(defn ride-stop-u [] : I32 64)
+(defn ride-near-u [] : I32 38)
+;; the first door opens after so long, and one gets out every so long
+(defn ride-door-ms [] : I32 420)
+(defn ride-out-ms [] : I32 340)
+;; it does not get on for so long, or is on its way for longer than this: they get out where they are. So do they when the car has lost this much of itself, percent
+(defn ride-stuck-ms [] : I32 3200)
+(defn ride-long-ms [] : I32 40000)
+(defn ride-bail-pct [] : I32 55)
+;; nobody of a squad answers any more: the next one is called this soon, to where they were
+(defn ride-again-ms [] : I32 5000)
+;; so many of their empty cars are left standing about, and one you do not see for no longer than this
+(defn ride-keep [] : I32 2)
+(defn ride-keep-ms [] : I32 45000)
 
 ;; ---- their guns -------------------------------------------------------------------------------------------------------------------------------------
 ;; so many rounds in a burst, so long between two of them, and so long before the next burst
