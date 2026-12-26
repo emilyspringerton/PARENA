@@ -5,40 +5,87 @@
 ;; Kind 0 is the Bedrock Racers rally car, and it drives as it always did: its numbers are rally_rules.prn's. The others are that car with other weights: `street-car-pm` is thousandths of the rally car's own mass, power, grip and so
 ;; on (packages/common/rally_car.h). A car keeps its kind and its paint for as long as it is there, whoever gets in.
 (module shankpit/street-car-rules)
-(export street-car-kinds street-car-pick street-car-pm street-car-hull street-car-ram-pct street-car-voice-pm street-car-top-cu
+(export street-car-kinds street-car-pick street-car-pick-in street-car-men street-car-men-van street-car-size street-car-letters street-car-letters-pm street-car-pm street-car-hull street-car-ram-pct street-car-voice-pm street-car-top-cu
         street-car-hood-cu street-car-cabin-cu
         street-car-paint street-paint-pm street-car-wheel street-car-sign street-car-shape)
 
-;; 0 the rally car, 1 a hatchback, 2 a taxi, 3 a pickup, 4 a van, 5 a muscle car
-(defn street-car-kinds [] : I32 6)
+;; 0 the rally car, 1 a hatchback, 2 a taxi, 3 a pickup, 4 a van, 5 a muscle car. Founder 2026-12-25: "make a larger old school
+;; cadillac looking car for the men to drive in. Yea make those just for the men and then also lets take it as an opportunity to add more
+;; cars to the city": 6 The Men's long black sedan (nobody else has one), 7 a boxy off-roader, 8 a long wagon on a truck's frame, 9 a sports
+;; coupe with a wing, 10 a SWAT van, 11 a box truck, 12 a school bus, 13 a big rig and its trailer. (14 is that trailer's shape)
+(defn street-car-kinds [] : I32 14)
+(defn street-car-men [] : I32 6)
+(defn street-car-men-van [] : I32 10)
 ;; which one is parked here, from a roll of 0..99
 (defn street-car-pick [(roll : I32)] : I32
-  (cond ((< roll 18) 0) ((< roll 37) 1) ((< roll 56) 2) ((< roll 72) 3) ((< roll 85) 4) (true 5)))
+  (cond ((< roll 9) 0) ((< roll 22) 1) ((< roll 35) 2) ((< roll 46) 3) ((< roll 55) 4) ((< roll 63) 5) ((< roll 72) 7) ((< roll 83) 8)
+        ((< roll 90) 9) ((< roll 91) 10) ((< roll 96) 11) ((< roll 98) 12) (true 13)))
+;; and in this neighbourhood (packages/world/bigo_city.h's districts): what works there stands there. Every fourth is one of its own
+(defn street-car-pick-in [(district : I32) (roll : I32)] : I32
+  (if (< roll 75) (street-car-pick (/ (* roll 100) 75))
+    (let [r (- roll 75)]
+      (case district
+        0 (cond ((< r 9) 2) ((< r 15) 11) ((< r 20) 9) (true 8))             ;; downtown: taxis, deliveries, money
+        1 (cond ((< r 12) 11) ((< r 19) 4) (true 9))                         ;; lofts
+        2 (cond ((< r 14) 11) ((< r 20) 2) (true 3))                         ;; the market is delivered to
+        3 (cond ((< r 9) 10) ((< r 17) 12) (true 2))                         ;; civic: the police, and a school
+        5 (cond ((< r 12) 13) ((< r 21) 11) (true 3))                        ;; industrial
+        6 (cond ((< r 9) 12) ((< r 18) 8) (true 7))                          ;; suburbs: the school run
+        7 (cond ((< r 10) 7) ((< r 18) 3) (true 12))                         ;; ranches
+        8 (cond ((< r 9) 8) ((< r 17) 12) (true 1))                          ;; rowhouses
+        9 (cond ((< r 14) 3) ((< r 20) 13) (true 7))                         ;; the trailer park
+        11 (cond ((< r 12) 9) ((< r 19) 5) (true 8))                         ;; the strip: whoever wants to be seen
+        13 (cond ((< r 13) 13) ((< r 21) 11) (true 7))                       ;; the harbour
+        (cond ((< r 9) 8) ((< r 16) 7) ((< r 20) 9) (true 11))))))
+
+;; how big it is, hundredths of a unit (a unit is half a metre): 0 half its length, 1 half its width, 2 its wheelbase, 3 how far behind its
+;; middle a trailer hangs on it (0: none), 4 from there to the trailer's axles, 5 half the trailer's length, 6 from there to its middle,
+;; 7 half its width, 8 how high a thing has to hang for it to pass under
+(defn street-car-size [(kind : I32) (what : I32)] : I32
+  (case kind
+    6  (case what 0 575  1 205 2 680  8 300 0)
+    7  (case what 0 462  1 200 2 500  8 400 0)
+    8  (case what 0 552  1 205 2 630  8 380 0)
+    9  (case what 0 450  1 194 2 500  8 280 0)
+    10 (case what 0 615  1 236 2 700  8 540 0)
+    11 (case what 0 700  1 238 2 800  8 680 0)
+    12 (case what 0 1035 1 246 2 1180 8 560 0)
+    13 (case what 0 755  1 236 2 1010 3 470 4 1500 5 1000 6 800 7 246 8 700 0)
+    (case what 0 430 1 190 2 480 8 300 0)))
 
 ;; thousandths of the rally car's: 0 mass, 1 power, 2 grip in a corner, 3 how far the wheels turn, 4 drag, 5 brakes, 6 gearing
 ;; (over 1000 pulls harder and runs out of revs sooner: the rally car does 211 km/h, so these are 170, 195, 185, 160 and 250)
+;; (from 10 on: street-car-size, and 19 its hull. One question less for whoever builds the car: rally_car.h, physics.h)
 (defn street-car-pm [(kind : I32) (what : I32)] : I32
-  (case kind
+  (if (>= what 10) (if (= what 19) (street-car-hull kind) (street-car-size kind (- what 10))) (case kind
     1 (case what 0 740  1 600  2 1080 3 1150 4 900  5 1050 6 1240 1000)       ;; light, nimble, no legs
     2 (case what 0 1180 1 880  2 960  3 1080 4 1050 5 950  6 1080 1000)       ;; an honest sedan
     3 (case what 0 1550 1 1250 2 860  3 900  4 1550 5 850  6 1140 1000)       ;; heavy, strong, wide
     4 (case what 0 1700 1 1020 2 800  3 920  4 2000 5 780  6 1320 1000)       ;; a barn door, and nothing stops it
     5 (case what 0 1220 1 1560 2 880  3 920  4 960  5 950  6 845  1000)       ;; all engine
-    1000))
+    6 (case what 0 1800 1 2050 2 900  3 900  4 1300 5 950  6 960  1000)       ;; long, heavy, and it does not hurry until it does
+    7 (case what 0 1700 1 1250 2 880  3 1020 4 1900 5 900  6 1220 1000)       ;; goes anywhere, slowly
+    8 (case what 0 2050 1 1750 2 850  3 890  4 1800 5 880  6 1070 1000)       ;; seats nine
+    9 (case what 0 1100 1 1290 2 1130 3 1000 4 900  5 1100 6 930  1000)       ;; it corners
+    10 (case what 0 4300 1 2650 2 790 3 760  4 4200 5 800  6 1200 1000)       ;; plate
+    11 (case what 0 3900 1 2050 2 770 3 660  4 4200 5 780  6 1330 1000)       ;; the box catches the wind
+    12 (case what 0 6400 1 2800 2 740 3 540  4 5600 5 740  6 1380 1000)       ;; nobody passes it
+    13 (case what 0 8500 1 3900 2 760 3 640  4 6400 5 760  6 1330 1000)       ;; eighteen wheels, near enough
+    1000)))
 ;; what the bodywork stands; the rally car's 300 is bigo_run_rules.prn's bigo-car-hull
-(defn street-car-hull [(kind : I32)] : I32 (case kind 1 240 2 320 3 400 4 440 5 290 300))
+(defn street-car-hull [(kind : I32)] : I32 (case kind 1 240 2 320 3 400 4 440 5 290 6 430 7 390 8 430 9 290 10 900 11 620 12 860 13 1150 300))
 ;; running them down: percent of the rally car's damage at a speed
-(defn street-car-ram-pct [(kind : I32)] : I32 (case kind 1 85 2 105 3 130 4 145 5 110 100))
+(defn street-car-ram-pct [(kind : I32)] : I32 (case kind 1 85 2 105 3 130 4 145 5 110 6 130 7 130 8 140 9 100 10 200 11 190 12 240 13 320 100))
 ;; the engine note, thousandths of the rally car's pitch
-(defn street-car-voice-pm [(kind : I32)] : I32 (case kind 1 1160 2 900 3 760 4 700 5 640 1000))
+(defn street-car-voice-pm [(kind : I32)] : I32 (case kind 1 1160 2 900 3 760 4 700 5 640 6 700 7 790 8 720 9 1020 10 580 11 600 12 520 13 440 1000))
 ;; how tall, in hundredths of a unit from the road (a unit is half a metre)
-(defn street-car-top-cu [(kind : I32)] : I32 (case kind 1 340 2 366 3 392 4 500 5 312 390))
+(defn street-car-top-cu [(kind : I32)] : I32 (case kind 1 340 2 366 3 392 4 500 5 312 6 306 7 408 8 384 9 274 10 544 11 680 12 558 13 700 14 800 390))
 ;; what stands behind it, climbs onto it or walks into it needs the rest of its shape: how high the bonnet and the boot are, and where the cabin
 ;; begins (end 0, towards the tail) and stops (end 1), hundredths of a unit from its middle. The same numbers as in street-car-shape
-(defn street-car-hood-cu [(kind : I32)] : I32 (case kind 1 224 2 224 3 243 4 268 5 206 233))
+(defn street-car-hood-cu [(kind : I32)] : I32 (case kind 1 224 2 224 3 243 4 268 5 206 6 208 7 262 8 256 9 186 10 284 11 500 12 304 13 372 14 800 233))
 (defn street-car-cabin-cu [(kind : I32) (end : I32)] : I32
-  (if (= end 0) (case kind 1 -318 2 -225 3 -30 4 -448 5 -276 -300)
-                (case kind 1 176 2 130 3 160 4 264 5 20 130)))
+  (if (= end 0) (case kind 1 -318 2 -225 3 -30 4 -448 5 -276 6 -262 7 -440 8 -530 9 -250 10 -610 11 -690 12 -1028 13 -300 14 -1000 -300)
+                (case kind 1 176 2 130 3 160 4 264 5 20 6 110 7 124 8 170 9 40 10 300 11 330 12 690 13 240 14 1000 130)))
 
 ;; ---- paint -------------------------------------------------------------------------------------------------------------
 ;; what a car of this kind wears, from a roll of 0 up. 0..7 are the liveries the race gives its drivers (race_client.c)
@@ -49,7 +96,15 @@
     2 19
     3 (case (mod roll 5) 0 8 1 12 2 13 3 10 20)
     4 (case (mod roll 4) 0 11 1 18 2 15 9)
-    (case (mod roll 5) 0 14 1 16 2 17 3 8 12)))
+    5 (case (mod roll 5) 0 14 1 16 2 17 3 8 12)
+    6 16
+    7 (case (mod roll 5) 0 12 1 23 2 18 3 11 13)
+    8 (case (mod roll 6) 0 16 1 13 2 8 3 11 4 12 20)
+    9 (case (mod roll 6) 0 24 1 14 2 1 3 16 4 18 10)
+    10 22
+    11 (case (mod roll 4) 0 11 1 20 2 8 9)
+    12 21
+    (case (mod roll 5) 0 25 1 20 2 12 3 17 16)))
 ;; thousandths; channel 0..2 the body's red, green, blue, 3..5 the stripe's or the band's
 (defn street-paint-pm [(paint : I32) (ch : I32)] : I32
   (case paint
@@ -74,31 +129,61 @@
     18 (case ch 0 660 1 680 2 700 3 140 4 330 600)         ;; silver
     19 (case ch 0 960 1 720 2 50  3 60  4 60  70)          ;; taxi
     20 (case ch 0 160 1 290 2 560 3 860 4 860 860)         ;; blue
+    21 (case ch 0 960 1 640 2 40  3 50  4 48  50)          ;; school bus
+    22 (case ch 0 105 1 120 2 150 3 880 4 890 900)         ;; the police's dark blue
+    23 (case ch 0 720 1 640 2 480 3 930 4 910 860)         ;; sand, white roof
+    24 (case ch 0 930 1 930 2 945 3 60  4 60  66)          ;; pearl
+    25 (case ch 0 690 1 80  2 70  3 940 4 760 160)         ;; big rig red, gold
     500))
 
 ;; ---- shape -------------------------------------------------------------------------------------------------------------
-;; the wheels, hundredths of a unit: 0 radius, 1 how far out, 2 width, 3 the front axle, 4 the rear, 5 the arch's radius
+;; the wheels, hundredths of a unit: 0 radius, 1 how far out, 2 width, 3 the front axle, 4 the rear, 5 the arch's radius (0: none cut),
+;; 6 one more axle behind (0: none), 7 1 for a white wall round the tyre
 (defn street-car-wheel [(kind : I32) (what : I32)] : I32
   (case kind
-    0 (case what 0 94  1 159 2 56 3 255 4 -245 106)
-    1 (case what 0 86  1 157 2 46 3 236 4 -226 98)
-    2 (case what 0 90  1 162 2 48 3 262 4 -258 101)
-    3 (case what 0 106 1 161 2 58 3 290 4 -272 116)
-    4 (case what 0 98  1 164 2 52 3 282 4 -268 114)
-    (case what 0 95  1 161 2 60 3 292 4 -268 107)))
+    0 (case what 0 94  1 159 2 56 3 255 4 -245 5 106 0)
+    1 (case what 0 86  1 157 2 46 3 236 4 -226 5 98 0)
+    2 (case what 0 90  1 162 2 48 3 262 4 -258 5 101 0)
+    3 (case what 0 106 1 161 2 58 3 290 4 -272 5 116 0)
+    4 (case what 0 98  1 164 2 52 3 282 4 -268 5 114 0)
+    5 (case what 0 95  1 161 2 60 3 292 4 -268 5 107 0)
+    6 (case what 0 98  1 172 2 52 3 356 4 -326 5 106 7 1 0)
+    7 (case what 0 108 1 166 2 58 3 258 4 -246 5 122 0)
+    8 (case what 0 106 1 172 2 58 3 332 4 -300 5 120 0)
+    9 (case what 0 92  1 162 2 64 3 256 4 -246 5 102 0)
+    10 (case what 0 128 1 196 2 74 3 360 4 -340 5 144 0)
+    11 (case what 0 122 1 190 2 74 3 470 4 -330 0)
+    12 (case what 0 128 1 200 2 74 3 640 4 -540 5 146 0)
+    13 (case what 0 128 1 192 2 80 3 520 4 -390 6 -660 0)
+    14 (case what 0 122 1 196 2 90 3 -620 4 -884 0)
+    0))
 ;; what the lamp on its roof says, front and back
-(defn street-car-sign [(kind : I32)] : String (case kind 2 "TAXI" ""))
+(defn street-car-sign [(kind : I32)] : String (case kind 2 "TAXI" 12 "SCHOOL BUS" ""))
+;; what is painted on its sides (a `t` piece), and in which colour, thousandths
+(defn street-car-letters [(kind : I32)] : String (case kind 10 "SWAT" 11 "PARTY STORE" 14 "BEDROCK FREIGHT" ""))
+(defn street-car-letters-pm [(kind : I32) (ch : I32)] : I32
+  (case kind 10 930 11 (case ch 0 720 1 90 70) (case ch 0 110 1 150 300)))
 
 ;; A car is pieces, each `colour x wide bottom top back front  nose tail side  n`, hundredths of a unit, from the road up and from the
 ;; middle, the nose at +z. nose, tail and side are how far the top is drawn in from the piece's front, back and both sides, which is what
 ;; slopes a windscreen. n is a cabin's windows to a side (0: none, a wall).
 ;;   b body  s stripe  g cabin (body with glass let in)  k black  c chrome  d dark inside  l headlight  r tail light  o orange lamp
-;;   w a window on its own  x a chequered band down both sides  a sign (street-car-sign).  A capital is the piece twice, once a side.
+;;   w a window on its own  x a chequered band down both sides  a sign (street-car-sign)  m a load's bare metal, off-white
+;;   e a police lamp, red on one side and blue on the other  y a spare wheel  t letters down the side (street-car-letters).  A capital is the piece twice, once a side.
 (defn street-car-shape [(kind : I32)] : String
   (case kind
+    6 "b 0 396 58 180 -556 552 12 8 8 0  b 0 374 178 210 104 548 40 0 18 0  b 0 374 178 206 -552 -230 0 16 16 0  B 180 28 176 262 -572 -270 236 6 10 0  g 0 362 206 294 -266 122 92 104 48 2  k 0 268 292 304 -168 34 10 10 10 0  c 0 248 100 164 548 562 0 0 0 0  k 0 232 106 114 562 565 0 0 0 0  k 0 232 122 130 562 565 0 0 0 0  k 0 232 138 146 562 565 0 0 0 0  c 0 412 58 98 552 592 10 0 10 0  C 74 34 76 112 580 616 12 0 8 0  c 0 412 58 100 -592 -552 0 10 10 0  C 150 34 66 92 -604 -588 0 0 0 0  L 176 34 124 160 548 562 0 0 0 0  L 138 34 124 160 548 562 0 0 0 0  R 180 20 206 240 -582 -570 0 0 0 0  C 199 4 134 143 -548 540 0 0 0 0  C 199 4 172 178 -230 530 0 0 0 0  C 199 4 64 76 -200 220 0 0 0 0  K 199 3 78 200 -76 -72 0 0 0 0  K 199 3 78 200 112 116 0 0 0 0  K 199 3 120 200 -262 -258 0 0 0 0  C 200 6 184 192 -62 -28 0 0 0 0  C 200 6 184 192 -248 -214 0 0 0 0  C 208 22 214 236 96 118 4 4 4 0  c 0 8 210 226 440 530 60 0 2 0  c 0 90 112 140 -562 -553 0 0 0 0  C 183 5 262 268 -560 -330 0 0 0 0  k 0 5 268 330 -440 -434 0 0 2 0"
+    7 "b 0 376 80 238 -442 432 6 2 4 0  b 0 336 236 262 118 430 8 0 16 0  g 0 368 238 388 -440 130 26 8 14 3  s 0 364 386 406 -444 112 12 8 12 0  B 178 38 150 216 176 408 30 26 10 0  k 0 396 80 116 430 464 4 0 4 0  k 0 384 80 112 -470 -440 0 4 4 0  k 0 214 134 226 430 438 0 0 0 0  k 0 60 128 142 438 442 0 0 0 0  L 146 48 156 204 430 442 4 0 4 0  O 146 22 210 226 430 440 0 0 0 0  R 168 20 150 200 -452 -440 0 0 0 0  O 168 20 204 222 -450 -440 0 0 0 0  K 150 8 408 432 -420 84 0 0 0 0  k 0 306 424 432 -420 -412 0 0 0 0  k 0 306 424 432 -256 -248 0 0 0 0  k 0 306 424 432 -86 -78 0 0 0 0  k 0 306 424 432 76 84 0 0 0 0  s 40 170 432 470 -380 -230 8 8 8 0  k -190 14 250 440 108 124 0 0 0 0  y 44 150 210 200 -474 -474 0 0 0 0  K 190 3 88 238 -54 -50 0 0 0 0  K 190 3 88 238 120 124 0 0 0 0  K 190 3 88 238 -234 -230 0 0 0 0  K 191 5 206 214 -44 -14 0 0 0 0  K 191 5 206 214 -224 -194 0 0 0 0  K 206 26 254 292 116 134 4 4 4 0  K 192 22 72 86 -140 150 0 0 0 0  k 0 4 90 236 -446 -441 0 0 0 0  K 189 6 80 160 -372 -354 0 0 0 0"
+    8 "b 0 396 72 234 -544 532 12 4 8 0  b 0 370 232 258 166 526 30 0 14 0  g 0 384 234 372 -540 180 80 22 28 3  b 0 324 370 382 -504 92 8 8 10 0  K 138 6 382 394 -470 60 0 0 0 0  K 138 6 378 384 -470 -460 0 0 0 0  c 0 216 142 210 530 546 0 0 0 0  k 0 200 150 160 546 550 0 0 0 0  k 0 200 168 178 546 550 0 0 0 0  k 0 200 186 196 546 550 0 0 0 0  c 0 406 74 116 532 570 8 0 6 0  c 0 400 74 112 -572 -540 0 6 6 0  L 154 62 150 202 530 544 4 0 4 0  O 186 14 150 202 520 540 0 0 0 0  R 184 22 170 330 -556 -540 0 0 0 0  S 199 3 96 128 -536 524 0 0 0 0  C 200 4 128 134 -536 524 0 0 0 0  K 199 3 84 232 -64 -60 0 0 0 0  K 199 3 84 232 170 174 0 0 0 0  K 199 3 84 232 -284 -280 0 0 0 0  C 200 5 206 214 -54 -22 0 0 0 0  C 200 5 206 214 -274 -242 0 0 0 0  K 210 28 250 280 164 186 4 4 4 0  K 198 24 62 76 -190 220 0 0 0 0  k 0 4 90 360 -549 -542 0 0 0 0  c 0 60 128 144 -552 -543 0 0 0 0"
+    9 "b 0 372 50 160 -432 436 26 18 8 0  b 0 340 158 186 24 420 170 0 30 0  b 0 348 158 190 -426 -170 0 24 18 0  B 164 50 146 186 168 372 60 60 18 0  B 166 50 146 198 -372 -112 60 70 18 0  g 0 336 184 266 -300 86 134 156 60 1  b 0 214 262 272 -150 -44 8 8 8 0  B 128 10 184 260 -416 -384 -14 14 0 0  b 0 340 256 268 -436 -380 8 0 0 0  B 166 10 226 268 -436 -380 0 0 0 0  k 0 230 58 108 430 450 8 0 10 0  K 154 50 64 100 424 440 8 0 6 0  L 138 66 128 156 408 432 16 0 6 0  R 152 28 126 156 -442 -430 0 0 0 0  R 112 28 126 156 -442 -430 0 0 0 0  R 74 24 128 154 -440 -430 0 0 0 0  k 0 364 48 66 440 462 10 0 10 0  k 0 330 50 96 -450 -428 0 6 8 0  c -112 44 52 88 -470 -436 0 0 0 0  k 0 80 187 194 170 280 30 8 10 0  K 187 6 90 140 -108 -70 8 8 0 0  K 186 3 62 176 -74 -70 0 0 0 0  K 186 3 62 176 92 96 0 0 0 0  K 187 4 154 160 -60 -34 0 0 0 0  K 192 26 188 208 78 100 6 6 4 0  K 187 8 48 62 -150 170 0 0 0 0  c 0 52 112 126 -440 -431 0 0 0 0"
+    10 "b 0 462 88 306 -608 300 0 4 4 0  b 0 462 304 536 -608 130 50 14 26 0  b 0 430 88 284 296 588 16 0 12 0  g 0 448 296 500 96 330 110 0 34 1  k 0 472 80 146 584 614 6 0 8 0  k 0 470 80 122 -632 -604 0 4 6 0  K 84 12 146 262 602 614 0 0 0 0  k 0 330 250 262 602 614 0 0 0 0  k 0 330 196 206 602 614 0 0 0 0  k 0 250 150 246 586 594 0 0 0 0  L 172 50 182 232 586 600 4 0 4 0  R 206 26 180 260 -616 -604 0 0 0 0  E 84 130 536 562 40 84 4 4 4 0  k 0 330 532 540 36 88 0 0 0 0  E 200 30 470 500 -614 -604 0 0 0 0  k 0 130 536 560 -330 -200 6 6 6 0  t 230 0 336 432 -520 -130 0 0 0 0  W 220 6 440 490 -84 20 0 0 0 0  K 232 3 98 300 -40 -36 0 0 0 0  K 232 3 98 300 150 154 0 0 0 0  K 233 6 230 240 -30 6 0 0 0 0  K 236 34 84 100 -560 200 0 0 0 0  k 0 4 100 520 -613 -606 0 0 0 0  W 92 110 390 470 -612 -600 0 0 0 0  c 30 40 240 250 -620 -608 0 0 0 0  c -30 40 240 250 -620 -608 0 0 0 0  K 250 36 300 360 262 286 4 4 4 0  S 232 3 306 316 -600 120 0 0 0 0  K 224 5 296 304 -606 290 0 0 0 0  B 212 44 88 240 270 460 0 40 8 0"
+    11 "k 0 396 78 134 -668 640 0 0 0 0  m 0 474 136 676 -694 326 0 0 2 0  b 0 436 88 296 352 676 14 0 4 0  g 0 430 294 498 356 664 96 4 24 1  b 0 384 496 512 366 560 8 4 10 0  b 0 360 510 640 366 540 150 0 20 0  K 235 6 130 680 -698 -686 0 0 0 0  K 235 6 130 680 318 330 0 0 0 0  k 0 478 670 682 -698 330 0 0 0 0  k 0 478 130 142 -698 330 0 0 0 0  t 238 0 340 470 -560 200 0 0 0 0  S 238 2 230 262 -690 322 0 0 0 0  S 238 2 540 556 -690 322 0 0 0 0  k 0 446 78 124 670 700 6 0 8 0  k 0 270 140 220 674 684 0 0 0 0  k 0 300 236 246 674 682 0 0 0 0  L 178 54 146 196 670 686 4 0 4 0  O 210 14 200 230 660 680 0 0 0 0  R 206 40 88 116 -704 -692 0 0 0 0  k 0 430 158 650 -700 -694 0 0 0 0  s 0 410 172 230 -704 -699 0 0 0 0  s 0 410 244 302 -704 -699 0 0 0 0  s 0 410 316 374 -704 -699 0 0 0 0  s 0 410 388 446 -704 -699 0 0 0 0  s 0 410 460 518 -704 -699 0 0 0 0  s 0 410 532 636 -704 -699 0 0 0 0  K 219 3 100 296 366 370 0 0 0 0  K 219 3 100 296 600 604 0 0 0 0  C 220 5 262 270 380 414 0 0 0 0  K 238 34 330 420 604 624 4 4 4 0  o 0 24 640 652 380 396 0 0 0 0  O 120 24 640 652 380 396 0 0 0 0  K 196 50 60 80 -120 260 0 0 0 0  k 0 470 60 74 -700 -680 0 0 0 0"
+    12 "b 0 480 104 334 -1026 700 0 8 4 0  g 0 474 332 508 -1022 690 34 10 28 9  b 0 420 506 548 -1018 650 40 12 26 0  b 0 356 108 302 696 1006 36 0 18 0  B 194 74 108 236 540 760 0 40 8 0  B 192 82 150 238 560 746 40 40 14 0  k 0 482 84 134 1000 1036 8 0 8 0  k 0 482 84 132 -1056 -1024 0 6 6 0  c 0 236 150 276 1004 1014 0 0 0 0  k 0 220 168 178 1014 1018 0 0 0 0  k 0 220 198 208 1014 1018 0 0 0 0  k 0 220 228 238 1014 1018 0 0 0 0  L 150 48 176 226 1000 1014 4 0 4 0  O 150 24 236 256 996 1008 0 0 0 0  K 241 3 188 202 -1020 690 0 0 0 0  K 241 3 262 274 -1020 690 0 0 0 0  K 241 3 118 130 -1020 520 0 0 0 0  a 0 236 514 552 -1034 656 0 0 0 0  R 160 36 518 548 640 654 0 0 0 0  O 206 30 512 540 630 644 0 0 0 0  R 160 36 518 548 -1032 -1020 0 0 0 0  O 206 30 512 540 -1030 -1018 0 0 0 0  R 206 36 200 250 -1034 -1024 0 0 0 0  k 0 120 150 480 -1033 -1025 0 0 0 0  w 0 96 350 470 -1036 -1030 0 0 0 0  r 246 6 270 330 380 436 0 0 0 0  k -240 4 120 500 560 566 0 0 0 0  k -240 4 120 500 646 652 0 0 0 0  k -240 4 120 500 603 608 0 0 0 0  K 262 40 330 420 690 712 4 4 4 0  K 176 20 280 340 940 960 4 4 4 0  k 0 90 548 566 -700 -600 6 6 6 0  k 0 90 548 566 80 180 6 6 6 0"
+    13 "k 0 220 96 156 -730 700 0 0 0 0  b 0 276 152 366 230 716 24 0 24 0  b 0 444 152 372 -60 246 0 0 6 0  g 0 440 370 550 -56 244 64 0 30 1  b 0 452 152 610 -300 -56 0 6 14 0  b 0 420 608 700 -296 -40 130 6 40 0  b 0 380 548 566 -56 190 20 0 14 0  k 0 420 536 552 180 262 0 0 0 0  c 0 236 140 352 712 730 0 0 10 0  k 0 12 146 346 730 734 0 0 0 0  K 40 10 146 342 730 734 0 0 0 0  K 78 10 146 336 730 734 0 0 0 0  c 0 484 70 134 720 764 16 0 10 0  B 188 104 118 254 388 680 70 60 24 0  L 188 56 196 244 672 690 6 0 6 0  C 236 30 160 690 -324 -294 0 0 4 0  K 236 36 250 480 -328 -290 0 0 4 0  C 196 92 92 172 -200 60 4 4 16 0  K 196 96 88 100 -170 -150 0 0 0 0  K 196 96 88 100 20 40 0 0 0 0  o 0 22 566 580 150 170 0 0 0 0  O 60 22 566 580 150 170 0 0 0 0  O 130 22 566 580 150 170 0 0 0 0  k 0 170 156 180 -560 -380 0 40 10 0  K 196 86 46 150 -756 -748 0 0 0 0  R 90 40 104 130 -742 -730 0 0 0 0  K 196 90 240 262 -780 -270 40 40 10 0  S 223 3 262 282 -56 240 0 0 0 0  S 227 3 262 282 -296 -60 0 0 0 0  S 139 3 262 282 240 690 0 0 0 0  K 223 3 160 370 -40 -36 0 0 0 0  K 223 3 160 370 200 204 0 0 0 0  C 224 5 330 338 -30 6 0 0 0 0  K 252 34 380 500 210 230 4 4 4 0  c 0 12 366 392 640 700 30 0 2 0  C 150 30 372 396 40 160 0 0 6 0"
+    14 "m 0 490 172 796 -1000 1000 0 0 2 0  K 92 22 118 174 -980 640 0 0 0 0  k 0 494 786 800 -1004 1004 0 0 0 0  k 0 494 166 182 -1004 1004 0 0 0 0  K 243 6 172 796 -1006 -992 0 0 0 0  K 243 6 172 796 992 1006 0 0 0 0  t 247 0 420 580 -760 640 0 0 0 0  S 246 2 260 300 -996 996 0 0 0 0  S 246 2 690 708 -996 996 0 0 0 0  K 150 18 14 174 420 446 0 0 0 0  k 0 320 24 36 424 442 0 0 0 0  k 0 440 46 66 -1012 -996 0 0 0 0  K 150 14 66 172 -1008 -996 0 0 0 0  R 200 60 142 164 -1010 -1000 0 0 0 0  O 246 4 184 196 -20 20 0 0 0 0  O 246 4 184 196 900 940 0 0 0 0  k 0 4 184 786 -1007 -1000 0 0 0 0  C 60 8 200 770 -1010 -1002 0 0 0 0  R 230 14 772 784 -1008 -1000 0 0 0 0  K 196 100 40 118 -1010 -1002 0 0 0 0  c 0 60 760 780 -1008 -1000 0 0 0 0  C 246 2 330 334 -996 996 0 0 0 0  C 246 2 640 644 -996 996 0 0 0 0"
     0 "b 0 362 58 202 -402 416 16 6 8 0  b 0 344 200 232 118 404 38 0 14 0  B 172 34 196 214 136 372 22 22 8 0  B 172 34 196 214 -364 -126 22 22 8 0  g 0 346 216 344 -332 160 104 60 38 2  b 0 262 340 354 -264 48 8 8 8 0  s 0 84 230 234 124 364 0 0 0 0  s 0 84 353 357 -258 42 0 0 0 0  s 0 354 356 366 -410 -344 4 4 4 0  K 118 10 198 358 -394 -364 0 0 0 0  k 0 376 60 112 398 430 6 0 8 0  k 0 376 60 112 -418 -386 0 6 8 0  k 0 180 124 164 408 422 0 0 0 0  L 132 60 136 180 406 421 6 0 4 0  L 36 48 238 276 338 354 0 0 6 0  L 104 48 238 276 338 354 0 0 6 0  k 0 270 230 242 334 350 0 0 0 0  K 36 54 234 282 326 340 0 0 6 0  K 104 54 234 282 326 340 0 0 6 0  R 138 58 146 184 -408 -396 0 0 0 0  S 181 3 128 172 -120 128 0 0 0 0  K 181 3 78 206 -34 -30 0 0 0 0  K 181 3 78 206 124 128 0 0 0 0  C 182 5 186 193 -18 12 0 0 0 0  K 190 26 222 246 122 146 4 4 4 0  C 96 22 56 72 -432 -404 0 0 0 0  K 150 56 26 74 -388 -384 0 0 0 0"
     1 "b 0 350 52 196 -346 366 14 6 8 0  b 0 332 194 224 150 356 40 0 12 0  g 0 334 208 330 -338 196 118 40 40 2  b 0 250 326 340 -292 74 8 8 8 0  k 0 236 322 334 -338 -286 0 0 4 0  k 0 356 60 104 340 380 4 0 8 0  k 0 356 60 108 -362 -330 0 4 8 0  k 0 170 128 156 362 371 0 0 0 0  L 122 66 140 178 356 371 6 0 6 0  R 142 42 150 214 -350 -338 0 0 0 0  K 175 3 76 200 -34 -30 0 0 0 0  K 175 3 76 200 134 138 0 0 0 0  C 176 5 178 185 -18 10 0 0 0 0  K 184 26 214 238 128 152 4 4 4 0  k 0 92 118 146 -352 -346 0 0 0 0"
     2 "b 0 362 56 194 -430 432 14 10 8 0  b 0 344 192 220 146 420 40 0 14 0  b 0 344 192 226 -422 -236 0 18 14 0  g 0 344 210 328 -262 170 108 74 42 2  b 0 252 324 338 -186 62 8 8 8 0  k 0 370 62 108 414 446 6 0 8 0  k 0 370 62 108 -446 -412 0 6 8 0  c 0 190 128 170 426 437 0 0 0 0  k 0 176 134 164 430 439 0 0 0 0  L 134 60 132 174 424 437 4 0 4 0  R 140 62 140 182 -436 -424 0 0 0 0  x 182 3 148 172 -404 404 0 0 0 0  K 181 3 78 198 -40 -36 0 0 0 0  K 181 3 78 198 128 132 0 0 0 0  K 181 3 118 198 -196 -192 0 0 0 0  C 182 5 178 185 -24 8 0 0 0 0  C 182 5 178 185 -182 -150 0 0 0 0  K 192 26 214 238 120 144 4 4 4 0  a 0 124 338 366 -84 -44 6 6 6 0  c 0 92 116 142 -440 -429 0 0 0 0"
     3 "b 0 368 82 214 -40 468 16 0 6 0  b 0 368 82 168 -470 -38 0 4 2 0  B 174 24 166 236 -470 -38 0 0 4 0  b 0 330 150 232 -472 -456 0 0 0 0  d 0 328 158 172 -456 -42 0 0 0 0  b 0 350 212 250 178 460 34 0 14 0  g 0 350 236 380 -38 200 84 14 34 1  b 0 272 376 392 -14 108 8 8 8 0  s 0 312 170 224 -118 -48 4 4 4 0  k 0 380 88 140 452 486 6 0 8 0  c 0 250 146 206 464 474 0 0 0 0  k 0 236 154 176 468 476 0 0 0 0  k 0 236 182 200 468 476 0 0 0 0  L 156 48 156 204 460 474 4 0 4 0  R 176 20 172 224 -478 -468 0 0 0 0  k 0 376 88 124 -488 -462 0 4 8 0  K 184 3 104 222 -30 -26 0 0 0 0  K 184 3 104 222 146 150 0 0 0 0  C 185 5 198 205 -16 18 0 0 0 0  K 198 30 236 272 138 160 4 4 4 0  K 186 14 72 86 -110 176 0 0 0 0  o 0 24 392 399 40 54 2 2 2 0  O 78 24 392 399 40 54 2 2 2 0"
     4 "b 0 370 60 244 -452 436 18 4 4 0  b 0 370 242 488 -452 96 0 6 16 0  b 0 338 484 500 -440 84 10 10 10 0  b 0 352 242 268 236 424 60 0 14 0  g 0 370 244 484 94 312 196 0 16 1  k 0 376 66 118 420 452 6 0 8 0  k 0 376 66 112 -468 -436 0 6 8 0  k 0 196 146 190 430 441 0 0 0 0  L 142 54 146 196 426 440 4 0 4 0  R 172 22 176 268 -460 -446 0 0 0 0  S 185 4 214 240 -444 96 0 0 0 0  K 185 3 84 460 80 84 0 0 0 0  K 185 3 84 300 238 242 0 0 0 0  K 185 3 84 460 -110 -106 0 0 0 0  C 186 5 224 232 -100 -70 0 0 0 0  C 186 5 224 232 94 124 0 0 0 0  k 0 4 90 470 -457 -450 0 0 0 0  W 84 116 330 430 -456 -444 0 0 0 0  c 0 60 150 166 -462 -450 0 0 0 0  K 204 32 262 306 232 256 4 4 4 0"
-    "b 0 370 54 178 -442 462 12 14 6 0  b 0 306 174 208 58 446 26 0 14 0  B 167 36 150 205 178 420 30 40 12 0  B 167 36 150 204 -398 -128 40 34 12 0  g 0 340 192 296 -334 76 116 176 50 1  b 0 238 292 304 -166 -34 8 8 8 0  b 0 344 176 198 -434 -286 0 10 12 0  k 0 330 200 210 -446 -404 0 0 4 0  K 148 8 186 202 -432 -416 0 0 0 0  k 0 104 200 226 176 306 40 8 10 0  S 34 34 207 211 72 418 0 0 0 0  S 34 34 303 307 -162 -40 0 0 0 0  S 34 34 197 201 -400 -300 0 0 0 0  k 0 376 58 96 446 474 6 0 8 0  k 0 376 58 104 -456 -430 0 4 8 0  k 0 334 112 160 452 466 0 0 0 0  L 134 44 116 156 460 470 0 0 0 0  R 118 100 134 162 -450 -438 0 0 0 0  c 0 60 116 134 -452 -440 0 0 0 0  C 112 26 58 74 -474 -440 0 0 0 0  K 185 3 74 182 -92 -88 0 0 0 0  K 185 3 74 182 110 114 0 0 0 0  C 186 5 166 173 -76 -44 0 0 0 0  K 192 26 196 218 92 116 4 4 4 0  K 187 8 54 70 -160 190 0 0 0 0"))
+    5 "b 0 370 54 178 -442 462 12 14 6 0  b 0 306 174 208 58 446 26 0 14 0  B 167 36 150 205 178 420 30 40 12 0  B 167 36 150 204 -398 -128 40 34 12 0  g 0 340 192 296 -334 76 116 176 50 1  b 0 238 292 304 -166 -34 8 8 8 0  b 0 344 176 198 -434 -286 0 10 12 0  k 0 330 200 210 -446 -404 0 0 4 0  K 148 8 186 202 -432 -416 0 0 0 0  k 0 104 200 226 176 306 40 8 10 0  S 34 34 207 211 72 418 0 0 0 0  S 34 34 303 307 -162 -40 0 0 0 0  S 34 34 197 201 -400 -300 0 0 0 0  k 0 376 58 96 446 474 6 0 8 0  k 0 376 58 104 -456 -430 0 4 8 0  k 0 334 112 160 452 466 0 0 0 0  L 134 44 116 156 460 470 0 0 0 0  R 118 100 134 162 -450 -438 0 0 0 0  c 0 60 116 134 -452 -440 0 0 0 0  C 112 26 58 74 -474 -440 0 0 0 0  K 185 3 74 182 -92 -88 0 0 0 0  K 185 3 74 182 110 114 0 0 0 0  C 186 5 166 173 -76 -44 0 0 0 0  K 192 26 196 218 92 116 4 4 4 0  K 187 8 54 70 -160 190 0 0 0 0" ""))
