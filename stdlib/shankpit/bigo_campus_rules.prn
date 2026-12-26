@@ -8,7 +8,7 @@
 (export campus-cells campus-story-patch campus-patch campus-patches campus-storey campus-rail-pm campus-gap-pm campus-door-pm
         campus-lake campus-lake-deep-pm campus-vault-deep campus-floor-kind campus-storey-name campus-wall-pm campus-lamp-pm
         campus-shop-name campus-shop-dish campus-shop-price campus-shop-heal campus-shop-shield campus-shop-awake-s campus-shops
-        campus-lift-ms campus-lift-door-ms campus-lift-near-cu)
+        campus-lift-ms campus-lift-door-ms campus-lift-near-cu campus-pictures campus-picture-name)
 
 (defn campus-cells [] : I32 156)
 
@@ -95,6 +95,38 @@
 (defn campus-shop-heal [(n : I32)] : I32 (case n 1 5 2 100 3 70 5 25 6 50 7 15 8 0 9 45 0))
 (defn campus-shop-shield [(n : I32)] : I32 (case n 7 40 8 60 0))
 (defn campus-shop-awake-s [(n : I32)] : I32 (case n 1 60 7 20 0))
+
+;; ---- the pictures ------------------------------------------------------------------------------------------------------------------------------
+;; what is on the plate by each, drawn by SHANKPIT apps/lobby/src/campus_art.c
+(defn campus-pictures [] : I32 25)
+(defn campus-picture-name [(n : I32)] : String
+  (case n
+    0 "STANDING WAVE"
+    1 "CITY, RAIN"
+    2 "SEVEN SUNS"
+    3 "HOW A RIVER THINKS"
+    4 "PORTRAIT OF NOBODY"
+    5 "RED ROOM"
+    6 "MITOSIS"
+    7 "WINTER WHEAT"
+    8 "THE DUCK, AT REST"
+    9 "JULIA, SLEEPING"
+    10 "TRUCHET NO. 4"
+    11 "MOUNTAIN, BLUE"
+    12 "STAINED GLASS FOR A GARDEN"
+    13 "STORM AT SEA"
+    14 "ORBITS"
+    15 "GOLD, WITH HOLES"
+    16 "ELEMENTS"
+    17 "MOTHLIGHT"
+    18 "THE LONG STREET"
+    19 "RAPTOR, RUNNING"
+    20 "FIELD NOTES"
+    21 "TIDE"
+    22 "SIX HOURS"
+    23 "BLACK SQUARE, TIRED"
+    24 "TWO ROADS, ONE PLACE"
+    ""))
 
 ;; ---- lifts ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 ;; from one storey to the next; the doors; how near its gate you have to be for it to come (hundredths of a unit)

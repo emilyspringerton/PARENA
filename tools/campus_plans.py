@@ -199,6 +199,8 @@ for y in (4, 26):
     for x in (3, 9, 17, 22, 30, 36): f.put(x, y, 'x')
 for x in (9, 30): f.stamp(x, 24 if x == 9 else 24, ['x']); f.put(x, 28, 'x')
 f.stamp(18, 24, ['R']); f.stamp(21, 24, ['R']); f.stamp(18, 28, ['cTTc']); f.lamps(5, 5, 4, 3)
+for x, y in ((14, 2), (19, 2), (24, 2), (17, 6), (21, 6), (15, 29), (23, 29), (30, 19), (35, 19), (30, 9)): f.stamp(x, y, ['jj'])      # sheets of coloured glass
+for x, y in ((15, 4), (24, 4), (15, 24), (24, 24), (33, 11), (36, 13), (33, 15), (6, 10), (6, 16), (37, 2), (2, 26)): f.stamp(x, y, ['j', 'j'])
 plan(0, 8, f)
 
 # ---- 1 THE LIBRARY: 34 x 40, three storeys round a reading room. Its door looks east -------------------------------------------------------------------------

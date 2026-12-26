@@ -1569,9 +1569,66 @@
       "拿走黄金" "拿走黃金" "金塊を取る" "금괴를 챙긴다" "เอาทองไป" "LẤY VÀNG" "AMBIL EMASNYA" "सोना उठाओ")
     692 (say-in l "HAVE LUNCH AT NEWELL UNIVERSITY" "ALMUERZA EN LA UNIVERSIDAD NEWELL" "DÉJEUNE À L'UNIVERSITÉ NEWELL" "ISS IN DER NEWELL-UNIVERSITÄT ZU MITTAG" "ALMOCE NA UNIVERSIDADE NEWELL"
       "去纽厄尔大学吃午饭" "去紐厄爾大學吃午飯" "ニューウェル大学で昼食をとる" "뉴웰 대학교에서 점심 먹기" "กินข้าวเที่ยงที่มหาวิทยาลัยนิวเวลล์" "ĂN TRƯA Ở ĐẠI HỌC NEWELL" "MAKAN SIANG DI UNIVERSITAS NEWELL" "न्यूवेल विश्वविद्यालय में दोपहर का खाना खाओ")
+    ;; ---- the plates by the university's pictures (campus-picture-name)
+    693 (say-in l "NEWELL COLLECTION, NO. %d" "COLECCIÓN NEWELL, NÚM. %d" "COLLECTION NEWELL, NO %d" "SAMMLUNG NEWELL, NR. %d" "COLEÇÃO NEWELL, NÚM. %d"
+      "纽厄尔收藏 第%d号" "紐厄爾收藏 第%d號" "ニューウェル・コレクション %d番" "뉴웰 컬렉션 %d번" "คอลเลกชันนิวเวลล์ หมายเลข %d" "BỘ SƯU TẬP NEWELL, SỐ %d" "KOLEKSI NEWELL, NO. %d" "न्यूवेल संग्रह, सं. %d")
+    694 (say-in l "STANDING WAVE" "ONDA ESTACIONARIA" "ONDE STATIONNAIRE" "STEHENDE WELLE" "ONDA ESTACIONÁRIA"
+      "驻波" "駐波" "定在波" "정상파" "คลื่นนิ่ง" "SÓNG DỪNG" "GELOMBANG BERDIRI" "अप्रगामी तरंग")
+    695 (say-in l "CITY, RAIN" "CIUDAD, LLUVIA" "VILLE, PLUIE" "STADT, REGEN" "CIDADE, CHUVA"
+      "城市，雨" "城市，雨" "街、雨" "도시, 비" "เมือง สายฝน" "THÀNH PHỐ, MƯA" "KOTA, HUJAN" "शहर, बारिश")
+    696 (say-in l "SEVEN SUNS" "SIETE SOLES" "SEPT SOLEILS" "SIEBEN SONNEN" "SETE SÓIS"
+      "七个太阳" "七個太陽" "七つの太陽" "일곱 개의 태양" "ตะวันเจ็ดดวง" "BẢY MẶT TRỜI" "TUJUH MATAHARI" "सात सूरज")
+    697 (say-in l "HOW A RIVER THINKS" "CÓMO PIENSA UN RÍO" "COMMENT PENSE UNE RIVIÈRE" "WIE EIN FLUSS DENKT" "COMO PENSA UM RIO"
+      "河流如何思考" "河流如何思考" "川の考えかた" "강은 이렇게 생각한다" "แม่น้ำคิดอย่างไร" "DÒNG SÔNG NGHĨ GÌ" "CARA SUNGAI BERPIKIR" "नदी कैसे सोचती है")
+    698 (say-in l "PORTRAIT OF NOBODY" "RETRATO DE NADIE" "PORTRAIT DE PERSONNE" "BILDNIS VON NIEMANDEM" "RETRATO DE NINGUÉM"
+      "无人肖像" "無人肖像" "誰でもない人の肖像" "아무도 아닌 이의 초상" "ภาพเหมือนของไม่มีใคร" "CHÂN DUNG KHÔNG AI CẢ" "POTRET BUKAN SIAPA-SIAPA" "किसी का नहीं चित्र")
+    699 (say-in l "RED ROOM" "HABITACIÓN ROJA" "CHAMBRE ROUGE" "ROTES ZIMMER" "QUARTO VERMELHO"
+      "红房间" "紅房間" "赤い部屋" "붉은 방" "ห้องสีแดง" "CĂN PHÒNG ĐỎ" "RUANG MERAH" "लाल कमरा")
+    700 (say-in l "MITOSIS" "MITOSIS" "MITOSE" "MITOSE" "MITOSE"
+      "有丝分裂" "有絲分裂" "有糸分裂" "유사 분열" "ไมโทซิส" "NGUYÊN PHÂN" "MITOSIS" "सूत्री विभाजन")
+    701 (say-in l "WINTER WHEAT" "TRIGO DE INVIERNO" "BLÉ D'HIVER" "WINTERWEIZEN" "TRIGO DE INVERNO"
+      "冬小麦" "冬小麥" "冬の小麦" "겨울 밀" "ข้าวสาลีฤดูหนาว" "LÚA MÌ MÙA ĐÔNG" "GANDUM MUSIM DINGIN" "सर्दी का गेहूँ")
+    702 (say-in l "THE DUCK, AT REST" "EL PATO, EN REPOSO" "LE CANARD, AU REPOS" "DIE ENTE, RUHEND" "O PATO, EM REPOUSO"
+      "休憩的鸭子" "休憩的鴨子" "憩うアヒル" "쉬고 있는 오리" "เป็ดยามพักผ่อน" "CON VỊT NGHỈ NGƠI" "BEBEK BERISTIRAHAT" "बत्तख, आराम में")
+    703 (say-in l "JULIA, SLEEPING" "JULIA, DORMIDA" "JULIA, ENDORMIE" "JULIA, SCHLAFEND" "JULIA, DORMINDO"
+      "沉睡的朱利亚" "沉睡的朱利亞" "眠るジュリア" "잠든 쥘리아" "จูเลียหลับใหล" "JULIA ĐANG NGỦ" "JULIA, TERTIDUR" "सोती हुई जूलिया")
     ""))
 
-(defn words-count [] : I32 693)
+(defn words-page-22 [(i : I32) (l : I32)] : String
+  (case i
+    704 (say-in l "TRUCHET NO. 4" "TRUCHET NÚM. 4" "TRUCHET NO 4" "TRUCHET NR. 4" "TRUCHET NÚM. 4"
+      "特鲁谢四号" "特魯謝四號" "トルシェ 第4番" "트뤼셰 4번" "ทรูเชต์ หมายเลข 4" "TRUCHET SỐ 4" "TRUCHET NO. EMPAT" "त्रुशे सं. 4")
+    705 (say-in l "MOUNTAIN, BLUE" "MONTAÑA, AZUL" "MONTAGNE, BLEU" "BERG, BLAU" "MONTANHA, AZUL"
+      "山，蓝" "山，藍" "山、青" "산, 파랑" "ภูเขา สีน้ำเงิน" "NÚI, XANH LAM" "GUNUNG, BIRU" "पहाड़, नीला")
+    706 (say-in l "STAINED GLASS FOR A GARDEN" "VIDRIERA PARA UN JARDÍN" "VITRAIL POUR UN JARDIN" "BUNTGLAS FÜR EINEN GARTEN" "VITRAL PARA UM JARDIM"
+      "献给花园的彩色玻璃" "獻給花園的彩色玻璃" "庭のためのステンドグラス" "정원을 위한 스테인드글라스" "กระจกสีสำหรับสวน" "KÍNH MÀU CHO KHU VƯỜN" "KACA PATRI UNTUK TAMAN" "बगीचे के लिए रंगीन काँच")
+    707 (say-in l "STORM AT SEA" "TORMENTA EN EL MAR" "TEMPÊTE EN MER" "STURM AUF SEE" "TEMPESTADE NO MAR"
+      "海上风暴" "海上風暴" "海の嵐" "바다의 폭풍" "พายุกลางทะเล" "BÃO TRÊN BIỂN" "BADAI DI LAUT" "समुद्र में तूफ़ान")
+    708 (say-in l "ORBITS" "ÓRBITAS" "ORBITES" "UMLAUFBAHNEN" "ÓRBITAS"
+      "轨道" "軌道" "軌道" "궤도" "วงโคจร" "QUỸ ĐẠO" "ORBIT" "कक्षाएँ")
+    709 (say-in l "GOLD, WITH HOLES" "ORO, CON AGUJEROS" "OR, AVEC TROUS" "GOLD, MIT LÖCHERN" "OURO, COM FUROS"
+      "有洞的金" "有洞的金" "穴のあいた金" "구멍 난 금" "ทองที่มีรู" "VÀNG, CÓ LỖ" "EMAS, BERLUBANG" "सोना, छेदों वाला")
+    710 (say-in l "ELEMENTS" "ELEMENTOS" "ÉLÉMENTS" "ELEMENTE" "ELEMENTOS"
+      "元素" "元素" "元素" "원소" "ธาตุ" "CÁC NGUYÊN TỐ" "UNSUR" "तत्व")
+    711 (say-in l "MOTHLIGHT" "LUZ DE POLILLAS" "LUMIÈRE AUX PHALÈNES" "MOTTENLICHT" "LUZ DE MARIPOSAS"
+      "飞蛾之光" "飛蛾之光" "蛾のあかり" "나방의 빛" "แสงผีเสื้อกลางคืน" "ÁNH SÁNG BƯỚM ĐÊM" "CAHAYA NGENGAT" "पतंगों की रोशनी")
+    712 (say-in l "THE LONG STREET" "LA CALLE LARGA" "LA LONGUE RUE" "DIE LANGE STRASSE" "A RUA LONGA"
+      "长街" "長街" "長い通り" "긴 거리" "ถนนสายยาว" "CON PHỐ DÀI" "JALAN PANJANG" "लंबी सड़क")
+    713 (say-in l "RAPTOR, RUNNING" "RAPTOR, CORRIENDO" "RAPTOR, COURANT" "RAPTOR, RENNEND" "RAPTOR, CORRENDO"
+      "奔跑的迅猛龙" "奔跑的迅猛龍" "走るラプトル" "달리는 랩터" "แรปเตอร์กำลังวิ่ง" "RAPTOR ĐANG CHẠY" "RAPTOR BERLARI" "दौड़ता रैप्टर")
+    714 (say-in l "FIELD NOTES" "NOTAS DE CAMPO" "NOTES DE TERRAIN" "FELDNOTIZEN" "NOTAS DE CAMPO"
+      "田野笔记" "田野筆記" "野帳" "현장 노트" "บันทึกภาคสนาม" "GHI CHÉP THỰC ĐỊA" "CATATAN LAPANGAN" "मैदानी नोट्स")
+    715 (say-in l "TIDE" "MAREA" "MARÉE" "GEZEITEN" "MARÉ"
+      "潮汐" "潮汐" "潮" "밀물과 썰물" "น้ำขึ้นน้ำลง" "THỦY TRIỀU" "PASANG SURUT" "ज्वार")
+    716 (say-in l "SIX HOURS" "SEIS HORAS" "SIX HEURES" "SECHS STUNDEN" "SEIS HORAS"
+      "六小时" "六小時" "六時間" "여섯 시간" "หกชั่วโมง" "SÁU GIỜ" "ENAM JAM" "छह घंटे")
+    717 (say-in l "BLACK SQUARE, TIRED" "CUADRADO NEGRO, CANSADO" "CARRÉ NOIR, FATIGUÉ" "SCHWARZES QUADRAT, MÜDE" "QUADRADO PRETO, CANSADO"
+      "疲惫的黑方块" "疲憊的黑方塊" "疲れた黒い正方形" "지친 검은 사각형" "สี่เหลี่ยมดำที่เหนื่อยล้า" "HÌNH VUÔNG ĐEN MỆT MỎI" "KOTAK HITAM, LELAH" "काला वर्ग, थका हुआ")
+    718 (say-in l "TWO ROADS, ONE PLACE" "DOS CAMINOS, UN LUGAR" "DEUX ROUTES, UN LIEU" "ZWEI WEGE, EIN ORT" "DOIS CAMINHOS, UM LUGAR"
+      "两条路，一个地方" "兩條路，一個地方" "ふたつの道、ひとつの場所" "두 길, 한 곳" "ถนนสองสาย ที่เดียวกัน" "HAI CON ĐƯỜNG, MỘT NƠI" "DUA JALAN, SATU TEMPAT" "दो राहें, एक जगह")
+    ""))
+
+(defn words-count [] : I32 719)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -1596,4 +1653,5 @@
     19 (words-page-19 i l)
     20 (words-page-20 i l)
     21 (words-page-21 i l)
+    22 (words-page-22 i l)
     ""))
