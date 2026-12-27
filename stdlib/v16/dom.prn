@@ -1169,7 +1169,7 @@
       ((= f 1) (finish-num! m argc (to-f64 (clock-tz (arg-num m first argc 0 a)))))
       ((= f 11) (finish-num! m argc (to-f64 (make-node! d n (arg-str m first argc 1 a) a))))
       ((= f 15) (finish-num! m argc (to-f64 (parse-fragment! d (arg-str m first argc 0 a) a))))
-      ((= f 20) (finish-num! m argc (to-f64 (if (= n 0) (get-field d :dhtml) (if (= n 1) (get-field d :dhead) (get-field d :dbody))))))
+      ((= f 20) (finish-num! m argc (to-f64 (special-of d n))))
       ((>= f 32) (wrap-call! m d f n first argc))
       ((and (>= f 23) (not (or (= f 29) (= f 31)))) (page-call! m d f n first argc a))
       ((not (node? d n)) (rt-fail! m "TypeError: parameter is not of type 'Node'"))
@@ -1314,6 +1314,18 @@
               (vec/push! nexts (if (< after 0) -1 (+ (vec/len nexts) 1)))
               (recur after)))))
       first)))
+
+;; <html>, <head>, <body> (0, 1, 2) as the document has them now: scripts may have taken them out or put others in
+(defn special-of [(d : &Dom) (which : I32)] : I32
+  (let [html (child-named d 0 "html")]
+    (cond
+      ((or (< html 0) (= which 0)) html)
+      ((= which 1) (child-named d html "head"))
+      (true (child-named d html "body")))))
+
+(defn child-named [(d : &Dom) (p : I32) (name : String @ Region)] : I32
+  (loop [c (fst-of d p)]
+    (cond ((< c 0) -1) ((named? d c name) c) (true (recur (nxt-of d c))))))
 
 (defn make-node! [(d : &mut Dom) (kind : I32) (s : String @ Region) (a : Arena @ Region)] : I32
   (if (= kind 1) (new-node! d 1 s "") (new-node! d kind (if (= kind 3) "#text" (if (= kind 8) "#comment" "#document-fragment")) (html-encode s false a))))

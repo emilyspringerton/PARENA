@@ -23,7 +23,7 @@
 ;; the marks, a byte per number: reached or not. What was reached and is still to be looked into is on :gstk, as
 ;; number * 8 + kind.
 (defstruct Gc
-  (gms : String @ Region)       ;; strings
+  (gms : String @ Region)       ;; strings (5 the sum of two)
   (gmo : String @ Region)       ;; 0 objects
   (gmf : String @ Region)       ;; 1 closures
   (gmu : String @ Region)       ;; 2 cells of captured variables
@@ -132,7 +132,9 @@
   (gc-push! g (get-field g :gmc) (vec/len &(get-field m :cos)) i 3))
 
 (defn gc-string! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
-  (if (or (< i 0) (>= i (vec/len &(get-field m :strs)))) unit (gc-set-byte! (get-field g :gms) i)))
+  (if (or (< i 0) (>= i (vec/len &(get-field m :strs))))
+    unit
+    (if (= (vec-i32 &(get-field m :srope) i) 0) (gc-set-byte! (get-field g :gms) i) (gc-push! g (get-field g :gms) (vec/len &(get-field m :strs)) i 5))))
 
 (defn gc-regex! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
   (if (or (< i 0) (>= i (vec/len &(get-field m :rxs)))) unit (gc-set-byte! (get-field g :gmr) i)))
@@ -217,7 +219,13 @@
     ((= kind 0) (gc-in-object! m g (obj-at m i)))
     ((= kind 1) (gc-in-closure! m g i))
     ((= kind 2) (gc-value! m g (vec-i32 &(get-field m :uptag) i) (deref (vec/get &(get-field m :upval) i))))
+    ((= kind 5) (gc-in-rope! m g (- (vec-i32 &(get-field m :srope) i) 1)))
     (true (gc-in-co! m g (co-at m i)))))
+
+(defn gc-in-rope! [(m : &mut Js) (g : &mut Gc) (r : I32)] : Unit
+  (do
+    (gc-string! m g (vec-i32 &(get-field m :rpl) r))
+    (gc-string! m g (vec-i32 &(get-field m :rpr) r))))
 
 (defn gc-in-closure! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
   (do
@@ -314,14 +322,43 @@
 
 (defn gc-move-strs! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
   (do
+    (gc-ropes! m g n (vec/new to) (vec/new to) (vec/new to) to home)
     (gc-vecs! &mut (get-field m :strs) n to home)
+    (gc-vec! &mut (get-field m :srope) n to home)
     (gc-free! &mut (get-field m :gfs) (get-field g :gms) n to home)
     (loop [i 0]
       (if (>= i n)
         unit
         (do
-          (vec/set-at! &mut (get-field m :strs) i (gc-str (if (= (gc-byte (get-field g :gms) i) 1) (str-of m i) "") to))
+          (vec/set-at! &mut (get-field m :strs) i (gc-str (if (= (gc-byte (get-field g :gms) i) 1) (name-at &(get-field m :strs) i) "") to))
           (recur (+ i 1)))))))
+
+;; the sums that nobody has read yet, numbered anew
+(defn gc-ropes! [(m : &mut Js) (g : &mut Gc) (n : I32) (l : (Vec I32) @ Region) (r : (Vec I32) @ Region) (len : (Vec I32) @ Region)
+                 (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (let [k (- (vec-i32 &(get-field m :srope) i) 1)]
+          (do
+            (if (< k 0)
+              unit
+              (if (= (gc-byte (get-field g :gms) i) 0)
+                (vec/set-at! &mut (get-field m :srope) i 0)
+                (do
+                  (vec/push! &mut l (vec-i32 &(get-field m :rpl) k))
+                  (vec/push! &mut r (vec-i32 &(get-field m :rpr) k))
+                  (vec/push! &mut len (vec-i32 &(get-field m :rpn) k))
+                  (vec/set-at! &mut (get-field m :srope) i (vec/len &len))
+                  unit)))
+            (recur (+ i 1))))))
+    (set! (get-field m :rpl) l)
+    (set! (get-field m :rpr) r)
+    (set! (get-field m :rpn) len)
+    (gc-vec! &mut (get-field m :rpl) (vec/len &(get-field m :rpl)) to home)
+    (gc-vec! &mut (get-field m :rpr) (vec/len &(get-field m :rpr)) to home)
+    (gc-vec! &mut (get-field m :rpn) (vec/len &(get-field m :rpn)) to home)))
 
 (defn gc-obj-to! [(m : &mut Js) (i : I32) (to : Arena @ Region)] : &JsObj
   #target

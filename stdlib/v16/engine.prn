@@ -232,7 +232,11 @@
   (code : (Vec I32) @ Region)
   (nums : (Vec F64) @ Region)
   (strs : (Vec String) @ Region)
-  (kstrs : (Vec I32) @ Region)  ;; the strings that are constants of the program
+  (kstrs : (Vec I32) @ Region)  ;; the strings that are constants of the program (each piece of code's are consecutive)
+  (srope : (Vec I32) @ Region)  ;; per string: 0, or 1 + the number of the sum that it still is (see "ropes")
+  (rpl : (Vec I32) @ Region)
+  (rpr : (Vec I32) @ Region)
+  (rpn : (Vec I32) @ Region)
   (fpc : (Vec I32) @ Region)
   (fnp : (Vec I32) @ Region)
   (fnl : (Vec I32) @ Region)
@@ -878,8 +882,10 @@
     (do (vec/push! &mut (get-field c :nums) x) k)))
 
 (defn add-str-const! [(c : &mut Js) (s : String @ Region)] : I32
-  (let [k (f64-to-i32 (new-str! c s))]
-    (do (vec/push! &mut (get-field c :kstrs) k) k)))
+  (let [k (vec/len &(get-field c :strs))]
+    (do (add-str! c s)
+        (vec/push! &mut (get-field c :kstrs) k)
+        k)))
 
 (defn tok-text [(c : &Js) (dest : Arena @ Region)] : String @ Region
   (substring (get-field c :src) (get-field c :ts) (get-field c :te) dest))
@@ -3252,7 +3258,10 @@
   (let [left (- (get-field m :budget) bytes)]
     (if (< left 0)
       (do (out-of-memory! m) false)
-      (do (set! (get-field m :budget) left) true))))
+      (do
+        (set! (get-field m :budget) left)
+        (if (and (= (get-field m :gcon) 1) (< left (get-field m :gcat))) (set! (get-field m :gcdue) 2) unit)
+        true))))
 
 (defn budget-room? [(m : &mut Js) (bytes : I32)] : Bool
   (if (or (< bytes 0) (> bytes (get-field m :budget)))
@@ -3292,7 +3301,76 @@
       (code-at m pc))))
 
 (defn str-of [(m : &Js) (id : I32)] : String @ Region
-  (let [p (vec/get &(get-field m :strs) id)] p))
+  (if (= (vec-i32 &(get-field m :srope) id) 0)
+    (name-at &(get-field m :strs) id)
+    (flatten! m id (vec-i32 &(get-field m :srope) id))))
+
+;; ---- ropes. `html += row` in a loop is how pages build text. Copying what is there at every step would take time and
+;; memory with the square of the length, so the sum of two long strings is only noted (:rpl, :rpr, length :rpn) and
+;; written out when someone reads it.
+(defn rope-min [] : I32 512)
+
+(defn str-len [(m : &Js) (id : I32)] : I32
+  (let [r (vec-i32 &(get-field m :srope) id)]
+    (if (= r 0) (length (name-at &(get-field m :strs) id)) (vec-i32 &(get-field m :rpn) (- r 1)))))
+
+(defn new-rope! [(m : &mut Js) (l : I32) (r : I32) (n : I32)] : F64
+  (let [id (f64-to-i32 (new-str! m ""))]
+    (do
+      (vec/push! &mut (get-field m :rpl) l)
+      (vec/push! &mut (get-field m :rpr) r)
+      (vec/push! &mut (get-field m :rpn) n)
+      (vec/set-at! &mut (get-field m :srope) id (vec/len &(get-field m :rpn)))
+      (to-f64 id))))
+
+(defn home-of [(m : &Js)] : Arena
+  #target
+  {:c (inline-c "m->strs.arena")})
+
+(defn flatten! [(m : &mut Js) (id : I32) (r : I32)] : String @ Region
+  (let [n (vec-i32 &(get-field m :rpn) (- r 1))
+        ok (charge! m (+ n 25))
+        a (home-of m)
+        out (alloc a String (if ok (+ n 1) 1))]
+    (do
+      (fuel! m n)
+      (if ok (rope-text! m id n out) (end-text! out 0))
+      (vec/set-at! &mut (get-field m :strs) id out)
+      (vec/set-at! &mut (get-field m :srope) id 0)
+      out)))
+
+;; the pieces, from the last to the first
+(defn rope-text! [(m : &Js) (id : I32) (n : I32) (out : String @ Region)] : Unit
+  (with-arena [sc :region/scratch 4096]
+    (rope-pieces! m id n out &mut sc)))
+
+(defn rope-pieces! [(m : &Js) (id : I32) (n : I32) (out : String @ Region) (sc : Arena @ Region)] : Unit
+  (let [todo (vec/new sc)]
+    (do
+    (vec/push! &mut todo id)
+    (loop [at n]
+      (let [k (take-id! &mut todo)
+            r (if (< k 0) 0 (vec-i32 &(get-field m :srope) k))]
+        (cond
+          ((< k 0) unit)
+          ((= r 0) (recur (rope-piece! out at (name-at &(get-field m :strs) k))))
+          (true
+            (do
+              (vec/push! &mut todo (vec-i32 &(get-field m :rpl) (- r 1)))
+              (vec/push! &mut todo (vec-i32 &(get-field m :rpr) (- r 1)))
+              (recur at))))))
+    (end-text! out n))))
+
+(defn end-text! [(out : String @ Region) (n : I32)] : Unit
+  #target
+  {:c (inline-c "out[n] = 0;")})
+
+;; s ends at `at`; where it starts
+(defn rope-piece! [(out : String @ Region) (at : I32) (s : String @ Region)] : I32
+  (let [n (length s)]
+    #target
+    {:c (inline-c "memcpy(out + at - n, s, (size_t)n);")}
+    (- at n)))
 
 (defn str-val [(m : &Js) (x : F64)] : String @ Region
   (str-of m (f64-to-i32 x)))
@@ -3309,8 +3387,16 @@
   (let [f (take-id! &mut (get-field m :gfs))
         id (if (< f 0) (vec/len &(get-field m :strs)) f)]
     (do
-      (if (< f 0) (vec/push! &mut (get-field m :strs) s) (vec/set-at! &mut (get-field m :strs) f s))
+      (if (< f 0)
+        (add-str! m s)
+        (do (vec/set-at! &mut (get-field m :strs) f s) (vec/set-at! &mut (get-field m :srope) f 0)))
       (to-f64 id))))
+
+(defn add-str! [(m : &mut Js) (s : String @ Region)] : Unit
+  (do
+    (vec/push! &mut (get-field m :strs) s)
+    (vec/push! &mut (get-field m :srope) 0)
+    unit))
 
 (defn to-f64 [(x : I32)] : F64
   #target
@@ -3348,7 +3434,7 @@
     ((or (= tag (t-undef)) (= tag (t-null))) false)
     ((= tag (t-bool)) (not (= x 0.0)))
     ((= tag (t-num)) (and (not (= x 0.0)) (not (num-nan? x))))
-    ((= tag (t-str)) (> (length (str-val m x)) 0))
+    ((= tag (t-str)) (> (str-len m (f64-to-i32 x)) 0))
     (true true)))
 
 ;; ---- the string builder: one growing buffer used as a stack. mark, add, take (a copy of what was added since).
@@ -3591,7 +3677,7 @@
   (cond
     ((nullish? t) (nullish-fail! m t "read" "reading" key a))
     ((and (= t (t-arr)) (str-eq? key "length")) (push-num! m (to-f64 (arr-len m (f64-to-i32 x)))))
-    ((and (= t (t-str)) (str-eq? key "length")) (push-num! m (to-f64 (length (str-val m x)))))
+    ((and (= t (t-str)) (str-eq? key "length")) (push-num! m (to-f64 (str-len m (f64-to-i32 x)))))
     ((proxy? m t x) (proxy-get! m (f64-to-i32 x) key a))
     ((find-prop! m t x key) (push-found! m t x a))
     ((callable? t) (push-fn-prop! m t x key a))
@@ -4003,7 +4089,55 @@
   (let [r (+ (elem-number m (tag-at m (- sp 2)) (val-at m (- sp 2)) a) (elem-number m (tag-at m (- sp 1)) (val-at m (- sp 1)) a))]
     (do (pop-to! m 2) (push-num! m r))))
 
+;; a number or the like next to a long string becomes a string value first
 (defn add-strings! [(m : &mut Js) (sp : I32) (a : Arena @ Region)] : Unit
+  (let [n (+ (add-len m (tag-at m (- sp 2)) (val-at m (- sp 2))) (add-len m (tag-at m (- sp 1)) (val-at m (- sp 1))))]
+    (if (< n (rope-min))
+      (add-short! m sp a)
+      (do
+        (string-slot! m (- sp 2) a)
+        (string-slot! m (- sp 1) a)
+        (add-long! m (f64-to-i32 (val-at m (- sp 2))) (f64-to-i32 (val-at m (- sp 1))) a)))))
+
+(defn add-len [(m : &Js) (t : I32) (x : F64)] : I32
+  (if (= t (t-str)) (str-len m (f64-to-i32 x)) 0))
+
+(defn string-slot! [(m : &mut Js) (at : I32) (a : Arena @ Region)] : Unit
+  (if (= (tag-at m at) (t-str)) unit (put-slot! m at (t-str) (new-str! m (elem-string m (tag-at m at) (val-at m at) a)))))
+
+(defn add-long! [(m : &mut Js) (l : I32) (r : I32) (a : Arena @ Region)] : Unit
+  (let [ln (str-len m l)
+        rn (str-len m r)]
+    (if (budget-room? m (+ (+ ln rn) 25))
+      (do
+        (charge! m 96)
+        (pop-to! m 2)
+        (push! m (t-str) (if (= rn 0) (to-f64 l) (if (= ln 0) (to-f64 r) (join-rope! m l r (+ ln rn) a)))))
+      (pop-to! m 1))))
+
+;; l + r. When something short is added to a sum that ends (or begins) with something short, the two are put together: a
+;; text built from many small pieces is then a chain of pieces of a useful size.
+(defn join-rope! [(m : &mut Js) (l : I32) (r : I32) (n : I32) (a : Arena @ Region)] : F64
+  (let [lk (- (vec-i32 &(get-field m :srope) l) 1)
+        rk (- (vec-i32 &(get-field m :srope) r) 1)
+        end1 (if (< lk 0) -1 (vec-i32 &(get-field m :rpr) lk))
+        beg1 (if (< rk 0) -1 (vec-i32 &(get-field m :rpl) rk))]
+    (cond
+      ((short-pair? m end1 r) (new-rope! m (vec-i32 &(get-field m :rpl) lk) (f64-to-i32 (pair-text! m end1 r a)) n))
+      ((short-pair? m l beg1) (new-rope! m (f64-to-i32 (pair-text! m l beg1 a)) (vec-i32 &(get-field m :rpr) rk) n))
+      (true (new-rope! m l r n)))))
+
+(defn short-pair? [(m : &Js) (l : I32) (r : I32)] : Bool
+  (if (or (< l 0) (< r 0))
+    false
+    (and (= (+ (vec-i32 &(get-field m :srope) l) (vec-i32 &(get-field m :srope) r)) 0) (< (+ (str-len m l) (str-len m r)) 256))))
+
+(defn pair-text! [(m : &mut Js) (l : I32) (r : I32) (a : Arena @ Region)] : F64
+  (do
+    (charge! m (+ 25 (+ (str-len m l) (str-len m r))))
+    (new-str! m (string/concat (str-of m l) (str-of m r) a))))
+
+(defn add-short! [(m : &mut Js) (sp : I32) (a : Arena @ Region)] : Unit
   (let [l (elem-string m (tag-at m (- sp 2)) (val-at m (- sp 2)) a)
         r (elem-string m (tag-at m (- sp 1)) (val-at m (- sp 1)) a)]
     (if (budget-room? m (+ (+ (length l) (length r)) 25))
@@ -7313,7 +7447,7 @@
 ;; ------------------------------------------------------------------------------------------------
 (defn js-new [(limit : I32) (budget : I32) (cap : I32) (a : Arena @ Region)] : Js
   {:src "" :len 0 :pos 0 :tk 0 :tc 0 :ts 0 :te 0 :tn 0.0 :tnl 0 :tval 0
-   :code (vec/new a) :nums (vec/new a) :strs (vec/new a) :kstrs (vec/new a) :fpc (vec/new a) :fnp (vec/new a) :fnl (vec/new a) :fnlen (vec/new a) :nodflt 0
+   :code (vec/new a) :nums (vec/new a) :strs (vec/new a) :kstrs (vec/new a) :srope (vec/new a) :rpl (vec/new a) :rpr (vec/new a) :rpn (vec/new a) :fpc (vec/new a) :fnp (vec/new a) :fnl (vec/new a) :fnlen (vec/new a) :nodflt 0
    :fnargs (vec/new a) :fnrest (vec/new a) :fnkind (vec/new a) :fnname (vec/new a) :prog 0
    :gnames (vec/new a) :fcs (vec/new a) :fstack (vec/new a) :lnames (vec/new a) :lslot (vec/new a) :lvar (vec/new a)
    :quiet 0 :noassign 0 :bdepth 0 :ltop 0 :lbase 0 :lmax 0 :fdepth 0 :smark 0
@@ -7581,8 +7715,17 @@
         unit
         (if (>= (get-field m :jobat) (arr-len m (get-field m :jobs)))
           (do (set-array-len! (obj-at m (get-field m :jobs)) 0) (set! (get-field m :jobat) 0) unit)
-          (do (js-tidy! m a) (run-job! m (get-field m :jobs) (get-field m :jobat) a) (recur (+ n 1))))))
+          (do (js-tidy! m a) (trim-jobs! m) (run-job! m (get-field m :jobs) (get-field m :jobat) a) (recur (+ n 1))))))
     ok))
+
+;; a queue that never runs dry must not keep all it has done
+(defn trim-jobs! [(m : &mut Js)] : Unit
+  (if (> (get-field m :jobat) 1023)
+    (do (drop-front! (obj-at m (get-field m :jobs)) (get-field m :jobat)) (set! (get-field m :jobat) 0)) unit))
+
+(defn drop-front! [(o : &mut JsObj) (n : I32)] : Unit
+  #target
+  {:c (inline-c "{ size_t k = o->otags.count - (size_t)n; memmove(o->otags.items, o->otags.items + n, k * sizeof *o->otags.items); memmove(o->ovals.items, o->ovals.items + n, k * sizeof *o->ovals.items); o->otags.count = k; o->ovals.count = k; }")})
 
 (defn run-job! [(m : &mut Js) (id : I32) (at : I32) (a : Arena @ Region)] : Unit
   (do
