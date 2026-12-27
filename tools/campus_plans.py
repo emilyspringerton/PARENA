@@ -115,14 +115,14 @@ for x in (5, 13, 26, 34):
     for y in (22, 28): f.put(x, y, 'H')
 f.put(15, 29, 'R'); f.put(24, 29, 'R')
 f.room(1 - 1, 0, 12, 8); f.door(12, 4, 2, True)                              # the bar
-f.stamp(1, 1, ['bbbbbbbbb', '..1....1..', 'kkkkkkkkk.', 'uuuuuuuuu.', '..........', 'ct.sts.ctc'])
+f.stamp(1, 1, ['BBBBBbbbb.', 'BBJ....1..', 'BBBBBkkkk.', '....uuuuu.', '..........', 'ct.sts.ctc'])      # its west end is a robot's: J, and a bar round it (bigo_barista_rules.prn)
 f.room(27, 0, 39, 8); f.door(27, 4, 2, True)                                 # the cloakroom of the vault: a stair down, and who minds it
 f.fill(36, 1, 38, 8, 'o'); f.vwall(35, 0, 8); f.stamp(28, 1, ['CCCC', '....', 'd.d.', 'c.c.'])
 f.stamp(14, 2, ['kkkkkkkkkkkk', '..c..c..c...'][::-1])                       # reception
 f.stamp(2, 23, ['sss', '.t.', 'sss']); f.stamp(35, 24, ['sss', '.t.', 'sss']); f.stamp(8, 23, ['s.s', 'sts']); f.stamp(29, 23, ['s.s', 'sts'])
 for x, y in ((1, 29), (38, 29), (13, 1), (26, 1), (1, 10), (38, 12), (13, 30), (26, 30)): f.put(x, y, 'p')
 f.put(6, 18, 'a'); f.put(33, 18, 'a'); f.put(4, 12, 'x'); f.put(35, 15, 'x')
-f.lamps(5, 5); f.pictures(12, 0, 27, 9, 4, 'n')
+f.lamps(5, 5); f.put(4, 2, '*'); f.pictures(12, 0, 27, 9, 4, 'n')
 plan(0, 0, f)
 
 f = F(40, 32, '.'); f.room(0, 0, 39, 31)                                      # the vault

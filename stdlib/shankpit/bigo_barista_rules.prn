@@ -1,0 +1,78 @@
+;; stdlib/shankpit/bigo_barista_rules.prn -- the robot barista of HALF-LIFE COFFEE, in the lobby of NEWELL UNIVERSITY.
+;;
+;; Founder 2026-12-26: "I want to add ... a robot barista", "behind Half Life Coffee at the university". A six-axis arm, bolted down behind the west end of
+;; the bar. How it moves is GOLDEN BAND's: a real arm's masses, motors and limits, moves written as places in space (robots/moves/barista_*.txt there) and
+;; policies trained to keep to them. This file is where it stands, what it does next and what that is worth. The host is SHANKPIT
+;; packages/simulation/bigo_barista.c. Pure and total over I32.
+;;
+;; Its own metres: from the middle of the plate it is bolted to, x to the guest, y to its left as it faces them, z up. cu: hundredths of a unit; mm: thousandths.
+(module shankpit/bigo-barista-rules)
+(export barista-home barista-scale-cu barista-bar-cu barista-plate-cu barista-place barista-near-u barista-next barista-greets-ms barista-rest-ms barista-guest-ms barista-guest-u
+        barista-finger-mm-s barista-stop-ms barista-stop-mm barista-hit-cns barista-hit-most-cns barista-awake-s barista-lean-deg barista-lean-dps barista-word)
+
+;; the cell of the plans it stands in: 0 house 1 storey 2, 3 the cell
+(defn barista-home [(what : I32)] : I32 (case what 0 0 1 0 2 3 3 2 0))
+;; how many units a metre of its is: it is a third bigger than life, like whatever else is worth looking at here
+(defn barista-scale-cu [] : I32 600)
+;; how high the bar round it is, hundredths of a unit: lower than the others (370), because your eyes are 259 over your feet and there is something to see.
+(defn barista-bar-cu [] : I32 190)
+;; how high the plate is over the floor: the bar's top is then 0.137 of its metres up, which is what its moves were written for
+(defn barista-plate-cu [] : I32 108)
+
+;; where things stand, mm (of 0, 1, 2: x, y, z). The same numbers as robots/moves/barista_bar.txt in GOLDEN BAND; SHANKPIT's test holds one against the other
+;; 0 the basket of the portafilter under the machine's group  1 a cup on the drip tray (its foot)  2 the tip of the steam wand  3 a basket under the grinder
+;; 4 the front cup of the rack  5 the jug  6 a cup before the guest  7 and slid across  8 the cloth
+(defn barista-place [(k : I32) (of : I32)] : I32
+  (case (+ (* 4 k) of)
+    0 -740 1 -220 2 430
+    4 -740 5 -220 6 170
+    8 -722 9 58 10 285
+    12 -799 13 -660 14 365
+    16 -620 17 560 18 170
+    20 -643 21 363 22 137
+    24 560 25 0 26 137
+    28 800 29 0 30 137
+    32 580 33 -420 34 137
+    0))
+
+;; it starts on a coffee when somebody comes this near its end of the bar: before they have said a word
+(defn barista-near-u [] : I32 34)
+;; what it does next, when it has nothing in its hand: 0 looks about 1 wipes the counter 2 greets you 3 makes a coffee.
+;; ordered: you have asked for one; out: a cup stands there; near: you are; guest: one of the others wants one; greeted: it has; roll 0..99
+(defn barista-next [(ordered : I32) (out : I32) (near : I32) (guest : I32) (greeted : I32) (roll : I32)] : I32
+  (cond ((= out 1) (cond ((and (= near 1) (= greeted 0)) 2) ((< roll 40) 1) (true 0)))
+        ((= ordered 1) 3)
+        ((and (= near 1) (= greeted 0)) 2)
+        ((= near 1) 3)
+        ((= guest 1) 3)
+        ((< roll 35) 1)
+        (true 0)))
+;; it greets the same guest again after so long
+(defn barista-greets-ms [] : I32 90000)
+;; between one thing and the next
+(defn barista-rest-ms [(roll : I32)] : I32 (+ 250 (* roll 9)))
+;; one of the others: so long after a cup has gone before the next one of them wants one; and from how far they come for it
+(defn barista-guest-ms [(roll : I32)] : I32 (+ 9000 (* roll 220)))
+(defn barista-guest-u [] : I32 70)
+
+;; its fingers: the maker of the gripper says 20 to 150 mm a second
+(defn barista-finger-mm-s [] : I32 150)
+;; it is the kind of arm that works next to people. Somebody in its way (nearer than so many mm to any of it), or a blow: it stands still, and goes on
+;; so long after
+(defn barista-stop-mm [] : I32 110)
+(defn barista-stop-ms [] : I32 1300)
+;; what a shot does to it, hundredths of a newton second for each point of damage, and at most
+(defn barista-hit-cns [] : I32 22)
+(defn barista-hit-most-cns [] : I32 1800)
+
+;; what its coffee is worth over anybody else's: so long wide awake. (Price and the rest: campus-shop-*, 1)
+(defn barista-awake-s [] : I32 90)
+
+;; idle, it turns to whoever is there: at most so far, so fast
+(defn barista-lean-deg [] : I32 42)
+(defn barista-lean-dps [] : I32 55)
+
+;; what it is busy with, for the guest who has ordered. step: the moves' own (event step n); stopped: somebody is in its way
+(defn barista-word [(step : I32) (stopped : I32)] : String
+  (if (= stopped 1) "IT WAITS UNTIL YOU ARE OUT OF ITS WAY"
+    (case step 1 "IT GRINDS YOUR COFFEE" 2 "IT PULLS THE SHOT" 3 "IT STEAMS THE MILK" 4 "IT POURS THE MILK" "YOURS IS NEXT")))

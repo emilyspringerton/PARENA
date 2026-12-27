@@ -12,7 +12,7 @@
 ;;           H a column
 ;;   things  a sculpture  b books, floor to ceiling  c chair  d desk with a screen  e bench  f coffee machine  g a bed of plants  h table to play on  k counter
 ;;           l standing lamp  m arcade cabinet  n pinball  p plant in a pot  q laboratory bench  s sofa  t small table  u stool at a counter  w blackboard on the wall
-;;           x glass case  j a sheet of coloured glass, two of them long  y piano  A seat in a hall  C computers  E the telescope  F fountain  G a glass floor with something under it  I a tank on its own  Q an aquarium (campus-tank says how high it goes)  K stoves
+;;           x glass case  j a sheet of coloured glass, two of them long  y piano  A seat in a hall  C computers  E the telescope  F fountain  G a glass floor with something under it  I a tank on its own  Q an aquarium (campus-tank says how high it goes)  J a robot, bolted down  B the bar round it  K stoves
 ;;           M apparatus  P a picture on the wall next to it  R a raptor in gold  S a stage  T long table  U table with a parasol  V a tank somebody floats in
 ;;           W water  Y gold, or what hangs over that spot  Z the one thing the room is about
 ;;   1 .. 9  somebody serves here: 1 coffee 2 noodles 3 the grill 4 the desk 5 ice cream 6 bread and soup 7 tea 8 the bar 9 pizza. In the vault: 1 a warm lamp, 2 a cold one
