@@ -1493,6 +1493,7 @@ int b_compile();
 int b_rxexec();
 int b_tostr();
 int b_iter();
+int b_desc();
 int b_host();
 char * builtin_paths();
 void out_append_(Js *, char *);
@@ -1637,6 +1638,9 @@ void uri_fn_(Js *, int, char *, int, Arena *);
 void uri_code_(char *, char *, int, int);
 void inner_fn_(Js *, int, int, int, Arena *);
 void proxy_ctor_(Js *, int, int, int);
+void accessor_of_(Js *, int, double, char *, int, Arena *);
+void accessor_pair_(Js *, int, int, int);
+void push_closure_elem_(Js *, int, int);
 void def_accessor_(Js *, int, int, int, Arena *);
 void keep_value_(Js *, int, int, double);
 int jobs_array_(Js *, Arena *);
@@ -1887,11 +1891,11 @@ int prelude_ends_(int i __attribute__((unused))) {
 }
 
 char * prelude_0(void) {
-    return "Math.PI = 3.141592653589793; Math.E = 2.718281828459045; Math.LN2 = 0.6931471805599453; Math.LN10 = 2.302585092994046;\nMath.LOG2E = 1.4426950408889634; Math.LOG10E = 0.4342944819032518; Math.SQRT2 = 1.4142135623730951; Math.SQRT1_2 = 0.7071067811865476;\nMath.fround = x => +x; Math.log1p = x => Math.log(1 + x); Math.expm1 = x => Math.exp(x) - 1;\nMath.sinh = x => (Math.exp(x) - Math.exp(-x)) / 2; Math.cosh = x => (Math.exp(x) + Math.exp(-x)) / 2;\nMath.tanh = x => x > 20 ? 1 : x < -20 ? -1 : (Math.exp(2 * x) - 1) / (Math.exp(2 * x) + 1);\nMath.imul = (a, b) => { const h = (a >>> 16) & 65535, l = a & 65535; return (l * b + (((h * b) << 16) >>> 0)) | 0; };\nMath.clz32 = x => { x = x >>> 0; let n = 32; while (x) { x = x >>> 1; n--; } return n; };\nNumber.MAX_SAFE_INTEGER = 9007199254740991; Number.MIN_SAFE_INTEGER = -9007199254740991; Number.EPSILON = 2.220446049250313e-16;\nNumber.MAX_VALUE = 1.7976931348623157e308; Number.MIN_VALUE = 5e-324; Number.POSITIVE_INFINITY = Infinity;\nNumber.NEGATIVE_INFINITY = -Infinity; Number.NaN = NaN; Number.parseFloat = parseFloat; Number.parseInt = parseInt;\nNumber.isNaN = x => typeof x === 'number' && isNaN(x); Number.isFinite = x => typeof x === 'number' && isFinite(x);\nNumber.isInteger = x => Number.isFinite(x) && Math.floor(x) === x;\nNumber.isSafeInteger = x => Number.isInteger(x) && Math.abs(x) <= 9007199254740991;\nSymbol.iterator = '@@iterator'; Symbol.asyncIterator = '@@asyncIterator'; Symbol.toPrimitive = '@@toPrimitive'; Symbol.toStringTag = '@@toStringTag';\nSymbol.hasInstance = '@@hasInstance'; Symbol.for = k => '@@for ' + k;\nObject.values = o => Object.keys(o).map(k => o[k]);\nObject.entries = o => Object.keys(o).map(k => [k, o[k]]);\nObject.assign = (t, ...src) => { for (const s of src) if (s != null) for (const k of Object.keys(s)) t[k] = s[k]; return t; };\nObject.fromEntries = it => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };\nObject.getOwnPropertyNames = o => Object.keys(o);\nObject.getOwnPropertySymbols = o => [];\nObject.is = (a, b) => a === b ? a !== 0 || 1 / a === 1 / b : a !== a && b !== b;\nObject.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);\nObject.freeze = o => #freeze(o); Object.isFrozen = o => #isfrozen(o); Object.seal = o => o; Object.isSealed = o => #isfrozen(o);\nObject.preventExtensions = o => o; Object.isExtensible = o => !#isfrozen(o);\nObject.defineProperty = (o, k, d) => {\nif (d.get || d.set) return #def(o, k, d.get, d.set);\nif ('value' in d || !(k in o)) o[k] = d.value;\nreturn o;\n};\nObject.defineProperties = (o, ds) => { for (const k of Object.keys(ds)) Object.defineProperty(o, k, ds[k]); return o; };\nObject.getOwnPropertyDescriptor = (o, k) => Object.hasOwn(o, k) ? { value: o[k], writable: true, enumerable: true, configurable: true } : undefined;\nObject.create = (p, ds) => { const o = Object.setPrototypeOf({}, p); if (ds) Object.defineProperties(o, ds); return o; };\nObject.groupBy = (it, f) => { const r = {}; let i = 0; for (const x of it) { const k = f(x, i++); (r[k] ||= []).push(x); } return r; };\nObject.prototype.valueOf = function () { return this; };\nObject.prototype.toLocaleString = function () { return this.toString(); };\nObject.prototype.isPrototypeOf = function (o) { while (o != null) { o = Object.getPrototypeOf(o); if (o === this) return true; } return false; };\nObject.prototype.propertyIsEnumerable = function (k) { return Object.hasOwn(this, k); };\n#def(Object.prototype, '__proto__', function () { return Object.getPrototypeOf(this); }, function (p) { Object.setPrototypeOf(this, p); });\nBoolean.pro";
+    return "Math.PI = 3.141592653589793; Math.E = 2.718281828459045; Math.LN2 = 0.6931471805599453; Math.LN10 = 2.302585092994046;\nMath.LOG2E = 1.4426950408889634; Math.LOG10E = 0.4342944819032518; Math.SQRT2 = 1.4142135623730951; Math.SQRT1_2 = 0.7071067811865476;\nMath.fround = x => +x; Math.log1p = x => Math.log(1 + x); Math.expm1 = x => Math.exp(x) - 1;\nMath.sinh = x => (Math.exp(x) - Math.exp(-x)) / 2; Math.cosh = x => (Math.exp(x) + Math.exp(-x)) / 2;\nMath.tanh = x => x > 20 ? 1 : x < -20 ? -1 : (Math.exp(2 * x) - 1) / (Math.exp(2 * x) + 1);\nMath.imul = (a, b) => { const h = (a >>> 16) & 65535, l = a & 65535; return (l * b + (((h * b) << 16) >>> 0)) | 0; };\nMath.clz32 = x => { x = x >>> 0; let n = 32; while (x) { x = x >>> 1; n--; } return n; };\nNumber.MAX_SAFE_INTEGER = 9007199254740991; Number.MIN_SAFE_INTEGER = -9007199254740991; Number.EPSILON = 2.220446049250313e-16;\nNumber.MAX_VALUE = 1.7976931348623157e308; Number.MIN_VALUE = 5e-324; Number.POSITIVE_INFINITY = Infinity;\nNumber.NEGATIVE_INFINITY = -Infinity; Number.NaN = NaN; Number.parseFloat = parseFloat; Number.parseInt = parseInt;\nNumber.isNaN = x => typeof x === 'number' && isNaN(x); Number.isFinite = x => typeof x === 'number' && isFinite(x);\nNumber.isInteger = x => Number.isFinite(x) && Math.floor(x) === x;\nNumber.isSafeInteger = x => Number.isInteger(x) && Math.abs(x) <= 9007199254740991;\nSymbol.iterator = '@@iterator'; Symbol.asyncIterator = '@@asyncIterator'; Symbol.toPrimitive = '@@toPrimitive'; Symbol.toStringTag = '@@toStringTag';\nSymbol.hasInstance = '@@hasInstance'; Symbol.for = k => '@@for ' + k;\nObject.values = o => Object.keys(o).map(k => o[k]);\nObject.entries = o => Object.keys(o).map(k => [k, o[k]]);\nObject.assign = (t, ...src) => { for (const s of src) if (s != null) for (const k of Object.keys(s)) t[k] = s[k]; return t; };\nObject.fromEntries = it => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };\nObject.getOwnPropertyNames = o => Object.keys(o);\nObject.getOwnPropertySymbols = o => [];\nObject.is = (a, b) => a === b ? a !== 0 || 1 / a === 1 / b : a !== a && b !== b;\nObject.hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);\nObject.freeze = o => #freeze(o); Object.isFrozen = o => #isfrozen(o); Object.seal = o => o; Object.isSealed = o => #isfrozen(o);\nObject.preventExtensions = o => o; Object.isExtensible = o => !#isfrozen(o);\nObject.defineProperty = (o, k, d) => {\nif (d.get || d.set) return #def(o, k, d.get, d.set);\nif ('value' in d || !(k in o)) o[k] = d.value;\nreturn o;\n};\nObject.defineProperties = (o, ds) => { for (const k of Object.keys(ds)) Object.defineProperty(o, k, ds[k]); return o; };\nObject.getOwnPropertyDescriptor = (o, k) => { const d = #desc(o, k); return d ? { get: d[0], set: d[1], enumerable: true, configurable: true } : Object.hasOwn(o, k) ? { value: o[k], writable: true, enumerable: true, configurable: true } : undefined; };\nObject.create = (p, ds) => { const o = Object.setPrototypeOf({}, p); if (ds) Object.defineProperties(o, ds); return o; };\nObject.groupBy = (it, f) => { const r = {}; let i = 0; for (const x of it) { const k = f(x, i++); (r[k] ||= []).push(x); } return r; };\nObject.prototype.valueOf = function () { return this; };\nObject.prototype.toLocaleString = function () { return this.toString(); };\nObject.prototype.isPrototypeOf = function (o) { while (o != null) { o = Object.getPrototypeOf(o); if (o === this) return true; } return false; };\nObject.prototype.propertyIsEnumerable = function (k) { return Object.hasOwn(this, k); };\n#def(Object.prototype, '__proto__', function () ";
 }
 
 char * prelude_1(void) {
-    return "totype.toString = function () { return this ? 'true' : 'false'; };\nBoolean.prototype.valueOf = function () { return this; };\nNumber.prototype.valueOf = function () { return this; };\nNumber.prototype.toLocaleString = function (l, o) {\nconst min = o && o.minimumFractionDigits || 0, max = o && o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : Math.max(3, min);\nlet [i, f = ''] = Math.abs(this).toFixed(max).split('.');\nwhile (f.length > min && f.endsWith('0')) f = f.slice(0, -1);\nlet r = ''; while (i.length > 3) { r = ',' + i.slice(-3) + r; i = i.slice(0, -3); }\nreturn (this < 0 ? '-' : '') + i + r + (f ? '.' + f : '');\n};\nFunction.prototype.toString = function () { return 'function ' + this.name + '() { [native code] }'; };\n#def(Error.prototype, 'stack', function () { return this.toString(); });\nError.prototype.toString = function () { return this.message ? this.name + ': ' + this.message : this.name; };\nError.captureStackTrace = () => {};\nglobalThis = new Proxy({}, {\nget: (t, k) => #gget(k), set: (t, k, v) => { #gset(k, v); return true; }, has: (t, k) => #ghas(k),\ndeleteProperty: (t, k) => { #gdel(k); return true; }, ownKeys: () => []\n});\nqueueMicrotask = f => #job(f);\nstructuredClone = x => {\nif (Array.isArray(x)) return x.map(structuredClone);\nif (x instanceof Map) return new Map([...x].map(structuredClone));\nif (x instanceof Set) return new Set([...x].map(structuredClone));\nif (x instanceof Date) return new Date(x.getTime());\nif (x && typeof x === 'object') { const o = {}; for (const k of Object.keys(x)) o[k] = structuredClone(x[k]); return o; }\nreturn x;\n};\nReflect = {\nget: (o, k) => o[k], set: (o, k, v) => { o[k] = v; return true; }, has: (o, k) => k in o, ownKeys: o => Object.keys(o),\ndeleteProperty: (o, k) => delete o[k], getPrototypeOf: o => Object.getPrototypeOf(o), setPrototypeOf: (o, p) => { Object.setPrototypeOf(o, p); return true; },\napply: (f, t, a) => f.apply(t, a), construct: (f, a) => new f(...a), defineProperty: (o, k, d) => { Object.defineProperty(o, k, d); return true; }\n};\nconsole.table = console.log; console.dir = console.log; console.trace = console.log; console.group = console.log; console.groupCollapsed = console.log;\nconsole.groupEnd = () => {}; console.clear = () => {}; console.assert = (c, ...a) => { if (!c) console.error('Assertion failed:', ...a); };\n#times = {}; console.time = (k = 'default') => { #times[k] = #now(); }; console.timeLog = (k = 'default') => console.log(k + ': ' + (#now() - #times[k]) + 'ms');\nconsole.timeEnd = console.timeLog; #counts = {}; console.count = (k = 'default') => console.log(k + ': ' + (#counts[k] = (#counts[k] || 0) + 1));\n";
+    return "{ return Object.getPrototypeOf(this); }, function (p) { Object.setPrototypeOf(this, p); });\nBoolean.prototype.toString = function () { return this ? 'true' : 'false'; };\nBoolean.prototype.valueOf = function () { return this; };\nNumber.prototype.valueOf = function () { return this; };\nNumber.prototype.toLocaleString = function (l, o) {\nconst min = o && o.minimumFractionDigits || 0, max = o && o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : Math.max(3, min);\nlet [i, f = ''] = Math.abs(this).toFixed(max).split('.');\nwhile (f.length > min && f.endsWith('0')) f = f.slice(0, -1);\nlet r = ''; while (i.length > 3) { r = ',' + i.slice(-3) + r; i = i.slice(0, -3); }\nreturn (this < 0 ? '-' : '') + i + r + (f ? '.' + f : '');\n};\nFunction.prototype.toString = function () { return 'function ' + this.name + '() { [native code] }'; };\n#def(Error.prototype, 'stack', function () { return this.toString(); });\nError.prototype.toString = function () { return this.message ? this.name + ': ' + this.message : this.name; };\nError.captureStackTrace = () => {};\nglobalThis = new Proxy({}, {\nget: (t, k) => #gget(k), set: (t, k, v) => { #gset(k, v); return true; }, has: (t, k) => #ghas(k),\ndeleteProperty: (t, k) => { #gdel(k); return true; }, ownKeys: () => []\n});\nqueueMicrotask = f => #job(f);\nstructuredClone = x => {\nif (Array.isArray(x)) return x.map(structuredClone);\nif (x instanceof Map) return new Map([...x].map(structuredClone));\nif (x instanceof Set) return new Set([...x].map(structuredClone));\nif (x instanceof Date) return new Date(x.getTime());\nif (x && typeof x === 'object') { const o = {}; for (const k of Object.keys(x)) o[k] = structuredClone(x[k]); return o; }\nreturn x;\n};\nReflect = {\nget: (o, k) => o[k], set: (o, k, v) => { o[k] = v; return true; }, has: (o, k) => k in o, ownKeys: o => Object.keys(o),\ndeleteProperty: (o, k) => delete o[k], getPrototypeOf: o => Object.getPrototypeOf(o), setPrototypeOf: (o, p) => { Object.setPrototypeOf(o, p); return true; },\napply: (f, t, a) => f.apply(t, a), construct: (f, a) => new f(...a), defineProperty: (o, k, d) => { Object.defineProperty(o, k, d); return true; }\n};\nconsole.table = console.log; console.dir = console.log; console.trace = console.log; console.group = console.log; console.groupCollapsed = console.log;\nconsole.groupEnd = () => {}; console.clear = () => {}; console.assert = (c, ...a) => { if (!c) console.error('Assertion failed:', ...a); };\n#times = {}; console.time = (k = 'default') => { #times[k] = #now(); }; console.timeLog = (k = 'default') => console.log(k + ': ' + (#now() - #times[k]) + 'ms');\nconsole.timeEnd = console.timeLog; #counts = {}; console.count = (k = 'default') => console.log(k + ': ' + (#counts[k] = (#counts[k] || 0) + 1));\n";
 }
 
 char * prelude_2(void) {
@@ -11362,12 +11366,16 @@ int b_iter(void) {
     return 118;
 }
 
+int b_desc(void) {
+    return 119;
+}
+
 int b_host(void) {
     return 200;
 }
 
 char * builtin_paths(void) {
-    return "Math.floor Math.ceil Math.round Math.trunc Math.abs Math.sqrt Math.cbrt Math.sin Math.cos Math.tan Math.asin Math.acos Math.atan Math.log10 Math.log2 Math.log Math.exp Math.sign Math.pow Math.atan2 Math.max Math.min Math.hypot Math.random parseInt parseFloat isNaN isFinite Number String Boolean Object Array Function RegExp Symbol Error TypeError RangeError ReferenceError SyntaxError console.log console.info console.debug console.warn console.error Array.prototype.push Array.prototype.pop Array.prototype.shift Array.prototype.unshift Array.prototype.splice Array.prototype.slice Array.prototype.concat Array.prototype.join Array.prototype.indexOf Array.prototype.includes Array.prototype.reverse Array.prototype.sort Array.prototype.forEach Array.prototype.map Array.prototype.filter Array.prototype.reduce Array.prototype.some Array.prototype.every Array.prototype.find Array.prototype.findIndex String.prototype.charAt String.prototype.charCodeAt String.prototype.codePointAt String.prototype.substring String.prototype.slice String.prototype.indexOf String.prototype.lastIndexOf String.prototype.includes String.prototype.startsWith String.prototype.endsWith String.prototype.toUpperCase String.prototype.toLowerCase String.prototype.trim String.prototype.#split String.prototype.repeat String.fromCharCode String.fromCodePoint Number.prototype.toFixed Number.prototype.toPrecision Number.prototype.toString Function.prototype.call Function.prototype.apply Function.prototype.bind Array.isArray Object.keys Object.getPrototypeOf Object.setPrototypeOf Object.prototype.toString Object.prototype.hasOwnProperty JSON.stringify JSON.parse encodeURIComponent decodeURIComponent encodeURI decodeURI Proxy #def #hide #freeze #isfrozen #gget #gset #ghas #gdel #resume #costate #keep #job #wake #compile #rxexec #tostr #iter";
+    return "Math.floor Math.ceil Math.round Math.trunc Math.abs Math.sqrt Math.cbrt Math.sin Math.cos Math.tan Math.asin Math.acos Math.atan Math.log10 Math.log2 Math.log Math.exp Math.sign Math.pow Math.atan2 Math.max Math.min Math.hypot Math.random parseInt parseFloat isNaN isFinite Number String Boolean Object Array Function RegExp Symbol Error TypeError RangeError ReferenceError SyntaxError console.log console.info console.debug console.warn console.error Array.prototype.push Array.prototype.pop Array.prototype.shift Array.prototype.unshift Array.prototype.splice Array.prototype.slice Array.prototype.concat Array.prototype.join Array.prototype.indexOf Array.prototype.includes Array.prototype.reverse Array.prototype.sort Array.prototype.forEach Array.prototype.map Array.prototype.filter Array.prototype.reduce Array.prototype.some Array.prototype.every Array.prototype.find Array.prototype.findIndex String.prototype.charAt String.prototype.charCodeAt String.prototype.codePointAt String.prototype.substring String.prototype.slice String.prototype.indexOf String.prototype.lastIndexOf String.prototype.includes String.prototype.startsWith String.prototype.endsWith String.prototype.toUpperCase String.prototype.toLowerCase String.prototype.trim String.prototype.#split String.prototype.repeat String.fromCharCode String.fromCodePoint Number.prototype.toFixed Number.prototype.toPrecision Number.prototype.toString Function.prototype.call Function.prototype.apply Function.prototype.bind Array.isArray Object.keys Object.getPrototypeOf Object.setPrototypeOf Object.prototype.toString Object.prototype.hasOwnProperty JSON.stringify JSON.parse encodeURIComponent decodeURIComponent encodeURI decodeURI Proxy #def #hide #freeze #isfrozen #gget #gset #ghas #gdel #resume #costate #keep #job #wake #compile #rxexec #tostr #iter #desc";
 }
 
 void out_append_(Js * m __attribute__((unused)), char * s __attribute__((unused))) {
@@ -13402,6 +13410,9 @@ void inner_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), i
     if ((id == b_tostr())) {
     (void)(finish_str_(m, argc, arg_str(m, first, argc, 0, a)));
     } else {
+    if ((id == b_desc())) {
+    (void)(accessor_of_(m, t, x, arg_str(m, first, argc, 1, a), argc, a));
+    } else {
     if ((id == b_iter())) {
     (void)(push_(m, t, x));
     (void)(op_iter_(m, a));
@@ -13412,6 +13423,7 @@ void inner_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), i
     }
     } else {
     (void)(global_fn_(m, id, arg_str(m, first, argc, 0, a), first, argc, a));
+    }
     }
     }
     }
@@ -13439,6 +13451,30 @@ void proxy_ctor_(Js * m __attribute__((unused)), int first __attribute__((unused
     (void)(finish_call_(m, argc, t_obj(), to_f64(id)));
     } else {
     (void)(rt_fail_(m, "TypeError: Cannot create proxy with a non-object as target or handler"));
+    }
+}
+
+void accessor_of_(Js * m __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused)), char * key __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
+    int h __attribute__((unused)) = own_holder(m, t, x);
+    int i __attribute__((unused)) = ((h < 0) ? -1 : find_key(obj_at(m, h), key));
+    if (((i < 0) || (!((prop_tag(m, h, i) == t_acc()))))) {
+    (void)(finish_call_(m, argc, t_null(), 0.0));
+    } else {
+    (void)(accessor_pair_(m, f64_to_i32(prop_val(m, h, i)), argc, new_obj_id_(m, t_arr(), a)));
+    }
+}
+
+void accessor_pair_(Js * m __attribute__((unused)), int ac __attribute__((unused)), int argc __attribute__((unused)), int rid __attribute__((unused))) {
+    (void)(push_closure_elem_(m, rid, vec_i32(&((m)->acget), ac)));
+    (void)(push_closure_elem_(m, rid, vec_i32(&((m)->acset), ac)));
+    (void)(finish_call_(m, argc, t_arr(), to_f64(rid)));
+}
+
+void push_closure_elem_(Js * m __attribute__((unused)), int rid __attribute__((unused)), int cid __attribute__((unused))) {
+    if ((cid < 0)) {
+    (void)(arr_push_(m, rid, t_undef(), 0.0));
+    } else {
+    (void)(arr_push_(m, rid, t_fn(), to_f64(cid)));
     }
 }
 

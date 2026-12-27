@@ -5686,12 +5686,12 @@
 (defn b-gget [] : I32 106) (defn b-gset [] : I32 107) (defn b-ghas [] : I32 108) (defn b-gdel [] : I32 109)
 (defn b-resume [] : I32 110) (defn b-costate [] : I32 111) (defn b-keep [] : I32 112) (defn b-job [] : I32 113)
 (defn b-wake [] : I32 114) (defn b-compile [] : I32 115) (defn b-rxexec [] : I32 116)
-(defn b-tostr [] : I32 117) (defn b-iter [] : I32 118)
+(defn b-tostr [] : I32 117) (defn b-iter [] : I32 118) (defn b-desc [] : I32 119)
 ;; from here on the host's own (see v16/host.prn)
 (defn b-host [] : I32 200)
 
 (defn builtin-paths [] : String @ Region
-  "Math.floor Math.ceil Math.round Math.trunc Math.abs Math.sqrt Math.cbrt Math.sin Math.cos Math.tan Math.asin Math.acos Math.atan Math.log10 Math.log2 Math.log Math.exp Math.sign Math.pow Math.atan2 Math.max Math.min Math.hypot Math.random parseInt parseFloat isNaN isFinite Number String Boolean Object Array Function RegExp Symbol Error TypeError RangeError ReferenceError SyntaxError console.log console.info console.debug console.warn console.error Array.prototype.push Array.prototype.pop Array.prototype.shift Array.prototype.unshift Array.prototype.splice Array.prototype.slice Array.prototype.concat Array.prototype.join Array.prototype.indexOf Array.prototype.includes Array.prototype.reverse Array.prototype.sort Array.prototype.forEach Array.prototype.map Array.prototype.filter Array.prototype.reduce Array.prototype.some Array.prototype.every Array.prototype.find Array.prototype.findIndex String.prototype.charAt String.prototype.charCodeAt String.prototype.codePointAt String.prototype.substring String.prototype.slice String.prototype.indexOf String.prototype.lastIndexOf String.prototype.includes String.prototype.startsWith String.prototype.endsWith String.prototype.toUpperCase String.prototype.toLowerCase String.prototype.trim String.prototype.#split String.prototype.repeat String.fromCharCode String.fromCodePoint Number.prototype.toFixed Number.prototype.toPrecision Number.prototype.toString Function.prototype.call Function.prototype.apply Function.prototype.bind Array.isArray Object.keys Object.getPrototypeOf Object.setPrototypeOf Object.prototype.toString Object.prototype.hasOwnProperty JSON.stringify JSON.parse encodeURIComponent decodeURIComponent encodeURI decodeURI Proxy #def #hide #freeze #isfrozen #gget #gset #ghas #gdel #resume #costate #keep #job #wake #compile #rxexec #tostr #iter")
+  "Math.floor Math.ceil Math.round Math.trunc Math.abs Math.sqrt Math.cbrt Math.sin Math.cos Math.tan Math.asin Math.acos Math.atan Math.log10 Math.log2 Math.log Math.exp Math.sign Math.pow Math.atan2 Math.max Math.min Math.hypot Math.random parseInt parseFloat isNaN isFinite Number String Boolean Object Array Function RegExp Symbol Error TypeError RangeError ReferenceError SyntaxError console.log console.info console.debug console.warn console.error Array.prototype.push Array.prototype.pop Array.prototype.shift Array.prototype.unshift Array.prototype.splice Array.prototype.slice Array.prototype.concat Array.prototype.join Array.prototype.indexOf Array.prototype.includes Array.prototype.reverse Array.prototype.sort Array.prototype.forEach Array.prototype.map Array.prototype.filter Array.prototype.reduce Array.prototype.some Array.prototype.every Array.prototype.find Array.prototype.findIndex String.prototype.charAt String.prototype.charCodeAt String.prototype.codePointAt String.prototype.substring String.prototype.slice String.prototype.indexOf String.prototype.lastIndexOf String.prototype.includes String.prototype.startsWith String.prototype.endsWith String.prototype.toUpperCase String.prototype.toLowerCase String.prototype.trim String.prototype.#split String.prototype.repeat String.fromCharCode String.fromCodePoint Number.prototype.toFixed Number.prototype.toPrecision Number.prototype.toString Function.prototype.call Function.prototype.apply Function.prototype.bind Array.isArray Object.keys Object.getPrototypeOf Object.setPrototypeOf Object.prototype.toString Object.prototype.hasOwnProperty JSON.stringify JSON.parse encodeURIComponent decodeURIComponent encodeURI decodeURI Proxy #def #hide #freeze #isfrozen #gget #gset #ghas #gdel #resume #costate #keep #job #wake #compile #rxexec #tostr #iter #desc")
 
 ;; ------------------------------------------------------------------------------------------------
 ;; console output
@@ -6829,6 +6829,7 @@
       ((= id (b-compile)) (compile-fn! m argc (arg-str m first argc 0 a) (arg-str m first argc 1 a) a))
       ((= id (b-rxexec)) (rx-exec! m first argc a))
       ((= id (b-tostr)) (finish-str! m argc (arg-str m first argc 0 a)))
+      ((= id (b-desc)) (accessor-of! m t x (arg-str m first argc 1 a) argc a))
       ((= id (b-iter)) (do (push! m t x) (op-iter! m a) (if (= (get-field m :exc) 0) (finish-top! m argc) unit)))
       (true (global-fn! m id (arg-str m first argc 0 a) first argc a)))))
 
@@ -6843,6 +6844,23 @@
         (vec/push! &mut (get-field o :ovals) (val-at m (+ first 1)))
         (finish-call! m argc (t-obj) (to-f64 id)))
       (rt-fail! m "TypeError: Cannot create proxy with a non-object as target or handler"))))
+
+;; #desc(object, key) -> [getter, setter] of an own accessor, null for anything else
+(defn accessor-of! [(m : &mut Js) (t : I32) (x : F64) (key : String @ Region) (argc : I32) (a : Arena @ Region)] : Unit
+  (let [h (own-holder m t x)
+        i (if (< h 0) -1 (find-key (obj-at m h) key))]
+    (if (or (< i 0) (not (= (prop-tag m h i) (t-acc))))
+      (finish-call! m argc (t-null) 0.0)
+      (accessor-pair! m (f64-to-i32 (prop-val m h i)) argc (new-obj-id! m (t-arr) a)))))
+
+(defn accessor-pair! [(m : &mut Js) (ac : I32) (argc : I32) (rid : I32)] : Unit
+  (do
+    (push-closure-elem! m rid (vec-i32 &(get-field m :acget) ac))
+    (push-closure-elem! m rid (vec-i32 &(get-field m :acset) ac))
+    (finish-call! m argc (t-arr) (to-f64 rid))))
+
+(defn push-closure-elem! [(m : &mut Js) (rid : I32) (cid : I32)] : Unit
+  (if (< cid 0) (arr-push! m rid (t-undef) 0.0) (arr-push! m rid (t-fn) (to-f64 cid))))
 
 ;; #def(object, key, getter, setter)
 (defn def-accessor! [(m : &mut Js) (first : I32) (argc : I32) (id : I32) (a : Arena @ Region)] : Unit

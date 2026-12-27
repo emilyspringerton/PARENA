@@ -1,0 +1,28 @@
+;; tests/v16dom/page.prn -- a stand-in for the browser in the tests of v16/dom.prn: the module v16/page with a fixed
+;; address, no layout, and controls that remember nothing (so their attributes speak).
+
+(module v16/page)
+(import string)
+(export page-url page-go! page-control page-set-control! page-metric page-set-metric! page-fetch!)
+
+(defn page-url [(a : Arena @ Region)] : String @ Region "https://example.test/dir/page.html?q=1#frag")
+
+(defn page-note! [(what : String @ Region) (s : String @ Region) (n : I32)] : Unit
+  #target
+  {:c (inline-c "test_page_note(what, s, n);")})
+
+(defn page-go! [(url : String @ Region) (kind : I32) (a : Arena @ Region)] : Unit
+  (page-note! "go" url kind))
+
+(defn page-control [(at : I32) (which : I32) (a : Arena @ Region)] : String @ Region "\x01")
+
+(defn page-set-control! [(at : I32) (which : I32) (s : String @ Region)] : Bool false)
+
+(defn page-metric [(which : I32)] : I32
+  (cond ((= which 0) 1024) ((= which 1) 768) ((= which 3) 2000) ((= which 4) -1) (true 0)))
+
+(defn page-set-metric! [(which : I32) (x : I32)] : Unit
+  (page-note! "metric" "" (+ (* which 100000) x)))
+
+(defn page-fetch! [(id : I32) (url : String @ Region) (method : String @ Region) (body : String @ Region) (a : Arena @ Region)] : Bool
+  (do (page-note! "fetch" url id) true))

@@ -5665,6 +5665,85 @@ static inline void js_uri(const char *s, char *out, int enc, int whole) {
     }
     out[j] = '\0';
 }
+/* ---- v16/dom: HTML text. Character references in s[i, e) are decoded into out (never longer than the source); an unknown
+ * name stays as it is written. */
+static const struct { const char *name; int cp; } js_entities[] = {
+    {"amp", 38}, {"lt", 60}, {"gt", 62}, {"quot", 34}, {"apos", 39},
+    {"nbsp", 160}, {"iexcl", 161}, {"cent", 162}, {"pound", 163}, {"curren", 164}, {"yen", 165}, {"brvbar", 166},
+    {"sect", 167}, {"uml", 168}, {"copy", 169}, {"ordf", 170}, {"laquo", 171}, {"not", 172}, {"shy", 173}, {"reg",
+    174}, {"macr", 175}, {"deg", 176}, {"plusmn", 177}, {"sup2", 178}, {"sup3", 179}, {"acute", 180}, {"micro",
+    181}, {"para", 182}, {"middot", 183}, {"cedil", 184}, {"sup1", 185}, {"ordm", 186}, {"raquo", 187}, {"frac14",
+    188}, {"frac12", 189}, {"frac34", 190}, {"iquest", 191}, {"Agrave", 192}, {"Aacute", 193}, {"Acirc", 194},
+    {"Atilde", 195}, {"Auml", 196}, {"Aring", 197}, {"AElig", 198}, {"Ccedil", 199}, {"Egrave", 200}, {"Eacute",
+    201}, {"Ecirc", 202}, {"Euml", 203}, {"Igrave", 204}, {"Iacute", 205}, {"Icirc", 206}, {"Iuml", 207}, {"ETH",
+    208}, {"Ntilde", 209}, {"Ograve", 210}, {"Oacute", 211}, {"Ocirc", 212}, {"Otilde", 213}, {"Ouml", 214},
+    {"times", 215}, {"Oslash", 216}, {"Ugrave", 217}, {"Uacute", 218}, {"Ucirc", 219}, {"Uuml", 220}, {"Yacute",
+    221}, {"THORN", 222}, {"szlig", 223}, {"agrave", 224}, {"aacute", 225}, {"acirc", 226}, {"atilde", 227},
+    {"auml", 228}, {"aring", 229}, {"aelig", 230}, {"ccedil", 231}, {"egrave", 232}, {"eacute", 233}, {"ecirc",
+    234}, {"euml", 235}, {"igrave", 236}, {"iacute", 237}, {"icirc", 238}, {"iuml", 239}, {"eth", 240}, {"ntilde",
+    241}, {"ograve", 242}, {"oacute", 243}, {"ocirc", 244}, {"otilde", 245}, {"ouml", 246}, {"divide", 247},
+    {"oslash", 248}, {"ugrave", 249}, {"uacute", 250}, {"ucirc", 251}, {"uuml", 252}, {"yacute", 253}, {"thorn",
+    254}, {"yuml", 255}, {"OElig", 338}, {"oelig", 339}, {"Scaron", 352}, {"scaron", 353}, {"Yuml", 376}, {"fnof",
+    402}, {"circ", 710}, {"tilde", 732}, {"Alpha", 913}, {"Beta", 914}, {"Gamma", 915}, {"Delta", 916}, {"Theta",
+    920}, {"Lambda", 923}, {"Pi", 928}, {"Sigma", 931}, {"Phi", 934}, {"Psi", 936}, {"Omega", 937}, {"alpha", 945},
+    {"beta", 946}, {"gamma", 947}, {"delta", 948}, {"epsilon", 949}, {"zeta", 950}, {"eta", 951}, {"theta", 952},
+    {"iota", 953}, {"kappa", 954}, {"lambda", 955}, {"mu", 956}, {"nu", 957}, {"xi", 958}, {"pi", 960}, {"rho",
+    961}, {"sigma", 963}, {"tau", 964}, {"phi", 966}, {"chi", 967}, {"psi", 968}, {"omega", 969}, {"ensp", 8194},
+    {"emsp", 8195}, {"thinsp", 8201}, {"zwnj", 8204}, {"zwj", 8205}, {"lrm", 8206}, {"rlm", 8207}, {"ndash", 8211},
+    {"mdash", 8212}, {"lsquo", 8216}, {"rsquo", 8217}, {"sbquo", 8218}, {"ldquo", 8220}, {"rdquo", 8221}, {"bdquo",
+    8222}, {"dagger", 8224}, {"Dagger", 8225}, {"bull", 8226}, {"hellip", 8230}, {"permil", 8240}, {"prime", 8242},
+    {"Prime", 8243}, {"lsaquo", 8249}, {"rsaquo", 8250}, {"euro", 8364}, {"trade", 8482}, {"larr", 8592}, {"uarr",
+    8593}, {"rarr", 8594}, {"darr", 8595}, {"harr", 8596}, {"rArr", 8658}, {"lArr", 8656}, {"hArr", 8660},
+    {"forall", 8704}, {"part", 8706}, {"exist", 8707}, {"empty", 8709}, {"nabla", 8711}, {"isin", 8712}, {"sum",
+    8721}, {"minus", 8722}, {"radic", 8730}, {"infin", 8734}, {"and", 8743}, {"or", 8744}, {"cap", 8745}, {"cup",
+    8746}, {"int", 8747}, {"asymp", 8776}, {"ne", 8800}, {"equiv", 8801}, {"le", 8804}, {"ge", 8805}, {"sub", 8834},
+    {"sup", 8835}, {"loz", 9674}, {"spades", 9824}, {"clubs", 9827}, {"hearts", 9829}, {"diams", 9830}, {"check",
+    10003},
+};
+static inline int js_entity(const char *s, int i, int e, int *len) {
+    int j = i + 1, cp = 0, k;
+    if (j < e && s[j] == '#') {
+        int hex = j + 1 < e && (s[j + 1] | 32) == 'x', n = 0;
+        j += hex ? 2 : 1;
+        for (; j < e && (hex ? js_hex(s, j, e) >= 0 : (s[j] >= '0' && s[j] <= '9')); j++, n++) if (cp < 0x110000) cp = cp * (hex ? 16 : 10) + js_hex(s, j, e);
+        if (!n) return -1;
+        if (j < e && s[j] == ';') j++;
+        *len = j - i;
+        return cp > 0 && cp < 0x110000 ? cp : 0xFFFD;
+    }
+    while (j < e && j - i < 12 && ((s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z') || (s[j] >= '0' && s[j] <= '9'))) j++;
+    for (k = 0; k < (int)(sizeof js_entities / sizeof js_entities[0]); k++) {
+        int n = (int)strlen(js_entities[k].name);
+        if (n == j - i - 1 && memcmp(js_entities[k].name, s + i + 1, (size_t)n) == 0) {
+            if (j < e && s[j] == ';') j++;
+            else if (k > 3) return -1;
+            *len = j - i;
+            return js_entities[k].cp;
+        }
+    }
+    return -1;
+}
+static inline void js_html_decode(const char *s, int i, int e, char *out) {
+    int j = 0, n = 0, cp;
+    while (i < e) {
+        if (s[i] == '&' && (cp = js_entity(s, i, e, &n)) > 0) { j = js_put_utf8(out, j, (unsigned)cp); i += n; }
+        else out[j++] = s[i++];
+    }
+    out[j] = '\0';
+}
+/* & < > (and " in an attribute) as references; out holds 6 * length + 1 bytes */
+static inline void js_html_encode(const char *s, int attr, char *out) {
+    int j = 0;
+    for (; *s; s++) {
+        const char *r = *s == '&' ? "&amp;" : *s == '<' && !attr ? "&lt;" : *s == '>' && !attr ? "&gt;" : *s == '"' && attr ? "&quot;" : NULL;
+        if (r) { memcpy(out + j, r, strlen(r)); j += (int)strlen(r); }
+        else out[j++] = *s;
+    }
+    out[j] = '\0';
+}
+/* where the embedder keeps its engine context (0) and its document (1); both live in the page's arena */
+static inline void **js_keep_slot(int i) { static void *p[2]; return &p[i & 1]; }
+static inline void js_keep_put(int i, const void *v, size_t n, Arena *a) { void *p = arena_alloc(a, n); memcpy(p, v, n); *js_keep_slot(i) = p; }
 static inline int js_arena_bytes(const Arena *a) {
     const ParenaArenaBlock *b;
     size_t n = 0;

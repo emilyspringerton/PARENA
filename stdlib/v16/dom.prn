@@ -1,0 +1,1235 @@
+;; stdlib/v16/dom.prn -- a document for V16: what turns the JavaScript engine into a browser's. It takes the place of
+;; v16/host.prn (same interface) and brings
+;;   - a node tree in the page's arena, read from HTML text as it arrives (dom-feed!), with the implied tags put in;
+;;   - the way back: dom-html! writes the tree as HTML, and notes where in that text every element is. PELLEGRINO lays
+;;     out source text, not a tree, so a changed document is a changed page source;
+;;   - the primitives the DOM classes in v16/dom.js are written on (#d_...): links, attributes, text, insert and remove,
+;;     parsing a fragment, finding by selector;
+;;   - selectors, with the usual pseudo-classes.
+;; What only the browser knows (the address, what is typed in a field, how to go somewhere) comes from a module of the
+;; interface v16/page: page-url, page-go!, page-control, page-set-control!, page-metric, page-fetch!.
+;;
+;; TEXT IS KEPT AS IT WAS WRITTEN: attribute values and text stay in their HTML form (`&amp;`), are decoded when a script
+;; reads them and encoded when it writes them. So a page that is only looked at is written back byte for byte. The text
+;; in <script> and <style>, which knows no references, is encoded when it is read in and decoded when it goes out.
+
+(module v16/dom)
+(import string)
+(import vec)
+(import v16/engine)
+(import v16/domjs)
+(import v16/page)
+(export host-paths host-call! host-prelude-count host-prelude-part host-prelude-ends?
+        dom-new! dom-feed! dom-html! dom-dirty? dom-node-at dom-ready-script)
+
+;; nodes are rows of these tables; 0 is the document
+(defstruct Dom
+  (dkind : (Vec I32) @ Region)   ;; 1 element, 3 text, 8 comment, 9 document, 10 doctype, 11 fragment
+  (dname : (Vec I32) @ Region)   ;; an element's name (in :names)
+  (dtext : (Vec I32) @ Region)   ;; a text's or comment's words (in :texts)
+  (dpar : (Vec I32) @ Region)
+  (dfst : (Vec I32) @ Region)
+  (dlst : (Vec I32) @ Region)
+  (dnxt : (Vec I32) @ Region)
+  (dprv : (Vec I32) @ Region)
+  (dattr : (Vec I32) @ Region)   ;; the first attribute, -1 none
+  (dopen : (Vec I32) @ Region)   ;; 1 while the parser is inside it (its end tag has not come)
+  (dpos : (Vec I32) @ Region)    ;; where its `<` is in the page source as dom-html! or the parser last saw it, -1 nowhere
+  (dend : (Vec I32) @ Region)    ;; ... and where it ends (behind the end tag)
+  (names : (Vec String) @ Region)
+  (texts : (Vec String) @ Region)
+  (aname : (Vec I32) @ Region)
+  (avalue : (Vec String) @ Region)
+  (anext : (Vec I32) @ Region)
+  ;; the parser: the elements it is inside, the base of the current parse in that stack
+  (ostk : (Vec I32) @ Region)
+  (otop : I32)
+  (obase : I32)
+  (frag : I32)                   ;; 1 while a fragment (innerHTML) is read
+  (dhtml : I32)
+  (dhead : I32)
+  (dbody : I32)
+  (dscript : I32)                ;; a <script> whose end tag was just read, -1 none
+  (dirty : I32)
+  (scope : I32)                  ;; `:scope` of the running query
+  (written : String @ Region)    ;; what document.write was given since the embedder last looked
+  (qs : I32)                     ;; last-compound's answer: where it starts, where what is left of it ends, how they
+  (ql : I32)                     ;; combine
+  (qc : I32))
+
+(defn dm [] : &Dom
+  #target
+  {:c (inline-c "(Dom *)*js_keep_slot(1)")})
+
+(defn dom-keep! [(d : &Dom) (a : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_keep_put(1, d, sizeof *d, a);")})
+
+(defn dom-new! [(a : Arena @ Region)] : Unit
+  (let [d {:dkind (vec/new a) :dname (vec/new a) :dtext (vec/new a) :dpar (vec/new a) :dfst (vec/new a) :dlst (vec/new a)
+           :dnxt (vec/new a) :dprv (vec/new a) :dattr (vec/new a) :dopen (vec/new a) :dpos (vec/new a) :dend (vec/new a)
+           :names (vec/new a) :texts (vec/new a) :aname (vec/new a) :avalue (vec/new a) :anext (vec/new a)
+           :ostk (vec/new a) :otop 0 :obase 0 :frag 0 :dhtml -1 :dhead -1 :dbody -1 :dscript -1 :dirty 0 :scope 0 :written "" :qs 0 :ql 0 :qc 0}]
+    (do
+      (dom-keep! &d a)
+      (new-document! (dm)))))
+
+(defn new-document! [(d : &mut Dom)] : Unit
+  (do
+    (new-node! d 9 "#document" "")
+    (open-node! d 0)))
+
+(defn dom-dirty? [] : Bool
+  (= (get-field (dm) :dirty) 1))
+
+(defn dom-ready-script [] : I32
+  (get-field (dm) :dscript))
+
+;; ------------------------------------------------------------------------------------------------
+;; nodes
+;; ------------------------------------------------------------------------------------------------
+(defn name-id! [(d : &mut Dom) (s : String @ Region)] : I32
+  (let [at (find-name &(get-field d :names) 0 (vec/len &(get-field d :names)) s)]
+    (if (>= at 0) at (add-name! d s (vec/len &(get-field d :names))))))
+
+(defn add-name! [(d : &mut Dom) (s : String @ Region) (k : I32)] : I32
+  (do (vec/push! &mut (get-field d :names) s) k))
+
+(defn add-text! [(d : &mut Dom) (s : String @ Region)] : I32
+  (let [k (vec/len &(get-field d :texts))]
+    (do (vec/push! &mut (get-field d :texts) s) k)))
+
+(defn new-node! [(d : &mut Dom) (kind : I32) (name : String @ Region) (text : String @ Region)] : I32
+  (let [id (vec/len &(get-field d :dkind))
+        nm (name-id! d name)
+        tx (if (= kind 1) -1 (add-text! d text))]
+    (do
+      (vec/push! &mut (get-field d :dkind) kind)
+      (vec/push! &mut (get-field d :dname) nm)
+      (vec/push! &mut (get-field d :dtext) tx)
+      (vec/push! &mut (get-field d :dpar) -1)
+      (vec/push! &mut (get-field d :dfst) -1)
+      (vec/push! &mut (get-field d :dlst) -1)
+      (vec/push! &mut (get-field d :dnxt) -1)
+      (vec/push! &mut (get-field d :dprv) -1)
+      (vec/push! &mut (get-field d :dattr) -1)
+      (vec/push! &mut (get-field d :dopen) 0)
+      (vec/push! &mut (get-field d :dpos) -1)
+      (vec/push! &mut (get-field d :dend) -1)
+      id)))
+
+(defn node? [(d : &Dom) (n : I32)] : Bool
+  (and (>= n 0) (< n (vec/len &(get-field d :dkind)))))
+
+(defn kind-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dkind) n))
+(defn par-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dpar) n))
+(defn fst-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dfst) n))
+(defn lst-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dlst) n))
+(defn nxt-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dnxt) n))
+(defn prv-of [(d : &Dom) (n : I32)] : I32 (vec-i32 &(get-field d :dprv) n))
+
+(defn name-of [(d : &Dom) (n : I32)] : String @ Region
+  (name-at &(get-field d :names) (vec-i32 &(get-field d :dname) n)))
+
+(defn text-of [(d : &Dom) (n : I32)] : String @ Region
+  (name-at &(get-field d :texts) (vec-i32 &(get-field d :dtext) n)))
+
+(defn named? [(d : &Dom) (n : I32) (s : String @ Region)] : Bool
+  (and (>= n 0) (and (= (kind-of d n) 1) (str-eq? (name-of d n) s))))
+
+;; is `w` one of the words in `list`? (written " a b c ")
+(defn in-list? [(w : String @ Region) (list : String @ Region)] : Bool
+  (loop [i 1]
+    (cond
+      ((>= i (length list)) false)
+      ((range-eq? list i (word-end list i) w) true)
+      (true (recur (+ (word-end list i) 1))))))
+
+(defn void-tag? [(s : String @ Region)] : Bool
+  (in-list? s " area base br col embed hr img input link meta param source track wbr "))
+
+;; elements whose content is text without tags; the last two know character references
+(defn raw-tag? [(s : String @ Region)] : Bool
+  (in-list? s " script style noscript iframe xmp noembed noframes textarea title "))
+
+(defn code-tag? [(s : String @ Region)] : Bool
+  (and (raw-tag? s) (not (in-list? s " textarea title "))))
+
+(defn dirty! [(d : &mut Dom)] : Unit
+  (set! (get-field d :dirty) 1))
+
+(defn put! [(v1 : &mut (Vec I32)) (i : I32) (x : I32)] : Unit
+  (if (>= i 0) (vec/set-at! v1 i x) unit))
+
+;; take a node out of its parent
+(defn unlink! [(d : &mut Dom) (n : I32)] : Unit
+  (let [p (par-of d n)
+        a1 (prv-of d n)
+        b1 (nxt-of d n)]
+    (if (< p 0)
+      unit
+      (do
+        (if (< a1 0) (put! &mut (get-field d :dfst) p b1) (put! &mut (get-field d :dnxt) a1 b1))
+        (if (< b1 0) (put! &mut (get-field d :dlst) p a1) (put! &mut (get-field d :dprv) b1 a1))
+        (put! &mut (get-field d :dpar) n -1)
+        (put! &mut (get-field d :dprv) n -1)
+        (put! &mut (get-field d :dnxt) n -1)))))
+
+;; put n into p, in front of `before` (-1: at the end)
+(defn link! [(d : &mut Dom) (p : I32) (n : I32) (before : I32)] : Unit
+  (let [a1 (if (< before 0) (lst-of d p) (prv-of d before))]
+    (do
+      (put! &mut (get-field d :dpar) n p)
+      (put! &mut (get-field d :dprv) n a1)
+      (put! &mut (get-field d :dnxt) n before)
+      (if (< a1 0) (put! &mut (get-field d :dfst) p n) (put! &mut (get-field d :dnxt) a1 n))
+      (if (< before 0) (put! &mut (get-field d :dlst) p n) (put! &mut (get-field d :dprv) before n)))))
+
+(defn inside? [(d : &Dom) (n : I32) (anc : I32)] : Bool
+  (loop [p n]
+    (cond ((< p 0) false) ((= p anc) true) (true (recur (par-of d p))))))
+
+;; the node behind n in document order, not leaving `root`: down, else across, else up and across. -1 at the end.
+(defn next-node [(d : &Dom) (n : I32) (root : I32)] : I32
+  (if (>= (fst-of d n) 0) (fst-of d n) (next-after d n root)))
+
+;; ... passing over what is inside n
+(defn next-after [(d : &Dom) (n : I32) (root : I32)] : I32
+  (loop [p n]
+    (cond
+      ((or (< p 0) (= p root)) -1)
+      ((>= (nxt-of d p) 0) (nxt-of d p))
+      (true (recur (par-of d p))))))
+
+;; ---- attributes
+(defn find-attr [(d : &Dom) (n : I32) (name : String @ Region)] : I32
+  (loop [k (vec-i32 &(get-field d :dattr) n)]
+    (cond
+      ((< k 0) -1)
+      ((str-eq? (name-at &(get-field d :names) (vec-i32 &(get-field d :aname) k)) name) k)
+      (true (recur (vec-i32 &(get-field d :anext) k))))))
+
+(defn attr-text [(d : &Dom) (k : I32)] : String @ Region
+  (name-at &(get-field d :avalue) k))
+
+;; an attribute's text as it is written in the source, "" when there is none
+(defn attr-raw [(d : &Dom) (n : I32) (name : String @ Region)] : String @ Region
+  (let [k (if (= (kind-of d n) 1) (find-attr d n name) -1)]
+    (if (< k 0) "" (attr-text d k))))
+
+(defn add-attr! [(d : &mut Dom) (n : I32) (name : String @ Region) (value : String @ Region)] : Unit
+  (let [k (vec/len &(get-field d :aname))
+        nm (name-id! d name)
+        last (last-attr d n)]
+    (do
+      (vec/push! &mut (get-field d :aname) nm)
+      (vec/push! &mut (get-field d :avalue) value)
+      (vec/push! &mut (get-field d :anext) -1)
+      (if (< last 0) (put! &mut (get-field d :dattr) n k) (put! &mut (get-field d :anext) last k)))))
+
+(defn last-attr [(d : &Dom) (n : I32)] : I32
+  (loop [k (vec-i32 &(get-field d :dattr) n)]
+    (if (or (< k 0) (< (vec-i32 &(get-field d :anext) k) 0)) k (recur (vec-i32 &(get-field d :anext) k)))))
+
+(defn set-attr! [(d : &mut Dom) (n : I32) (name : String @ Region) (value : String @ Region)] : Unit
+  (let [k (find-attr d n name)]
+    (if (< k 0) (add-attr! d n name value) (vec/set-at! &mut (get-field d :avalue) k value))))
+
+(defn del-attr! [(d : &mut Dom) (n : I32) (name : String @ Region)] : Unit
+  (let [k (find-attr d n name)]
+    (if (< k 0)
+      unit
+      (if (= (vec-i32 &(get-field d :dattr) n) k)
+        (put! &mut (get-field d :dattr) n (vec-i32 &(get-field d :anext) k))
+        (skip-attr! d (vec-i32 &(get-field d :dattr) n) k)))))
+
+(defn skip-attr! [(d : &mut Dom) (first : I32) (k : I32)] : Unit
+  (loop [j first]
+    (cond
+      ((< j 0) unit)
+      ((= (vec-i32 &(get-field d :anext) j) k) (do (put! &mut (get-field d :anext) j (vec-i32 &(get-field d :anext) k)) unit))
+      (true (recur (vec-i32 &(get-field d :anext) j))))))
+
+;; ------------------------------------------------------------------------------------------------
+;; HTML text
+;; ------------------------------------------------------------------------------------------------
+(defn html-decode [(s : String @ Region) (a : Arena @ Region)] : String @ Region
+  (if (< (str-index-of s "&" 0) 0)
+    s
+    (let [out (alloc a String (+ (length s) 1))]
+      #target
+      {:c (inline-c "js_html_decode(s, 0, (int)strlen(s), out);")}
+      out)))
+
+(defn html-encode [(s : String @ Region) (attr : Bool) (a : Arena @ Region)] : String @ Region
+  (let [out (alloc a String (+ (* (length s) 6) 1))]
+    #target
+    {:c (inline-c "js_html_encode(s, attr, out);")}
+    out))
+
+(defn lower-range [(s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : String @ Region
+  (upper-str (substring s b e a) false a))
+
+;; ------------------------------------------------------------------------------------------------
+;; the parser
+;; ------------------------------------------------------------------------------------------------
+(defn top-node [(d : &Dom)] : I32
+  (if (= (get-field d :otop) 0) 0 (vec-i32 &(get-field d :ostk) (- (get-field d :otop) 1))))
+
+(defn open-node! [(d : &mut Dom) (n : I32)] : Unit
+  (do
+    (put-i32! &mut (get-field d :ostk) (get-field d :otop) n)
+    (set! (get-field d :otop) (+ (get-field d :otop) 1))
+    (put! &mut (get-field d :dopen) n 1)))
+
+;; close the innermost element; its end is at source position `at`
+(defn close-node! [(d : &mut Dom) (at : I32)] : Unit
+  (let [n (top-node d)]
+    (do
+      (put! &mut (get-field d :dopen) n 0)
+      (put! &mut (get-field d :dend) n at)
+      (set! (get-field d :otop) (- (get-field d :otop) 1)))))
+
+(defn close-to! [(d : &mut Dom) (depth : I32) (at : I32)] : Unit
+  (loop [k 0]
+    (if (<= (get-field d :otop) depth) unit (do (close-node! d at) (recur 0)))))
+
+;; the innermost open element whose name is in `want`, not looking past one in `stop`: its place in the stack, -1 none
+(defn open-named [(d : &Dom) (want : String @ Region) (stop : String @ Region)] : I32
+  (loop [k (- (get-field d :otop) 1)]
+    (cond
+      ((< k (+ (get-field d :obase) 1)) -1)
+      ((in-list? (name-of d (vec-i32 &(get-field d :ostk) k)) want) k)
+      ((in-list? (name-of d (vec-i32 &(get-field d :ostk) k)) stop) -1)
+      (true (recur (- k 1))))))
+
+(defn close-implied! [(d : &mut Dom) (want : String @ Region) (stop : String @ Region) (at : I32)] : Unit
+  (let [k (open-named d want stop)]
+    (if (< k 0) unit (close-to! d k at))))
+
+;; the end tags HTML lets authors leave out: opening `name` closes these
+(defn imply-ends! [(d : &mut Dom) (name : String @ Region) (at : I32)] : Unit
+  (do
+    (if (in-list? name " address article aside blockquote center details dialog dir div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre section summary table ul dd dt ")
+      (close-implied! d " p " " table td th button caption object template " at)
+      unit)
+    (cond
+      ((str-eq? name "li") (close-implied! d " li " " ul ol menu dir table td th template " at))
+      ((in-list? name " dt dd ") (close-implied! d " dt dd " " dl table td th template " at))
+      ((str-eq? name "option") (close-implied! d " option " " select datalist template " at))
+      ((str-eq? name "optgroup") (close-implied! d " optgroup option " " select template " at))
+      ((in-list? name " td th ") (close-implied! d " td th caption " " tr table template " at))
+      ((str-eq? name "tr") (close-implied! d " tr caption colgroup " " tbody thead tfoot table template " at))
+      ((in-list? name " tbody thead tfoot ") (close-implied! d " tbody thead tfoot caption colgroup " " table template " at))
+      (true unit))))
+
+;; elements a table needs around `name` and the author left out
+(defn imply-starts! [(d : &mut Dom) (name : String @ Region)] : Unit
+  (do
+    (if (and (in-list? name " tr td th ") (named? d (top-node d) "table")) (start-element! d "tbody" -1) unit)
+    (if (and (in-list? name " td th ") (in-list? (name-of d (top-node d)) " tbody thead tfoot ")) (start-element! d "tr" -1) unit)))
+
+(defn start-element! [(d : &mut Dom) (name : String @ Region) (at : I32)] : Unit
+  (let [n (new-node! d 1 name "")]
+    (do
+      (link! d (top-node d) n -1)
+      (put! &mut (get-field d :dpos) n at)
+      (open-node! d n))))
+
+;; <html>, <head> and <body> are there whether they are written or not
+(defn need-html! [(d : &mut Dom)] : Unit
+  (if (or (= (get-field d :frag) 1) (>= (get-field d :dhtml) 0))
+    unit
+    (do
+      (start-element! d "html" -1)
+      (set! (get-field d :dhtml) (top-node d)))))
+
+(defn need-head! [(d : &mut Dom)] : Unit
+  (do
+    (need-html! d)
+    (if (or (= (get-field d :frag) 1) (>= (get-field d :dhead) 0))
+      unit
+      (do
+        (start-element! d "head" -1)
+        (set! (get-field d :dhead) (top-node d))))))
+
+(defn need-body! [(d : &mut Dom) (at : I32)] : Unit
+  (if (or (= (get-field d :frag) 1) (>= (get-field d :dbody) 0))
+    unit
+    (do
+      (need-head! d)
+      (close-to! d 2 at)
+      (start-element! d "body" -1)
+      (set! (get-field d :dbody) (top-node d)))))
+
+(defn space-only? [(s : String @ Region) (b : I32) (e : I32)] : Bool
+  (>= (skip-spaces s b e) e))
+
+(defn add-text-node! [(d : &mut Dom) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Unit
+  (if (and (= (get-field d :frag) 0) (and (< (get-field d :dbody) 0) (space-only? s b e)))
+    unit
+    (do
+      (need-body! d b)
+      (link! d (top-node d) (new-node! d 3 "#text" (substring s b e a)) -1))))
+
+;; is there a tag (or comment, or declaration) at the `<` at i?
+(defn tag-at? [(s : String @ Region) (i : I32) (n : I32)] : Bool
+  (let [c (peek-at s (+ i 1) n)
+        l (bit-or c 32)]
+    (or (= c 33) (or (= c 63) (or (= c 47) (and (>= l 97) (<= l 122)))))))
+
+(defn next-tag [(s : String @ Region) (i : I32) (n : I32)] : I32
+  (loop [j i]
+    (cond
+      ((>= j n) n)
+      ((and (= (char-at s j) 60) (tag-at? s j n)) j)
+      (true (recur (+ j 1))))))
+
+;; the `>` that ends the tag at i (quoted attribute values may hold one), n when it has not come
+(defn tag-end [(s : String @ Region) (i : I32) (n : I32)] : I32
+  (loop [j (+ i 1) q 0]
+    (let [c (peek-at s j n)]
+      (cond
+        ((>= j n) n)
+        ((not (= q 0)) (recur (+ j 1) (if (= c q) 0 q)))
+        ((= c 62) j)
+        ((and (or (= c 34) (= c 39)) (= (peek-back s j) 61)) (recur (+ j 1) c))
+        (true (recur (+ j 1) 0))))))
+
+;; the last character in front of i that is no blank
+(defn peek-back [(s : String @ Region) (i : I32)] : I32
+  (loop [j (- i 1)]
+    (cond ((< j 0) 0) ((ws? (char-at s j)) (recur (- j 1))) (true (char-at s j)))))
+
+(defn tag-name-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i]
+    (if (or (>= j e) (or (ws? (char-at s j)) (= (char-at s j) 47))) j (recur (+ j 1)))))
+
+;; read what is at i (n: how much text there is; final: no more will come). Returns where to go on, -1: it is not complete
+(defn dom-read! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (final : Bool) (a : Arena @ Region)] : I32
+  (let [t (next-tag s i n)]
+    (cond
+      ((and (> t i) (or final (< t n))) (do (add-text-node! d s i t a) t))
+      ((> t i) -1)
+      ((and (= (peek-at s (+ i 1) n) 33) (and (= (peek-at s (+ i 2) n) 45) (= (peek-at s (+ i 3) n) 45)))
+        (read-comment! d s i n (str-index-of s "-->" (+ i 4)) final a))
+      (true (read-tag! d s i n (tag-end s i n) final a)))))
+
+(defn read-comment! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (e : I32) (final : Bool) (a : Arena @ Region)] : I32
+  (if (or (< e 0) (> (+ e 3) n))
+    (if final n -1)
+    (do
+      (link! d (top-node d) (new-node! d 8 "#comment" (substring s (+ i 4) e a)) -1)
+      (+ e 3))))
+
+(defn read-tag! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (e : I32) (final : Bool) (a : Arena @ Region)] : I32
+  (let [c (peek-at s (+ i 1) n)]
+    (cond
+      ((>= e n) (if final n -1))
+      ((= c 33) (do (read-doctype! d s i e a) (+ e 1)))
+      ((= c 63) (+ e 1))
+      ((= c 47) (do (end-tag! d (lower-range s (+ i 2) (tag-name-end s (+ i 2) e) a) (+ e 1)) (+ e 1)))
+      (true (start-tag! d s i n e (lower-range s (+ i 1) (tag-name-end s (+ i 1) e) a) final a)))))
+
+(defn read-doctype! [(d : &mut Dom) (s : String @ Region) (i : I32) (e : I32) (a : Arena @ Region)] : Unit
+  (if (and (= (get-field d :frag) 0) (< (get-field d :dhtml) 0))
+    (link! d 0 (new-node! d 10 "html" (substring s i (+ e 1) a)) -1)
+    unit))
+
+(defn end-tag! [(d : &mut Dom) (name : String @ Region) (at : I32)] : Unit
+  (cond
+    ((and (= (get-field d :frag) 0) (in-list? name " html body ")) unit)
+    ((and (= (get-field d :frag) 0) (str-eq? name "head"))
+      (if (and (>= (get-field d :dhead) 0) (< (get-field d :dbody) 0)) (close-to! d 2 at) unit))
+    (true (end-element! d name at (closing-depth d name (if (= (get-field d :frag) 1) (get-field d :obase) 1))))))
+
+;; which open element `</name>` closes: its place in the stack (above `floor`), -1 none. A cell's end is not crossed.
+(defn closing-depth [(d : &Dom) (name : String @ Region) (floor : I32)] : I32
+  (loop [k (- (get-field d :otop) 1)]
+    (cond
+      ((<= k floor) -1)
+      ((str-eq? (name-of d (vec-i32 &(get-field d :ostk) k)) name) k)
+      ((and (in-list? (name-of d (vec-i32 &(get-field d :ostk) k)) " td th table ") (not (in-list? name " table tr tbody thead tfoot td th "))) -1)
+      (true (recur (- k 1))))))
+
+(defn end-element! [(d : &mut Dom) (name : String @ Region) (at : I32) (k : I32)] : Unit
+  (if (< k 0) unit (close-to! d k at)))
+
+;; a start tag s[i, e]; for an element with raw text its content and end tag are read too
+(defn start-tag! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (e : I32) (name : String @ Region) (final : Bool) (a : Arena @ Region)] : I32
+  (let [close (if (raw-tag? name) (raw-end s (+ e 1) n name) 0)]
+    (cond
+      ((and (>= close n) (not final)) -1)
+      ((and (= (get-field d :frag) 0) (in-list? name " html head body ")) (do (page-tag! d s i e name a) (+ e 1)))
+      (true
+        (do
+          (if (and (= (get-field d :frag) 0) (< (get-field d :dbody) 0))
+            (if (in-list? name " title meta link style script base noscript template ")
+              (head-tag! d)
+              (need-body! d i))
+            unit)
+          (imply-ends! d name i)
+          (imply-starts! d name)
+          (start-element! d name i)
+          (read-attrs! d (top-node d) s (tag-name-end s (+ i 1) e) e a)
+          (cond
+            ((void-tag? name) (do (close-node! d (+ e 1)) (+ e 1)))
+            ((raw-tag? name) (raw-content! d s (if (and (str-eq? name "textarea") (= (peek-at s (+ e 1) n) 10)) (+ e 2) (+ e 1)) close n name a))
+            ((and (str-eq? name "pre") (= (peek-at s (+ e 1) n) 10)) (+ e 2))
+            ((and (= (peek-back s e) 47) (svg-part? d)) (do (close-node! d (+ e 1)) (+ e 1)))
+            (true (+ e 1))))))))
+
+;; `<path/>` closes itself inside an <svg>
+(defn svg-part? [(d : &Dom)] : Bool
+  (>= (open-named d " svg math " " foreignobject ") 0))
+
+;; things that belong in the head go there until the body starts
+(defn head-tag! [(d : &mut Dom)] : Unit
+  (do
+    (need-head! d)
+    (if (< (get-field d :otop) 3) (reopen-head! d) unit)))
+
+;; between </head> and <body>
+(defn reopen-head! [(d : &mut Dom)] : Unit
+  (open-node! d (get-field d :dhead)))
+
+;; a written <html>, <head> or <body>: made, or its attributes are added to the one there is
+(defn page-tag! [(d : &mut Dom) (s : String @ Region) (i : I32) (e : I32) (name : String @ Region) (a : Arena @ Region)] : Unit
+  (cond
+    ((str-eq? name "html")
+      (do
+        (if (< (get-field d :dhtml) 0) (do (need-html! d) (put! &mut (get-field d :dpos) (get-field d :dhtml) i)) unit)
+        (read-attrs! d (get-field d :dhtml) s (+ i 5) e a)))
+    ((str-eq? name "head")
+      (if (< (get-field d :dhead) 0)
+        (do (need-head! d) (put! &mut (get-field d :dpos) (get-field d :dhead) i) (read-attrs! d (get-field d :dhead) s (+ i 5) e a))
+        unit))
+    (true
+      (do
+        (if (< (get-field d :dbody) 0) (do (need-body! d i) (put! &mut (get-field d :dpos) (get-field d :dbody) i)) unit)
+        (read-attrs! d (get-field d :dbody) s (+ i 5) e a)))))
+
+;; where the raw text that starts at i ends: at `</name`, n when that has not come
+(defn raw-end [(s : String @ Region) (i : I32) (n : I32) (name : String @ Region)] : I32
+  (loop [j i]
+    (cond
+      ((>= j n) n)
+      ((and (= (char-at s j) 60) (and (= (peek-at s (+ j 1) n) 47) (word-ci? s (+ j 2) n name))) j)
+      (true (recur (+ j 1))))))
+
+(defn word-ci? [(s : String @ Region) (i : I32) (n : I32) (w : String @ Region)] : Bool
+  (loop [k 0]
+    (cond
+      ((>= k (length w)) (not (is-idch? (peek-at s (+ i k) n))))
+      ((= (fold-case (peek-at s (+ i k) n)) (char-at w k)) (recur (+ k 1)))
+      (true false))))
+
+(defn raw-content! [(d : &mut Dom) (s : String @ Region) (b : I32) (e : I32) (n : I32) (name : String @ Region) (a : Arena @ Region)] : I32
+  (let [close (if (>= e n) n (tag-end s e n))
+        next (if (>= close n) n (+ close 1))
+        el (top-node d)]
+    (do
+      (if (or (>= b e) (str-eq? name "noscript"))
+        unit
+        (link! d el (new-node! d 3 "#text" (if (code-tag? name) (html-encode (substring s b e a) false a) (substring s b e a))) -1))
+      (if (and (str-eq? name "noscript") (not (space-only? s b e))) (dirty! d) unit)
+      (close-node! d next)
+      (if (and (str-eq? name "script") (= (get-field d :frag) 0)) (set! (get-field d :dscript) el) unit)
+      next)))
+
+;; the attributes in s[i, e); one that is there already is kept
+(defn read-attrs! [(d : &mut Dom) (el : I32) (s : String @ Region) (i : I32) (e : I32) (a : Arena @ Region)] : Unit
+  (loop [j i]
+    (let [b (attr-begin s j e)
+          ne (attr-name-end s b e)
+          q (skip-spaces s ne e)
+          has (and (< q e) (= (char-at s q) 61))
+          vb (if has (skip-spaces s (+ q 1) e) ne)
+          quote (if (and has (or (= (peek-at s vb e) 34) (= (peek-at s vb e) 39))) (char-at s vb) 0)
+          vs (if (= quote 0) vb (+ vb 1))
+          ve (if has (attr-value-end s vs e quote) ne)]
+      (if (>= b e)
+        unit
+        (do
+          (new-attr! d el (lower-range s b ne a) (substring s vs ve a))
+          (recur (if (= quote 0) (if (> ve b) ve (+ b 1)) (+ ve 1))))))))
+
+(defn new-attr! [(d : &mut Dom) (el : I32) (name : String @ Region) (value : String @ Region)] : Unit
+  (if (< (find-attr d el name) 0) (add-attr! d el name value) unit))
+
+(defn attr-begin [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i]
+    (if (and (< j e) (or (ws? (char-at s j)) (= (char-at s j) 47))) (recur (+ j 1)) j)))
+
+(defn attr-name-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i]
+    (cond
+      ((>= j e) e)
+      ((and (> j i) (= (char-at s j) 61)) j)
+      ((or (ws? (char-at s j)) (= (char-at s j) 47)) j)
+      (true (recur (+ j 1))))))
+
+(defn attr-value-end [(s : String @ Region) (i : I32) (e : I32) (quote : I32)] : I32
+  (loop [j i]
+    (cond
+      ((>= j e) e)
+      ((and (= quote 0) (ws? (char-at s j))) j)
+      ((and (> quote 0) (= (char-at s j) quote)) j)
+      (true (recur (+ j 1))))))
+
+;; read on in the page source from i: to the end of the first <script>, or as far as whole tags go. Returns the new
+;; position; dom-ready-script says whether a script waits.
+(defn dom-feed! [(s : String @ Region) (i : I32) (n : I32) (final : Bool) (a : Arena @ Region)] : I32
+  (do
+    (set! (get-field (dm) :dscript) -1)
+    (dom-feed-loop! (dm) s i n final a)))
+
+(defn dom-feed-loop! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (final : Bool) (a : Arena @ Region)] : I32
+  (loop [j i]
+    (if (or (>= j n) (>= (get-field d :dscript) 0))
+      j
+      (let [k (dom-read! d s j n final a)]
+        (if (< k 0) j (recur k))))))
+
+;; the source has ended: everything is closed, and there is a body
+(defn dom-finish! [(at : I32)] : Unit
+  (do
+    (need-body! (dm) at)
+    (close-to! (dm) 1 at)))
+
+;; parse `s` as the content of a fragment; its node
+(defn parse-fragment! [(d : &mut Dom) (s : String @ Region) (a : Arena @ Region)] : I32
+  (let [f (new-node! d 11 "#document-fragment" "")
+        base (get-field d :obase)
+        fr (get-field d :frag)
+        top (get-field d :otop)]
+    (do
+      (set! (get-field d :obase) top)
+      (set! (get-field d :frag) 1)
+      (open-node! d f)
+      (parse-all! d s (length s) a)
+      (close-to! d top -1)
+      (set! (get-field d :obase) base)
+      (set! (get-field d :frag) fr)
+      (forget-places! d f)
+      f)))
+
+(defn parse-all! [(d : &mut Dom) (s : String @ Region) (n : I32) (a : Arena @ Region)] : Unit
+  (loop [j 0]
+    (if (>= j n)
+      unit
+      (let [k (dom-read! d s j n true a)]
+        (if (or (< k 0) (<= k j)) unit (recur k))))))
+
+;; nodes read from other text than the page have no place in the page
+(defn forget-places! [(d : &mut Dom) (root : I32)] : Unit
+  (loop [k root]
+    (if (< k 0)
+      unit
+      (do
+        (put! &mut (get-field d :dpos) k -1)
+        (put! &mut (get-field d :dend) k -1)
+        (recur (next-node d k root))))))
+
+;; ------------------------------------------------------------------------------------------------
+;; writing HTML
+;; ------------------------------------------------------------------------------------------------
+;; one node's start: a tag with its attributes, a text, a comment. base: the page position of the text's start, -1: this
+;; is not for the page (nothing is noted)
+(defn write-open! [(m : &mut Js) (d : &mut Dom) (n : I32) (base : I32) (mark : I32) (a : Arena @ Region)] : Unit
+  (let [k (kind-of d n)]
+    (do
+      (if (>= base 0) (put! &mut (get-field d :dpos) n (+ base (- (get-field m :sbn) mark))) unit)
+      (cond
+        ((= k 1)
+          (do
+            (sb-add! m "<" a)
+            (sb-add! m (name-of d n) a)
+            (write-attrs! m d n (< base 0) a)
+            (sb-add! m ">" a)))
+        ((= k 3) (sb-add! m (written-text d n (< base 0) a) a))
+        ((= k 8) (do (sb-add! m "<!--" a) (sb-add! m (text-of d n) a) (sb-add! m "-->" a)))
+        ((= k 10) (sb-add! m (text-of d n) a))
+        (true unit)))))
+
+;; a text as it is written out: the page gets it as it came; a script that asks (innerHTML) gets the plain form, with
+;; only & < > (and a no-break space) as references
+(defn written-text [(d : &Dom) (n : I32) (plain : Bool) (a : Arena @ Region)] : String @ Region
+  (cond
+    ((and (>= (par-of d n) 0) (code-tag? (name-of d (par-of d n)))) (html-decode (text-of d n) a))
+    ((and plain (>= (str-index-of (text-of d n) "&" 0) 0)) (html-encode (html-decode (text-of d n) a) false a))
+    (true (text-of d n))))
+
+(defn write-attrs! [(m : &mut Js) (d : &Dom) (n : I32) (plain : Bool) (a : Arena @ Region)] : Unit
+  (loop [k (vec-i32 &(get-field d :dattr) n)]
+    (if (< k 0)
+      unit
+      (do
+        (sb-add! m " " a)
+        (sb-add! m (name-at &(get-field d :names) (vec-i32 &(get-field d :aname) k)) a)
+        (if plain
+          (write-value! m (if (or (>= (str-index-of (attr-text d k) "\"" 0) 0) (>= (str-index-of (attr-text d k) "&" 0) 0)) (html-encode (html-decode (attr-text d k) a) true a) (attr-text d k)) "\"" a)
+          (if (= (length (attr-text d k)) 0)
+            unit
+            (write-value! m (attr-text d k) (if (>= (str-index-of (attr-text d k) "\"" 0) 0) "'" "\"") a)))
+        (recur (vec-i32 &(get-field d :anext) k))))))
+
+(defn write-value! [(m : &mut Js) (s : String @ Region) (quote : String @ Region) (a : Arena @ Region)] : Unit
+  (do
+    (sb-add! m "=" a)
+    (sb-add! m quote a)
+    (sb-add! m s a)
+    (sb-add! m quote a)))
+
+;; an element the parser is still inside gets no end tag: what is still to come belongs into it
+(defn write-close! [(m : &mut Js) (d : &mut Dom) (n : I32) (base : I32) (mark : I32) (a : Arena @ Region)] : Unit
+  (do
+    (if (and (= (kind-of d n) 1) (and (not (void-tag? (name-of d n))) (or (< base 0) (= (vec-i32 &(get-field d :dopen) n) 0))))
+      (do (sb-add! m "</" a) (sb-add! m (name-of d n) a) (sb-add! m ">" a))
+      unit)
+    (if (>= base 0) (put! &mut (get-field d :dend) n (+ base (- (get-field m :sbn) mark))) unit)))
+
+;; write node `root` and what is in it (self false: only what is in it)
+(defn write-node! [(m : &mut Js) (d : &mut Dom) (root : I32) (self : Bool) (base : I32) (mark : I32) (a : Arena @ Region)] : Unit
+  (do
+    (if self (write-open! m d root base mark a) unit)
+    (write-children! m d root base mark a)
+    (if self (write-close! m d root base mark a) unit)))
+
+(defn write-children! [(m : &mut Js) (d : &mut Dom) (root : I32) (base : I32) (mark : I32) (a : Arena @ Region)] : Unit
+  (loop [n (fst-of d root) up false]
+    (cond
+      ((or (< n 0) (> (get-field m :halt) 0)) unit)
+      (up
+        (do
+          (write-close! m d n base mark a)
+          (cond
+            ((>= (nxt-of d n) 0) (recur (nxt-of d n) false))
+            ((= (par-of d n) root) (recur -1 false))
+            (true (recur (par-of d n) true)))))
+      (true
+        (do
+          (write-open! m d n base mark a)
+          (if (>= (fst-of d n) 0) (recur (fst-of d n) false) (recur n true)))))))
+
+;; the page as HTML; the text will stand at page position `base`. Elements know their places afterwards.
+(defn dom-html! [(m : &mut Js) (base : I32) (a : Arena @ Region)] : String @ Region
+  (let [d (dm)
+        mark (get-field m :sbn)]
+    (do
+      (write-node! m d 0 false base mark a)
+      (set! (get-field d :dirty) 0)
+      (sb-take! m mark a))))
+
+;; the innermost element whose text in the page covers position `at`, -1 none
+(defn dom-node-at [(at : I32)] : I32
+  (let [d (dm)]
+    (loop [n 0 best -1]
+      (cond
+        ((>= n (vec/len &(get-field d :dkind))) best)
+        ((and (= (kind-of d n) 1)
+              (and (>= (vec-i32 &(get-field d :dpos) n) 0)
+                   (and (<= (vec-i32 &(get-field d :dpos) n) at)
+                        (and (or (= (vec-i32 &(get-field d :dopen) n) 1) (> (vec-i32 &(get-field d :dend) n) at))
+                             (and (inside? d n 0)
+                                  (or (< best 0) (> (vec-i32 &(get-field d :dpos) n) (vec-i32 &(get-field d :dpos) best))))))))
+          (recur (+ n 1) n))
+        (true (recur (+ n 1) best))))))
+
+;; the element whose tag is at page position `at` exactly, -1 none
+(defn dom-element-at [(at : I32)] : I32
+  (let [d (dm)]
+    (loop [n 0]
+      (cond
+        ((>= n (vec/len &(get-field d :dkind))) -1)
+        ((and (= (vec-i32 &(get-field d :dpos) n) at) (and (= (kind-of d n) 1) (inside? d n 0))) n)
+        (true (recur (+ n 1)))))))
+
+(defn dom-place [(n : I32)] : I32
+  (if (node? (dm) n) (if (inside? (dm) n 0) (vec-i32 &(get-field (dm) :dpos) n) -1) -1))
+
+;; the source moved: what was at or behind `from` is `by` further on
+(defn dom-shift! [(from : I32) (by : I32)] : Unit
+  (let [d (dm)]
+    (loop [n 0]
+      (if (>= n (vec/len &(get-field d :dkind)))
+        unit
+        (do
+          (if (>= (vec-i32 &(get-field d :dpos) n) from) (put! &mut (get-field d :dpos) n (+ (vec-i32 &(get-field d :dpos) n) by)) unit)
+          (if (> (vec-i32 &(get-field d :dend) n) from) (put! &mut (get-field d :dend) n (+ (vec-i32 &(get-field d :dend) n) by)) unit)
+          (recur (+ n 1)))))))
+
+;; ------------------------------------------------------------------------------------------------
+;; selectors, matched right to left straight from their text
+;; ------------------------------------------------------------------------------------------------
+(defn quoted-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (let [q (char-at s i)]
+    (loop [j (+ i 1)]
+      (cond ((>= j e) e) ((= (char-at s j) 92) (recur (+ j 2))) ((= (char-at s j) q) (+ j 1)) (true (recur (+ j 1)))))))
+
+;; the end of the `(...)` or `[...]` that opens at i
+(defn group-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i depth 0]
+    (let [c (peek-at s j e)]
+      (cond
+        ((>= j e) e)
+        ((or (= c 34) (= c 39)) (recur (quoted-end s j e) depth))
+        ((or (= c 40) (= c 91)) (recur (+ j 1) (+ depth 1)))
+        ((and (or (= c 41) (= c 93)) (= depth 1)) (+ j 1))
+        ((or (= c 41) (= c 93)) (recur (+ j 1) (- depth 1)))
+        (true (recur (+ j 1) depth))))))
+
+;; the next `,` outside brackets, e when there is none
+(defn comma-at [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i]
+    (let [c (peek-at s j e)]
+      (cond
+        ((>= j e) e)
+        ((= c 44) j)
+        ((or (= c 40) (= c 91)) (recur (group-end s j e)))
+        ((= c 92) (recur (+ j 2)))
+        (true (recur (+ j 1)))))))
+
+(defn trim-end [(s : String @ Region) (b : I32) (e : I32)] : I32
+  (loop [j e] (if (and (> j b) (ws? (char-at s (- j 1)))) (recur (- j 1)) j)))
+
+(defn combinator? [(c : I32)] : Bool
+  (or (ws? c) (or (= c 62) (or (= c 43) (= c 126)))))
+
+;; does node n match one of the selectors in s[b, e)?
+(defn sel-list? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (loop [i b]
+    (let [c (comma-at s i e)
+          b1 (skip-spaces s i c)]
+      (cond
+        ((sel-complex? d n s b1 (trim-end s b1 c) a) true)
+        ((>= c e) false)
+        (true (recur (+ c 1)))))))
+
+;; find the last compound selector of s[b, e): sets :qs, :ql, :qc (32 descendant, 62 child, 43 next, 126 later, 0 alone)
+(defn last-compound! [(d : &mut Dom) (s : String @ Region) (b : I32) (e : I32)] : Unit
+  (loop [j b qs b ql b qc 0]
+    (let [c (peek-at s j e)
+          k (if (and (< j e) (combinator? c)) (combinator-end s j e) j)]
+      (cond
+        ((>= j e) (do (set! (get-field d :qs) qs) (set! (get-field d :ql) ql) (set! (get-field d :qc) qc) unit))
+        ((> k j) (recur k k j (combinator-of s j k)))
+        ((or (= c 40) (= c 91)) (recur (group-end s j e) qs ql qc))
+        ((= c 92) (recur (+ j 2) qs ql qc))
+        (true (recur (+ j 1) qs ql qc))))))
+
+(defn combinator-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i] (if (and (< j e) (combinator? (char-at s j))) (recur (+ j 1)) j)))
+
+(defn combinator-of [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i] (cond ((>= j e) 32) ((not (ws? (char-at s j))) (char-at s j)) (true (recur (+ j 1))))))
+
+(defn sel-complex? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (if (or (< n 0) (>= b e))
+    false
+    (do
+      (last-compound! d s b e)
+      (sel-combined? d n s b (get-field d :qs) (get-field d :ql) (get-field d :qc) e a))))
+
+(defn sel-combined? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (qs : I32) (ql : I32) (qc : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (cond
+    ((not (sel-compound? d n s qs e a)) false)
+    ((or (= qc 0) (>= b ql)) true)
+    ((= qc 62) (sel-element? d (par-of d n) s b ql a))
+    ((= qc 43) (sel-complex? d (prev-element d n) s b ql a))
+    ((= qc 126)
+      (loop [p (prev-element d n)]
+        (cond ((< p 0) false) ((sel-complex? d p s b ql a) true) (true (recur (prev-element d p))))))
+    (true
+      (loop [p (par-of d n)]
+        (cond ((< p 0) false) ((sel-element? d p s b ql a) true) (true (recur (par-of d p))))))))
+
+(defn sel-element? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (and (>= n 0) (and (= (kind-of d n) 1) (sel-complex? d n s b e a))))
+
+(defn prev-element [(d : &Dom) (n : I32)] : I32
+  (loop [p (prv-of d n)] (if (or (< p 0) (= (kind-of d p) 1)) p (recur (prv-of d p)))))
+
+(defn next-element [(d : &Dom) (n : I32)] : I32
+  (loop [p (nxt-of d n)] (if (or (< p 0) (= (kind-of d p) 1)) p (recur (nxt-of d p)))))
+
+(defn css-ident-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (loop [j i]
+    (cond
+      ((>= j e) e)
+      ((= (char-at s j) 92) (recur (+ j 2)))
+      ((and (or (is-idch? (char-at s j)) (= (char-at s j) 45)) (not (or (= (char-at s j) 35) (= (char-at s j) 36)))) (recur (+ j 1)))
+      (true j))))
+
+;; an identifier with its backslashes taken out
+(defn css-ident [(s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : String @ Region
+  (let [t (substring s b (if (> e (length s)) (length s) e) a)]
+    (if (< (str-index-of t "\\" 0) 0) t (decode-lit t 0 (length t) a))))
+
+;; the simple selectors in s[b, e), all of them
+(defn sel-compound? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (loop [i b]
+    (let [c (peek-at s i e)
+          ie (if (or (= c 35) (= c 46)) (css-ident-end s (+ i 1) e) (css-ident-end s i e))]
+      (cond
+        ((>= i e) true)
+        ((= c 42) (recur (+ i 1)))
+        ((= c 35) (if (str-eq? (html-decode (attr-raw d n "id") a) (css-ident s (+ i 1) ie a)) (recur ie) false))
+        ((= c 46) (if (has-class? (attr-raw d n "class") (css-ident s (+ i 1) ie a)) (recur ie) false))
+        ((= c 91) (if (sel-attr? d n s (+ i 1) (- (group-end s i e) 1) a) (recur (group-end s i e)) false))
+        ((= c 58) (if (sel-pseudo? d n s (+ i 1) (pseudo-end s (+ i 1) e) a) (recur (pseudo-end s (+ i 1) e)) false))
+        ((<= ie i) false)
+        ((str-eq? (name-of d n) (lower-range s i ie a)) (recur ie))
+        (true false)))))
+
+(defn has-class? [(list : String @ Region) (w : String @ Region)] : Bool
+  (loop [i (skip-spaces list 0 (length list))]
+    (let [e (class-end list i)]
+      (cond
+        ((>= i (length list)) false)
+        ((range-eq? list i e w) true)
+        (true (recur (skip-spaces list e (length list))))))))
+
+(defn class-end [(s : String @ Region) (i : I32)] : I32
+  (loop [j i] (if (or (>= j (length s)) (ws? (char-at s j))) j (recur (+ j 1)))))
+
+;; [name], [name=value], [name~=v], |= ^= $= *=, with an `i` behind the value
+(defn sel-attr? [(d : &Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (let [ns (skip-spaces s b e)
+        ne (css-ident-end s ns e)
+        k (find-attr d n (lower-range s ns ne a))
+        o (skip-spaces s ne e)
+        op (peek-at s o e)
+        vb (skip-spaces s (+ o (if (= op 61) 1 2)) e)
+        q (or (= (peek-at s vb e) 34) (= (peek-at s vb e) 39))
+        ve (if q (- (quoted-end s vb e) 1) (css-ident-end s vb e))
+        icase (= (bit-or (peek-at s (skip-spaces s (+ ve 1) e) e) 32) 105)]
+    (cond
+      ((< k 0) false)
+      ((>= o e) true)
+      (icase (attr-op? op (upper-str (html-decode (attr-text d k) a) false a) (upper-str (css-ident s (if q (+ vb 1) vb) ve a) false a)))
+      (true (attr-op? op (html-decode (attr-text d k) a) (css-ident s (if q (+ vb 1) vb) ve a))))))
+
+(defn attr-op? [(op : I32) (x : String @ Region) (w : String @ Region)] : Bool
+  (cond
+    ((= op 61) (str-eq? x w))
+    ((= (length w) 0) false)
+    ((= op 126) (has-class? x w))
+    ((= op 124) (or (str-eq? x w) (and (starts-at? x w 0) (= (peek-at x (length w) (length x)) 45))))
+    ((= op 94) (starts-at? x w 0))
+    ((= op 36) (ends-at? x w (length x)))
+    ((= op 42) (>= (str-index-of x w 0) 0))
+    (true false)))
+
+(defn pseudo-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+  (let [ie (css-ident-end s i e)]
+    (if (= (peek-at s ie e) 40) (group-end s ie e) ie)))
+
+(defn sel-pseudo? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (let [ie (css-ident-end s b e)
+        p (lower-range s b ie a)
+        ab (if (< ie e) (+ ie 1) e)
+        ae (if (< ie e) (- e 1) e)]
+    (cond
+      ((str-eq? p "not") (not (sel-list? d n s ab ae a)))
+      ((in-list? p " is where matches any ") (sel-list? d n s ab ae a))
+      ((str-eq? p "has") (sel-has? d n s ab ae a))
+      ((str-eq? p "first-child") (< (prev-element d n) 0))
+      ((str-eq? p "last-child") (< (next-element d n) 0))
+      ((str-eq? p "only-child") (and (< (prev-element d n) 0) (< (next-element d n) 0)))
+      ((str-eq? p "nth-child") (nth? s ab ae (sibling-place d n false false)))
+      ((str-eq? p "nth-last-child") (nth? s ab ae (sibling-place d n true false)))
+      ((str-eq? p "nth-of-type") (nth? s ab ae (sibling-place d n false true)))
+      ((str-eq? p "nth-last-of-type") (nth? s ab ae (sibling-place d n true true)))
+      ((str-eq? p "first-of-type") (= (sibling-place d n false true) 1))
+      ((str-eq? p "last-of-type") (= (sibling-place d n true true) 1))
+      ((str-eq? p "only-of-type") (and (= (sibling-place d n false true) 1) (= (sibling-place d n true true) 1)))
+      ((str-eq? p "root") (= n (get-field d :dhtml)))
+      ((str-eq? p "scope") (= n (get-field d :scope)))
+      ((str-eq? p "empty") (empty-element? d n))
+      ((str-eq? p "checked") (or (str-eq? (control-text d n 1 a) "1") (and (named? d n "option") (>= (find-attr d n "selected") 0))))
+      ((str-eq? p "disabled") (>= (find-attr d n "disabled") 0))
+      ((str-eq? p "enabled") (and (in-list? (name-of d n) " input button select textarea option ") (< (find-attr d n "disabled") 0)))
+      ((in-list? p " link any-link ") (and (str-eq? (name-of d n) "a") (>= (find-attr d n "href") 0)))
+      ((str-eq? p "focus") (and (>= (dom-place n) 0) (= (dom-place n) (page-metric 4))))
+      (true false))))
+
+(defn empty-element? [(d : &Dom) (n : I32)] : Bool
+  (loop [c (fst-of d n)] (cond ((< c 0) true) ((= (kind-of d c) 8) (recur (nxt-of d c))) (true false))))
+
+;; which one of its siblings n is, from 1; back: counted from the end; typed: only those of its name
+(defn sibling-place [(d : &Dom) (n : I32) (back : Bool) (typed : Bool)] : I32
+  (loop [p n k 0]
+    (if (< p 0)
+      k
+      (recur (if back (next-element d p) (prev-element d p)) (if (or (not typed) (str-eq? (name-of d p) (name-of d n))) (+ k 1) k)))))
+
+;; an+b, odd, even or a number
+(defn nth? [(s : String @ Region) (b : I32) (e : I32) (place : I32)] : Bool
+  (let [i (skip-spaces s b e)
+        c (bit-or (peek-at s i e) 32)
+        x (loop [j i] (cond ((>= j e) -1) ((= (bit-or (char-at s j) 32) 110) j) (true (recur (+ j 1)))))]
+    (cond
+      ((= c 111) (= (mod place 2) 1))
+      ((= c 101) (= (mod place 2) 0))
+      ((< x 0) (= place (signed-int s i e 0)))
+      (true (nth-step? (signed-int s i x 1) (signed-int s (+ x 1) e 0) place)))))
+
+(defn nth-step? [(k : I32) (b : I32) (place : I32)] : Bool
+  (let [r (- place b)]
+    (if (= k 0) (= r 0) (and (= (mod r k) 0) (>= (/ r k) 0)))))
+
+;; the digits of s[b, e) with their sign; no digits: dflt with the sign
+(defn signed-int [(s : String @ Region) (b : I32) (e : I32) (dflt : I32)] : I32
+  (loop [j b v1 0 any false neg false]
+    (let [c (peek-at s j e)]
+      (cond
+        ((>= j e) (if any (if neg (- 0 v1) v1) (if neg (- 0 dflt) dflt)))
+        ((digit? c) (recur (+ j 1) (+ (* v1 10) (- c 48)) true neg))
+        (true (recur (+ j 1) v1 any (or neg (= c 45))))))))
+
+;; :has(sel) looks below n; :has(> sel) at its children
+(defn sel-has? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
+  (let [i (skip-spaces s b e)
+        child (= (peek-at s i e) 62)]
+    (loop [p (next-node d n n)]
+      (cond
+        ((< p 0) false)
+        ((and (= (kind-of d p) 1) (and (or (not child) (= (par-of d p) n)) (sel-list? d p s (if child (+ i 1) i) e a))) true)
+        (true (recur (next-node d p n)))))))
+
+;; ------------------------------------------------------------------------------------------------
+;; form controls: what is typed or ticked is the browser's, as soon as it has drawn the control; until then the
+;; attributes say
+;; ------------------------------------------------------------------------------------------------
+;; which: 0 the text, 1 "1" when ticked, 2 the number of a select's chosen option ("" when only the attributes know)
+(defn control-text [(d : &mut Dom) (n : I32) (which : I32) (a : Arena @ Region)] : String @ Region
+  (let [at (dom-place n)
+        s (if (< at 0) "\x01" (page-control at which a))]
+    (cond
+      ((not (= (peek-at s 0 (length s)) 1)) s)
+      ((= which 2) "")
+      ((= which 1) (if (>= (find-attr d n "checked") 0) "1" ""))
+      ((named? d n "textarea") (html-decode (all-text! (js-of) d n a) a))
+      (true (html-decode (attr-raw d n "value") a)))))
+
+(defn js-of [] : &Js
+  #target
+  {:c (inline-c "(Js *)*js_keep_slot(0)")})
+
+;; true: the browser has the control and took it
+(defn set-control! [(d : &mut Dom) (n : I32) (which : I32) (s : String @ Region) (a : Arena @ Region)] : Bool
+  (let [at (dom-place n)]
+    (if (and (>= at 0) (page-set-control! at which s))
+      true
+      (do (set-control-attr! d n which s a) false))))
+
+(defn set-control-attr! [(d : &mut Dom) (n : I32) (which : I32) (s : String @ Region) (a : Arena @ Region)] : Unit
+    (cond
+      ((= which 2) unit)
+      ((= which 1) (if (> (length s) 0) (do (set-attr! d n "checked" "") (touch! d n)) (do (del-attr! d n "checked") (touch! d n))))
+      ((named? d n "textarea") (set-content! d n (html-encode s false a)))
+      (true (do (set-attr! d n "value" (html-encode s true a)) (touch! d n)))))
+
+;; ------------------------------------------------------------------------------------------------
+;; what scripts do with nodes
+;; ------------------------------------------------------------------------------------------------
+;; a change at n: the page must be written again if n is in it
+(defn touch! [(d : &mut Dom) (n : I32)] : Unit
+  (if (inside? d n 0) (dirty! d) unit))
+
+(defn clear-node! [(d : &mut Dom) (n : I32)] : Unit
+  (loop [k 0]
+    (if (< (fst-of d n) 0) unit (do (unlink! d (fst-of d n)) (recur 0)))))
+
+;; make text (already in HTML form) the only content of n
+(defn set-content! [(d : &mut Dom) (n : I32) (s : String @ Region)] : Unit
+  (do
+    (if (or (= (kind-of d n) 1) (= (kind-of d n) 11))
+      (do
+        (clear-node! d n)
+        (if (> (length s) 0) (link! d n (new-node! d 3 "#text" s) -1) unit))
+      (vec/set-at! &mut (get-field d :texts) (vec-i32 &(get-field d :dtext) n) s))
+    (touch! d n)))
+
+;; all the text in n, in HTML form
+(defn all-text! [(m : &mut Js) (d : &Dom) (n : I32) (a : Arena @ Region)] : String @ Region
+  (if (not (or (= (kind-of d n) 1) (= (kind-of d n) 11)))
+    (text-of d n)
+    (gather-text! m d n (get-field m :sbn) a)))
+
+(defn gather-text! [(m : &mut Js) (d : &Dom) (n : I32) (mark : I32) (a : Arena @ Region)] : String @ Region
+  (do
+    (loop [p (next-node d n n)]
+      (if (or (< p 0) (> (get-field m :halt) 0))
+        unit
+        (do
+          (if (= (kind-of d p) 3) (sb-add! m (text-of d p) a) unit)
+          (recur (next-node d p n)))))
+    (sb-take! m mark a)))
+
+;; put n (a fragment: its children) into p in front of `before`; false when that cannot be
+(defn insert! [(d : &mut Dom) (p : I32) (n : I32) (before : I32)] : Bool
+  (cond
+    ((or (not (node? d p)) (not (node? d n))) false)
+    ((or (inside? d p n) (and (>= before 0) (not (= (par-of d before) p)))) false)
+    ((= before n) true)
+    ((= (kind-of d n) 11)
+      (do
+        (loop [c (fst-of d n)]
+          (if (< c 0) unit (do (move-node! d p c before) (recur (fst-of d n)))))
+        (touch! d p)
+        true))
+    (true (do (touch! d n) (move-node! d p n before) (touch! d p) true))))
+
+(defn move-node! [(d : &mut Dom) (p : I32) (n : I32) (before : I32)] : Unit
+  (do (unlink! d n) (link! d p n before)))
+
+(defn clone! [(d : &mut Dom) (n : I32) (deep : Bool) (a : Arena @ Region)] : I32
+  (let [c (new-node! d (kind-of d n) (name-of d n) (if (= (kind-of d n) 1) "" (text-of d n)))]
+    (do
+      (loop [k (vec-i32 &(get-field d :dattr) n)]
+        (if (< k 0)
+          unit
+          (do
+            (add-attr! d c (name-at &(get-field d :names) (vec-i32 &(get-field d :aname) k)) (attr-text d k))
+            (recur (vec-i32 &(get-field d :anext) k)))))
+      (loop [p (if deep (fst-of d n) -1)]
+        (if (< p 0) unit (do (link! d c (clone! d p true a) -1) (recur (nxt-of d p)))))
+      c)))
+
+;; the elements below root that match, as an array of node numbers (one: only the first)
+(defn query! [(m : &mut Js) (d : &mut Dom) (root : I32) (s : String @ Region) (one : Bool) (rid : I32) (a : Arena @ Region)] : Unit
+  (loop [p (next-node d root root)]
+    (cond
+      ((or (< p 0) (or (> (get-field m :halt) 0) (and one (> (arr-len m rid) 0)))) unit)
+      ((= (kind-of d p) 1)
+        (do
+          (fuel! m 32)
+          (if (sel-list? d p s 0 (length s) a) (arr-push! m rid (t-num) (to-f64 p)) unit)
+          (recur (next-node d p root))))
+      (true (recur (next-node d p root))))))
+
+(defn attr-names! [(m : &mut Js) (d : &Dom) (n : I32) (rid : I32)] : Unit
+  (loop [k (vec-i32 &(get-field d :dattr) n)]
+    (if (< k 0)
+      unit
+      (do
+        (arr-push! m rid (t-str) (new-str! m (name-at &(get-field d :names) (vec-i32 &(get-field d :aname) k))))
+        (recur (vec-i32 &(get-field d :anext) k))))))
+
+;; ------------------------------------------------------------------------------------------------
+;; the functions v16/dom.js calls; a node is its number
+;; ------------------------------------------------------------------------------------------------
+(defn host-paths [] : String @ Region
+  "#now #tz #dlink #dkind #dname #dtext #dsettext #dattr #dsetattr #ddelattr #dattrs #dnew #dinsert #dremove #dhtml #dparse #dclone #dquery #dmatches #dcontent #dspecial #dcontrol #dsetcontrol #purl #pgo #pmetric #psetmetric #pfetch #dwrite #dsetcontent #run #dplace")
+
+(defn clock-ms [] : F64
+  #target
+  {:c (inline-c "js_now_ms()")})
+
+(defn clock-tz [(t : F64)] : I32
+  #target
+  {:c (inline-c "js_tz_minutes(t)")})
+
+(defn host-call! [(m : &mut Js) (f : I32) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (let [d (dm)
+        n (if (< f 2) 0 (arg-int m first argc 0 -1 a))]
+    (cond
+      ((= f 0) (finish-num! m argc (clock-ms)))
+      ((= f 1) (finish-num! m argc (to-f64 (clock-tz (arg-num m first argc 0 a)))))
+      ((= f 11) (finish-num! m argc (to-f64 (make-node! d n (arg-str m first argc 1 a) a))))
+      ((= f 15) (finish-num! m argc (to-f64 (parse-fragment! d (arg-str m first argc 0 a) a))))
+      ((= f 20) (finish-num! m argc (to-f64 (if (= n 0) (get-field d :dhtml) (if (= n 1) (get-field d :dhead) (get-field d :dbody))))))
+      ((and (>= f 23) (not (or (= f 29) (= f 31)))) (page-call! m d f n first argc a))
+      ((not (node? d n)) (rt-fail! m "TypeError: parameter is not of type 'Node'"))
+      ((< f 11) (node-call! m d f n first argc a))
+      (true (tree-call! m d f n first argc a)))))
+
+(defn make-node! [(d : &mut Dom) (kind : I32) (s : String @ Region) (a : Arena @ Region)] : I32
+  (if (= kind 1) (new-node! d 1 s "") (new-node! d kind (if (= kind 3) "#text" (if (= kind 8) "#comment" "#document-fragment")) (html-encode s false a))))
+
+(defn node-call! [(m : &mut Js) (d : &mut Dom) (f : I32) (n : I32) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (cond
+    ((= f 2) (finish-num! m argc (to-f64 (link-of d n (arg-int m first argc 1 0 a)))))
+    ((= f 3) (finish-num! m argc (to-f64 (kind-of d n))))
+    ((= f 4) (finish-str! m argc (name-of d n)))
+    ((= f 5) (finish-str! m argc (if (= (kind-of d n) 1) "" (html-decode (text-of d n) a))))
+    ((or (= f 6) (= f 29)) (do (set-content! d n (html-encode (arg-str m first argc 1 a) false a)) (finish-undef! m argc)))
+    ((= f 7) (attr-call! m d (if (= (kind-of d n) 1) (find-attr d n (arg-str m first argc 1 a)) -1) argc a))
+    ((= f 8) (do (set-attr! d n (arg-str m first argc 1 a) (html-encode (arg-str m first argc 2 a) true a)) (touch! d n) (finish-undef! m argc)))
+    ((= f 9) (do (del-attr! d n (arg-str m first argc 1 a)) (touch! d n) (finish-undef! m argc)))
+    (true (attrs-call! m d n argc (new-obj-id! m (t-arr) a)))))
+
+(defn attr-call! [(m : &mut Js) (d : &Dom) (k : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (if (< k 0) (finish-call! m argc (t-null) 0.0) (finish-str! m argc (html-decode (attr-text d k) a))))
+
+(defn attrs-call! [(m : &mut Js) (d : &Dom) (n : I32) (argc : I32) (rid : I32)] : Unit
+  (do
+    (if (= (kind-of d n) 1) (attr-names! m d n rid) unit)
+    (finish-call! m argc (t-arr) (to-f64 rid))))
+
+(defn link-of [(d : &Dom) (n : I32) (which : I32)] : I32
+  (cond
+    ((= which 0) (par-of d n))
+    ((= which 1) (fst-of d n))
+    ((= which 2) (lst-of d n))
+    ((= which 3) (nxt-of d n))
+    ((= which 4) (prv-of d n))
+    ((= which 5) (next-element d n))
+    (true (prev-element d n))))
+
+(defn tree-call! [(m : &mut Js) (d : &mut Dom) (f : I32) (n : I32) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (cond
+    ((= f 12)
+      (if (insert! d n (arg-int m first argc 1 -1 a) (arg-int m first argc 2 -1 a))
+        (finish-undef! m argc)
+        (rt-fail! m "HierarchyRequestError: The node cannot be inserted there")))
+    ((= f 13) (do (touch! d n) (unlink! d n) (finish-undef! m argc)))
+    ((= f 14) (html-call! m d n (truthy? (arg-tag m first argc 1) (arg-val m first argc 1) m) argc (get-field m :sbn) a))
+    ((= f 16) (finish-num! m argc (to-f64 (clone! d n (truthy? (arg-tag m first argc 1) (arg-val m first argc 1) m) a))))
+    ((= f 17) (query-call! m d n (arg-str m first argc 1 a) (truthy? (arg-tag m first argc 2) (arg-val m first argc 2) m) argc (new-obj-id! m (t-arr) a) a))
+    ((= f 18) (finish-bool! m argc (and (= (kind-of d n) 1) (sel-list? d n (arg-str m first argc 1 a) 0 (length (arg-str m first argc 1 a)) a))))
+    ((= f 19) (finish-str! m argc (html-decode (all-text! m d n a) a)))
+    ((= f 21) (finish-str! m argc (control-text d n (arg-int m first argc 1 0 a) a)))
+    ((= f 22) (finish-bool! m argc (set-control! d n (arg-int m first argc 1 0 a) (arg-str m first argc 2 a) a)))
+    ((= f 29) (do (set-content! d n (html-encode (arg-str m first argc 1 a) false a)) (finish-undef! m argc)))
+    (true (finish-num! m argc (to-f64 (dom-place n))))))
+
+(defn html-call! [(m : &mut Js) (d : &mut Dom) (n : I32) (outer : Bool) (argc : I32) (mark : I32) (a : Arena @ Region)] : Unit
+  (do
+    (write-node! m d n outer -1 mark a)
+    (finish-str! m argc (sb-take! m mark a))))
+
+(defn query-call! [(m : &mut Js) (d : &mut Dom) (n : I32) (s : String @ Region) (all : Bool) (argc : I32) (rid : I32) (a : Arena @ Region)] : Unit
+  (do
+    (set! (get-field d :scope) n)
+    (query! m d n s (not all) rid a)
+    (finish-call! m argc (t-arr) (to-f64 rid))))
+
+(defn page-call! [(m : &mut Js) (d : &mut Dom) (f : I32) (n : I32) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (cond
+    ((= f 23) (finish-str! m argc (page-url a)))
+    ((= f 24) (do (page-go! (arg-str m first argc 0 a) (arg-int m first argc 1 0 a) a) (finish-undef! m argc)))
+    ((= f 25) (finish-num! m argc (to-f64 (page-metric n))))
+    ((= f 26) (do (page-set-metric! n (arg-int m first argc 1 0 a)) (finish-undef! m argc)))
+    ((= f 27) (finish-bool! m argc (page-fetch! n (arg-str m first argc 1 a) (arg-str m first argc 2 a) (arg-str m first argc 3 a) a)))
+    ((= f 28) (do (set! (get-field d :written) (string/concat (get-field d :written) (arg-str m first argc 0 a) a)) (finish-undef! m argc)))
+    ((= f 30) (do (run-global! m (arg-str m first argc 0 a) a) (if (= (get-field m :exc) 0) (finish-undef! m argc) unit)))
+    (true (rt-fail! m "TypeError: unknown host function"))))
+
+;; run a script's text from inside another script
+(defn run-global! [(m : &mut Js) (src : String @ Region) (a : Arena @ Region)] : Unit
+  (if (compile-source! m src false a)
+    (do (push-program! m a) (if (call-cb! m 0 a) (pop-to! m 1) unit))
+    (if (= (get-field m :halt) 0) (eval-failed! m (get-field m :err)) unit)))
+
+(defn host-prelude-count [] : I32 (dom-js-count))
+(defn host-prelude-part [(i : I32)] : String @ Region (dom-js-part i))
+(defn host-prelude-ends? [(i : I32)] : Bool (dom-js-ends? i))
+
+;; what document.write was given since the last call
+(defn dom-written! [] : String @ Region
+  (let [d (dm)
+        s (get-field d :written)]
+    (do (set! (get-field d :written) "") s)))

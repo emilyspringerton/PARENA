@@ -1,0 +1,56 @@
+section -> section section
+.s -> section section
+#m > .s > h2 -> h2=A h2=B
+section.one p -> p=1 p=2
+h2 + p -> p=1
+h2 ~ p -> p=1 p=2
+section:not(.one) h2 -> h2=B
+li:nth-child(2) -> li=2
+li:nth-child(odd) -> li=1 li=3 li=5
+li:nth-child(2n) -> li=2 li=4
+li:nth-child(-n+2) -> li=1 li=2
+li:nth-child(3n+1) -> li=1 li=4
+li:first-child -> li=1
+li:last-child -> li=5
+li:nth-last-child(2) -> li=4
+.i:not(.sel) -> li=1 li=4
+p:first-of-type -> p=1 p#z:1
+p:last-of-type -> p=2 p#z:1
+:is(h2, a) -> h2=A a=L h2=B
+a[href] -> a=L
+a[href^="https"] -> a=L
+a[href$=".pdf"] -> a=L
+a[href*="x.test"] -> a=L
+[title~=world] -> a=L
+[lang|=en] -> section
+input[type=radio] -> input
+input:checked -> input
+input:disabled -> input
+[name="q[a]"] -> input
+p:empty -> p#z:1
+main *:only-child -> 
+.lead.big -> p=1
+section, a -> section a=L section
+h2,p , li.sel -> h2=A p=1 p=2 h2=B li=2 p#z:1
+#m>section>ul>li.i -> li=1 li=2 li=4
+*[class="i sel"] -> li=2
+#z\:1 -> p#z:1
+section:has(ul) -> section
+section:has(> a) h2 -> h2=A
+body main section.two ul li:nth-of-type(4) -> li=4
+[TITLE="hello world"] -> a=L
+.nothing -> 
+html > body -> body
+:root > body > main -> main#m
+li:where(.i) -> li=1 li=2 li=4
+a[title="HELLO WORLD" i] -> a=L
+2 true z:1 1 5 true true
+[page] metric  499999
+----
+<!doctype html><html><head><title>Selectors</title></head><body><main id="m"><section class="s one"><h2>A</h2><p class="lead big">1</p><p>2</p><a href="https://x.test/a.pdf" title="hello world">L</a></section><section class="s two" lang="en-US"><h2>B</h2><ul><li class="i">1</li><li class="i sel">2</li><li>3</li><li class="i">4</li><li>5</li></ul><input disabled><input type="radio" checked><input type="text" name="q[a]"></section><p id="z:1"></p></main>
+<script>
+const t = s => { let r; try { r = [...document.querySelectorAll(s)].map(e => e.localName + (e.id ? '#' + e.id : '') + (e.firstChild && e.firstChild.nodeType === 3 ? '=' + e.firstChild.data.trim() : '')).join(' '); } catch (e) { r = 'error'; } console.log(s, '->', r); };
+['section', '.s', '#m > .s > h2', 'section.one p', 'h2 + p', 'h2 ~ p', 'section:not(.one) h2', 'li:nth-child(2)', 'li:nth-child(odd)', 'li:nth-child(2n)', 'li:nth-child(-n+2)', 'li:nth-child(3n+1)', 'li:first-child', 'li:last-child', 'li:nth-last-child(2)', '.i:not(.sel)', 'p:first-of-type', 'p:last-of-type', ':is(h2, a)', 'a[href]', 'a[href^="https"]', 'a[href$=".pdf"]', 'a[href*="x.test"]', '[title~=world]', '[lang|=en]', 'input[type=radio]', 'input:checked', 'input:disabled', '[name="q[a]"]', 'p:empty', 'main *:only-child', '.lead.big', 'section, a', 'h2,p , li.sel', '#m>section>ul>li.i', '*[class="i sel"]', '#z\\:1', 'section:has(ul)', 'section:has(> a) h2', 'body main section.two ul li:nth-of-type(4)', '[TITLE="hello world"]', '.nothing', 'html > body', ':root > body > main', 'li:where(.i)', 'a[title="HELLO WORLD" i]'].forEach(t);
+const m = document.getElementById('m'); console.log(m.querySelectorAll(':scope > section').length, m.querySelector('main') === null, m.querySelector('#m > p').id, document.getElementsByClassName('i sel').length, document.getElementsByTagName('LI').length, document.querySelector('li.sel').matches('ul li'), document.getElementsByTagName('*').length > 10);
+</script>
+</body></html>

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><title>Basic &amp; more</title><style>p > b { color: red }</style></head>
+<body class="a b">
+<h1 id="h">Hello</h1><p>One &mdash; two<p>Three <b>bold</b>
+<ul id="list"><li>x<li>y</ul>
+<div id="out"></div>
+<script>
+const out = document.getElementById('out');
+out.textContent = 'a < b & c'; console.log(out.innerHTML, out.textContent);
+out.innerHTML += '<i>it</i><br><img src="a.png" alt=\'q"q\'>'; console.log(out.children.length, out.lastElementChild.alt, out.outerHTML);
+const li = document.createElement('li'); li.append('z', document.createElement('em')); li.id = 'new'; document.querySelector('ul').appendChild(li);
+console.log(document.querySelectorAll('#list > li').length, [...document.querySelectorAll('li')].map(l => l.textContent));
+document.body.classList.add('c'); document.body.classList.toggle('a'); console.log(document.body.className, document.body.classList.contains('b'), document.title);
+li.style.color = 'red'; li.style.backgroundColor = 'blue'; li.dataset.fooBar = '1'; console.log(li.getAttribute('style'), li.dataset.fooBar, li.outerHTML);
+const h = document.querySelector('h1'); h.before(document.createComment('c')); h.insertAdjacentHTML('afterend', '<p class=lead>L</p><p>M</p>'); h.remove();
+console.log(document.querySelector('.lead').nextElementSibling.textContent, h.parentNode, document.querySelector('p b').closest('p').textContent.trim());
+console.log(typeof later, document.getElementById('after')); 
+</script>
+<p id="after">After</p>
+<script>console.log(document.getElementById('after').textContent, document.scripts.length); document.write('<p>written <b>text</b></p>'); console.log(document.readyState);</script>
+<table><tr><td>1<td>2<tr><td>3</table>
+<script>console.log(document.querySelector('table').rows.length, document.querySelectorAll('tbody td').length, document.querySelector('table').innerHTML);
+document.addEventListener('DOMContentLoaded', () => console.log('dcl', document.readyState)); window.addEventListener('load', () => console.log('load', document.readyState)); onload = null;
+setTimeout(() => { console.log('timer'); document.body.append('done'); }, 5); </script>
+</body></html>

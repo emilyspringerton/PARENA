@@ -1,0 +1,32 @@
+ext runs ext.js true
+external 2 <b>not run</b>
+inline dynamic true
+5 5
+Uncaught ReferenceError: undefinedFunction is not defined
+after error
+let is global 1 let is global var string true true true
+9 9 true undefined
+Uncaught SyntaxError: unexpected token
+sync end
+micro
+micro2
+deferred interactive x
+args p q
+ticks 3
+raf number
+awaited timer
+[page] fetch https://example.test/dir/late.js 1
+[page] metric  499999
+----
+<!doctype html><html><head><title>Dyn</title><script src="ext.js"></script><script src="missing.js"></script><script defer src="defer.js"></script><noscript></noscript><script src="late.js"></script></head><body data-done="yes"><p id="a">ticked</p>
+<script type="text/template" id="tp"><b>not run</b></script><script type="application/json" id="js">{"k": [1, 2]}</script>
+<script>console.log(fromExt, JSON.parse(document.getElementById('js').textContent).k[1], document.getElementById('tp').innerHTML);
+const s = document.createElement('script'); s.textContent = 'window.dyn = 5; console.log("inline dynamic", document.currentScript === s);'; document.body.appendChild(s); console.log(window.dyn, dyn);
+const x = document.createElement('script'); x.src = 'late.js'; x.onload = () => console.log('late onload', window.late); document.head.appendChild(x);
+document.body.insertAdjacentHTML('beforeend', '<script>console.log("must not run")<\/script>'); undefinedFunction(); </script><script>window.dyn = 5; console.log("inline dynamic", document.currentScript === s);</script><script>console.log("must not run")</script>
+<script>console.log('after error'); let shared = 'let is global'; const K = 1; function decl() { return shared; } var v1 = 'var'; </script>
+<script>console.log(shared, K, decl(), window.v1, typeof window.shared, this === window, window.decl === decl, 'v1' in window); (function () { implicit = 9; })(); console.log(window.implicit, globalThis.implicit, delete window.implicit, typeof implicit);</script>
+<script>syntax error here</script>
+<script>let n = 0; const iv = setInterval(() => { n++; if (n === 3) { clearInterval(iv); console.log('ticks', n); document.getElementById('a').textContent = 'ticked'; } }, 4); const no = setTimeout(() => console.log('cancelled?'), 3); clearTimeout(no); setTimeout((a, b) => console.log('args', a, b), 1, 'p', 'q');
+requestAnimationFrame(t => console.log('raf', typeof t)); Promise.resolve().then(() => console.log('micro')); queueMicrotask(() => console.log('micro2')); console.log('sync end'); (async () => { await new Promise(r => setTimeout(r, 30)); console.log('awaited timer'); document.body.dataset.done = 'yes'; })();</script>
+</body></html>

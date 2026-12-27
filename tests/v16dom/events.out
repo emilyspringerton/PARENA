@@ -1,0 +1,74 @@
+outer-cap 1 b true
+b-cap 2 b true
+inline b b
+named b click 0
+b1 2 b true
+inner 3 b true
+outer 3 b true
+doc 3 b true
+outer-cap 1 b true
+b-cap 2 b true
+inline b b
+named b click 0
+b1 2 b true
+inner 3 b true
+stopped
+outer-cap 1 b true
+b-cap 2 b true
+inline b b
+named b click 0
+b1 2 b true
+inner 3 b true
+outer 3 b true
+doc 3 b true
+1 true
+false true
+obj true zap
+outer-cap 1 b true
+b-cap 2 b true
+prop
+b1 2 b true
+inner 3 b true
+outer 3 b true
+doc 3 b true
+true function
+submit f null
+true
+click
+doc 3 c true
+change false
+false
+input typed
+typed
+0
+et true
+a true false true
+5 6 0
+7
+q
+true
+body onload
+load this===window true
+[page] metric  499999
+----
+<!DOCTYPE html><html><head><title>Events</title><script>var early = 1; function named() { console.log('named', this.id, event.type, arguments.length); return false; } window.addEventListener('load', function () { console.log('load this===window', this === window); });</script></head><body onload="console.log('body onload')"><div id="outer"><div id="inner"><button id="b">Go</button><a id="l" href="#x" onclick="return false">l</a></div></div><form id="f"><input id="i" name="n" value="typed"><input type="checkbox" id="c"></form>
+<script>
+const $ = s => document.querySelector(s), log = (...a) => console.log(...a);
+const tr = (el, name, cap) => el.addEventListener('click', e => log(name, e.eventPhase, e.target.id, e.currentTarget === el), cap);
+tr($('#outer'), 'outer-cap', true); tr($('#outer'), 'outer'); tr($('#inner'), 'inner'); tr(document, 'doc'); tr($('#b'), 'b1'); tr($('#b'), 'b-cap', true);
+$('#b').click();
+$('#inner').addEventListener('click', e => { e.stopPropagation(); log('stopped'); }, { once: true }); $('#b').click(); $('#b').click();
+const e = new CustomEvent('hey', { detail: { x: 1 }, bubbles: true, cancelable: true }); document.addEventListener('hey', ev => { log(ev.detail.x, ev.bubbles); ev.preventDefault(); }); log($('#inner').dispatchEvent(e), e.defaultPrevented);
+const h = { handleEvent(ev) { log('obj', this === h, ev.type); } }; $('#b').addEventListener('zap', h); $('#b').addEventListener('zap', h); $('#b').dispatchEvent(new Event('zap')); $('#b').removeEventListener('zap', h); $('#b').dispatchEvent(new Event('zap'));
+$('#b').onclick = () => log('prop'); $('#b').click(); $('#b').onclick = null; $('#b').removeAttribute('onclick');
+log($('#l').onclick !== null, typeof $('#l').onclick); $('#f').addEventListener('submit', ev => { log('submit', ev.target.id, ev.submitter); ev.preventDefault(); }); $('#f').requestSubmit();
+$('#c').addEventListener('change', ev => log('change', ev.target.checked)); $('#c').addEventListener('click', ev => log('click')); log($('#c').checked); $('#c').click(); log($('#c').checked);
+$('#i').addEventListener('input', ev => log('input', ev.target.value)); $('#i').value = 'typed'; $('#i').dispatchEvent(new Event('input', { bubbles: true })); log($('#i').value);
+document.querySelectorAll('button').forEach((b, i) => b.addEventListener('focusx', () => log(i))); $('#b').dispatchEvent(new Event('focusx'));
+const et = new EventTarget(); et.addEventListener('t', ev => { ev.stopImmediatePropagation(); log('et', ev.target === et); }); et.addEventListener('t', () => log('never')); et.dispatchEvent(new Event('t'));
+$('#b').addEventListener('err', () => { throw new Error('in handler'); }); window.addEventListener('error', () => {}); 
+const k = new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }); log(k.key, k.ctrlKey, k.shiftKey, k instanceof Event); const me = new MouseEvent('click', { clientX: 5, clientY: 6 }); log(me.clientX, me.clientY, me.button);
+class Emitter extends EventTarget { ping() { this.dispatchEvent(new CustomEvent('ping', { detail: 7 })); } } const em = new Emitter(); em.addEventListener('ping', ev => log(ev.detail)); em.ping();
+var c = new AbortController(); $('#b').addEventListener('q', () => log('q'), { signal: c.signal }); $('#b').dispatchEvent(new Event('q')); c.abort(); $('#b').dispatchEvent(new Event('q')); log(c.signal.aborted);
+</script>
+</body></html>

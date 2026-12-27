@@ -34,7 +34,7 @@ Object.defineProperty = (o, k, d) => {
   return o;
 };
 Object.defineProperties = (o, ds) => { for (const k of Object.keys(ds)) Object.defineProperty(o, k, ds[k]); return o; };
-Object.getOwnPropertyDescriptor = (o, k) => Object.hasOwn(o, k) ? { value: o[k], writable: true, enumerable: true, configurable: true } : undefined;
+Object.getOwnPropertyDescriptor = (o, k) => { const d = #desc(o, k); return d ? { get: d[0], set: d[1], enumerable: true, configurable: true } : Object.hasOwn(o, k) ? { value: o[k], writable: true, enumerable: true, configurable: true } : undefined; };
 Object.create = (p, ds) => { const o = Object.setPrototypeOf({}, p); if (ds) Object.defineProperties(o, ds); return o; };
 Object.groupBy = (it, f) => { const r = {}; let i = 0; for (const x of it) { const k = f(x, i++); (r[k] ||= []).push(x); } return r; };
 Object.prototype.valueOf = function () { return this; };
