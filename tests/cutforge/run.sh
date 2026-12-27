@@ -28,6 +28,13 @@ tone() { ffmpeg -nostdin -v info -ss "$2" -t "$3" -i "$1" -vn -af "bandpass=f=$4
 loud()  { local v; v="$(tone "$2" "$3" "$4" "$5")"; if awk -v a="${v:--99}" 'BEGIN{exit !(a+0>-40)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted it heard"; fi; }
 quiet() { local v; v="$(tone "$2" "$3" "$4" "$5")"; if awk -v a="${v:-0}" 'BEGIN{exit !(a+0<-45)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted silence"; fi; }
 
+# picture against sound: a film that is black and silent but for one white, loud moment. How many ms the sound is late (negative: early)
+lag() { local p a
+  p="$(ffmpeg -nostdin -v info -i "$1" -vf "blackdetect=d=0.3:pix_th=0.4" -an -f null - 2>&1 | sed -n 's/.*black_end:\([0-9.]*\).*/\1/p' | head -1)"
+  a="$(ffmpeg -nostdin -v info -i "$1" -vn -af "silencedetect=n=-30dB:d=0.3" -f null - 2>&1 | sed -n 's/.*silence_end: \([0-9.]*\).*/\1/p' | head -1)"
+  awk -v p="${p:-99}" -v a="${a:-0}" 'BEGIN{printf "%d", (a-p)*1000}'; }
+near() { if [ "$2" -ge $((-$3)) ] && [ "$2" -le "$3" ]; then ok "$1 ($2 ms)"; else bad "$1: the sound is $2 ms late, wanted within $3"; fi; }
+
 echo "== media"
 ff -f lavfi -i "mandelbrot=s=1280x720:r=30:start_scale=2" -f lavfi -i "sine=330:r=48000" -t 6 -c:v mjpeg -q:v 3 -pix_fmt yuvj420p -c:a pcm_s16le "beach day.avi"
 ff -f lavfi -i "testsrc2=s=640x480:r=25:d=5" -f lavfi -i "sine=600:r=44100:d=5" -c:v mjpeg -q:v 3 -pix_fmt yuvj422p -c:a pcm_s16le kids.avi
@@ -151,6 +158,12 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   cf --render mp4.cut m.avi >/dev/null; is "a film from MP4, MOV and MP3" "$?" 0
   for n in 10 115 205; do cf --frame mp4.cut $((n*20)) v.ppm >/dev/null; frame m.avi $n x.ppm; atleast "reading on and going straight there agree, frame $n" x.ppm v.ppm 28; done
   loud "MP4's sound" m.avi 0.5 2 330; loud "MOV's sound" m.avi 4.3 1.3 500; loud "MP3 music" m.avi 0.5 4 220; quiet "and only while they play" m.avi 4.3 1.3 330
+  ff -f lavfi -i "color=c=black:s=1280x720:r=30:d=4" -f lavfi -i "aevalsrc='if(between(t,2,2.2),0.7*sin(2*PI*880*t),0)|if(between(t,2,2.2),0.7*sin(2*PI*880*t),0)':s=48000:d=4" \
+     -vf "drawbox=c=white:t=fill:enable='between(t,1.99,2.18)'" -c:v libx264 -crf 14 -pix_fmt yuv420p -c:a aac clap.mp4
+  printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 clap.mp4\nclip 0 0 2400 100 0 0 0 0\n' > clap.cut; cf --render clap.cut clap.avi >/dev/null
+  near "a clap in an MP4 is seen and heard together" "$(lag clap.avi)" 34
+  sed -i 's/^clip .*/clip 0 600 2400 100 0 0 0 0/' clap.cut; cf --render clap.cut clap2.avi >/dev/null
+  near "and after a cut into the middle" "$(lag clap2.avi)" 34
   if cf --render a.cut film.mp4 > mp4.txt; then
     ok "MP4 export says it is done"
     is "MP4: H.264 and AAC"  "$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 film.mp4 | tr -d '\r' | sort | tr '\n' ' ')" "aac h264 "
@@ -158,6 +171,7 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
     for n in 10 85 165 250 400; do frame film.mp4 $n x.ppm ",scale=in_color_matrix=bt709:flags=accurate_rnd"; cf --frame a.cut $((n*20)) v.ppm >/dev/null; atleast "MP4 frame $n is what the viewer shows" x.ppm v.ppm 25; done
     loud "MP4: clip 1's sound" film.mp4 0.5 2 330; loud "MP4: clip 2's sound" film.mp4 6.5 3 600; quiet "MP4: clip 1 is gone afterwards" film.mp4 6.5 3 330
     sed 's/^size .*/size 1920 1080/' a.cut > hd.cut; cf --render hd.cut hd.mp4 >/dev/null; is "1080p export" "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 hd.mp4 | tr -d '\r')" "1920,1080"
+    cf --render clap.cut clap.out.mp4 >/dev/null; near "and in the MP4 it writes" "$(lag clap.out.mp4)" 40
     is "it opens its own films" "$(cf --probe film.mp4 | field ticks | awk '{print ($1>=8380 && $1<=8440)?"yes":$1}')" yes
     # a phone held upright: the same picture, lying on its side in the file with a note saying so
     ff -display_rotation:v:0 -90 -i clip.mp4 -c copy phone.mp4 2>/dev/null

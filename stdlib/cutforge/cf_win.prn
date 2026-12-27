@@ -184,18 +184,22 @@
         (when (not (null? a))
           (when (= got 0) (mw! m 1 3)) (set! got 1)
           (mw! m 6 1) (mw! m 12 (rk 9)) (mw! m 13 (rk 10)) (mw! m 14 (rk 11))
-          (when (= dur 0) (set! dur (rd-duration a))) (mw! m 26 (rd-first a -3)) (com-free! a)))
+          (when (= dur 0) (set! dur (rd-duration a))) (com-free! a)))
       (mw! m 2 (i32 (/ (* dur 6) 100000)))
       (if (and (= got 1) (> (mw m 2) 0)) 1 0))))
-;; when a stream's first sample is (100 ns). A file made with B-frames may begin its clock two or three frames in; that is not a pause,
-;; so up to a tenth of a second is taken off every time. More than that is a real late start and stays
+;; when a stream's first sample is (100 ns). A file made with B-frames begins its picture clock a few frames in -- the encoder's delay, not
+;; a pause; Windows gives x264's files four frames of it. So a start within five frames of zero is taken off every time; a later one is
+;; real and stays. Sound has no such delay: a sound that starts late does start late
 (defn rd-first [(r : String) (stream : I32)] : I32
   (let [f 0]
     (loop [g 0]
       (when (< g 40)
         (case (rd-next! r stream)
           0 (recur (+ g 1))
-          1 (do (when (and (> (load64 (wx 13)) 0) (<= (load64 (wx 13)) 1000000)) (set! f (i32 (load64 (wx 13))))) (wfree! 12))
+          1 (do
+              (let [(at0 : I64) (load64 (wx 13)) (len : I64) (load64 (wx 16)) (room : I64) (+ (* (if (or (< len 100000) (> len 1000000)) (i64 400000) len) 5) 10000)]
+                (when (and (> at0 0) (<= at0 room)) (set! f (i32 at0))))
+              (wfree! 12))
           (nop))))
     f))
 (defn rd-duration [(r : String)] : I64
@@ -279,7 +283,7 @@
     0 (nop)
     1 (do
         (when (= (aw a 5) -1)
-          (aw! a 4 (i32 (/ (+ (* (- (load64 (wx 13)) (i64 (mw (- (aw a 0) 1) 26))) (i64 (aw a 7))) 5000000) 10000000))) (aw! a 5 0))
+          (aw! a 4 (i32 (/ (+ (* (load64 (wx 13)) (i64 (aw a 7))) 5000000) 10000000))) (aw! a 5 0))
         (when (= (sample-open!) 1)
           (let [fs (max-i 1 (* (aw a 8) (/ (aw a 9) 8))) n (min-i 65536 (/ (load32 (wx 19)) fs)) src (file-base) c2 (if (> (aw a 8) 1) (/ (aw a 9) 8) 0)]
             (copy-in! src (wget 18) (* n fs))
@@ -426,4 +430,8 @@
             (let [k (rd-next! r -4)]
               (when (= k 1) (sb0) (sb-int (i32 (load64 (wx 13)))) (sb-ch 32) (sb-int (i32 (load64 (wx 16)))) (sb-ch 32) (sb-int (ticks-of (load64 (wx 13)))) (say (sb)) (wfree! 12))
               (when (< k 2) (recur (+ g 1) (+ n (if (= k 1) 1 0)))))))
-        (com-free! r)))))
+        (com-free! r)))
+    (let [q (rd-open path -3 0)]
+      (when (not (null? q))
+        (loop [g 0] (when (< g 9) (when (= (rd-next! q -3) 1) (say-int "sound at " (i32 (load64 (wx 13)))) (wfree! 12)) (recur (+ g 4))))
+        (com-free! q)))))
