@@ -169,6 +169,10 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   [ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=clap::$(cf --stamps clap.mp4 0 | grep -E 'sound|lead' | tr '\n' ' ') film $(lag clap.avi) ms"
   sed -i 's/^clip .*/clip 0 600 2400 100 0 0 0 0/' clap.cut; cf --render clap.cut clap2.avi >/dev/null
   near "and after a cut into the middle" "$(lag clap2.avi)" "${SYNC_MS:-17}"
+  ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=120" -f lavfi -i "aevalsrc='if(between(t,60,61),0.8,0.02)*sin(2*PI*440*t)':s=48000:d=120" -c:v libx264 -preset ultrafast -crf 23 -g 250 -pix_fmt yuv420p -c:a aac long.mp4
+  t0=$(date +%s); cf --scout long.mp4 look 10 >/dev/null; t1=$(date +%s)
+  is "looking over a recording: one sheet, the loud second found" "$(ls look-*.jpg | wc -l | tr -d ' ') $(sed 1d look.txt | tr '\n' ' ' | awk '{m=0;for(i=1;i<=NF;i++)if($i>m){m=$i;k=i};print k-1}')" "1 60"
+  echo "2 minutes of 1080p looked over in $((t1-t0)) s"; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=scout::2 minutes of 1080p looked over in $((t1-t0)) s"
   if cf --render a.cut film.mp4 > mp4.txt; then
     ok "MP4 export says it is done"
     is "MP4: H.264 and AAC"  "$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 film.mp4 | tr -d '\r' | sort | tr '\n' ' ')" "aac h264 "

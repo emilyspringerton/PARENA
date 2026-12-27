@@ -464,6 +464,23 @@
     (store8! d 0)
     (when (< i (load32 n)) (w-narrow (load-ptr (ptr+ v (* 8 i))) (at d) 1000))
     (at d)))
+;; the picture a file can show soonest near t: the one it starts decoding from. For looking over hours of footage, not for a film. The slot, or -1
+(defn win-near-frame [(m : I32) (t : I32)] : I32
+  (let [s 0 got 0]
+    (when (!= (sl s 18) (+ m 1))
+      (win-video-close! s) (sl! s 0 0)
+      (let [r (rd-video (m-path m))]
+        (when (not (null? r)) (gp! (+ 1040 (* s 32)) r) (sl! s 18 (+ m 1)) (slot-type! s) (sl! s 30 (rk 8)))))
+    (if (= (sl s 18) 0) -1
+      (do
+        (sl! s 0 0) (rd-seek! (sl-reader s) (hns-of t))
+        (loop [g 0]
+          (when (< g 40)
+            (case (rd-next! (sl-reader s) -4)
+              0 (recur (+ g 1))
+              1 (do (slot-type-if-changed! s) (set! got (slot-take! s)) (sl! s 1 (max-i 0 (ticks-of (- (load64 (wx 13)) (i64 (mw m 25)))))) (wfree! 12))
+              (nop))))
+        (if (= got 1) s -1)))))
 ;; `cutforge --stamps file ticks`: the times Media Foundation gives the pictures it reads after going there (100 ns, start and length)
 (defn win-stamps! [(path : String) (x : I32)] : Unit
   (let [r (rd-video path)]

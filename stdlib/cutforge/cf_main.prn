@@ -5,6 +5,8 @@
 ;;   cutforge --render film.cut out.mp4    write the film and leave; exit code 0 when it is whole
 ;;   cutforge --probe file                 what CUTFORGE makes of a media file
 ;;   cutforge --window ms                  open the window for so long, say what it found, close
+;;   cutforge --scout file out secs        look a recording over: pictures every so many seconds on sheets of 36, out-001.jpg ...,
+;;                                         and out.txt, how loud each second is (0 silent - 99). For choosing what to use of hours of it
 ;;   cutforge --stamps file ticks          the times Windows gives the pictures from there on
 ;;   cutforge --frame film.cut ticks out.ppm   one picture of the film, 1280x720
 ;;   cutforge --shot film.cut|- WxH out.ppm    a picture of the editor's own window, without a window
@@ -40,6 +42,35 @@
           (say-int "rate " (mw m 12)) (say-int "system " (mw m 24)) 0))))
 (defn cli-frame [(argv : String)] : I32
   (if (< (project-load! (arg argv 2)) 0) 2 (do (compose! (atoi (arg argv 3)) (comp-a) 1280 720) (ppm! (arg argv 4) (comp-a) 1280 720))))
+;; h:mm:ss
+(defn sb-clock [(x : I32)] : Unit (let [s (/ x 600)] (sb-int (/ s 3600)) (sb-ch 58) (sb-02 (mod (/ s 60) 60)) (sb-ch 58) (sb-02 (mod s 60))))
+(defn sheet-write! [(out : String) (n : I32)] : Unit
+  (do (sb0) (sb-str out) (sb-ch 45) (when (< n 100) (sb-ch 48)) (sb-02 n) (sb-str ".jpg")
+    (let [f (f-open (sb) "wb")] (if (null? f) (say "cannot write there") (do (f-write f (out-base) (jpg-encode (comp-a) 1920 1080 (out-base))) (f-close f) (nop))))))
+(defn cli-scout [(argv : String)] : I32
+  (let [m (media-open (arg argv 2)) out (arg argv 3) step (* 600 (max-i 1 (atoi (arg argv 4))))]
+    (if (< m 0) (do (say-int "cannot read: " m) 1)
+      (let [n (if (= (mw m 5) 1) (/ (+ (m-dur m) (- step 1)) step) 0) buf (+ (mix-base) 196608)]
+        (jenc-init! 72)
+        (dotimes [i n]
+          (when (= (mod i 36) 0) (surface! (comp-a) 1920 1080 100) (dfill 0 0 1920 1080 (rgb 0 0 0)))
+          (let [t0 (* i step) near (if (m-system? m) (win-near-frame m t0) (frame-get m t0)) at0 (if (and (m-system? m) (>= near 0)) (sl (max-i near 0) 1) t0) x (* 320 (mod i 6)) y (* 180 (/ (mod i 36) 6))]
+            (surface! (comp-a) 1920 1080 100)
+            (when (>= near 0) (blit-box near x y 320 180 0 256))
+            (sb0) (sb-clock at0) (dfill-a x (+ y 160) (+ x 66) (+ y 180) (rgb 0 0 0) 190) (dtext (sb) (+ x 5) (+ y 175) 14 1 (rgb 255 255 255) 256))
+          (when (or (= (mod i 36) 35) (= i (- n 1))) (sheet-write! out (+ 1 (/ i 36)))))
+        (sb0) (sb-str out) (sb-str ".txt")
+        (let [f (f-open (sb) "wb")]
+          (if (null? f) 1
+            (do
+              (sb0) (sb-str (base-name (m-path m))) (sb-str " ticks") (w-int (m-dur m)) (w-int (mw m 3)) (w-int (mw m 4)) (w-line! f)
+              (dotimes [s (if (= (mw m 6) 1) (/ (m-dur m) 600) 0)]
+                (let [(e : F64) 0.0]
+                  (dotimes [k 12] (sound-get! m (+ (* s 48000) (* k 4000)) 4000 buf) (dotimes [j 1000] (let [(v : F64) (f64 (s16 (+ buf (* 16 j))))] (set! e (+ e (* v v))))))
+                  ;; 99 is full scale, each step is a decibel (three to a doubling twice over)
+                  (let [v (loop [d 0 (p : F64) (/ e 12000.0)] (if (or (>= p 536870912.0) (>= d 99)) (- 99 d) (recur (+ d 1) (* p 1.2589254))))] (w-int v)))
+                (when (= (mod s 60) 59) (w-line! f)))
+              (w-line! f) (f-close f) (say-int "sheets " (/ (+ n 35) 36)) 0)))))))
 (defn size-from! [(s : String)] : Unit
   (do (gi! 48 (clamp-i (atoi s) 800 3840)) (gi! 49 (clamp-i (atoi (after-x s)) 500 2160)) (gi! 75 (gi 48)) (gi! 76 (gi 49))))
 (defn cli-open [(argv : String)] : I32 (if (str-eq? (arg argv 2) "-") 0 (project-load! (arg argv 2))))
@@ -196,6 +227,7 @@
         (str-eq? k "--probe") (cli-probe argv)
         (str-eq? k "--frame") (cli-frame argv)
         (str-eq? k "--shot") (cli-shot argv)
+        (str-eq? k "--scout") (cli-scout argv)
         (str-eq? k "--stamps") (do (win-stamps! (arg argv 2) (atoi (arg argv 3))) 0)
         (str-eq? k "--script") (cli-script argv)
         :else (run-window argv)))))

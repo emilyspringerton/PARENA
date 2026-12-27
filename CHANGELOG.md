@@ -1,5 +1,6 @@
 ## 2026-12-27
 - feat(cutforge): **CUTFORGE, a video editor for Windows, all of it PARENA** (`stdlib/cutforge/`, new; founder: "we need to build video editing software all in PARENA targeting windows to start ... think imovie basic to start"). Media bin, viewer, magnetic timeline, trim, split, reorder, dissolves, fades, volume, titles, music, undo, projects, export. `main` is PARENA and no C is compiled: SDL2 and Windows' Media Foundation (MP4 in and out, through COM) are called with `llvm-extern`. JPEG, motion JPEG AVI, PNG, WAV and an outline font rasteriser are PARENA. `scripts/build_cutforge.sh windows|linux`, `make test-cutforge`, `.github/workflows/cutforge.yml` (tests on a real Windows machine). README has the status and limits.
+- feat(cutforge): `cutforge --scout file out secs` looks over a recording too long to watch: sheets of 36 pictures with their times, and how loud each second is.
 - feat(llvm): `I64` (`(i64 x)`, `load64`, `store64!`), `(native-memory N)`, and an unknown or mis-called function is named with its line. `make test-emit-llvm`.
 
 ## 2026-12-26

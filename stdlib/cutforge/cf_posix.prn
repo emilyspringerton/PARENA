@@ -20,3 +20,4 @@
 (defn dlg-export [(name : String)] : I32 (do (str-set! (+ (aviidx-base) 1048576) "untitled.avi" 700) 1))
 (defn arg [(argv : String) (i : I32)] : String (let [p (load-ptr (ptr+ argv (* 8 i)))] (if (null? p) "" p)))
 (defn win-stamps! [(path : String) (x : I32)] : Unit (nop))
+(defn win-near-frame [(m : I32) (t : I32)] : I32 -1)
