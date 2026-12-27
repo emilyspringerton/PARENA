@@ -1,0 +1,36 @@
+;; stdlib/v16/host.prn -- what V16 gets from the outside world when it runs on its own (the command line, the tests, the
+;; WebAssembly module): a clock. An embedder with more to offer builds its own module of this interface instead of this
+;; file -- the browser's is v16/dom.prn. The engine asks for three things:
+;;   host-paths   where the host's functions are found, separated by blanks ("#now", "Foo.bar"); the first is number 0
+;;   host-call!   run function `fnid`: the arguments are on the stack from index `first` on; one of the finish-*! functions
+;;                puts the result in their place
+;;   host-prelude-count, -part, -ends?  JavaScript to run when a context starts, after the engine's own prelude (made by
+;;                scripts/gen_js_prelude.py; none here)
+
+(module v16/host)
+(import string)
+(import v16/engine)
+(export host-paths host-call! host-prelude-count host-prelude-part host-prelude-ends?)
+
+(defn host-paths [] : String @ Region "#now #tz")
+
+(defn clock-ms [] : F64
+  #target
+  {:c (inline-c "js_now_ms()")})
+
+;; minutes local time is behind UTC at time t (ms)
+(defn clock-tz [(t : F64)] : I32
+  #target
+  {:c (inline-c "js_tz_minutes(t)")})
+
+(defn host-call! [(m : &mut Js) (fnid : I32) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
+  (cond
+    ((= fnid 0) (finish-num! m argc (clock-ms)))
+    ((= fnid 1) (finish-num! m argc (to-f64 (clock-tz (arg-num m first argc 0 a)))))
+    (true (rt-fail! m "TypeError: unknown host function"))))
+
+(defn host-prelude-count [] : I32 0)
+
+(defn host-prelude-part [(i : I32)] : String @ Region "")
+
+(defn host-prelude-ends? [(i : I32)] : Bool true)

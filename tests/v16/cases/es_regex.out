@@ -1,0 +1,10 @@
+[ '12-34', '12', '34' ] [ 'b', index: 1, input: 'abc', groups: undefined ] [ '1', '22' ] null null false true true true
+02/01/2024 a-b-c John Smith 012 $&x camel Case String
+2024 05 3 on 2024-05 ok [ 'a', 'b', '' ] [ 'a', '1', 'b', '2', '' ] [ '', 'a', 'b', '' ]
+[ 'one', 'two', 'three' ]
+[ 1, 2, 5, 6 ] 0 1 [ '1', '22' ]
+true false true [ undefined, 'abc' ] true false 42 17
+ll aaa aa <a> <a><b> xyz true true true true BEEF09
+/a\/b/gi true g false
+SyntaxError
+[ 'a', 'b' ] 5551234 true [ 'x', 'y', 'z' ] aBc

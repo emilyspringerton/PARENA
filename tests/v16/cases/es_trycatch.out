@@ -1,0 +1,26 @@
+fin 0
+fin 1
+fin 2
+caught zero ret end
+loop fin 1
+loop fin 2
+done
+2
+inner
+outer
+2
+TypeError Cannot read properties of null (reading 'x')
+Cannot read properties of undefined (reading 'foo')
+q.nope is not a function
+nope is not defined
+no binding
+5
+TypeError|f|RangeError
+c Error: m true [object Array]
+3301
+after
+[ 1, -2, 3 ]
+from cb
+getter
+tostr
+tostr

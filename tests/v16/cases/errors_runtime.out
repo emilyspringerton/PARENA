@@ -1,2 +1,2 @@
 before
-Uncaught TypeError: value is not a function
+Uncaught TypeError: x is not a function

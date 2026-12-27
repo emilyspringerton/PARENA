@@ -10,7 +10,7 @@ CFLAGS := -std=c99 -Wall -Wextra -pedantic -g
 SRC := src/arena.c src/ast.c src/lexer.c src/parser.c src/region.c src/emit.c src/emit_ts.c src/emit_java.c src/emit_lua.c src/emit_llvm.c src/fmt.c src/i18n.c
 OBJ := $(SRC:.c=.o)
 
-.PHONY: all build test test-netkit test-i18n test-reflux-wow test-wasm-surface test-level-wasm-build test-forgedinface test-forgedlevel test-worldmap test-unicode test-emit-ts test-emit-java test-emit-lua test-usb-serial-java test-base4 test-base4-vector test-base4-matrix test-base4-pattern test-mag-gematria test-papercraft-note-version test-datetime test-http-router test-http-routes test-http-controller test-process test-log-jsonl test-log-projector test-mixforge-import test-mixforge-dsp test-media-synth test-git test-ami test-bstree test-v16-lexer test-v16-parser test-v16-engine v16-wasm test-v16-wasm test-sip-message test-sip-sdp test-sip-transaction test-dtmf test-g711 test-net-proxy test-net-udp test-net-stream test-net-stream-tls test-pentest-scan test-pentest-dot11 test-pentest-x509 test-net-rawsocket test-pentest-procmaps test-set test-io-mmap test-linalg-sparse test-linalg-matmul test-pentest-wireless test-net-l2socket test-net-unixsocket test-database-mssql-util test-editor-document test-editor-registry test-domain4 test-domain5 test-multifile test-webdriver test-shell test-serial test-traffic-router test-math-harmonics test-ui-menu test-aead test-quic-wire test-h3-wire test-h2-wire test-h2-client test-u32-ops test-sha2 test-quic-crypto test-quic-client test-lz4-block test-secure-channel test-tyler-voice test-wav test-png test-img-store test-spi test-i2c test-bytes test-sdl2 test-editor test-editor-render test-editor-widget test-editor-spotlight test-construct-split test-textmate-loader test-editor-io test-editor-undo test-editor-indent test-editor-navigation test-selfhost-lexer test-selfhost-parser test-selfhost-region test-selfhost-emit test-selfhost-main test-selfhost-main-multifile editor-demo editor-demo-smoke turbogrep test-parenabusybox parenabusybox parenash test-parenash test-mldsa test-mlkem avr-blink-hex avr-blink-upload avr-touch-reset avr-nano-old-bootloader-upload avr-feather-blink-hex avr-feather-blink-upload avr-blink-hex-clang avr-blink-upload-clang avr-blink-hex-llvm avr-blink-upload-llvm wasm-smoke host-led-blink-build test-emit-llvm test-camera-unify clean
+.PHONY: all build test v16-prelude test-netkit test-i18n test-reflux-wow test-wasm-surface test-level-wasm-build test-forgedinface test-forgedlevel test-worldmap test-unicode test-emit-ts test-emit-java test-emit-lua test-usb-serial-java test-base4 test-base4-vector test-base4-matrix test-base4-pattern test-mag-gematria test-papercraft-note-version test-datetime test-http-router test-http-routes test-http-controller test-process test-log-jsonl test-log-projector test-mixforge-import test-mixforge-dsp test-media-synth test-git test-ami test-bstree test-v16-lexer test-v16-parser test-v16-engine v16-wasm test-v16-wasm test-sip-message test-sip-sdp test-sip-transaction test-dtmf test-g711 test-net-proxy test-net-udp test-net-stream test-net-stream-tls test-pentest-scan test-pentest-dot11 test-pentest-x509 test-net-rawsocket test-pentest-procmaps test-set test-io-mmap test-linalg-sparse test-linalg-matmul test-pentest-wireless test-net-l2socket test-net-unixsocket test-database-mssql-util test-editor-document test-editor-registry test-domain4 test-domain5 test-multifile test-webdriver test-shell test-serial test-traffic-router test-math-harmonics test-ui-menu test-aead test-quic-wire test-h3-wire test-h2-wire test-h2-client test-u32-ops test-sha2 test-quic-crypto test-quic-client test-lz4-block test-secure-channel test-tyler-voice test-wav test-png test-img-store test-spi test-i2c test-bytes test-sdl2 test-editor test-editor-render test-editor-widget test-editor-spotlight test-construct-split test-textmate-loader test-editor-io test-editor-undo test-editor-indent test-editor-navigation test-selfhost-lexer test-selfhost-parser test-selfhost-region test-selfhost-emit test-selfhost-main test-selfhost-main-multifile editor-demo editor-demo-smoke turbogrep test-parenabusybox parenabusybox parenash test-parenash test-mldsa test-mlkem avr-blink-hex avr-blink-upload avr-touch-reset avr-nano-old-bootloader-upload avr-feather-blink-hex avr-feather-blink-upload avr-blink-hex-clang avr-blink-upload-clang avr-blink-hex-llvm avr-blink-upload-llvm wasm-smoke host-led-blink-build test-emit-llvm test-camera-unify clean
 
 all: build
 
@@ -295,11 +295,17 @@ test-v16-parser: build
 		runtime/parena_runtime.c -o /tmp/test_v16_parser_bin -lm
 	/tmp/test_v16_parser_bin
 
+# The V16 engine is four modules: the language, its library written in JavaScript, and what the host adds
+# (here: only a clock). prelude.prn is generated from prelude.js.
+V16_PRN = stdlib/string.prn stdlib/v16/prelude.prn stdlib/v16/host.prn stdlib/v16/engine.prn
+v16-prelude:
+	python3 scripts/gen_js_prelude.py stdlib/v16/prelude.js stdlib/v16/prelude.prn v16/prelude prelude
+
 # test-v16-engine -- end-to-end verification for stdlib/v16/engine.prn, the V16 JS execution engine
 # spike (founder real-time 2026-10-15: "spike out the v16 js execution engine it must run in WASM
 # totally parena powered all arenas"). Runs the tests/v16/cases corpus natively.
 test-v16-engine: build
-	./parena build stdlib/string.prn stdlib/v16/engine.prn -o tests/test_v16_engine_gen.c
+	./parena build $(V16_PRN) -o tests/test_v16_engine_gen.c
 	$(CC) -std=c99 -Wall -Wextra -pedantic -Werror -DPARENA_NO_GRAPHICS -I runtime -I tests \
 		tests/test_v16_engine.c runtime/parena_runtime.c -o /tmp/test_v16_engine_bin -lm
 	/tmp/test_v16_engine_bin tests/v16/cases
@@ -312,7 +318,7 @@ V16_WASM_CC ?= python3 -m ziglang cc -target wasm32-wasi
 V16_WASM_POOL ?= 16777216
 v16-wasm: build
 	mkdir -p build
-	./parena build stdlib/string.prn stdlib/v16/engine.prn -o build/v16_engine_gen.c
+	./parena build $(V16_PRN) -o build/v16_engine_gen.c
 	$(V16_WASM_CC) -mexec-model=reactor -Oz -s -std=c99 -Wno-parentheses-equality -DPARENA_NO_MALLOC \
 		-DPARENA_STATIC_POOL_BYTES=$(V16_WASM_POOL) -DV16_BUDGET=4194304 \
 		-DV16_ENGINE_GEN='"build/v16_engine_gen.c"' -I runtime -I . \

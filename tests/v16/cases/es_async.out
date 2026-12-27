@@ -1,0 +1,23 @@
+start
+a1
+end
+then 1
+TypeError
+fin
+2
+a2 5
+[{"status":"fulfilled","value":1},{"status":"rejected","reason":2}]
+method
+outer async throw
+thenable
+thenable
+caught boom
+awaited rej
+all [ 1, 2, 3 ]
+race r1
+any
+finally
+a -> ret
+13
+cls st
+ok

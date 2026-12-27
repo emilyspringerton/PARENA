@@ -1,0 +1,15 @@
+[ 0, 1, 2 ]
+got hello
+{ value: 0, done: false } { value: 1, done: false } { value: 'done', done: true } { value: undefined, done: true }
+0 1 2
+[ 1, 2, 3, 0, 1, 4 ]
+[ 'a', 'b' ] 4
+a
+b
+[ 1, 2, 3 ]
+in gen x
+cleanup
+{ value: 1, done: false } { value: 'c', done: false } { value: undefined, done: true }
+[ 1, 2, 3 ]
+1 2
+[ 1, 2, 2 ]

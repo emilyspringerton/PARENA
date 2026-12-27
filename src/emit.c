@@ -1300,6 +1300,18 @@ static const char *arena_arg_expr(Arena *arena, Local *b) {
     return b->c_name;
 }
 
+static int needs_statement_form(Node *n);
+
+/* is_statement_shaped -- a form in the middle of a loop turn (`(do FORM ... (recur ...))`, value discarded) that has no
+ * C expression: `when`, `let`, `loop`, `match`, `do`, `with-arena`, and an `if`/`cond` with one of those (or `unit`)
+ * inside. emit_loop_tail used to hand all of them to emit_expr(), which wrote calls to C functions named `when` and
+ * `do`; they go through emit_body() now, like the same forms outside a loop (2026-12-27, V16 for the browser). */
+static int is_statement_shaped(Node *n) {
+    return is_call_named(n, "when") || is_call_named(n, "let") || is_call_named(n, "loop") || is_call_named(n, "match") ||
+           is_call_named(n, "do") || is_call_named(n, "with-arena") ||
+           ((is_call_named(n, "if") || is_call_named(n, "cond")) && needs_statement_form(n));
+}
+
 static int emit_body(Arena *arena, StrBuf *out, Node **forms, size_t count, EmitScope *scope,
                       int return_mode, const char **out_return_type, const char **out_error);
 static Node *find_target_c_src(Arena *arena, Node *target_map, const char **out_error);
@@ -3786,6 +3798,10 @@ static int emit_loop_tail(Arena *arena, StrBuf *out, Node *tail, EmitScope *scop
         }
         for (size_t i = 0; i + 1 < body_count; i++) {
             const char *c_type = NULL;
+            if (is_statement_shaped(body_forms[i])) {
+                if (!emit_body(arena, out, &body_forms[i], 1, &child, 0, NULL, out_error)) return 0;
+                continue;
+            }
             const char *expr_c = emit_expr(arena, body_forms[i], &child, &c_type, out_error);
             if (!expr_c) return 0;
             sb_appendf(out, "        (void)(%s);\n", expr_c);
@@ -3804,6 +3820,10 @@ static int emit_loop_tail(Arena *arena, StrBuf *out, Node *tail, EmitScope *scop
         }
         for (size_t i = 0; i + 1 < body_count; i++) {
             const char *c_type = NULL;
+            if (is_statement_shaped(body_forms[i])) {
+                if (!emit_body(arena, out, &body_forms[i], 1, scope, 0, NULL, out_error)) return 0;
+                continue;
+            }
             const char *expr_c = emit_expr(arena, body_forms[i], scope, &c_type, out_error);
             if (!expr_c) return 0;
             sb_appendf(out, "        (void)(%s);\n", expr_c);

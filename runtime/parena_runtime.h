@@ -5444,4 +5444,284 @@ static inline char *http_probe_body_impl(Arena *dest) {
 }
 #endif /* !PARENA_FREESTANDING -- end of net/http_probe.prn host glue */
 
+
+/* ---- v16 (the JavaScript engine): what stdlib/v16 needs from C -------------------------------------------------- */
+static inline int js_hex(const char *s, int i, int e) {
+    int ch = i < e ? s[i] : 0;
+    return ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 87 : ch >= 'A' && ch <= 'F' ? ch - 55 : -1;
+}
+static inline int js_put_utf8(char *o, int j, unsigned cp) {
+    if (cp == 0) return j; /* strings are NUL-terminated: a NUL is dropped, never a truncation */
+    if (cp < 0x80) o[j++] = (char)cp;
+    else if (cp < 0x800) { o[j++] = (char)(0xC0 | (cp >> 6)); o[j++] = (char)(0x80 | (cp & 63)); }
+    else if (cp < 0x10000) { o[j++] = (char)(0xE0 | (cp >> 12)); o[j++] = (char)(0x80 | ((cp >> 6) & 63)); o[j++] = (char)(0x80 | (cp & 63)); }
+    else { o[j++] = (char)(0xF0 | ((cp >> 18) & 7)); o[j++] = (char)(0x80 | ((cp >> 12) & 63)); o[j++] = (char)(0x80 | ((cp >> 6) & 63)); o[j++] = (char)(0x80 | (cp & 63)); }
+    return j;
+}
+/* n hex digits at s[i, e); -1 when they are not all there */
+static inline int js_hexn(const char *s, int i, int e, int n) {
+    int v = 0, k;
+    for (k = 0; k < n; k++) { int h = js_hex(s, i + k, e); if (h < 0) return -1; v = v * 16 + h; }
+    return v;
+}
+/* A string or template literal's text s[i, e) with its escapes decoded. out holds 2 * (e - i) + 1 bytes: no escape
+ * is longer decoded than written. */
+static inline void js_decode_lit(const char *src, int s, int e, char *out) {
+    int i, j = 0;
+    for (i = s; i < e; i++) {
+        char ch = src[i];
+        if (ch != '\\' || i + 1 >= e) { out[j++] = ch; continue; }
+        ch = src[++i];
+        if (ch == 'n') out[j++] = '\n';
+        else if (ch == 't') out[j++] = '\t';
+        else if (ch == 'r') out[j++] = '\r';
+        else if (ch == 'b') out[j++] = '\b';
+        else if (ch == 'f') out[j++] = '\f';
+        else if (ch == 'v') out[j++] = '\v';
+        else if (ch == '0') { }
+        else if (ch == '\n') { }
+        else if (ch == 'x' && js_hexn(src, i + 1, e, 2) >= 0) { j = js_put_utf8(out, j, (unsigned)js_hexn(src, i + 1, e, 2)); i += 2; }
+        else if (ch == 'u' && i + 1 < e && src[i + 1] == '{') {
+            unsigned v = 0; int k = i + 2;
+            while (js_hex(src, k, e) >= 0) { v = (v * 16 + (unsigned)js_hex(src, k, e)) & 0x1FFFFF; k++; }
+            j = js_put_utf8(out, j, v); i = k < e ? k : e - 1;
+        } else if (ch == 'u' && js_hexn(src, i + 1, e, 4) >= 0) {
+            unsigned v = (unsigned)js_hexn(src, i + 1, e, 4);
+            i += 4;
+            if (v >= 0xD800 && v < 0xDC00 && i + 2 < e && src[i + 1] == '\\' && src[i + 2] == 'u') { /* a surrogate pair */
+                int lo = js_hexn(src, i + 3, e, 4);
+                if (lo >= 0xDC00 && lo < 0xE000) { v = 0x10000u + ((v - 0xD800u) << 10) + ((unsigned)lo - 0xDC00u); i += 6; }
+            }
+            j = js_put_utf8(out, j, v);
+        } else out[j++] = ch;
+    }
+    out[j] = '\0';
+}
+/* the code point at byte i of s (a stray byte stands for itself) */
+static inline int js_utf8_at(const char *s, int i) {
+    const unsigned char *p = (const unsigned char *)s + i;
+    if (p[0] < 0xC0) return p[0];
+    if (p[0] < 0xE0 && (p[1] & 0xC0) == 0x80) return ((p[0] & 31) << 6) | (p[1] & 63);
+    if (p[0] < 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) return ((p[0] & 15) << 12) | ((p[1] & 63) << 6) | (p[2] & 63);
+    if (p[0] >= 0xF0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80)
+        return ((p[0] & 7) << 18) | ((p[1] & 63) << 12) | ((p[2] & 63) << 6) | (p[3] & 63);
+    return p[0];
+}
+/* a numeric literal s[i, e) of a program, `_` between its digits left out */
+static inline double js_num_literal(const char *s, int i, int e, int base) {
+    char b[400];
+    int n = 0;
+    double v = 0;
+    if (base != 10) {
+        for (; i < e; i++) if (s[i] != '_') { int d = js_hex(s, i, e); if (d < 0 || d >= base) return NAN; v = v * base + d; }
+        return v;
+    }
+    for (; i < e && n < 399; i++) if (s[i] != '_') b[n++] = s[i];
+    b[n] = '\0';
+    return strtod(b, NULL);
+}
+/* 'text' as console.log shows it inside an array or object; out holds 2 * length + 3 bytes */
+static inline void js_inspect_quote(const char *s, char *out) {
+    char q = !strchr(s, '\'') ? '\'' : !strchr(s, '"') ? '"' : !strchr(s, '`') ? '`' : '\'';
+    int j = 0;
+    out[j++] = q;
+    for (; *s; s++) {
+        char e = *s == '\n' ? 'n' : *s == '\t' ? 't' : *s == '\r' ? 'r' : *s == '\b' ? 'b' : *s == '\f' ? 'f' : *s == '\v' ? 'v' : *s == '\\' ? '\\' : *s == q ? q : 0;
+        if (e) { out[j++] = '\\'; out[j++] = e; } else out[j++] = *s;
+    }
+    out[j++] = q;
+    out[j] = '\0';
+}
+/* xorshift64*; the state travels in a double's bits */
+static inline double js_random(double *state) {
+    unsigned long long x;
+    memcpy(&x, state, sizeof x);
+    if (x == 0) x = 88172645463325252ull;
+    x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+    memcpy(state, &x, sizeof x);
+    return (double)((x * 2685821657736338717ull) >> 11) / 9007199254740992.0;
+}
+/* Number to string: the shortest digits that read back as x, laid out the way JavaScript does it */
+static inline void js_fmt_num(char *out, int cap, double x) {
+    char *e;
+    int pr, n, ex;
+    if (x != x) { snprintf(out, (size_t)cap, "NaN"); return; }
+    if (x > 1.7976931348623157e308 || x < -1.7976931348623157e308) { snprintf(out, (size_t)cap, x > 0 ? "Infinity" : "-Infinity"); return; }
+    if (x == 0) { snprintf(out, (size_t)cap, "0"); return; }
+    if (x == floor(x) && x < 9007199254740992.0 && x > -9007199254740992.0) { snprintf(out, (size_t)cap, "%lld", (long long)x); return; }
+    for (pr = 1; pr <= 17; pr++) { snprintf(out, (size_t)cap, "%.*g", pr, x); if (strtod(out, NULL) == x) break; }
+    e = strchr(out, 'e');
+    if (!e) return;
+    ex = atoi(e + 1);
+    if (ex > 0 && ex < 21) { /* 1.23e+17: digits, then zeros */
+        char *dot = strchr(out, '.');
+        *e = '\0';
+        if (dot) memmove(dot, dot + 1, strlen(dot));
+        n = (int)strlen(out);
+        while (n < ex + 1 + (x < 0)) out[n++] = '0';
+        out[n] = '\0';
+    } else if (ex < 0 && ex >= -7 && e - out > 0 && ex > -7) { /* 0.0000012 */
+        char d[40];
+        int k = 0, j = 0;
+        const char *p;
+        for (p = out; p < e; p++) if (*p >= '0' && *p <= '9') d[k++] = *p;
+        if (x < 0) out[j++] = '-';
+        out[j++] = '0'; out[j++] = '.';
+        for (n = -1; n > ex; n--) out[j++] = '0';
+        for (n = 0; n < k && j < cap - 1; n++) out[j++] = d[n];
+        out[j] = '\0';
+    } else { char *z = e + 2; while (z[0] == '0' && z[1]) memmove(z, z + 1, strlen(z)); }
+}
+/* the number that prints as x rounds half away from zero, as JavaScript's does (printf rounds the binary value) */
+static inline void js_fmt_fixed(char *out, int cap, double x, int digits) {
+    if (x >= 1e21 || x <= -1e21) snprintf(out, (size_t)cap, "%.17g", x);
+    else {
+        int k = 0, n = snprintf(out, (size_t)cap, "%.*f", digits, x);
+        if (n < 0 || n >= cap) { out[0] = '\0'; return; }
+        if (out[0] == '-') { while (out[k] == '-' || out[k] == '0' || out[k] == '.') k++; if (!out[k]) memmove(out, out + 1, strlen(out)); }
+    }
+}
+static inline void js_fmt_precision(char *out, int cap, double x, int digits) {
+    int e;
+    char tmp[64];
+    if (x == 0) { js_fmt_fixed(out, cap, 0.0, digits - 1); return; }
+    snprintf(tmp, sizeof tmp, "%.*e", digits - 1 > 40 ? 40 : digits - 1, x);
+    e = atoi(strchr(tmp, 'e') + 1);
+    if (e >= -7 && e < digits) js_fmt_fixed(out, cap, x, digits - 1 - e > 100 ? 100 : digits - 1 - e);
+    else {
+        char *d = strchr(tmp, 'e') + 2;
+        while (d[0] == '0' && d[1]) memmove(d, d + 1, strlen(d));
+        snprintf(out, (size_t)cap, "%s", tmp);
+    }
+}
+/* out holds 1200 bytes: 1024 integer digits at most, 52 behind the point */
+static inline void js_fmt_radix(char *out, double x, int radix) {
+    static const char dg[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char tmp[1100];
+    int n = 0, j = 0, k;
+    double ip, fp;
+    if (x < 0) { out[j++] = '-'; x = -x; }
+    ip = floor(x); fp = x - ip;
+    do { double q = floor(ip / radix); tmp[n++] = dg[(int)(ip - q * radix)]; ip = q; } while (ip > 0 && n < 1080);
+    while (n > 0) out[j++] = tmp[--n];
+    if (fp > 0) {
+        out[j++] = '.';
+        for (k = 0; k < 52 && fp > 0; k++) { int d; fp *= radix; d = (int)fp; out[j++] = dg[d]; fp -= d; }
+    }
+    out[j] = '\0';
+}
+/* upper / lower case: ASCII, Latin-1, Greek and Cyrillic letters (each keeps its length in bytes) */
+static inline void js_case(const char *s, int up, char *out) {
+    int i = 0;
+    while (s[i]) {
+        unsigned char ch = (unsigned char)s[i], d = (unsigned char)s[i + 1];
+        if (ch < 0x80) { out[i] = (char)(up ? (ch >= 'a' && ch <= 'z' ? ch - 32 : ch) : (ch >= 'A' && ch <= 'Z' ? ch + 32 : ch)); i++; continue; }
+        if (ch >= 0xC3 && ch <= 0xD1 && (d & 0xC0) == 0x80) {
+            int cp = ((ch & 31) << 6) | (d & 63), r = cp;
+            if (up) {
+                if (cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) r = cp - 32;
+                else if (cp >= 0x3B1 && cp <= 0x3C9 && cp != 0x3C2) r = cp - 32;
+                else if (cp >= 0x430 && cp <= 0x44F) r = cp - 32;
+                else if (cp >= 0x450 && cp <= 0x45F) r = cp - 80;
+            } else {
+                if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) r = cp + 32;
+                else if (cp >= 0x391 && cp <= 0x3A9) r = cp + 32;
+                else if (cp >= 0x410 && cp <= 0x42F) r = cp + 32;
+                else if (cp >= 0x400 && cp <= 0x40F) r = cp + 80;
+            }
+            out[i] = (char)(0xC0 | (r >> 6)); out[i + 1] = (char)(0x80 | (r & 63));
+            i += 2; continue;
+        }
+        out[i] = s[i]; i++;
+    }
+    out[i] = '\0';
+}
+/* out holds 6 * length + 3 bytes */
+static inline void js_json_quote(const char *s, char *out) {
+    static const char hx[] = "0123456789abcdef";
+    int i, j = 0;
+    out[j++] = '"';
+    for (i = 0; s[i]; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        int e = ch == '"' ? '"' : ch == '\\' ? '\\' : ch == '\n' ? 'n' : ch == '\t' ? 't' : ch == '\r' ? 'r' : ch == '\b' ? 'b' : ch == '\f' ? 'f' : 0;
+        if (e) { out[j++] = '\\'; out[j++] = (char)e; }
+        else if (ch < 0x20) { out[j++] = '\\'; out[j++] = 'u'; out[j++] = '0'; out[j++] = '0'; out[j++] = hx[ch >> 4]; out[j++] = hx[ch & 15]; }
+        else out[j++] = (char)ch;
+    }
+    out[j++] = '"';
+    out[j] = '\0';
+}
+/* encodeURIComponent / encodeURI (whole) and back; out holds 3 * length + 1 bytes when encoding */
+static inline void js_uri(const char *s, char *out, int enc, int whole) {
+    static const char hx[] = "0123456789ABCDEF";
+    int i, j = 0, n = (int)strlen(s);
+    for (i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (enc) {
+            if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || strchr("-_.!~*'()", ch) || (whole && strchr(";/?:@&=+$,#", ch))) out[j++] = (char)ch;
+            else { out[j++] = '%'; out[j++] = hx[ch >> 4]; out[j++] = hx[ch & 15]; }
+        } else if (ch == '%' && js_hexn(s, i + 1, n, 2) > 0 && !(whole && strchr(";/?:@&=+$,#", js_hexn(s, i + 1, n, 2)))) { out[j++] = (char)js_hexn(s, i + 1, n, 2); i += 2; }
+        else out[j++] = (char)ch;
+    }
+    out[j] = '\0';
+}
+static inline int js_arena_bytes(const Arena *a) {
+    const ParenaArenaBlock *b;
+    size_t n = 0;
+    for (b = a->head; b; b = b->next) n += b->capacity;
+    return n > 1000000000u ? 1000000000 : (int)n;
+}
+/* does the arena hold more than cap bytes, or is what is left of the static pool too little for a table to double? */
+static inline int js_too_big(const Arena *a, int cap) {
+    const ParenaArenaBlock *b;
+    size_t n = 0, big = 0;
+    for (b = a->head; b; b = b->next) { n += b->capacity; if (b->capacity > big) big = b->capacity; }
+    if (n > (size_t)cap) return 1;
+#if defined(PARENA_NO_MALLOC) && defined(PARENA_STATIC_POOL_BYTES)
+    if (parena_static_pool_used() + 3u * big > (size_t)PARENA_STATIC_POOL_BYTES) return 1;
+#endif
+    return 0;
+}
+/* the wall clock in ms since 1970, and how many minutes local time is behind UTC at ms t. A freestanding module has no
+ * clock: its embedder may set js_clock_ms. */
+#ifdef PARENA_FREESTANDING
+static double js_clock_ms = 0.0;
+static inline double js_now_ms(void) { return js_clock_ms; }
+static inline int js_tz_minutes(double t) { (void)t; return 0; }
+#else
+static inline double js_now_ms(void) {
+#ifdef _WIN32
+    FILETIME ft;
+    GetSystemTimeAsFileTime(&ft);
+    return floor((((double)ft.dwHighDateTime * 4294967296.0 + (double)ft.dwLowDateTime) / 10000.0) - 11644473600000.0);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (double)ts.tv_sec * 1000.0 + floor((double)ts.tv_nsec / 1e6);
+#endif
+}
+static inline int js_tz_minutes(double t) {
+    time_t s = (t == t && t > -6e13 && t < 2.5e14) ? (time_t)floor(t / 1000.0) : (time_t)0;
+    struct tm *p = localtime(&s), l, g;
+    if (!p) return 0;
+    l = *p;
+    p = gmtime(&s);
+    if (!p) return 0;
+    g = *p;
+    {
+        int day = l.tm_year != g.tm_year ? (l.tm_year > g.tm_year ? 1 : -1) : l.tm_yday - g.tm_yday;
+        return -((day * 24 + l.tm_hour - g.tm_hour) * 60 + l.tm_min - g.tm_min);
+    }
+}
+#endif
+/* ToInt32 */
+static inline int js_int32(double x) {
+    double m;
+    if (!(x == x) || x > 1.7976931348623157e308 || x < -1.7976931348623157e308) return 0;
+    if (x > -2147483649.0 && x < 2147483648.0) return (int)x;
+    m = fmod(x < 0 ? ceil(x) : floor(x), 4294967296.0);
+    if (m < 0) m += 4294967296.0;
+    return (int)(unsigned)m;
+}
+
 #endif /* PARENA_RUNTIME_H */
