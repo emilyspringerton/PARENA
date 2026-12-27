@@ -146,6 +146,8 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" -f lavfi -i "sine=500:r=44100:d=4" -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac hd.mov
   ff -i music.wav -b:a 192k song.mp3
   is "MP4: size, sound"  "$(cf --probe clip.mp4 | grep -E '^(width|height|sound|system)' | tr '\n' ' ')" "width 1280 height 720 sound 1 system 1 "
+  bads=0; why=""; for k in $(seq 40); do o="$(cf --probe clip.mp4)"; r=$?; case "$o" in *"width 1280"*"system 1"*) ;; *) bads=$((bads+1)); why="exit $r: $(echo "$o" | tr '\n' ' ')";; esac; done
+  is "an MP4 opens 40 times out of 40" "$bads $why" "0 "
   is "MOV: size"         "$(cf --probe hd.mov | grep -E '^(width|height)' | tr '\n' ' ')" "width 1920 height 1080 "
   is "MP3 is a sound"    "$(cf --probe song.mp3 | field kind)" 3
   M=",scale=1280:720:flags=area:in_color_matrix=bt709"

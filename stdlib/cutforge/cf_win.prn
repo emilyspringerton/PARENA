@@ -6,7 +6,7 @@
 ;; PNG. COM needs no C: an object is a pointer to a table of functions, so a method is two loads and a call (`vt`). GUIDs and table
 ;; positions were read out of the Windows headers, not typed from memory (tests/cutforge/mf_ids.c prints them again).
 ;;
-;; G words 900-931 the loaded functions | 932 1 = Media Foundation is up | 940-  the MP4 being written
+;; G words 900-931 the loaded functions | 932 1 = Media Foundation is up | 933, 934 why a file did not open, last (HRESULT) | 940-  the MP4 being written
 ;; slot words 22-31 for a reader: coded w, h | shown w, h | crop x, y | turns | matrix | row step | the first time read after going somewhere
 
 (llvm-extern "declare ptr @SDL_LoadObject(ptr)")
@@ -131,6 +131,7 @@
     (when (= adv 1) (f-pi (mf-fn 0) (wp 1) 1) (t-u32! (wget 1) 24 1))
     (let [hr (f-ppp (mf-fn 4) (w-path! path) (wget 1) (wp 2)) r (wget 2) ok 0]
       (wfree! 1)
+      (when (< hr 0) (gi! 933 hr))
       (when (and (>= hr 0) (not (null? r)))
         (f-pii (vt r 4) r -2 0)
         ;; the file's own type says which way up a phone held it
@@ -144,7 +145,7 @@
               (let [t (wget 4)]
                 (t-guid! t 6 (if (= stream -4) 0 1)) (t-guid! t 7 (if (= stream -4) 2 4))
                 (when (= stream -3) (t-u32! t 22 16))
-                (when (>= (f-pipp (vt r 7) r stream (null-ptr) t) 0) (set! ok (rd-type! r stream)))
+                (let [st (f-pipp (vt r 7) r stream (null-ptr) t)] (if (>= st 0) (set! ok (rd-type! r stream)) (gi! 934 st)))
                 (wfree! 4))
               ;; sideways, unless Windows already turned it
               (rk! 6 (if (and (= adv 1) (= nw (rk 1)) (!= nw nh)) 0 (bit-and (/ deg 90) 3)))))))

@@ -35,7 +35,7 @@
       (if (= (gi 30) 2) (do (say "done") 0) (do (say-int "failed: " (gi 36)) (say-int "encoder: " (mp4-error)) 1)))))
 (defn cli-probe [(argv : String)] : I32
   (let [m (media-open (arg argv 2))]
-    (if (< m 0) (do (say-int "cannot read: " m) 1)
+    (if (< m 0) (do (say-int "cannot read: " m) (say-int "media foundation " (gi 932)) (say-int "open " (gi 933)) (say-int "type " (gi 934)) 1)
       (do (say-int "kind " (mw m 1)) (say-int "ticks " (mw m 2)) (say-int "width " (mw m 3)) (say-int "height " (mw m 4)) (say-int "pictures " (mw m 5)) (say-int "sound " (mw m 6))
           (say-int "rate " (mw m 12)) (say-int "system " (mw m 24)) 0))))
 (defn cli-frame [(argv : String)] : I32
