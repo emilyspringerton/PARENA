@@ -224,6 +224,11 @@
   #target
   {:c (inline-c "sdl2_last_event_wheel_delta_impl()")})
 
+;; the key that was let go (after an event of code 4), 0 when that event was something else
+(defn sdl2-raw-take-keyup [] : I32
+  #target
+  {:c (inline-c "sdl2_take_keyup_impl()")})
+
 ;; ---- real, boxed public API ------------------------------------------
 
 (defn init [(dest : Arena @ Region)] : (Result Unit Sdl2Error) @ Region

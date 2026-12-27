@@ -145,7 +145,7 @@
       ((range-eq? list i (word-end list i) w) true)
       (true (recur (+ (word-end list i) 1))))))
 
-(defn void-tag? [(s : String @ Region)] : Bool
+(defn dom-void-tag? [(s : String @ Region)] : Bool
   (in-list? s " area base br col embed hr img input link meta param source track wbr "))
 
 ;; elements whose content is text without tags; the last two know character references
@@ -295,7 +295,7 @@
     (if (<= (get-field d :otop) depth) unit (do (close-node! d at) (recur 0)))))
 
 ;; the innermost open element whose name is in `want`, not looking past one in `stop`: its place in the stack, -1 none
-(defn open-named [(d : &Dom) (want : String @ Region) (stop : String @ Region)] : I32
+(defn dom-open-named [(d : &Dom) (want : String @ Region) (stop : String @ Region)] : I32
   (loop [k (- (get-field d :otop) 1)]
     (cond
       ((< k (+ (get-field d :obase) 1)) -1)
@@ -304,7 +304,7 @@
       (true (recur (- k 1))))))
 
 (defn close-implied! [(d : &mut Dom) (want : String @ Region) (stop : String @ Region) (at : I32)] : Unit
-  (let [k (open-named d want stop)]
+  (let [k (dom-open-named d want stop)]
     (if (< k 0) unit (close-to! d k at))))
 
 ;; the end tags HTML lets authors leave out: opening `name` closes these
@@ -399,11 +399,11 @@
 ;; the last character in front of i that is no blank
 (defn peek-back [(s : String @ Region) (i : I32)] : I32
   (loop [j (- i 1)]
-    (cond ((< j 0) 0) ((ws? (char-at s j)) (recur (- j 1))) (true (char-at s j)))))
+    (cond ((< j 0) 0) ((js-ws? (char-at s j)) (recur (- j 1))) (true (char-at s j)))))
 
 (defn tag-name-end [(s : String @ Region) (i : I32) (e : I32)] : I32
   (loop [j i]
-    (if (or (>= j e) (or (ws? (char-at s j)) (= (char-at s j) 47))) j (recur (+ j 1)))))
+    (if (or (>= j e) (or (js-ws? (char-at s j)) (= (char-at s j) 47))) j (recur (+ j 1)))))
 
 ;; read what is at i (n: how much text there is; final: no more will come). Returns where to go on, -1: it is not complete
 (defn dom-read! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (final : Bool) (a : Arena @ Region)] : I32
@@ -473,7 +473,7 @@
           (start-element! d name i)
           (read-attrs! d (top-node d) s (tag-name-end s (+ i 1) e) e a)
           (cond
-            ((void-tag? name) (do (close-node! d (+ e 1)) (+ e 1)))
+            ((dom-void-tag? name) (do (close-node! d (+ e 1)) (+ e 1)))
             ((raw-tag? name) (raw-content! d s (if (and (str-eq? name "textarea") (= (peek-at s (+ e 1) n) 10)) (+ e 2) (+ e 1)) close n name a))
             ((and (str-eq? name "pre") (= (peek-at s (+ e 1) n) 10)) (+ e 2))
             ((and (= (peek-back s e) 47) (svg-part? d)) (do (close-node! d (+ e 1)) (+ e 1)))
@@ -481,7 +481,7 @@
 
 ;; `<path/>` closes itself inside an <svg>
 (defn svg-part? [(d : &Dom)] : Bool
-  (>= (open-named d " svg math " " foreignobject ") 0))
+  (>= (dom-open-named d " svg math " " foreignobject ") 0))
 
 ;; things that belong in the head go there until the body starts
 (defn head-tag! [(d : &mut Dom)] : Unit
@@ -541,7 +541,7 @@
 (defn read-attrs! [(d : &mut Dom) (el : I32) (s : String @ Region) (i : I32) (e : I32) (a : Arena @ Region)] : Unit
   (loop [j i]
     (let [b (attr-begin s j e)
-          ne (attr-name-end s b e)
+          ne (dom-attr-name-end s b e)
           q (skip-spaces s ne e)
           has (and (< q e) (= (char-at s q) 61))
           vb (if has (skip-spaces s (+ q 1) e) ne)
@@ -555,25 +555,27 @@
           (recur (if (= quote 0) (if (> ve b) ve (+ b 1)) (+ ve 1))))))))
 
 (defn new-attr! [(d : &mut Dom) (el : I32) (name : String @ Region) (value : String @ Region)] : Unit
-  (if (< (find-attr d el name) 0) (add-attr! d el name value) unit))
+  (do
+    (if (>= (str-index-of value ">" 0) 0) (dirty! d) unit)
+    (if (< (find-attr d el name) 0) (add-attr! d el name value) unit)))
 
 (defn attr-begin [(s : String @ Region) (i : I32) (e : I32)] : I32
   (loop [j i]
-    (if (and (< j e) (or (ws? (char-at s j)) (= (char-at s j) 47))) (recur (+ j 1)) j)))
+    (if (and (< j e) (or (js-ws? (char-at s j)) (= (char-at s j) 47))) (recur (+ j 1)) j)))
 
-(defn attr-name-end [(s : String @ Region) (i : I32) (e : I32)] : I32
+(defn dom-attr-name-end [(s : String @ Region) (i : I32) (e : I32)] : I32
   (loop [j i]
     (cond
       ((>= j e) e)
       ((and (> j i) (= (char-at s j) 61)) j)
-      ((or (ws? (char-at s j)) (= (char-at s j) 47)) j)
+      ((or (js-ws? (char-at s j)) (= (char-at s j) 47)) j)
       (true (recur (+ j 1))))))
 
 (defn attr-value-end [(s : String @ Region) (i : I32) (e : I32) (quote : I32)] : I32
   (loop [j i]
     (cond
       ((>= j e) e)
-      ((and (= quote 0) (ws? (char-at s j))) j)
+      ((and (= quote 0) (js-ws? (char-at s j))) j)
       ((and (> quote 0) (= (char-at s j) quote)) j)
       (true (recur (+ j 1))))))
 
@@ -586,7 +588,7 @@
 
 (defn dom-feed-loop! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (final : Bool) (a : Arena @ Region)] : I32
   (loop [j i]
-    (if (or (>= j n) (>= (get-field d :dscript) 0))
+    (if (or (>= j n) (or (>= (get-field d :dscript) 0) (too-big? a (get-field (js-of) :cap))))
       j
       (let [k (dom-read! d s j n final a)]
         (if (< k 0) j (recur k))))))
@@ -671,8 +673,17 @@
           (write-value! m (if (or (>= (str-index-of (attr-text d k) "\"" 0) 0) (>= (str-index-of (attr-text d k) "&" 0) 0)) (html-encode (html-decode (attr-text d k) a) true a) (attr-text d k)) "\"" a)
           (if (= (length (attr-text d k)) 0)
             unit
-            (write-value! m (attr-text d k) (if (>= (str-index-of (attr-text d k) "\"" 0) 0) "'" "\"") a)))
+            (write-value! m (no-gt (attr-text d k) a) (if (>= (str-index-of (attr-text d k) "\"" 0) 0) "'" "\"") a)))
         (recur (vec-i32 &(get-field d :anext) k))))))
+
+;; the browser's layout takes the first `>` for the tag's end, quoted or not: in the page it is written `&gt;`
+(defn no-gt [(s : String @ Region) (a : Arena @ Region)] : String @ Region
+  (if (< (str-index-of s ">" 0) 0)
+    s
+    (let [out (alloc a String (+ (* (length s) 4) 1))]
+      #target
+      {:c (inline-c "{ int j = 0; for (; *s; s++) { if (*s == '>') { memcpy(out + j, \"&gt;\", 4); j += 4; } else out[j++] = *s; } out[j] = 0; }")}
+      out)))
 
 (defn write-value! [(m : &mut Js) (s : String @ Region) (quote : String @ Region) (a : Arena @ Region)] : Unit
   (do
@@ -684,7 +695,7 @@
 ;; an element the parser is still inside gets no end tag: what is still to come belongs into it
 (defn write-close! [(m : &mut Js) (d : &mut Dom) (n : I32) (base : I32) (mark : I32) (a : Arena @ Region)] : Unit
   (do
-    (if (and (= (kind-of d n) 1) (and (not (void-tag? (name-of d n))) (or (< base 0) (= (vec-i32 &(get-field d :dopen) n) 0))))
+    (if (and (= (kind-of d n) 1) (and (not (dom-void-tag? (name-of d n))) (or (< base 0) (= (vec-i32 &(get-field d :dopen) n) 0))))
       (do (sb-add! m "</" a) (sb-add! m (name-of d n) a) (sb-add! m ">" a))
       unit)
     (if (>= base 0) (put! &mut (get-field d :dend) n (+ base (- (get-field m :sbn) mark))) unit)))
@@ -790,11 +801,11 @@
         ((= c 92) (recur (+ j 2)))
         (true (recur (+ j 1)))))))
 
-(defn trim-end [(s : String @ Region) (b : I32) (e : I32)] : I32
-  (loop [j e] (if (and (> j b) (ws? (char-at s (- j 1)))) (recur (- j 1)) j)))
+(defn sel-trim-end [(s : String @ Region) (b : I32) (e : I32)] : I32
+  (loop [j e] (if (and (> j b) (js-ws? (char-at s (- j 1)))) (recur (- j 1)) j)))
 
 (defn combinator? [(c : I32)] : Bool
-  (or (ws? c) (or (= c 62) (or (= c 43) (= c 126)))))
+  (or (js-ws? c) (or (= c 62) (or (= c 43) (= c 126)))))
 
 ;; does node n match one of the selectors in s[b, e)?
 (defn sel-list? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
@@ -802,7 +813,7 @@
     (let [c (comma-at s i e)
           b1 (skip-spaces s i c)]
       (cond
-        ((sel-complex? d n s b1 (trim-end s b1 c) a) true)
+        ((sel-complex? d n s b1 (sel-trim-end s b1 c) a) true)
         ((>= c e) false)
         (true (recur (+ c 1)))))))
 
@@ -822,7 +833,7 @@
   (loop [j i] (if (and (< j e) (combinator? (char-at s j))) (recur (+ j 1)) j)))
 
 (defn combinator-of [(s : String @ Region) (i : I32) (e : I32)] : I32
-  (loop [j i] (cond ((>= j e) 32) ((not (ws? (char-at s j))) (char-at s j)) (true (recur (+ j 1))))))
+  (loop [j i] (cond ((>= j e) 32) ((not (js-ws? (char-at s j))) (char-at s j)) (true (recur (+ j 1))))))
 
 (defn sel-complex? [(d : &mut Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
   (if (or (< n 0) (>= b e))
@@ -891,7 +902,7 @@
         (true (recur (skip-spaces list e (length list))))))))
 
 (defn class-end [(s : String @ Region) (i : I32)] : I32
-  (loop [j i] (if (or (>= j (length s)) (ws? (char-at s j))) j (recur (+ j 1)))))
+  (loop [j i] (if (or (>= j (length s)) (js-ws? (char-at s j))) j (recur (+ j 1)))))
 
 ;; [name], [name=value], [name~=v], |= ^= $= *=, with an `i` behind the value
 (defn sel-attr? [(d : &Dom) (n : I32) (s : String @ Region) (b : I32) (e : I32) (a : Arena @ Region)] : Bool
@@ -985,7 +996,7 @@
     (let [c (peek-at s j e)]
       (cond
         ((>= j e) (if any (if neg (- 0 v1) v1) (if neg (- 0 dflt) dflt)))
-        ((digit? c) (recur (+ j 1) (+ (* v1 10) (- c 48)) true neg))
+        ((js-digit? c) (recur (+ j 1) (+ (* v1 10) (- c 48)) true neg))
         (true (recur (+ j 1) v1 any (or neg (= c 45))))))))
 
 ;; :has(sel) looks below n; :has(> sel) at its children

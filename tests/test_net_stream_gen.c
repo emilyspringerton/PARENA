@@ -49,6 +49,7 @@ int stream_close(int);
 int stream_bank(int);
 int stream_append_bytes(Bytes, int, int);
 Bytes stream_copy_bytes(int, Arena *);
+int stream_splice(int, int, char *);
 int css_append(int, int);
 char * css_buf();
 int css_len();
@@ -276,6 +277,10 @@ int stream_append_bytes(Bytes src __attribute__((unused)), int off __attribute__
 
 Bytes stream_copy_bytes(int off __attribute__((unused)), Arena *dest __attribute__((unused))) {
     return (stream_copy_bytes_impl(dest, off));
+}
+
+int stream_splice(int from __attribute__((unused)), int to __attribute__((unused)), char * text __attribute__((unused))) {
+    return (stream_splice_impl(from, to, text));
 }
 
 int css_append(int off __attribute__((unused)), int maxlen __attribute__((unused))) {

@@ -178,7 +178,7 @@ Element = class Element extends Node {
   get nextElementSibling() { return #wrap(#dlink(this['#n'], 5)); } get previousElementSibling() { return #wrap(#dlink(this['#n'], 6)); }
   getBoundingClientRect() { return { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, toJSON() { return this; } }; }
   getClientRects() { return [this.getBoundingClientRect()]; }
-  scrollIntoView() { #psetmetric(5, #dplace(this['#n'])); } scrollTo() {} scroll() {} scrollBy() {}
+  scrollIntoView() { #psetmetric(5, this['#n']); } scrollTo() {} scroll() {} scrollBy() {}
   get clientWidth() { return this === document.documentElement ? #pmetric(0) : 0; } get clientHeight() { return this === document.documentElement ? #pmetric(1) : 0; }
   get scrollTop() { return this === document.documentElement ? #pmetric(2) : 0; } set scrollTop(v) { if (this === document.documentElement || this === document.body) #psetmetric(2, v); }
   get scrollHeight() { return this === document.documentElement || this === document.body ? #pmetric(3) : 0; } get scrollWidth() { return this.clientWidth; } get scrollLeft() { return 0; } set scrollLeft(v) {}
@@ -192,7 +192,7 @@ HTMLElement = class HTMLElement extends Element {
   set innerText(s) { this.textContent = ''; String(s).split('\n').forEach((l, i) => { if (i) this.append(document.createElement('br')); if (l) this.append(l); }); }
   get offsetWidth() { return 0; } get offsetHeight() { return 0; } get offsetTop() { return 0; } get offsetLeft() { return 0; } get offsetParent() { return this.hidden ? null : document.body; }
   click() { const e = new MouseEvent('click', { bubbles: true, cancelable: true }); if (#fire(this, e)) #default(this); }
-  focus() { #psetmetric(4, #dplace(this['#n'])); } blur() { #psetmetric(4, -1); }
+  focus() { #psetmetric(4, this['#n']); } blur() { #psetmetric(4, -1); }
   get tabIndex() { return +(this.getAttribute('tabindex') ?? -1); } set tabIndex(v) { this.setAttribute('tabindex', v); }
   get isContentEditable() { return false; }
 };
@@ -397,7 +397,7 @@ URL = class URL {
 location = { get href() { return #href(); }, set href(u) { #go(u, 0); }, assign: u => #go(u, 0), replace: u => #go(u, 1), reload: () => #pgo('', 4), toString() { return #href(); }, get ancestorOrigins() { return []; } };
 #urlparts.split(' ').forEach(k => #def(location, k, () => { try { return new URL(#href())[k]; } catch (e) { return ''; } }, v => { const u = new URL(#href()); u[k] = v; #go(u.href, 0); }));
 #go = (u, kind) => { const t = #join(u, #href()), old = #href(); if (/^javascript:/i.test(t)) return #run(decodeURIComponent(t.slice(11))); if (t.split('#')[0] === old.split('#')[0] && t.includes('#')) { #here = t; #hist.push([t, null]); setTimeout(() => #fire(window, new HashChangeEvent('hashchange', { oldURL: old, newURL: t })), 0); #psetmetric(5, #anchor(t)); return; } #pgo(t, kind); };
-#anchor = t => { const i = decodeURIComponent(t.split('#')[1] || ''), e = i && (document.getElementById(i) || document.getElementsByName(i)[0]); return e ? #dplace(e['#n']) : -1; };
+#anchor = t => { const i = decodeURIComponent(t.split('#')[1] || ''), e = i && (document.getElementById(i) || document.getElementsByName(i)[0]); return e ? e['#n'] : -1; };
 #hist = []; #hat = 0;
 history = {
   get length() { return Math.max(1, #hist.length); }, get state() { return #hist.length ? #hist[#hat][1] : null; }, scrollRestoration: 'auto',

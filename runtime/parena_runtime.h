@@ -3890,6 +3890,7 @@ static inline void sdl2_render_present_impl(int renderer_handle) {
  * handling shift/IME/etc. -- the actually-correct way to do text input
  * in SDL2, not raw keysym-to-ASCII mapping) together. */
 static int g_sdl2_last_event_key = 0;
+static int g_sdl2_last_keyup = 0;
 static char g_sdl2_last_event_text[32];
 static int g_sdl2_last_mouse_x = 0;
 static int g_sdl2_last_mouse_y = 0;
@@ -3968,7 +3969,16 @@ static inline int sdl2_poll_event_impl(void) {
         g_sdl2_last_wheel_delta = e.wheel.y;
         return 9;
     }
+    if (e.type == SDL_KEYUP) g_sdl2_last_keyup = (int)e.key.keysym.sym;
     return 4;
+}
+
+/* The key an event of code 4 let go of, 0 when it was something else (reading it clears it). Key-up has no code of its
+ * own: programs that predate it must keep seeing "an event of no interest". */
+static inline int sdl2_take_keyup_impl(void) {
+    int k = g_sdl2_last_keyup;
+    g_sdl2_last_keyup = 0;
+    return k;
 }
 
 static inline int sdl2_last_event_key_impl(void) {
@@ -5091,6 +5101,18 @@ static inline int stream_append_bytes_impl(Bytes src, int off, int n) {
     stream_cur_set_len(cur + (size_t)n);
     return n;
 }
+/* Put text in place of bytes [from, to) of the selected bank (a page whose scripts changed the document is written back
+ * this way while its rest may still be arriving). Returns by how much the bank grew, or -2147483647 - 1 and nothing
+ * done when the range is bad or it would not fit. */
+static inline int stream_splice_impl(int from, int to, const char *text) {
+    size_t n = strlen(text), cur = stream_cur_len();
+    char *b = (char *)stream_cur_buf();
+    if (from < 0 || to < from || (size_t)to > cur || cur - (size_t)(to - from) + n > stream_cur_max()) return -2147483647 - 1;
+    memmove(b + from + n, b + to, cur - (size_t)to);
+    memcpy(b + from, text, n);
+    stream_cur_set_len(cur - (size_t)(to - from) + n);
+    return (int)n - (to - from);
+}
 /* Bytes copy of the selected bank from `off` to its current length (binary-safe; zero-length when out of range). */
 static inline Bytes stream_copy_bytes_impl(Arena *dest, int off) {
     size_t n = stream_cur_len();
@@ -5741,8 +5763,10 @@ static inline void js_html_encode(const char *s, int attr, char *out) {
     }
     out[j] = '\0';
 }
-/* where the embedder keeps its engine context (0) and its document (1); both live in the page's arena */
-static inline void **js_keep_slot(int i) { static void *p[2]; return &p[i & 1]; }
+/* where the embedder keeps its engine context (0), its document (1) and things of its own (2, 3); all live in the page's
+ * arena, js_page_arena() */
+static inline Arena *js_page_arena(void) { static Arena a; return &a; }
+static inline void **js_keep_slot(int i) { static void *p[4]; return &p[i & 3]; }
 static inline void js_keep_put(int i, const void *v, size_t n, Arena *a) { void *p = arena_alloc(a, n); memcpy(p, v, n); *js_keep_slot(i) = p; }
 static inline int js_arena_bytes(const Arena *a) {
     const ParenaArenaBlock *b;

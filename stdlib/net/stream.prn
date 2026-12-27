@@ -8,7 +8,7 @@
 
 (module net/stream)
 (export stream-connect stream-connect-tls stream-tls-offer-h2! stream-tls-alpn stream-tls-code stream-tls-error stream-tls-page stream-tls-info stream-tls-heap-peak
-        stream-send stream-send-bytes stream-pull stream-pull-bytes stream-buf stream-len stream-reset stream-close stream-bank stream-copy-bytes stream-append-bytes
+        stream-send stream-send-bytes stream-pull stream-pull-bytes stream-buf stream-len stream-reset stream-close stream-bank stream-copy-bytes stream-append-bytes stream-splice
         css-append css-buf css-len css-reset
         linebuf-append linebuf-backspace linebuf-clear linebuf-get linebuf-len
         cururl-set cururl-get slot-get slot-set)
@@ -117,6 +117,11 @@
 (defn stream-copy-bytes [(off : I32) (dest : Arena @ Region)] : Bytes @ Region
   #target
   {:c (inline-c "stream_copy_bytes_impl(dest, off)")})
+
+;; put text in place of bytes [from, to) of the selected bank; by how much it grew, -2147483648 when that cannot be
+(defn stream-splice [(from : I32) (to : I32) (text : String @ Region)] : I32
+  #target
+  {:c (inline-c "stream_splice_impl(from, to, text)")})
 
 ;; Static stylesheet text store (256 KiB, no malloc): css-append copies the SELECTED bank from byte `off` to its end
 ;; (at most `maxlen` bytes, -1 for no limit; plus a newline) and returns where the copy starts in the store, or -1

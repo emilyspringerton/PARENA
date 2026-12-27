@@ -390,7 +390,7 @@
 (defn is-idch? [(ch : I32)] : Bool
   (or (is-alpha? ch) (and (>= ch 48) (<= ch 57))))
 
-(defn digit? [(ch : I32)] : Bool
+(defn js-digit? [(ch : I32)] : Bool
   (and (>= ch 48) (<= ch 57)))
 
 ;; decode-lit -- decode a string literal body src[s,e) (\n \t \r \b \f \v \0 \xHH \uHHHH \u{H..} as UTF-8, a
@@ -404,12 +404,12 @@
 ;; ToNumber of a string: optional whitespace, optional sign, a decimal literal, optional whitespace,
 ;; end of string -- anything else is NaN; "" and all-whitespace are 0. Validation is plain PARENA;
 ;; only the final decimal->double conversion is a one-expression strtod (see parse-num-at).
-(defn ws? [(ch : I32)] : Bool
+(defn js-ws? [(ch : I32)] : Bool
   (or (= ch 32) (or (= ch 9) (or (= ch 10) (= ch 13)))))
 
 (defn skip-spaces [(s : String @ Region) (i : I32) (n : I32)] : I32
   (loop [j i]
-    (if (and (< j n) (ws? (char-at s j))) (recur (+ j 1)) j)))
+    (if (and (< j n) (js-ws? (char-at s j))) (recur (+ j 1)) j)))
 
 (defn str-to-num [(s : String @ Region)] : F64
   (let [n (length s)
@@ -422,7 +422,7 @@
   (let [neg (= (char-at s i) 45)
         d (if (or (= (char-at s i) 45) (= (char-at s i) 43)) (+ i 1) i)
         e (scan-number s d n)]
-    (if (and (> e d) (or (digit? (char-at s d)) (digit? (peek-at s (+ d 1) n))))
+    (if (and (> e d) (or (js-digit? (char-at s d)) (js-digit? (peek-at s (+ d 1) n))))
       (if (>= (skip-spaces s e n) n)
         (if neg (- 0.0 (parse-num-at s d)) (parse-num-at s d))
         (/ 0.0 0.0))
@@ -511,7 +511,7 @@
       n
       (if (and (= (char-at src j) 42) (= (peek-at src (+ j 1) n) 47)) (+ j 2) (recur (+ j 1))))))
 
-(defn skip-ws [(src : String @ Region) (i : I32) (n : I32)] : I32
+(defn js-skip-ws [(src : String @ Region) (i : I32) (n : I32)] : I32
   (loop [j i]
     (if (>= j n)
       j
@@ -526,7 +526,7 @@
 
 (defn scan-digits [(src : String @ Region) (i : I32) (n : I32)] : I32
   (loop [j i]
-    (if (and (< j n) (digit? (char-at src j))) (recur (+ j 1)) j)))
+    (if (and (< j n) (js-digit? (char-at src j))) (recur (+ j 1)) j)))
 
 (defn scan-exp [(src : String @ Region) (i : I32) (n : I32)] : I32
   (if (or (= (peek-at src i n) 101) (= (peek-at src i n) 69))
@@ -620,7 +620,7 @@
 ;; a number written in a program: like scan-number, with `_` between digits
 (defn scan-decimal [(src : String @ Region) (i : I32) (n : I32)] : I32
   (let [e (scan-number src i n)]
-    (if (and (= (peek-at src e n) 95) (digit? (peek-at src (+ e 1) n))) (scan-decimal src (+ e 1) n) e)))
+    (if (and (= (peek-at src e n) 95) (js-digit? (peek-at src (+ e 1) n))) (scan-decimal src (+ e 1) n) e)))
 
 (defn num-literal [(src : String @ Region) (i : I32) (e : I32) (base : I32)] : F64
   #target
@@ -755,7 +755,7 @@
       ((= a 46) (op! c (p-dot) i 1))
       ((and (= a 63) (and (= b 63) (= d 61))) (op! c (+ (p-asgx) 102) i 3))
       ((and (= a 63) (= b 63)) (op! c (p-nullc) i 2))
-      ((and (= a 63) (and (= b 46) (not (digit? d)))) (op! c (p-optdot) i 2))
+      ((and (= a 63) (and (= b 46) (not (js-digit? d)))) (op! c (p-optdot) i 2))
       ((= a 63) (op! c (p-qmark) i 1))
       ((= a 58) (op! c (p-colon) i 1))
       ((= a 126) (op! c (p-bnot) i 1))
@@ -781,10 +781,10 @@
 (defn lex-at! [(c : &mut Js) (src : String @ Region) (i : I32) (n : I32)] : Unit
   (let [ch (char-at src i)]
     (cond
-      ((digit? ch) (lex-number! c src i n))
+      ((js-digit? ch) (lex-number! c src i n))
       ((is-alpha? ch) (lex-ident! c src i n))
       ((or (= ch 34) (= ch 39)) (lex-string! c src i n))
-      ((and (= ch 46) (digit? (peek-at src (+ i 1) n))) (lex-decimal! c src i n))
+      ((and (= ch 46) (js-digit? (peek-at src (+ i 1) n))) (lex-decimal! c src i n))
       ((= ch 96) (lex-template! c src i n))
       ((and (= ch 47) (= (get-field c :tval) 0)) (lex-regex! c src i n))
       ((and (= ch 42) (and (= (peek-at src (+ i 1) n) 42) (= (peek-at src (+ i 2) n) 61))) (op! c (+ (p-asgx) (o-pow)) i 3))
@@ -795,7 +795,7 @@
   (let [src (get-field c :src)
         n (get-field c :len)
         p (get-field c :pos)
-        i (skip-ws src p n)]
+        i (js-skip-ws src p n)]
     (do
       (set! (get-field c :tval) (if (ends-value? c) 1 0))
       (set! (get-field c :tnl) (if (has-newline? src p i) 1 0))
@@ -997,7 +997,7 @@
 
 ;; the character behind the current token (blanks and comments skipped), and the one after that
 (defn next-char [(c : &Js)] : I32
-  (peek-at (get-field c :src) (skip-ws (get-field c :src) (get-field c :pos) (get-field c :len)) (get-field c :len)))
+  (peek-at (get-field c :src) (js-skip-ws (get-field c :src) (get-field c :pos) (get-field c :len)) (get-field c :len)))
 
 ;; ------------------------------------------------------------------------------------------------
 ;; names: scopes, functions, captures
@@ -1085,7 +1085,7 @@
   (do (store-var! c s dest) (emit! c (o-pop))))
 
 ;; a hidden local (no source name can match it); its slot
-(defn hidden! [(c : &mut Js)] : I32
+(defn hidden-slot! [(c : &mut Js)] : I32
   (declare-local! c " hidden" 0))
 
 (defn store-pop-slot! [(c : &mut Js) (slot : I32)] : Unit
@@ -1189,7 +1189,7 @@
 (defn async-function? [(c : &Js)] : Bool
   (let [src (get-field c :src)
         n (get-field c :len)
-        i (skip-ws src (get-field c :pos) n)]
+        i (js-skip-ws src (get-field c :pos) n)]
     (range-eq? src i (scan-ident src i n) "function")))
 
 ;; a function declaration of this scope: note where it starts, declare its name
@@ -1364,7 +1364,7 @@
       (do
         (next-token! c)
         (param-end! c (at-op? c (p-assign)))))
-    (let [slot (hidden! c)]
+    (let [slot (hidden-slot! c)]
       (param-end! c true))))
 
 (defn param-end! [(c : &mut Js) (extra : Bool)] : Bool
@@ -1509,7 +1509,7 @@
       (emit! c (o-pop)))))
 
 (defn bind-pattern! [(c : &mut Js) (arr : Bool) (mode : I32) (dest : Arena @ Region)] : Unit
-  (let [slot (hidden! c)]
+  (let [slot (hidden-slot! c)]
     (do
       (if arr (emit! c (o-iter)) unit)
       (emit2! c (o-need) (if arr 0 1))
@@ -1553,7 +1553,7 @@
 
 ;; k0: the string constants from here on are this pattern's keys (what a `...rest` leaves out)
 (defn bind-props! [(c : &mut Js) (slot : I32) (mode : I32) (k0 : I32) (dest : Arena @ Region)] : Unit
-  (let [keys (hidden! c)]
+  (let [keys (hidden-slot! c)]
     (do
       (emit! c (o-newarr))
       (store-pop-slot! c keys)
@@ -1717,7 +1717,7 @@
 
 ;; is the token behind the current one `=>`?
 (defn arrow-next? [(c : &Js)] : Bool
-  (let [i (skip-ws (get-field c :src) (get-field c :pos) (get-field c :len))]
+  (let [i (js-skip-ws (get-field c :src) (get-field c :pos) (get-field c :len))]
     (and (= (peek-at (get-field c :src) i (get-field c :len)) 61) (= (peek-at (get-field c :src) (+ i 1) (get-field c :len)) 62))))
 
 (defn fn-flags [(c : &Js)] : I32
@@ -1758,8 +1758,8 @@
       (true (do (parse-assign! c dest) (emit! c (o-yield)))))))
 
 (defn yield-all! [(c : &mut Js) (dest : Arena @ Region)] : Unit
-  (let [arr (hidden! c)
-        idx (hidden! c)]
+  (let [arr (hidden-slot! c)
+        idx (hidden-slot! c)]
     (do
       (parse-assign! c dest)
       (each-start! c arr idx)
@@ -2907,8 +2907,8 @@
 ;; for (x of expr) / for (k in expr). mode 0: let/const, 1: an assignment target, 2: var
 (defn for-each! [(c : &mut Js) (mode : I32) (each : I32) (wait : Bool) (base : I32) (nf : I32) (dest : Arena @ Region)] : Unit
   (let [s (lx-save c)
-        arr (hidden! c)
-        idx (hidden! c)
+        arr (hidden-slot! c)
+        idx (hidden-slot! c)
         inner (get-field c :lmax)]
     (do
       (each-skip-target! c)
@@ -2988,7 +2988,7 @@
 (defn switch-stmt! [(c : &mut Js) (dest : Arena @ Region)] : Unit
   (let [mark (get-field c :ltop)
         sm (get-field c :smark)
-        disc (hidden! c)]
+        disc (hidden-slot! c)]
     (do
       (next-token! c)
       (paren-cond! c dest)
@@ -3093,7 +3093,7 @@
 
 ;; the way out for an exception: [value] stays on the stack while the block runs, then flies on
 (defn finally-throw! [(c : &mut Js) (fin : I32) (jtry : I32) (jend : I32) (dest : Arena @ Region)] : Unit
-  (let [slot (hidden! c)]
+  (let [slot (hidden-slot! c)]
     (do
       (patch-here! c jtry)
       (store-pop-slot! c slot)
@@ -3514,7 +3514,7 @@
       (loop [i 0 v 0]
         (cond
           ((>= i n) v)
-          ((digit? (char-at k i)) (recur (+ i 1) (+ (* v 10) (- (char-at k i) 48))))
+          ((js-digit? (char-at k i)) (recur (+ i 1) (+ (* v 10) (- (char-at k i) 48))))
           (true -1))))))
 
 (defn num-index [(x : F64)] : I32
@@ -4219,7 +4219,7 @@
 ;; An upvalue is a (slot, tag, value) cell. While its function's frame lives it is OPEN (slot = the
 ;; absolute stack index, reads/writes go straight to the stack so sibling closures share the
 ;; variable); when the frame returns it is CLOSED (slot = -1, the value copied into the cell).
-(defn find-open [(m : &Js) (abs : I32)] : I32
+(defn open-cell [(m : &Js) (abs : I32)] : I32
   (loop [i 0]
     (if (>= i (get-field m :nopen))
       -1
@@ -4245,7 +4245,7 @@
       uid)))
 
 (defn open-upvalue! [(m : &mut Js) (abs : I32)] : I32
-  (let [found (find-open m abs)]
+  (let [found (open-cell m abs)]
     (if (>= found 0) found (new-upvalue! m abs))))
 
 (defn close-one! [(m : &mut Js) (uid : I32) (slot : I32)] : Unit
@@ -5141,12 +5141,12 @@
     ((rx-accept! r 42) (rx-repeat! r s 0 -1))
     ((rx-accept! r 43) (rx-repeat! r s 1 -1))
     ((rx-accept! r 63) (rx-repeat! r s 0 1))
-    ((and (= (rx-peek r 0) 123) (digit? (rx-peek r 1))) (rx-counted! r s))
+    ((and (= (rx-peek r 0) 123) (js-digit? (rx-peek r 1))) (rx-counted! r s))
     (true unit)))
 
 (defn rx-number! [(r : &mut Rx)] : I32
   (loop [v 0]
-    (if (digit? (rx-peek r 0))
+    (if (js-digit? (rx-peek r 0))
       (let [d (- (rx-peek r 0) 48)]
         (do (rx-skip! r 1) (recur (if (> v 9999) v (+ (* v 10) d)))))
       v)))
@@ -5159,7 +5159,7 @@
 
 (defn rx-counted2! [(r : &mut Rx) (s : I32) (lo : I32)] : Unit
   (if (rx-accept! r 44)
-    (if (digit? (rx-peek r 0))
+    (if (js-digit? (rx-peek r 0))
       (rx-counted-end! r s lo (rx-number! r))
       (rx-counted-end! r s lo -1))
     (rx-counted-end! r s lo lo)))
@@ -5458,7 +5458,7 @@
   (if (or (< i 0) (>= i (length s)))
     false
     (let [c (char-at s i)]
-      (or (digit? c) (or (= c 95) (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122))))))))
+      (or (js-digit? c) (or (= c 95) (or (and (>= c 65) (<= c 90)) (and (>= c 97) (<= c 122))))))))
 
 (defn bt-push! [(m : &mut Js) (x : I32) (y : I32)] : Unit
   (do
@@ -5784,7 +5784,7 @@
 
 (defn ident-like? [(s : String @ Region)] : Bool
   (let [n (length s)]
-    (if (or (= n 0) (digit? (char-at s 0)))
+    (if (or (= n 0) (js-digit? (char-at s 0)))
       false
       (loop [i 0]
         (cond
@@ -5990,7 +5990,7 @@
         d (if (or (= (peek-at s i n) 45) (= (peek-at s i n) 43)) (+ i 1) i)
         e (scan-number s d n)]
     (cond
-      ((and (> e d) (or (digit? (peek-at s d n)) (digit? (peek-at s (+ d 1) n))))
+      ((and (> e d) (or (js-digit? (peek-at s d n)) (js-digit? (peek-at s (+ d 1) n))))
         (if neg (- 0.0 (parse-num-at s d)) (parse-num-at s d)))
       ((range-eq? s d (if (< (+ d 8) n) (+ d 8) n) "Infinity") (if neg (/ -1.0 0.0) (/ 1.0 0.0)))
       (true (/ 0.0 0.0)))))
@@ -6470,7 +6470,7 @@
 (defn trim-str [(s : String @ Region) (a : Arena @ Region)] : String @ Region
   (let [n (length s)
         b (skip-spaces s 0 n)
-        e (loop [j n] (if (and (> j b) (ws? (char-at s (- j 1)))) (recur (- j 1)) j))]
+        e (loop [j n] (if (and (> j b) (js-ws? (char-at s (- j 1)))) (recur (- j 1)) j))]
     (substring s b e a)))
 
 ;; #split(separator, limit): by a string ("" gives the characters); the prelude adds splitting by pattern
@@ -6722,7 +6722,7 @@
       ((= ch 123) (json-read-object! m s n depth (new-obj-id! m (t-obj) a) a))
       ((= ch 91) (json-read-array! m s n depth (new-obj-id! m (t-arr) a) a))
       ((= ch 34) (json-read-string! m s n (scan-string s i n) a))
-      ((or (= ch 45) (digit? ch)) (json-read-number! m s i n))
+      ((or (= ch 45) (js-digit? ch)) (json-read-number! m s i n))
       ((starts-at? s "true" i) (do (set! (get-field m :jpos) (+ i 4)) (push-bool! m true)))
       ((starts-at? s "false" i) (do (set! (get-field m :jpos) (+ i 5)) (push-bool! m false)))
       ((starts-at? s "null" i) (do (set! (get-field m :jpos) (+ i 4)) (push! m (t-null) 0.0)))
