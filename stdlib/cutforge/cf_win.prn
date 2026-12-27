@@ -184,12 +184,12 @@
         (when (not (null? a))
           (when (= got 0) (mw! m 1 3)) (set! got 1)
           (mw! m 6 1) (mw! m 12 (rk 9)) (mw! m 13 (rk 10)) (mw! m 14 (rk 11))
-          (when (= dur 0) (set! dur (rd-duration a))) (com-free! a)))
+          (when (= dur 0) (set! dur (rd-duration a))) (mw! m 26 (sound-late (m-path m) a)) (com-free! a)))
       (mw! m 2 (i32 (/ (* dur 6) 100000)))
       (if (and (= got 1) (> (mw m 2) 0)) 1 0))))
 ;; when a stream's first sample is (100 ns). A file made with B-frames begins its picture clock a few frames in -- the encoder's delay, not
 ;; a pause; Windows gives x264's files four frames of it. So a start within five frames of zero is taken off every time; a later one is
-;; real and stays. Sound has no such delay: a sound that starts late does start late
+;; real and stays. Sound is different: see sound-late
 (defn rd-first [(r : String) (stream : I32)] : I32
   (let [f 0]
     (loop [g 0]
@@ -202,6 +202,48 @@
               (wfree! 12))
           (nop))))
     f))
+;; An AAC track begins with a little silence the encoder needed (21 ms from ffmpeg, 48 from an iPhone). The MP4 says so, in the track's edit
+;; list; Media Foundation plays it anyway, and moves the track later besides. Heard against the picture that is a lip-sync error, so the
+;; edit list is read here. G 120 the film's units a second | 121 the track's | 122 what it is | 123 where it begins in its media | 124 silence before
+;; it (film units) | 125 it has a list | 126 found: the lead-in of the first sound track (100 ns) | 127 1 = found
+(defn box-walk! [(f : String) (from : I64) (end : I64) (depth : I32)] : Unit
+  (let [b (+ (tmp-base) (* 64 depth))]
+    (loop [(p : I64) from g 0]
+      (when (and (< (+ p 8) end) (< g 4000) (= (gi 127) 0))
+        (f-seek f p) (fill! b 0 64) (f-read f b 48)
+        (let [n (be32 b) k (be32 (+ b 4)) big (= n 1) (size : I64) (if big (+ (* (i64 (be32 (+ b 8))) 4294967296) (off64 (be32 (+ b 12)))) (if (= n 0) (- end p) (off64 n))) h (+ b 8) v1 (= (load8 h) 1)]
+          (cond
+            (= k 1953653099)                                              ; trak
+              (do (gi! 121 0) (gi! 122 0) (gi! 123 0) (gi! 124 0) (gi! 125 0)
+                  (when (< depth 6) (box-walk! f (+ p 8) (+ p size) (+ depth 1)))
+                  (when (and (= (gi 122) 1936684398) (= (gi 125) 1) (> (gi 121) 0))
+                    (gi! 126 (i32 (- (/ (* (i64 (gi 123)) 10000000) (i64 (gi 121))) (if (> (gi 120) 0) (/ (* (i64 (gi 124)) 10000000) (i64 (gi 120))) (i64 0)))))
+                    (gi! 127 1)))
+            (or (= k 1836019574) (or (= k 1701082227) (= k 1835297121)))       ; moov, edts, mdia
+              (when (< depth 6) (box-walk! f (+ p 8) (+ p size) (+ depth 1)))
+            (= k 1836476516) (gi! 120 (be32 (+ h (if v1 20 12))))          ; mvhd
+            (= k 1835296868) (gi! 121 (be32 (+ h (if v1 20 12))))          ; mdhd
+            (= k 1751411826) (gi! 122 (be32 (+ h 8)))                      ; hdlr
+            (= k 1701606260)                                              ; elst: an entry of silence may come first
+              (let [e (+ h 8) step (if v1 20 12) at0 (if v1 (be32 (+ e 12)) (be32 (+ e 4)))]
+                (gi! 125 1)
+                (if (= at0 -1)
+                  (do (gi! 124 (be32 (+ e (if v1 4 0)))) (when (> (be32 (+ h 4)) 1) (gi! 123 (if v1 (be32 (+ (+ e step) 12)) (be32 (+ (+ e step) 4))))))
+                  (gi! 123 at0)))
+            :else (nop))
+          (when (>= size 8) (recur (+ p size) (+ g 1))))))))
+(defn sound-lead [(path : String)] : I32
+  (let [f (f-open path "rb")]
+    (gi! 120 0) (gi! 126 0) (gi! 127 0)
+    (when (not (null? f)) (f-read f (tmp-base) 8) (when (= (be32 (+ (tmp-base) 4)) 1718909296) (box-walk! f (i64 0) (f-size f) 0)) (f-close f))
+    (gi 126)))
+;; how much later than it should be the first sound is, in 100 ns
+(defn sound-late [(path : String) (r : String)] : I32
+  (let [lead (sound-lead path) at0 0]
+    (if (= (gi 127) 0) 0
+      (do
+        (loop [g 0] (when (< g 40) (case (rd-next! r -3) 0 (recur (+ g 1)) 1 (do (set! at0 (i32 (load64 (wx 13)))) (wfree! 12)) (nop))))
+        (+ at0 lead)))))
 (defn rd-duration [(r : String)] : I64
   (do (store64! (wx 20) 0) (store64! (wx 21) 0) (store64! (wx 22) 0)
       (if (>= (f-pipp (vt r 12) r -1 (gid 23) (wp 20)) 0) (load64 (wx 21)) (i64 0))))
@@ -283,7 +325,7 @@
     0 (nop)
     1 (do
         (when (= (aw a 5) -1)
-          (aw! a 4 (i32 (/ (+ (* (load64 (wx 13)) (i64 (aw a 7))) 5000000) 10000000))) (aw! a 5 0))
+          (aw! a 4 (i32 (/ (+ (* (- (load64 (wx 13)) (i64 (mw (- (aw a 0) 1) 26))) (i64 (aw a 7))) 5000000) 10000000))) (aw! a 5 0))
         (when (= (sample-open!) 1)
           (let [fs (max-i 1 (* (aw a 8) (/ (aw a 9) 8))) n (min-i 65536 (/ (load32 (wx 19)) fs)) src (file-base) c2 (if (> (aw a 8) 1) (/ (aw a 9) 8) 0)]
             (copy-in! src (wget 18) (* n fs))
@@ -311,7 +353,7 @@
           (when (not (null? r)) (gp! (+ 1402 (* a 16)) r) (aw! a 0 (+ m 1)) (aw! a 7 (rk 9)) (aw! a 8 (rk 10)) (aw! a 9 (rk 11)))))
       (when (= (aw a 0) (+ m 1))
         (aw! a 5 -1) (aw! a 6 0)
-        (rd-seek! (aud-reader a) (/ (* (i64 (max-i 0 p)) 10000000) (i64 (max-i 1 (aw a 7)))))))
+        (let [(to : I64) (+ (/ (* (i64 p) 10000000) (i64 (max-i 1 (aw a 7)))) (i64 (mw m 26)))] (rd-seek! (aud-reader a) (if (< to 0) (i64 0) to)))))
     (when (= (aw a 0) (+ m 1))
       (gi! 16 (+ 1 (gi 16))) (aw! a 1 (gi 16))
       (loop [g 0]
@@ -434,4 +476,5 @@
     (let [q (rd-open path -3 0)]
       (when (not (null? q))
         (loop [g 0] (when (< g 9) (when (= (rd-next! q -3) 1) (say-int "sound at " (i32 (load64 (wx 13)))) (wfree! 12)) (recur (+ g 4))))
+        (say-int "lead-in " (sound-lead path))
         (com-free! q)))))

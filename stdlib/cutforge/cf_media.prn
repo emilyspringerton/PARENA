@@ -10,7 +10,7 @@
 ;; media words: 0 used | 1 kind | 2 length in ticks | 3 w | 4 h | 5 has pictures | 6 has sound | 7 0 fine, 1 the file is missing
 ;;   8 thumbnails made | 9 peaks made (50 ms each) | 10 file handle (2 words) | 12 sound rate | 13 channels | 14 bits | 15 1 = float
 ;;   16 WAV data offset | 17 WAV frames | 18 AVI frame table | 19 frames | 20 AVI sound table | 21 chunks | 22 microseconds a frame
-;;   23 sound frames | 24 system reader | 25 when its pictures begin (100 ns, system reader) | path at byte 256
+;;   23 sound frames | 24 system reader | 25 when its pictures begin, 26 how late its sound is (100 ns, system reader) | path at byte 256
 ;; kinds: 1 video, 2 photo, 3 sound
 
 (defn media-max [] : I32 64)

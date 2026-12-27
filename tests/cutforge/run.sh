@@ -161,9 +161,11 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   ff -f lavfi -i "color=c=black:s=1280x720:r=30:d=4" -f lavfi -i "aevalsrc='if(between(t,2,2.2),0.7*sin(2*PI*880*t),0)|if(between(t,2,2.2),0.7*sin(2*PI*880*t),0)':s=48000:d=4" \
      -vf "drawbox=c=white:t=fill:enable='between(t,1.99,2.18)'" -c:v libx264 -crf 14 -pix_fmt yuv420p -c:a aac clap.mp4
   printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 clap.mp4\nclip 0 0 2400 100 0 0 0 0\n' > clap.cut; cf --render clap.cut clap.avi >/dev/null
-  near "a clap in an MP4 is seen and heard together" "$(lag clap.avi)" 34
+  near "a clap in an MP4 is seen and heard together" "$(lag clap.avi)" 17
+  echo "sound: $(cf --stamps clap.mp4 0 | grep -E 'sound|lead' | tr '\n' ' ')"
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=clap::$(cf --stamps clap.mp4 0 | grep -E 'sound|lead' | tr '\n' ' ') film $(lag clap.avi) ms"
   sed -i 's/^clip .*/clip 0 600 2400 100 0 0 0 0/' clap.cut; cf --render clap.cut clap2.avi >/dev/null
-  near "and after a cut into the middle" "$(lag clap2.avi)" 34
+  near "and after a cut into the middle" "$(lag clap2.avi)" 17
   if cf --render a.cut film.mp4 > mp4.txt; then
     ok "MP4 export says it is done"
     is "MP4: H.264 and AAC"  "$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 film.mp4 | tr -d '\r' | sort | tr '\n' ' ')" "aac h264 "
