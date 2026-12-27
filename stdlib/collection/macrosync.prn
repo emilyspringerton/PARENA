@@ -15,7 +15,9 @@
 ;;   * PRUNED: a managed macro no longer in the set, or now dormant, is deleted.
 ;;   * Slots: the client's own MAX_CHARACTER_MACROS is the limit (never assumed); creates that would not fit are
 ;;     refused and reported, never forced.
-;; db = { managed = {[name] = 1}, ascends, v }
+;;   * ROLE: which of the class's sets this character uses, 0 levelling or 1 healer. /ascend healer and /ascend
+;;     leveling change it; a plain /ascend keeps it.
+;; db = { managed = {[name] = 1}, ascends, role, v }
 ;;
 ;; MacroSync's REFLUX types sit just above the Collection's 2000-2999 block (ids.prn), at 3000-3009:
 ;;   3000 ascended   a = macros loaded, b = macros pruned, c = macros dormant
@@ -23,15 +25,24 @@
 
 (module collection/macrosync)
 (export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-prune-list ms-fits ms-ascended! ms-refused!
-        ms-haiku-count ms-haiku)
+        ms-haiku-count ms-haiku ms-role ms-set-role! ms-role-of)
 
 (defn ms-first-type [] : I32 3000)
 
 (defn ms-init [(db : Any)] : Any
   (do (if (lua/nil? (lua/get db "managed")) (lua/set! db "managed" (lua/obj)) 0)
       (if (lua/nil? (lua/get db "ascends")) (lua/set! db "ascends" 0) 0)
+      (if (lua/nil? (lua/get db "role")) (lua/set! db "role" 0) 0)
       (lua/set! db "v" 1)
       db))
+
+(defn ms-role [(db : Any)] : I32 (lua/get db "role"))
+(defn ms-set-role! [(db : Any) (role : I32)] : I32 (do (lua/set! db "role" (if (= role 1) 1 0)) (ms-role db)))
+
+;; The role a typed word names: 1 healer, 0 levelling, -1 not a role.
+(defn ms-role-of [(word : String)] : I32
+  (if (= word "healer") 1 (if (= word "heal") 1 (if (= word "heals") 1 (if (= word "healing") 1
+    (if (= word "leveling") 0 (if (= word "levelling") 0 (if (= word "level") 0 -1))))))))
 
 (defn ms-managed [(db : Any) (name : String)] : I32 (if (lua/nil? (lua/aget (lua/get db "managed") name)) 0 1))
 (defn ms-adopt! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name 1) 1))

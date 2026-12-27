@@ -5,6 +5,8 @@
 local _, ns = ...
 local enUS = {
     HELP = "/ascend -- load your class's macros, prune removed ones   /ascend preview -- see what it would do",
+    HELP2 = "/ascend healer -- mouseover heals (priest, paladin, shaman, druid)   /ascend leveling -- back to the usual set   add preview to look first",
+    NOHEAL = "%s: there is a healer set for priests, paladins, shamans and druids only. Nothing changed.",
     SUMMARY = "%s: %d in the set -- %d written, %d pruned; %d use spells you have not learned yet (they work once you do).",
     PREVIEW = "%s (preview, nothing changed): would write %d, prune %d; %d use spells not learned yet.",
     PRUNED = "pruned: ", DORMANT = "not learned yet (already on your list, they work once learned): ", COLLIDED = "left alone (your own macro has the name): ",

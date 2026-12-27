@@ -245,6 +245,54 @@ for _, class in ipairs(classes) do
     eq(len_ok, true, class .. ": every body fits 255 characters")
 end
 
+-- ===== the healer set: /ascend healer switches, plain /ascend stays, /ascend leveling goes back ==============
+local hp = world("PRIEST", { "Smite", "Lesser Heal", "Renew", "Shoot" })
+hp.char = { { name = "MyWave", body = "/wave" } }
+s = session(hp); s.ascend()
+local levelling = names(hp.char)
+out = s.ascend("healer preview")
+eq(names(hp.char), levelling, "healer preview changes nothing")
+s.ascend("preview")
+has(table.concat(hp.out, "\n"), "would write 0, prune 0", "and does not switch the role either")
+out = s.ascend("healer")
+eq(#hp.char, 17, "sixteen healer macros beside the player's own")
+eq(find(hp.char, "MyWave").body, "/wave", "which is untouched")
+eq(find(hp.char, "PriSWP"), nil, "the levelling-only macros are pruned")
+eq(find(hp.char, "PriHeal").body, "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] Lesser Heal", "mouseover, friendly target, yourself")
+eq(find(hp.char, "PriSelf").body, "#showtooltip\n/cast [@player] Lesser Heal", "the self heal ignores the mouse")
+eq(find(hp.char, "PriRez").body, "#showtooltip\n/cast [@mouseover,help,dead][help,dead] Resurrection", "the resurrection wants a dead friend")
+has(out, "16 in the set", "the summary counts the healer set")
+hp.saved.MacroSyncDB = s.env.MacroSyncDB
+s = session(hp)
+out = s.ascend()
+has(out, "0 written, 0 pruned", "a plain /ascend next session keeps the healer set")
+s.ascend("leveling")
+eq(find(hp.char, "PriSWP") ~= nil and find(hp.char, "PriSelf") == nil, true, "/ascend leveling goes back")
+eq(#hp.char, 17, "with nothing left over")
+hp.combat = true; s.ascend("healer"); hp.combat = false
+eq(s.env.MacroSyncDB.role, 0, "a switch refused in combat is not remembered")
+local hw = world("WARRIOR", { "Heroic Strike" })
+s = session(hw); s.ascend()
+out = s.ascend("healer")
+has(out, "Nothing changed", "a warrior is told there is no healer set")
+eq(#hw.char, 16, "and keeps every macro")
+eq(s.env.MacroSyncDB.role, 0, "and the levelling role")
+out = s.ascend("nonsense")
+has(out, "/ascend healer", "an unknown word prints the help")
+local HS = s.env.RefluxCore.modules["collection/macros"]
+for _, case in ipairs({ { "PRIEST", "Pri" }, { "PALADIN", "Pal" }, { "SHAMAN", "Sha" }, { "DRUID", "Dru" } }) do
+    local set, uniq, good, mouse = HS.macroHealSet(case[1]), {}, true, 0
+    for _, m in ipairs(set) do
+        local longest = m[2]:gsub("{([^}]*)}", function(alts) local best = ""; for a in alts:gmatch("[^|]+") do if #a > #best then best = a end end; return best end)
+        if uniq[m[1]] or #m[1] > 16 or m[1]:sub(1, 3) ~= case[2] or #longest > 255 then good = false end
+        uniq[m[1]] = true
+        if m[2]:find("[@mouseover,help", 1, true) then mouse = mouse + 1 end
+    end
+    eq(#set, 16, case[1] .. " healer: sixteen macros")
+    eq(good, true, case[1] .. " healer: names unique, tagged, short enough; bodies fit")
+    eq(mouse >= 7, true, case[1] .. " healer: at least seven work on a friend under the mouse")
+end
+
 -- ===== REFLUX: ascends reach the journal ================================================================
 local j = world("PALADIN", { "Judgement" })
 s = session(j)

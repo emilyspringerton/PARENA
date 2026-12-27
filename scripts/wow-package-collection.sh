@@ -357,7 +357,7 @@ IN GAME
   /fortune          Völva: today's fortune again (a new one opens at every login)
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
-  /ascend            MacroSync: load your class's macros (paladin, priest, mage, shaman, druid); /ascend preview changes nothing
+  /ascend            MacroSync: load your class's macros (paladin, priest, mage, shaman, druid); /ascend healer for mouseover heals; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
 

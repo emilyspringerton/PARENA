@@ -28,7 +28,7 @@
 ;;   PalMount     your class mount
 
 (module collection/macros)
-(export macro-set macro-classes)
+(export macro-set macro-heal-set macro-set-for macro-classes)
 
 (defn macro-classes [] : Any (lua/array "PALADIN" "PRIEST" "MAGE" "SHAMAN" "DRUID" "WARRIOR" "ROGUE" "HUNTER"))
 
@@ -205,6 +205,92 @@
     (lua/array "HunPet" "#showtooltip\n/cast [@pet,dead] {Revive Pet}; [nopet] {Call Pet}; {Mend Pet}")
     (lua/array "HunPetAttack" "/petattack [@mouseover,harm,nodead][]")))
 
+;; THE HEALER SETS (/ascend healer) -- a priest, paladin, shaman or druid who is healing. Every single-target heal, cure
+;; and buff goes to the friend under the mouse, else a friendly target, else yourself, so party and raid frames are
+;; healed by pointing at them. <Tag>Self always heals you; <Tag>Rez raises the dead friend under the mouse. A macro
+;; that both sets have keeps its name, so its place on the bar survives the switch.
+(defn macro-heal-priest [] : Any
+  (lua/array
+    (lua/array "PriHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Flash Heal|Lesser Heal|Heal}")
+    (lua/array "PriBigHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Greater Heal|Heal|Lesser Heal}")
+    (lua/array "PriRenew" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Renew}")
+    (lua/array "PriShield" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Power Word: Shield}")
+    (lua/array "PriSelf" "#showtooltip\n/cast [@player] {Flash Heal|Lesser Heal|Heal}")
+    (lua/array "PriPrayer" "#showtooltip\n/cast {Prayer of Healing}")
+    (lua/array "PriNova" "#showtooltip\n/cast {Holy Nova}")
+    (lua/array "PriDispel" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Dispel Magic|Purify}")
+    (lua/array "PriDisease" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Abolish Disease|Cure Disease}")
+    (lua/array "PriRez" "#showtooltip\n/cast [@mouseover,help,dead][help,dead] {Resurrection}")
+    (lua/array "PriFort" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Power Word: Fortitude}")
+    (lua/array "PriInnerFire" "#showtooltip\n/cast {Inner Fire}")
+    (lua/array "PriFade" "#showtooltip\n/cast {Fade}")
+    (lua/array "PriFear" "#showtooltip\n/cast {Psychic Scream}")
+    (lua/array "PriSmite" "#showtooltip\n/cast {Smite}")
+    (lua/array "PriWand" "#showtooltip\n/cast !{Shoot}")))
+
+(defn macro-heal-paladin [] : Any
+  (lua/array
+    (lua/array "PalHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Flash of Light|Holy Light}")
+    (lua/array "PalBigHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Holy Light}")
+    (lua/array "PalShock" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Holy Shock}")
+    (lua/array "PalSelf" "#showtooltip\n/cast [@player] {Flash of Light|Holy Light}")
+    (lua/array "PalLoH" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Lay on Hands}")
+    (lua/array "PalCleanse" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Cleanse|Purify}")
+    (lua/array "PalBoP" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Blessing of Protection|Hand of Protection}")
+    (lua/array "PalFreedom" "#showtooltip\n/cast [@mouseover,help,nodead][@player] {Blessing of Freedom|Hand of Freedom}")
+    (lua/array "PalSac" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead] {Blessing of Sacrifice|Hand of Sacrifice}")
+    (lua/array "PalBless" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Blessing of Might|Blessing of Kings|Blessing of Wisdom}")
+    (lua/array "PalWisdom" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Blessing of Wisdom}")
+    (lua/array "PalRez" "#showtooltip\n/cast [@mouseover,help,dead][help,dead] {Redemption}")
+    (lua/array "PalBubble" "#showtooltip\n/cast {Divine Shield|Divine Protection}")
+    (lua/array "PalAura" "#showtooltip\n/cast [mod:shift] {Concentration Aura}; {Devotion Aura}")
+    (lua/array "PalStun" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Hammer of Justice}")
+    (lua/array "PalJudge" "#showtooltip\n/startattack\n/cast {Judgement|Judgment}")))
+
+(defn macro-heal-shaman [] : Any
+  (lua/array
+    (lua/array "ShaHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Wave}")
+    (lua/array "ShaQuickHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Surge|Lesser Healing Wave|Healing Wave}")
+    (lua/array "ShaChainHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Chain Heal}")
+    (lua/array "ShaRiptide" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Riptide}")
+    (lua/array "ShaSelf" "#showtooltip\n/cast [@player] {Healing Surge|Lesser Healing Wave|Healing Wave}")
+    (lua/array "ShaCure" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Purify Spirit|Cleanse Spirit|Cure Poison}")
+    (lua/array "ShaDisease" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Cure Disease}")
+    (lua/array "ShaRez" "#showtooltip\n/cast [@mouseover,help,dead][help,dead] {Ancestral Spirit}")
+    (lua/array "ShaSwift" "#showtooltip\n/cast {Nature's Swiftness}")
+    (lua/array "ShaWaterTotem" "#showtooltip\n/cast [mod:shift] {Mana Spring Totem}; {Healing Stream Totem}")
+    (lua/array "ShaManaTide" "#showtooltip\n/cast {Mana Tide Totem}")
+    (lua/array "ShaEarthTotem" "#showtooltip\n/cast [mod:shift] {Earthbind Totem}; {Stoneskin Totem|Strength of Earth Totem}")
+    (lua/array "ShaShield" "#showtooltip\n/cast [mod:shift] {Water Shield|Lightning Shield}; {Lightning Shield}")
+    (lua/array "ShaPurge" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Purge}")
+    (lua/array "ShaShock" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Earth Shock}")
+    (lua/array "ShaBolt" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Lightning Bolt}")))
+
+(defn macro-heal-druid [] : Any
+  (lua/array
+    (lua/array "DruHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Touch|Regrowth}")
+    (lua/array "DruRegrowth" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Regrowth}")
+    (lua/array "DruRejuv" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Rejuvenation}")
+    (lua/array "DruSwiftmend" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Swiftmend}")
+    (lua/array "DruSelf" "#showtooltip\n/cast [@player] {Rejuvenation|Healing Touch}")
+    (lua/array "DruTranq" "#showtooltip\n/cast {Tranquility}")
+    (lua/array "DruPoison" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Abolish Poison|Cure Poison}")
+    (lua/array "DruCurse" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Remove Curse|Remove Corruption}")
+    (lua/array "DruRebirth" "#showtooltip\n/cast [@mouseover,help,dead][help,dead] {Rebirth}")
+    (lua/array "DruInnervate" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Innervate}")
+    (lua/array "DruSwift" "#showtooltip\n/cast {Nature's Swiftness}")
+    (lua/array "DruBark" "#showtooltip\n/cast {Barkskin}")
+    (lua/array "DruMark" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Gift of the Wild|Mark of the Wild}")
+    (lua/array "DruRoots" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Entangling Roots}")
+    (lua/array "DruWrath" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Wrath}")
+    (lua/array "DruCaster" "/cancelform")))
+
+(defn macro-heal-set [(class : String)] : Any
+  (if (= class "PRIEST") (macro-heal-priest)
+    (if (= class "PALADIN") (macro-heal-paladin)
+      (if (= class "SHAMAN") (macro-heal-shaman)
+        (if (= class "DRUID") (macro-heal-druid) (lua/array))))))
+
 ;; The set for a class file name; an empty array for a class without one yet.
 (defn macro-set [(class : String)] : Any
   (if (= class "PALADIN") (macro-paladin)
@@ -215,3 +301,7 @@
             (if (= class "WARRIOR") (macro-warrior)
               (if (= class "ROGUE") (macro-rogue)
                 (if (= class "HUNTER") (macro-hunter) (lua/array))))))))))
+
+;; The set for a class in a role (macrosync.prn's ms-role): 1 is the healer set, anything else the levelling set.
+(defn macro-set-for [(class : String) (role : I32)] : Any
+  (if (= role 1) (macro-heal-set class) (macro-set class)))

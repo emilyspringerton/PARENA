@@ -3,6 +3,8 @@
 --
 -- /ascend          load this character's class set: create or update managed macros, prune removed ones
 -- /ascend preview  what /ascend would do, changing nothing
+-- /ascend healer   use the healer set from now on (mouseover heals), and load it; /ascend leveling goes back
+-- /ascend healer preview   what that switch would do, changing nothing
 --
 -- Client calls (retail-lineage; none probed on Forever yet, each feature-tested):
 --   InCombatLockdown (macros cannot change in combat), GetNumMacros, GetMacroIndexByName, GetMacroBody,
@@ -66,15 +68,18 @@ local function resolve(template)
     return body, unlearned
 end
 
-local function ascend(preview)
+local function ascend(preview, role)
     if not db then return end
     if InCombatLockdown and InCombatLockdown() then haiku(5); M.msRefused_(1, 0); return end
     if not (CreateMacro and EditMacro and DeleteMacro and GetMacroIndexByName and GetNumMacros) then
         haiku(6); M.msRefused_(2, 0); return
     end
     local _, class = UnitClass("player")
-    local set = SETS.macroSet(class or "")
+    role = role or M.msRole(db)
+    local set = SETS.macroSetFor(class or "", role)
+    if #set == 0 and role == 1 then print(string.format(L("NOHEAL"), ADDON)); return end   -- nothing is pruned for it
     if #set == 0 then haiku(8) end
+    if not preview then M.msSetRole_(db, role) end
 
     local keep, ready, dormant = {}, {}, {}
     for _, m in ipairs(set) do
@@ -147,7 +152,11 @@ end)
 SLASH_MACROSYNC1 = "/ascend"
 SlashCmdList["MACROSYNC"] = function(msg)
     msg = (msg or ""):match("^%s*(.-)%s*$"):lower()
-    if msg == "preview" then ascend(true)
-    elseif msg == "" then ascend(false)
-    else print(L("HELP")) end
+    local word, rest = msg:match("^(%S*)%s*(.-)$")
+    local role = M.msRoleOf(word)
+    if msg == "" then ascend(false)
+    elseif msg == "preview" then ascend(true)
+    elseif role >= 0 and rest == "" then ascend(false, role)
+    elseif role >= 0 and rest == "preview" then ascend(true, role)
+    else print(L("HELP")); print(L("HELP2")) end
 end
