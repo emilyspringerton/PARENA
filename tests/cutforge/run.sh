@@ -20,6 +20,8 @@ ff()  { ffmpeg -nostdin -v error -y "$@"; }
 psnr() { ffmpeg -nostdin -v info -i "$1" -i "$2" -lavfi "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]psnr" -f null - 2>&1 | sed -n 's/.*average:\([^ ]*\).*/\1/p' | tail -1 | sed 's/inf/99/'; }
 atleast() { local v; v="$(psnr "$2" "$3")"; if awk -v a="${v:-0}" -v b="$4" 'BEGIN{exit !(a+0>=b+0)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted $4"; fi; }
 field() { sed -n "s/^$1 //p" | head -1; }
+# which picture of a file (within 6 of n) x.ppm looks most like: for a wrong seek, how wrong
+nearest() { local best=-1 bv=0 k v; for ((k=$3>6?$3-6:0; k<=$3+6; k++)); do frame "$2" $k near.ppm "$4"; v="$(psnr "$1" near.ppm)"; if awk -v a="${v:-0}" -v b="$bv" 'BEGIN{exit !(a+0>b+0)}'; then bv=$v; best=$k; fi; done; echo "$best ($bv dB)"; }
 frame() { ff -i "$1" -vf "select=eq(n\,$2)${4:-}" -frames:v 1 "$3"; }
 # loudness of one tone (Hz) in a stretch of a file, dB
 tone() { ffmpeg -nostdin -v info -ss "$2" -t "$3" -i "$1" -vn -af "bandpass=f=$4:width_type=h:w=30,bandpass=f=$4:width_type=h:w=30,volumedetect" -f null - 2>&1 | sed -n 's/.*mean_volume: \([-0-9.]*\) dB.*/\1/p'; }
@@ -141,8 +143,10 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   is "MP3 is a sound"    "$(cf --probe song.mp3 | field kind)" 3
   M=",scale=1280:720:flags=area:in_color_matrix=bt709"
   for n in 0 1 55 105 179; do one clip.mp4 $((n*20)); [ $n -lt 120 ] || { sed -i 's/^clip .*/clip 0 1200 3600 100 0 0 0 0/' one.cut; cf --frame one.cut $((n*20-1200)) one.ppm >/dev/null; }
-    frame clip.mp4 $n ref.ppm "$M"; atleast "MP4, going straight to frame $n" one.ppm ref.ppm 36; done
-  one hd.mov 900; frame hd.mov 45 ref.ppm "$M"; atleast "1080p MOV, frame 45" one.ppm ref.ppm 26
+    frame clip.mp4 $n ref.ppm "$M"; was=$fail; atleast "MP4, going straight to frame $n" one.ppm ref.ppm 36
+    [ $was = $fail ] || bad "  it looks like frame $(nearest one.ppm clip.mp4 $n "$M")"; done
+  [ $fail = 0 ] || for x in 0 1100; do bad "stamps from $x: $(cf --stamps clip.mp4 $x | tr '\n' ',')"; done
+  one hd.mov 900; frame hd.mov 45 ref.ppm "$M"; was=$fail; atleast "1080p MOV, frame 45" one.ppm ref.ppm 26; [ $was = $fail ] || bad "  it looks like frame $(nearest one.ppm hd.mov 45 "$M")"
   printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 clip.mp4\nmedia 1 hd.mov\nmedia 2 song.mp3\nclip 0 600 3000 100 0 0 0 0\nclip 1 300 2000 100 400 0 0 0\nclip 0 0 1000 100 0 0 0 0\nsound 2 0 4000 60 0 0 300 600\n' > mp4.cut
   cf --render mp4.cut m.avi >/dev/null; is "a film from MP4, MOV and MP3" "$?" 0
   for n in 10 115 205; do cf --frame mp4.cut $((n*20)) v.ppm >/dev/null; frame m.avi $n x.ppm; atleast "reading on and going straight there agree, frame $n" x.ppm v.ppm 28; done
