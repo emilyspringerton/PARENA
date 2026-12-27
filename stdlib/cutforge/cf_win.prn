@@ -173,7 +173,10 @@
 (defn sample-done! [] : Unit (do (let [b (wget 17)] (when (not (null? b)) (f-p (vt b 4) b))) (wfree! 17) (nop)))
 
 ;; ---- opening a file ---------------------------------------------------------------------------------------------------------
+;; a file that Windows refuses is asked for once more: one just written may still be held by whoever wrote it, or by a virus scanner
 (defn win-media-open! [(m : I32)] : I32
+  (if (= (win-media-try! m) 1) 1 (do (when (mf-ok?) (sdl-delay 250)) (win-media-try! m))))
+(defn win-media-try! [(m : I32)] : I32
   (if (not (mf-ok?)) 0
     (let [v (rd-video (m-path m)) got 0 (dur : I64) (i64 0)]
       (when (not (null? v))

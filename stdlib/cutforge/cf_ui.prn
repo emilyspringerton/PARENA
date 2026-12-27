@@ -107,6 +107,7 @@
   (if (= (gi 51) 1) (stop!)
     (when (> (film-end) 0)
       (when (>= (gi 50) (- (film-end) 20)) (gi! 50 0))
+      (audio-open!)
       (gi! 51 1) (gi! 52 (gi 50)) (gi! 53 0) (gi! 55 (sdl-ticks))
       (when (> (gi 54) 0) (sdl-audio-clear (gi 54)) (sdl-audio-pause (gi 54) 0))
       (play-feed!) (changed!))))

@@ -95,7 +95,9 @@
           r)))))
 
 ;; ---- the window --------------------------------------------------------------------------------------------------------
-;; G 92 when a --window run ends | 93 times drawn.  Pointers in G: 100 window | 102 renderer | 104 texture | 106 arrow cursor | 108 sideways cursor
+;; G 92 when a --window run ends | 93 times drawn | 94 the sound card has been asked for.  Pointers in G: 100 window | 102 renderer | 104 texture | 106 arrow cursor | 108 sideways cursor
+;; the sound card is opened by the first Play, not at the start: a slow or missing one must not hold the window up
+(defn audio-open! [] : Unit (when (= (gi 94) 0) (gi! 94 1) (when (>= (sdl-init 16) 0) (audio-start!))))
 (defn audio-start! [] : Unit
   (let [w (tmp-base)]
     (fill! w 0 64)
@@ -154,7 +156,6 @@
     (sdl-hint "SDL_IME_SHOW_UI" "1") (sdl-hint "SDL_VIDEO_ALLOW_SCREENSAVER" "1")
     (if (< (sdl-init 32) 0) (do (say (sdl-error)) 3)
       (do
-        (when (>= (sdl-init 16) 0) (audio-start!))
         ;; resizable, high-DPI; as big as it likes to be, but it opens maximised when the screen is small
         (gp! 100 (sdl-window "CUTFORGE" 805240832 805240832 1360 840 8224))
         (gp! 102 (sdl-renderer (gp 100) -1 4))
@@ -166,7 +167,7 @@
             (sdl-text-on) (fit-window!)
             (when (str-eq? (arg argv 1) "--window")
               (gi! 92 (+ (sdl-ticks) (max-i 1 (atoi (arg argv 2)))))
-              (say-int "window w " (gi 48)) (say-int "window h " (gi 49)) (say-int "scale " (gi 77)) (say-int "sound device " (gi 54)))
+              (say-int "window w " (gi 48)) (say-int "window h " (gi 49)) (say-int "scale " (gi 77)) (audio-open!) (say-int "sound device " (gi 54)))
             (loop [i (if (= (gi 92) 0) 1 16)] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
             (loop [idle 0]
               (when (= (gi 74) 0)

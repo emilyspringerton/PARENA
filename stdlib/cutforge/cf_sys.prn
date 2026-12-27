@@ -84,6 +84,8 @@
 (llvm-extern "declare ptr @memmove(ptr, ptr, i64)")
 (llvm-extern "declare ptr @memset(ptr, i32, i64)")
 (llvm-extern "declare i32 @puts(ptr)")
+(llvm-extern "declare i32 @fflush(ptr)")
+(defn c-flush [] : I32 #target {:llvm (inline-llvm "call i32 @fflush(ptr null)")})
 (defn c-memcpy [(d : String) (s : String) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memcpy(ptr %d, ptr %s, i64 %n)")})
 (defn c-memmove [(d : String) (s : String) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memmove(ptr %d, ptr %s, i64 %n)")})
 (defn c-memset [(d : String) (v : I32) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memset(ptr %d, i32 %v, i64 %n)")})
@@ -253,7 +255,8 @@
         (recur (/ p 10) (if (= show 1) 1 on))))))
 (defn sb-int [(n : I32)] : Unit (if (< n 0) (do (sb-ch 45) (sb-pos (- 0 n))) (sb-pos n)))
 (defn sb-02 [(n : I32)] : Unit (do (when (< n 10) (sb-ch 48)) (sb-int n)))
-(defn say [(s : String)] : Unit (do (c-puts s) (nop)))
+;; flushed at once: with Media Foundation's threads still about, what waits in the buffer until the program ends is sometimes lost
+(defn say [(s : String)] : Unit (do (c-puts s) (c-flush) (nop)))
 (defn say-int [(s : String) (n : I32)] : Unit (do (sb0) (sb-str s) (sb-int n) (say (sb))))
 (defn sb-hex [(v : I32)] : Unit
   (dotimes [i 8] (let [d (bit-and (ushr v (* 4 (- 7 i))) 15)] (sb-ch (if (< d 10) (+ 48 d) (+ 87 d))))))
