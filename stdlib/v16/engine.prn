@@ -317,6 +317,7 @@
   (kval : (Vec F64) @ Region)
   ;; collecting garbage (v16/gc.prn): 1 = on, 2 = at every chance (for tests); the budget a fresh context gets; collect when the budget is below gcat or the
   ;; arena above gclim; 1 = nodes of the document may be garbage too. Then the ids that are free again, per table.
+  (lib : I32)                   ;; 1 while the library is compiled: it may use names with a # in front
   (gcon : I32)
   (gctot : I32)
   (gcat : I32)
@@ -1086,7 +1087,17 @@
 (defn load-outer! [(c : &mut Js) (r : I32) (s : String @ Region) (dest : Arena @ Region)] : Unit
   (if (>= r 0)
     (emit2! c (o-loadup) r)
-    (emit2! c (if (= (get-field c :quiet) 1) (o-loadgq) (o-loadg)) (global-slot! c s))))
+    (emit2! c (if (= (get-field c :quiet) 1) (o-loadgq) (o-loadg)) (named-global! c s))))
+
+;; Names with a # in front are the library's own (and private fields). Only the library may use them as variables: a
+;; page's script that could call them would be past what the browser allows it.
+(defn hidden-name? [(s : String @ Region)] : Bool
+  (= (peek-at s 0 (length s)) 35))
+
+(defn named-global! [(c : &mut Js) (s : String @ Region)] : I32
+  (do
+    (if (and (= (get-field c :lib) 0) (hidden-name? s)) (fail! c "SyntaxError: a private name must belong to a class") unit)
+    (global-slot! c s)))
 
 (defn store-var! [(c : &mut Js) (s : String @ Region) (dest : Arena @ Region)] : Unit
   (let [at (find-entry c s)]
@@ -1097,7 +1108,7 @@
 (defn store-outer! [(c : &mut Js) (r : I32) (s : String @ Region) (dest : Arena @ Region)] : Unit
   (if (>= r 0)
     (emit2! c (o-storeup) r)
-    (emit2! c (o-storeg) (global-slot! c s))))
+    (emit2! c (o-storeg) (named-global! c s))))
 
 ;; store the top of the stack in a variable and drop it
 (defn assign-pop! [(c : &mut Js) (s : String @ Region) (dest : Arena @ Region)] : Unit
@@ -1121,7 +1132,7 @@
 ;; declare one name of the scope being opened. kind: 0 let/const/class, 1 var, 2 function declaration
 (defn hoist-name! [(c : &mut Js) (name : String @ Region) (kind : I32) (dest : Arena @ Region)] : Unit
   (if (or (global-scope? c) (and (= kind 1) (= (get-field (cur-fc c) :isprog) 1)))
-    (hoist-global! c (global-slot! c name) kind)
+    (hoist-global! c (named-global! c name) kind)
     (if (< (find-name &(get-field c :lnames) (if (= kind 1) (get-field c :lbase) (get-field c :smark)) (get-field c :ltop) name) 0)
       (declare-name! c name (if (= kind 1) 1 0)) unit)))
 
@@ -1732,6 +1743,7 @@
       ((and (str-eq? name "async") (async-start? c)) (async-expr! c dest))
       ((and (str-eq? name "await") (await-here? c)) (do (next-token! c) (parse-unary! c dest) (emit! c (o-yield))))
       ((and (str-eq? name "yield") (yield-here? c)) (yield-expr! c dest))
+      ((hidden-name? name) (do (next-token! c) (if (at-kw? c (w-in)) (push-str-const! c name) (ident-tail! c name dest))))
       (true (do (next-token! c) (ident-tail! c name dest))))))
 
 ;; is the token behind the current one `=>`?
@@ -6943,6 +6955,7 @@
 (defn global-fn! [(m : &mut Js) (id : I32) (name : String @ Region) (first : I32) (argc : I32) (a : Arena @ Region)] : Unit
   (let [g (find-name &(get-field m :gnames) 0 (vec/len &(get-field m :gnames)) name)]
     (cond
+      ((hidden-name? name) (if (= id (b-ghas)) (finish-bool! m argc false) (finish-undef! m argc)))
       ((= id (b-gset)) (do (set-global! m name (arg-tag m first argc 1) (arg-val m first argc 1)) (finish-undef! m argc)))
       ((or (< g 0) (= (vec-i32 &(get-field m :gtags) g) (t-uninit))) (if (= id (b-ghas)) (finish-bool! m argc false) (finish-undef! m argc)))
       ((= id (b-ghas)) (finish-bool! m argc true))
@@ -7312,7 +7325,7 @@
    :fret (vec/new a) :ffp (vec/new a) :fclo (vec/new a) :fctor (vec/new a) :fco (vec/new a) :objs (vec/new a) :cos (vec/new a) :rxs (vec/new a)
    :clfid (vec/new a) :clstart (vec/new a) :clups (vec/new a) :clobj (vec/new a) :clhome (vec/new a) :cllen (vec/new a) :biobj (vec/new a)
    :upslot (vec/new a) :uptag (vec/new a) :upval (vec/new a) :openup (vec/new a) :nopen 0
-   :acget (vec/new a) :acset (vec/new a) :ktag (vec/new a) :kval (vec/new a) :gcon 0 :gctot budget :gcat 0 :gclim 0 :gcdue 0 :gcn 0
+   :acget (vec/new a) :acset (vec/new a) :ktag (vec/new a) :kval (vec/new a) :lib 0 :gcon 0 :gctot budget :gcat 0 :gclim 0 :gcdue 0 :gcn 0
    :gfs (vec/new a) :gfo (vec/new a) :gff (vec/new a) :gfu (vec/new a) :gfc (vec/new a) :gfr (vec/new a) :jobs -1 :jobat 0
    :pobj -1 :parr -1 :pstr -1 :pnum -1 :pbool -1 :pfn -1 :prx -1 :perr -1 :pgen -1
    :hpc (vec/new a) :hsp (vec/new a) :hfp (vec/new a) :hcd (vec/new a) :hclo (vec/new a) :hn 0
@@ -7606,6 +7619,7 @@
 ;; the libraries written in JavaScript: the engine's (v16/prelude.prn), then the host's. A script comes in pieces.
 (defn js-prelude! [(m : &mut Js) (a : Arena @ Region)] : Unit
   (do
+    (set! (get-field m :lib) 1)
     (loop [i 0]
       (if (>= i (prelude-count))
         unit
@@ -7613,7 +7627,9 @@
     (loop [k 0]
       (if (>= k (host-prelude-count))
         unit
-        (do (prelude-piece! m (host-prelude-part k) (host-prelude-ends? k) a) (recur (+ k 1)))))))
+        (do (prelude-piece! m (host-prelude-part k) (host-prelude-ends? k) a) (recur (+ k 1)))))
+    (set! (get-field m :lib) 0)
+    unit))
 
 (defn prelude-piece! [(m : &mut Js) (s : String @ Region) (last : Bool) (a : Arena @ Region)] : Unit
   (do

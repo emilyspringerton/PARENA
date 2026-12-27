@@ -27,5 +27,5 @@
 (defn page-set-metric! [(which : I32) (x : I32)] : Unit
   (page-note! "metric" "" (+ (* which 100000) x)))
 
-(defn page-fetch! [(id : I32) (url : String @ Region) (method : String @ Region) (body : String @ Region) (a : Arena @ Region)] : Bool
+(defn page-fetch! [(id : I32) (url : String @ Region) (method : String @ Region) (body : String @ Region) (script : Bool) (a : Arena @ Region)] : Bool
   (do (page-note! "fetch" url id) true))

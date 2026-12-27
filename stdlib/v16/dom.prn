@@ -741,7 +741,14 @@
     (do
       (write-node! m d 0 false base mark a)
       (set! (get-field d :dirty) 0)
-      (sb-take! m mark a))))
+      (set! (get-field m :sbn) mark)
+      (built m mark))))
+
+;; what the string builder holds from `mark` on: good until it is used again (a page is written back at every change, so
+;; it is not worth a copy)
+(defn built [(m : &Js) (mark : I32)] : String @ Region
+  #target
+  {:c (inline-c "m->sb + mark")})
 
 ;; the innermost element whose text in the page covers position `at`, -1 none
 (defn dom-node-at [(at : I32)] : I32
@@ -1375,7 +1382,8 @@
     ((= f 24) (do (page-go! (arg-str m first argc 0 a) (arg-int m first argc 1 0 a) a) (finish-undef! m argc)))
     ((= f 25) (finish-num! m argc (to-f64 (page-metric n))))
     ((= f 26) (do (page-set-metric! n (arg-int m first argc 1 0 a)) (finish-undef! m argc)))
-    ((= f 27) (finish-bool! m argc (page-fetch! n (arg-str m first argc 1 a) (arg-str m first argc 2 a) (arg-str m first argc 3 a) a)))
+    ((= f 27) (finish-bool! m argc (page-fetch! n (arg-str m first argc 1 a) (arg-str m first argc 2 a) (arg-str m first argc 3 a)
+                                                    (truthy? (arg-tag m first argc 4) (arg-val m first argc 4) m) a)))
     ((= f 28) (do (set! (get-field d :written) (string/concat (get-field d :written) (arg-str m first argc 0 a) a)) (finish-undef! m argc)))
     ((= f 30) (do (run-global! m (arg-str m first argc 0 a) a) (if (= (get-field m :exc) 0) (finish-undef! m argc) unit)))
     (true (rt-fail! m "TypeError: unknown host function"))))

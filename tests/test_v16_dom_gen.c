@@ -317,6 +317,7 @@ typedef struct {
     Vec acset;
     Vec ktag;
     Vec kval;
+    int lib;
     int gcon;
     int gctot;
     int gcat;
@@ -381,7 +382,7 @@ typedef struct {
     int olen;
     int ocap;
 } Js;
-static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, int tk, int tc, int ts, int te, double tn, int tnl, int tval, Vec code, Vec nums, Vec strs, Vec kstrs, Vec fpc, Vec fnp, Vec fnl, Vec fnlen, Vec fnargs, Vec fnrest, Vec fnkind, Vec fnname, int prog, Vec gnames, Vec fcs, Vec fstack, Vec lnames, Vec lslot, Vec lvar, int quiet, int nodflt, int noassign, int bdepth, int ltop, int lbase, int lmax, int fdepth, int smark, Vec brk, Vec brkd, int brktop, Vec cnt, Vec cntd, int cnttop, int lastget, int lastkind, int trydepth, Vec ltry, Vec lfin, Vec lkind, int ltrytop, int ldb, Vec lbn, Vec lbl, int lbtop, int lbnew, Vec finpos, Vec fintry, int fintop, int finb, Vec hs, Vec he, int pdepth, char * err, Vec stags, Vec svals, Vec gtags, Vec gvals, Vec fret, Vec ffp, Vec fclo, Vec fctor, Vec fco, Vec objs, Vec cos, Vec rxs, Vec clfid, Vec clstart, Vec clups, Vec clobj, Vec clhome, Vec cllen, Vec biobj, Vec upslot, Vec uptag, Vec upval, Vec openup, int nopen, Vec acget, Vec acset, Vec ktag, Vec kval, int gcon, int gctot, int gcat, int gclim, int gcdue, int gcn, Vec gfs, Vec gfo, Vec gff, Vec gfu, Vec gfc, Vec gfr, int jobs, int jobat, int pobj, int parr, int pstr, int pnum, int pbool, int pfn, int prx, int perr, int pgen, Vec hpc, Vec hsp, Vec hfp, Vec hcd, Vec hclo, int hn, int exc, int exct, double excv, int nest, int newobj, int fo, int fi, Vec rcap, Vec rbt, int rbn, int rpc, int rfuel, int jpos, int jend, char * sb, int sbn, int sbcap, int nsym, double seed, double wake, int cur, int sp, int fp, int pc, int cd, int halt, int steps, int ticks, int limit, int budget, int cap, char * obuf, int olen, int ocap) {
+static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, int tk, int tc, int ts, int te, double tn, int tnl, int tval, Vec code, Vec nums, Vec strs, Vec kstrs, Vec fpc, Vec fnp, Vec fnl, Vec fnlen, Vec fnargs, Vec fnrest, Vec fnkind, Vec fnname, int prog, Vec gnames, Vec fcs, Vec fstack, Vec lnames, Vec lslot, Vec lvar, int quiet, int nodflt, int noassign, int bdepth, int ltop, int lbase, int lmax, int fdepth, int smark, Vec brk, Vec brkd, int brktop, Vec cnt, Vec cntd, int cnttop, int lastget, int lastkind, int trydepth, Vec ltry, Vec lfin, Vec lkind, int ltrytop, int ldb, Vec lbn, Vec lbl, int lbtop, int lbnew, Vec finpos, Vec fintry, int fintop, int finb, Vec hs, Vec he, int pdepth, char * err, Vec stags, Vec svals, Vec gtags, Vec gvals, Vec fret, Vec ffp, Vec fclo, Vec fctor, Vec fco, Vec objs, Vec cos, Vec rxs, Vec clfid, Vec clstart, Vec clups, Vec clobj, Vec clhome, Vec cllen, Vec biobj, Vec upslot, Vec uptag, Vec upval, Vec openup, int nopen, Vec acget, Vec acset, Vec ktag, Vec kval, int lib, int gcon, int gctot, int gcat, int gclim, int gcdue, int gcn, Vec gfs, Vec gfo, Vec gff, Vec gfu, Vec gfc, Vec gfr, int jobs, int jobat, int pobj, int parr, int pstr, int pnum, int pbool, int pfn, int prx, int perr, int pgen, Vec hpc, Vec hsp, Vec hfp, Vec hcd, Vec hclo, int hn, int exc, int exct, double excv, int nest, int newobj, int fo, int fi, Vec rcap, Vec rbt, int rbn, int rpc, int rfuel, int jpos, int jend, char * sb, int sbn, int sbcap, int nsym, double seed, double wake, int cur, int sp, int fp, int pc, int cd, int halt, int steps, int ticks, int limit, int budget, int cap, char * obuf, int olen, int ocap) {
     Js v;
     v.src = src;
     v.len = len;
@@ -475,6 +476,7 @@ static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, in
     v.acset = acset;
     v.ktag = ktag;
     v.kval = kval;
+    v.lib = lib;
     v.gcon = gcon;
     v.gctot = gctot;
     v.gcat = gcat;
@@ -627,7 +629,7 @@ char * page_control(int, int, Arena *);
 int page_set_control_(int, int, char *);
 int page_metric(int);
 void page_set_metric_(int, int);
-int page_fetch_(int, char *, char *, char *, Arena *);
+int page_fetch_(int, char *, char *, char *, int, Arena *);
 Dom * dm();
 void dom_keep_(Dom *, Arena *);
 void dom_new_(Arena *);
@@ -725,6 +727,7 @@ void write_close_(Js *, Dom *, int, int, int, Arena *);
 void write_node_(Js *, Dom *, int, int, int, int, Arena *);
 void write_children_(Js *, Dom *, int, int, int, Arena *);
 char * dom_html_(Js *, int, Arena *);
+char * built(Js *, int);
 int dom_node_at(int);
 int dom_element_at(int);
 int dom_place(int);
@@ -1187,6 +1190,8 @@ void declare_name_(Js *, char *, int);
 int new_slot_(Js *);
 void load_var_(Js *, char *, Arena *);
 void load_outer_(Js *, int, char *, Arena *);
+int hidden_name_(char *);
+int named_global_(Js *, char *);
 void store_var_(Js *, char *, Arena *);
 void store_outer_(Js *, int, char *, Arena *);
 void assign_pop_(Js *, char *, Arena *);
@@ -2410,11 +2415,11 @@ char * dom_js_17(void) {
 }
 
 char * dom_js_18(void) {
-    return "Headers = class Headers { constructor(h) { this['#m'] = {}; if (h) for (const [k, v] of h[Symbol.iterator] ? h : Object.entries(h)) this.append(k, v); } get(k) { return this['#m'][k.toLowerCase()] ?? null; } set(k, v) { this['#m'][k.toLowerCase()] = String(v); } append(k, v) { this.set(k, this.has(k) ? this.get(k) + ', ' + v : v); } has(k) { return k.toLowerCase() in this['#m'] && this['#m'][k.toLowerCase()] !== undefined; } delete(k) { delete this['#m'][k.toLowerCase()]; } forEach(f) { Object.entries(this['#m']).forEach(([k, v]) => f(v, k, this)); } entries() { return Object.entries(this['#m']).values(); } keys() { return Object.keys(this['#m']).values(); } [Symbol.iterator]() { return Object.entries(this['#m']); } };\nResponse = class Response { constructor(b = '', o = {}) { this['#b'] = b ?? ''; this.status = o.status ?? 200; this.statusText = o.statusText ?? ''; this.headers = o.headers instanceof Headers ? o.headers : new Headers(o.headers); this.url = o.url ?? ''; this.ok = this.status >= 200 && this.status < 300; this.redirected = false; this.type = 'basic'; this.bodyUsed = false; } text() { this.bodyUsed = true; return Promise.resolve(this['#b']); } json() { return this.text().then(JSON.parse); } blob() { return this.text().then(t => new Blob([t])); } clone() { return new Response(this['#b'], this); } static json(x) { return new Response(JSON.stringify(x)); } };\nRequest = class Request { constructor(u, o = {}) { this.url = #resolve(u.url ?? String(u)); this.method = (o.method || u.method || 'GET').toUpperCase(); this.body = o.body ?? u.body ?? null; this.headers = new Headers(o.headers || u.headers); } };\nBlob = class Blob { constructor(p = [], o = {}) { this['#t'] = p.map(x => x instanceof Blob ? x['#t'] : String(x)).join(''); this.type = o.type || ''; this.size = this['#t'].length; } text() { return Promise.resolve(this['#t']); } };\nFormData = class FormData { constructor(f) { this['#l'] = []; if (f) f.elements.forEach(e => { if (!e.name || e.disabled || e.localName === 'button' || 'submit button reset image'.split(' ').includes(e.type) || (e.type === 'checkbox' || e.type === 'radio') && !e.checked) return; this['#l'].push([e.name, e.value]); }); } };\n['get', 'getAll', 'has', 'set', 'append', 'delete', 'forEach', 'keys', 'values', 'entries', '#ch', Symbol.iterator].forEach(k => { FormData.prototype[k] = URLSearchParams.prototype[k]; });\nAbortController = class AbortController { constructor() { this.signal = new EventTarget(); this.signal.aborted = false; this.signal.throwIfAborted = () => { if (this.signal.aborted) throw this.signal.reason; }; } abort(r) { if (this.signal.aborted) return; const e = new Error('The operation was aborted'); e.name = 'AbortError'; this.signal.aborted = true; this.signal.reason = r ?? e; #fire(this.signal, new Event('abort')); } };\nAbortSignal = { timeout: ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; } };\n#asks = {}; #askid = 0; #waiting = []; #busy = 0;\n#ask = (url, method, body, type, done) => { #waiting.push({ url, method, body, type, done }); #pumpasks(); };\n#pumpasks = () => { while (!#busy && #waiting.length) { const q = #waiting.shift(), id = ++#askid; #asks[id] = q; #busy = id; if (!#pfetch(id, q.url, q.method, q.body == null ? '' : q.body)) { #busy = 0; delete #asks[id]; #job(() => q.done(0, '', '')); } } };\n#keep(3, (id, status, head, body) => { const q = #asks[id]; delete #asks[id]; if (#busy === id) #busy = 0; if (q) try { q.done(status, head, body); } catch (e) { #report(e); } #pumpasks(); });\n#headers = t => new Headers(t.spli";
+    return "Headers = class Headers { constructor(h) { this['#m'] = {}; if (h) for (const [k, v] of h[Symbol.iterator] ? h : Object.entries(h)) this.append(k, v); } get(k) { return this['#m'][k.toLowerCase()] ?? null; } set(k, v) { this['#m'][k.toLowerCase()] = String(v); } append(k, v) { this.set(k, this.has(k) ? this.get(k) + ', ' + v : v); } has(k) { return k.toLowerCase() in this['#m'] && this['#m'][k.toLowerCase()] !== undefined; } delete(k) { delete this['#m'][k.toLowerCase()]; } forEach(f) { Object.entries(this['#m']).forEach(([k, v]) => f(v, k, this)); } entries() { return Object.entries(this['#m']).values(); } keys() { return Object.keys(this['#m']).values(); } [Symbol.iterator]() { return Object.entries(this['#m']); } };\nResponse = class Response { constructor(b = '', o = {}) { this['#b'] = b ?? ''; this.status = o.status ?? 200; this.statusText = o.statusText ?? ''; this.headers = o.headers instanceof Headers ? o.headers : new Headers(o.headers); this.url = o.url ?? ''; this.ok = this.status >= 200 && this.status < 300; this.redirected = false; this.type = 'basic'; this.bodyUsed = false; } text() { this.bodyUsed = true; return Promise.resolve(this['#b']); } json() { return this.text().then(JSON.parse); } blob() { return this.text().then(t => new Blob([t])); } clone() { return new Response(this['#b'], this); } static json(x) { return new Response(JSON.stringify(x)); } };\nRequest = class Request { constructor(u, o = {}) { this.url = #resolve(u.url ?? String(u)); this.method = (o.method || u.method || 'GET').toUpperCase(); this.body = o.body ?? u.body ?? null; this.headers = new Headers(o.headers || u.headers); } };\nBlob = class Blob { constructor(p = [], o = {}) { this['#t'] = p.map(x => x instanceof Blob ? x['#t'] : String(x)).join(''); this.type = o.type || ''; this.size = this['#t'].length; } text() { return Promise.resolve(this['#t']); } };\nFormData = class FormData { constructor(f) { this['#l'] = []; if (f) f.elements.forEach(e => { if (!e.name || e.disabled || e.localName === 'button' || 'submit button reset image'.split(' ').includes(e.type) || (e.type === 'checkbox' || e.type === 'radio') && !e.checked) return; this['#l'].push([e.name, e.value]); }); } };\n['get', 'getAll', 'has', 'set', 'append', 'delete', 'forEach', 'keys', 'values', 'entries', '#ch', Symbol.iterator].forEach(k => { FormData.prototype[k] = URLSearchParams.prototype[k]; });\nAbortController = class AbortController { constructor() { this.signal = new EventTarget(); this.signal.aborted = false; this.signal.throwIfAborted = () => { if (this.signal.aborted) throw this.signal.reason; }; } abort(r) { if (this.signal.aborted) return; const e = new Error('The operation was aborted'); e.name = 'AbortError'; this.signal.aborted = true; this.signal.reason = r ?? e; #fire(this.signal, new Event('abort')); } };\nAbortSignal = { timeout: ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; } };\n#asks = {}; #askid = 0; #waiting = []; #busy = 0;\n#ask = (url, method, body, type, done, script = false) => { #waiting.push({ url, method, body, type, done, script }); #pumpasks(); };\n#pumpasks = () => { while (!#busy && #waiting.length) { const q = #waiting.shift(), id = ++#askid; #asks[id] = q; #busy = id; if (!#pfetch(id, q.url, q.method, q.body == null ? '' : q.body, q.script)) { #busy = 0; delete #asks[id]; #job(() => q.done(0, '', '')); } } };\n#keep(3, (id, status, head, body) => { const q = #asks[id]; delete #asks[id]; if (#busy === id) #busy = 0; if (q) try { q.done(status, head, body); } catch (e) { #report(e); } #pumpasks(); });\n";
 }
 
 char * dom_js_19(void) {
-    return "t('\\n').slice(1).map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null; }).filter(x => x));\nfetch = (u, o = {}) => new Promise((ok, no) => {\nconst r = new Request(u, o), s = o.signal; if (s && s.aborted) return no(s.reason); if (s) s.addEventListener('abort', () => no(s.reason));\nif (r.url.startsWith('data:')) { const i = r.url.indexOf(','), b = r.url.slice(i + 1); return ok(new Response(r.url.slice(0, i).endsWith(';base64') ? atob(b) : decodeURIComponent(b), { url: r.url })); }\n#ask(r.url, r.method, r.body instanceof FormData ? new URLSearchParams([...r.body]).toString() : r.body == null ? null : String(r.body), r.headers.get('content-type') || '', (status, h, b) => status ? ok(new Response(b, { status, headers: #headers(h), url: r.url })) : no(new TypeError('Failed to fetch')));\n});\nXMLHttpRequest = class XMLHttpRequest extends EventTarget {\nconstructor() { super(); this.readyState = 0; this.status = 0; this.statusText = ''; this.responseText = ''; this.responseType = ''; this.response = ''; this.responseURL = ''; this.withCredentials = false; this.upload = new EventTarget(); }\nopen(m, u) { this['#m'] = m.toUpperCase(); this['#u'] = #resolve(u); this['#go'](1); } setRequestHeader(k, v) {} overrideMimeType() {} abort() { this['#dead'] = true; }\n['#go'](s) { this.readyState = s; #fire(this, new Event('readystatechange')); }\nsend(b) { #ask(this['#u'], this['#m'], b == null ? null : String(b), '', (status, h, t) => { if (this['#dead']) return; this.status = status; this['#h'] = #headers(h); this.responseURL = this['#u']; if (status) { this.responseText = t; this.response = this.responseType === 'json' ? JSON.parse(t) : t; } this['#go'](4); #fire(this, new ProgressEvent(status ? 'load' : 'error', { loaded: t.length, total: t.length })); #fire(this, new ProgressEvent('loadend')); }); }\ngetResponseHeader(k) { return this['#h'] ? this['#h'].get(k) : null; } getAllResponseHeaders() { return this['#h'] ? [...this['#h']].map(([k, v]) => k + ': ' + v).join('\\r\\n') : ''; }\n};\nObject.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });\n";
+    return "#headers = t => new Headers(t.split('\\n').slice(1).map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null; }).filter(x => x));\nfetch = (u, o = {}) => new Promise((ok, no) => {\nconst r = new Request(u, o), s = o.signal; if (s && s.aborted) return no(s.reason); if (s) s.addEventListener('abort', () => no(s.reason));\nif (r.url.startsWith('data:')) { const i = r.url.indexOf(','), b = r.url.slice(i + 1); return ok(new Response(r.url.slice(0, i).endsWith(';base64') ? atob(b) : decodeURIComponent(b), { url: r.url })); }\n#ask(r.url, r.method, r.body instanceof FormData ? new URLSearchParams([...r.body]).toString() : r.body == null ? null : String(r.body), r.headers.get('content-type') || '', (status, h, b) => status ? ok(new Response(b, { status, headers: #headers(h), url: r.url })) : no(new TypeError('Failed to fetch')));\n});\nXMLHttpRequest = class XMLHttpRequest extends EventTarget {\nconstructor() { super(); this.readyState = 0; this.status = 0; this.statusText = ''; this.responseText = ''; this.responseType = ''; this.response = ''; this.responseURL = ''; this.withCredentials = false; this.upload = new EventTarget(); }\nopen(m, u) { this['#m'] = m.toUpperCase(); this['#u'] = #resolve(u); this['#go'](1); } setRequestHeader(k, v) {} overrideMimeType() {} abort() { this['#dead'] = true; }\n['#go'](s) { this.readyState = s; #fire(this, new Event('readystatechange')); }\nsend(b) { #ask(this['#u'], this['#m'], b == null ? null : String(b), '', (status, h, t) => { if (this['#dead']) return; this.status = status; this['#h'] = #headers(h); this.responseURL = this['#u']; if (status) { this.responseText = t; this.response = this.responseType === 'json' ? JSON.parse(t) : t; } this['#go'](4); #fire(this, new ProgressEvent(status ? 'load' : 'error', { loaded: t.length, total: t.length })); #fire(this, new ProgressEvent('loadend')); }); }\ngetResponseHeader(k) { return this['#h'] ? this['#h'].get(k) : null; } getAllResponseHeaders() { return this['#h'] ? [...this['#h']].map(([k, v]) => k + ': ' + v).join('\\r\\n') : ''; }\n};\nObject.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });\n";
 }
 
 char * dom_js_20(void) {
@@ -2422,11 +2427,11 @@ char * dom_js_20(void) {
 }
 
 char * dom_js_21(void) {
-    return "#isjs = e => { const t = (e.getAttribute('type') || '').trim().toLowerCase(); return t === '' || t === 'module' || /^(text|application)\\/(x-)?(java|ecma)script/.test(t); };\n#exec = (e, code) => { document['#cur'] = e; try { #run(code); } catch (x) { #report(x); } document['#cur'] = null; };\n#arrived = c => {\nif (c.nodeType !== 1) return;\nfor (const s of c.localName === 'script' ? [c] : c.querySelectorAll('script')) {\nif (s['#ran'] || !#isjs(s)) continue; const src = s.getAttribute('src'); if (src === null && !s.textContent) continue; s['#ran'] = true;\nif (src === null) #exec(s, s.textContent); else #ask(#resolve(src), 'GET', null, '', (status, h, b) => { const ok = status >= 200 && status < 300; if (ok) #exec(s, b); #fire(s, new Event(ok ? 'load' : 'error')); });\n}\nif (c.localName === 'img' || c.localName === 'link') setTimeout(() => #fire(c, new Event('load')), 0);\n};\n#default = e => {\nconst a = e.closest('a[href]'); if (a) return #go(a.getAttribute('href'), 0);\nconst l = e.closest('label'), t = l && e.localName !== 'input' ? l.htmlFor ? document.getElementById(l.htmlFor) : l.querySelector('input, select, textarea') : e.closest('input, button, summary');\nif (!t) return; if (l && t !== e) return t.click();\nif (t.localName === 'summary') return t.parentNode.toggleAttribute('open');\nif (t.type === 'checkbox' || t.type === 'radio') { t.checked = t.type === 'radio' || !t.checked; #fire(t, new Event('input', { bubbles: true })); #fire(t, new Event('change', { bubbles: true })); }\nelse if (t.type === 'submit' && t.form) t.form.requestSubmit(); else if (t.type === 'reset' && t.form) t.form.reset();\n};\n#keep(1, (type, n, x, y, text) => {\nconst t = n === -2 ? window : (n < 0 ? document.body : #wrap(n)) || document, o = { bubbles: !'focus blur load resize scroll'.split(' ').includes(type), cancelable: !'input change focus blur load resize scroll'.split(' ').includes(type), clientX: x, clientY: y, pageX: x, pageY: y + #pmetric(2), detail: 1, key: text, data: text };\nconst C = /^(click|dblclick|mouse|contextmenu)/.test(type) ? MouseEvent : type.startsWith('key') ? KeyboardEvent : type === 'input' ? InputEvent : type === 'submit' ? SubmitEvent : type === 'focus' || type === 'blur' ? FocusEvent : Event;\nif (C === KeyboardEvent) { o.code = text.length === 1 ? 'Key' + text.toUpperCase() : text; o.keyCode = o.which = ({ Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ' ': 32, PageUp: 33, PageDown: 34, Home: 36, End: 35 })[text] ?? text.toUpperCase().charCodeAt(0); }\nif (type === 'click' && t instanceof Node) for (const k of ['mousedown', 'mouseup']) #fire(t, new MouseEvent(k, o));\nconst e = new C(type, o); e.isTrusted = true;\nconst ok = #fire(t, e); if (ok && type === 'click') { const a = t.closest && t.closest('a[href^=\"javascript:\"]'); if (a) { #go(a.getAttribute('href'), 0); return 0; } }\nreturn ok ? 1 : 0;\n});\n#keep(4, (what, n, text) => {\nif (what === 0) {\nconst s = #wrap(n); if (!#isjs(s) || s['#ran'] || s.noModule) return ''; const src = s.getAttribute('src');\nif (src !== null && text === null) return #resolve(src); s['#ran'] = true;\nif (src !== null && text === undefined) { #fire(s, new Event('error')); return ''; }\nif (s.type === 'module' && src === null || s.defer && src !== null || s.type === 'module') { #later.push([s, text ?? s.textContent]); return ''; }\n#exec(s, text ?? s.textContent); if (src !== null) #fire(s, new Event('load')); return '';\n}\nif (what === 1) { document['#state'] = 'interactive'; #fire(document, new Event('readystatechange'));";
+    return "#isjs = e => { const t = (e.getAttribute('type') || '').trim().toLowerCase(); return t === '' || t === 'module' || /^(text|application)\\/(x-)?(java|ecma)script/.test(t); };\n#exec = (e, code) => { document['#cur'] = e; try { #run(code); } catch (x) { #report(x); } document['#cur'] = null; };\n#arrived = c => {\nif (c.nodeType !== 1) return;\nfor (const s of c.localName === 'script' ? [c] : c.querySelectorAll('script')) {\nif (s['#ran'] || !#isjs(s)) continue; const src = s.getAttribute('src'); if (src === null && !s.textContent) continue; s['#ran'] = true;\nif (src === null) #exec(s, s.textContent); else #ask(#resolve(src), 'GET', null, '', (status, h, b) => { const ok = status >= 200 && status < 300; if (ok) #exec(s, b); #fire(s, new Event(ok ? 'load' : 'error')); }, true);\n}\nif (c.localName === 'img' || c.localName === 'link') setTimeout(() => #fire(c, new Event('load')), 0);\n};\n#default = e => {\nconst a = e.closest('a[href]'); if (a) return #go(a.getAttribute('href'), 0);\nconst l = e.closest('label'), t = l && e.localName !== 'input' ? l.htmlFor ? document.getElementById(l.htmlFor) : l.querySelector('input, select, textarea') : e.closest('input, button, summary');\nif (!t) return; if (l && t !== e) return t.click();\nif (t.localName === 'summary') return t.parentNode.toggleAttribute('open');\nif (t.type === 'checkbox' || t.type === 'radio') { t.checked = t.type === 'radio' || !t.checked; #fire(t, new Event('input', { bubbles: true })); #fire(t, new Event('change', { bubbles: true })); }\nelse if (t.type === 'submit' && t.form) t.form.requestSubmit(); else if (t.type === 'reset' && t.form) t.form.reset();\n};\n#keep(1, (type, n, x, y, text) => {\nconst t = n === -2 ? window : (n < 0 ? document.body : #wrap(n)) || document, o = { bubbles: !'focus blur load resize scroll'.split(' ').includes(type), cancelable: !'input change focus blur load resize scroll'.split(' ').includes(type), clientX: x, clientY: y, pageX: x, pageY: y + #pmetric(2), detail: 1, key: text, data: text };\nconst C = /^(click|dblclick|mouse|contextmenu)/.test(type) ? MouseEvent : type.startsWith('key') ? KeyboardEvent : type === 'input' ? InputEvent : type === 'submit' ? SubmitEvent : type === 'focus' || type === 'blur' ? FocusEvent : Event;\nif (C === KeyboardEvent) { o.code = text.length === 1 ? 'Key' + text.toUpperCase() : text; o.keyCode = o.which = ({ Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, ' ': 32, PageUp: 33, PageDown: 34, Home: 36, End: 35 })[text] ?? text.toUpperCase().charCodeAt(0); }\nif (type === 'click' && t instanceof Node) for (const k of ['mousedown', 'mouseup']) #fire(t, new MouseEvent(k, o));\nconst e = new C(type, o); e.isTrusted = true;\nconst ok = #fire(t, e); if (ok && type === 'click') { const a = t.closest && t.closest('a[href^=\"javascript:\"]'); if (a) { #go(a.getAttribute('href'), 0); return 0; } }\nreturn ok ? 1 : 0;\n});\n#keep(4, (what, n, text) => {\nif (what === 0) {\nconst s = #wrap(n); if (!#isjs(s) || s['#ran'] || s.noModule) return ''; const src = s.getAttribute('src');\nif (src !== null && text === null) return #resolve(src); s['#ran'] = true;\nif (src !== null && text === undefined) { #fire(s, new Event('error')); return ''; }\nif (s.type === 'module' && src === null || s.defer && src !== null || s.type === 'module') { #later.push([s, text ?? s.textContent]); return ''; }\n#exec(s, text ?? s.textContent); if (src !== null) #fire(s, new Event('load')); return '';\n}\nif (what === 1) { document['#state'] = 'interactive'; #fire(document, new Event('readystatechan";
 }
 
 char * dom_js_22(void) {
-    return " for (const [s, c] of #later) { #exec(s, c); if (s.hasAttribute('src')) #fire(s, new Event('load')); } #later = []; document['#done'] = true; #fire(document, new Event('DOMContentLoaded', { bubbles: true })); if (location.hash) #psetmetric(5, #anchor(location.href)); return ''; }\ndocument['#state'] = 'complete'; #fire(document, new Event('readystatechange')); #fire(window, new Event('load')); #fire(window, new Event('pageshow')); return '';\n});\n#later = [];\n";
+    return "ge')); for (const [s, c] of #later) { #exec(s, c); if (s.hasAttribute('src')) #fire(s, new Event('load')); } #later = []; document['#done'] = true; #fire(document, new Event('DOMContentLoaded', { bubbles: true })); if (location.hash) #psetmetric(5, #anchor(location.href)); return ''; }\ndocument['#state'] = 'complete'; #fire(document, new Event('readystatechange')); #fire(window, new Event('load')); #fire(window, new Event('pageshow')); return '';\n});\n#later = [];\n";
 }
 
 char * dom_js_part(int i __attribute__((unused))) {
@@ -2465,7 +2470,7 @@ void page_set_metric_(int which __attribute__((unused)), int x __attribute__((un
     (void)(page_note_("metric", "", ((which * 100000) + x)));
 }
 
-int page_fetch_(int id __attribute__((unused)), char * url __attribute__((unused)), char * method __attribute__((unused)), char * body __attribute__((unused)), Arena *a __attribute__((unused))) {
+int page_fetch_(int id __attribute__((unused)), char * url __attribute__((unused)), char * method __attribute__((unused)), char * body __attribute__((unused)), int script __attribute__((unused)), Arena *a __attribute__((unused))) {
     (void)(page_note_("fetch", url, id));
     return 1;
 }
@@ -3737,7 +3742,12 @@ char * dom_html_(Js * m __attribute__((unused)), int base __attribute__((unused)
     int mark __attribute__((unused)) = (m)->sbn;
     (void)(write_node_(m, d, 0, 0, base, mark, a));
     (void)(((d)->dirty = 0));
-    return sb_take_(m, mark, a);
+    (void)(((m)->sbn = mark));
+    return built(m, mark);
+}
+
+char * built(Js * m __attribute__((unused)), int mark __attribute__((unused))) {
+    return (m->sb + mark);
 }
 
 int dom_node_at(int at __attribute__((unused))) {
@@ -5144,7 +5154,7 @@ void page_call_(Js * m __attribute__((unused)), Dom * d __attribute__((unused)),
     (void)(finish_undef_(m, argc));
     } else {
     if ((f == 27)) {
-    (void)(finish_bool_(m, argc, page_fetch_(n, arg_str(m, first, argc, 1, a), arg_str(m, first, argc, 2, a), arg_str(m, first, argc, 3, a), a)));
+    (void)(finish_bool_(m, argc, page_fetch_(n, arg_str(m, first, argc, 1, a), arg_str(m, first, argc, 2, a), arg_str(m, first, argc, 3, a), truthy_(arg_tag(m, first, argc, 4), arg_val(m, first, argc, 4), m), a)));
     } else {
     if ((f == 28)) {
     (void)(((d)->written = concat((d)->written, arg_str(m, first, argc, 0, a), a)));
@@ -7816,8 +7826,21 @@ void load_outer_(Js * c __attribute__((unused)), int r __attribute__((unused)), 
     if ((r >= 0)) {
     (void)(emit2_(c, o_loadup(), r));
     } else {
-    (void)(emit2_(c, (((c)->quiet == 1) ? o_loadgq() : o_loadg()), global_slot_(c, s)));
+    (void)(emit2_(c, (((c)->quiet == 1) ? o_loadgq() : o_loadg()), named_global_(c, s)));
     }
+}
+
+int hidden_name_(char * s __attribute__((unused))) {
+    return (peek_at(s, 0, length(s)) == 35);
+}
+
+int named_global_(Js * c __attribute__((unused)), char * s __attribute__((unused))) {
+    if ((((c)->lib == 0) && hidden_name_(s))) {
+    (void)(fail_(c, "SyntaxError: a private name must belong to a class"));
+    } else {
+    (void)(NULL);
+    }
+    return global_slot_(c, s);
 }
 
 void store_var_(Js * c __attribute__((unused)), char * s __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -7833,7 +7856,7 @@ void store_outer_(Js * c __attribute__((unused)), int r __attribute__((unused)),
     if ((r >= 0)) {
     (void)(emit2_(c, o_storeup(), r));
     } else {
-    (void)(emit2_(c, o_storeg(), global_slot_(c, s)));
+    (void)(emit2_(c, o_storeg(), named_global_(c, s)));
     }
 }
 
@@ -7857,7 +7880,7 @@ int global_scope_(Js * c __attribute__((unused))) {
 
 void hoist_name_(Js * c __attribute__((unused)), char * name __attribute__((unused)), int kind __attribute__((unused)), Arena *dest __attribute__((unused))) {
     if ((global_scope_(c) || ((kind == 1) && ((cur_fc(c))->isprog == 1)))) {
-    (void)(hoist_global_(c, global_slot_(c, name), kind));
+    (void)(hoist_global_(c, named_global_(c, name), kind));
     } else {
     if ((find_name(&((c)->lnames), ((kind == 1) ? (c)->lbase : (c)->smark), (c)->ltop, name) < 0)) {
     (void)(declare_name_(c, name, ((kind == 1) ? 1 : 0)));
@@ -8886,8 +8909,17 @@ void parse_ident_primary_(Js * c __attribute__((unused)), Arena *dest __attribut
     if ((str_eq_(name, "yield") && yield_here_(c))) {
     (void)(yield_expr_(c, dest));
     } else {
+    if (hidden_name_(name)) {
+    (void)(next_token_(c));
+    if (at_kw_(c, w_in())) {
+    (void)(push_str_const_(c, name));
+    } else {
+    (void)(ident_tail_(c, name, dest));
+    }
+    } else {
     (void)(next_token_(c));
     (void)(ident_tail_(c, name, dest));
+    }
     }
     }
     }
@@ -17556,6 +17588,13 @@ void rx_exec2_(Js * m __attribute__((unused)), int rx __attribute__((unused)), c
 
 void global_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), char * name __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
     int g __attribute__((unused)) = find_name(&((m)->gnames), 0, vec_len(&((m)->gnames)), name);
+    if (hidden_name_(name)) {
+    if ((id == b_ghas())) {
+    (void)(finish_bool_(m, argc, 0));
+    } else {
+    (void)(finish_undef_(m, argc));
+    }
+    } else {
     if ((id == b_gset())) {
     (void)(set_global_(m, name, arg_tag(m, first, argc, 1), arg_val(m, first, argc, 1)));
     (void)(finish_undef_(m, argc));
@@ -17575,6 +17614,7 @@ void global_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), 
     (void)(finish_undef_(m, argc));
     } else {
     (void)(finish_call_(m, argc, vec_i32(&((m)->gtags), g), (*((double *)(vec_get(&((m)->gvals), g))))));
+    }
     }
     }
     }
@@ -18173,7 +18213,7 @@ int too_big_(Arena *a __attribute__((unused)), int cap __attribute__((unused))) 
 }
 
 Js js_new(int limit __attribute__((unused)), int budget __attribute__((unused)), int cap __attribute__((unused)), Arena *a __attribute__((unused))) {
-    return Js_new("", 0, 0, 0, 0, 0, 0, 0.0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), 0, -1, 0, 0, vec_new(a), vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, "", vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, budget, 0, 0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0.0, 0, -1, -1, -1, vec_new(a), vec_new(a), 0, 0, 0, 0, 0, (char *)arena_alloc(a, (256) + 1), 0, 256, 0, 88172645463325252.0, -1.0, -1, 0, 0, 0, 0, 0, 0, 0, limit, budget, (cap + arena_bytes(a)), (char *)arena_alloc(a, (out_cap()) + 1), 0, out_cap());
+    return Js_new("", 0, 0, 0, 0, 0, 0, 0.0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), 0, -1, 0, 0, vec_new(a), vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, "", vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, budget, 0, 0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0.0, 0, -1, -1, -1, vec_new(a), vec_new(a), 0, 0, 0, 0, 0, (char *)arena_alloc(a, (256) + 1), 0, 256, 0, 88172645463325252.0, -1.0, -1, 0, 0, 0, 0, 0, 0, 0, limit, budget, (cap + arena_bytes(a)), (char *)arena_alloc(a, (out_cap()) + 1), 0, out_cap());
 }
 
 int arena_bytes(Arena *a __attribute__((unused))) {
@@ -18552,6 +18592,7 @@ int js_call_(Js * m __attribute__((unused)), int argc __attribute__((unused)), A
 }
 
 void js_prelude_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
+    (void)(((m)->lib = 1));
     void * __loop_result_233 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
@@ -18578,6 +18619,8 @@ void js_prelude_(Js * m __attribute__((unused)), Arena *a __attribute__((unused)
         continue;
         }
     }
+    (void)(((m)->lib = 0));
+    (void)(NULL);
 }
 
 void prelude_piece_(Js * m __attribute__((unused)), char * s __attribute__((unused)), int last __attribute__((unused)), Arena *a __attribute__((unused))) {

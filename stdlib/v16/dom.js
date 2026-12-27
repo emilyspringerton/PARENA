@@ -433,9 +433,10 @@ FormData = class FormData { constructor(f) { this['#l'] = []; if (f) f.elements.
 AbortController = class AbortController { constructor() { this.signal = new EventTarget(); this.signal.aborted = false; this.signal.throwIfAborted = () => { if (this.signal.aborted) throw this.signal.reason; }; } abort(r) { if (this.signal.aborted) return; const e = new Error('The operation was aborted'); e.name = 'AbortError'; this.signal.aborted = true; this.signal.reason = r ?? e; #fire(this.signal, new Event('abort')); } };
 AbortSignal = { timeout: ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; } };
 #asks = {}; #askid = 0; #waiting = []; #busy = 0;
-// one request at a time goes out; done(status, header text, body)
-#ask = (url, method, body, type, done) => { #waiting.push({ url, method, body, type, done }); #pumpasks(); };
-#pumpasks = () => { while (!#busy && #waiting.length) { const q = #waiting.shift(), id = ++#askid; #asks[id] = q; #busy = id; if (!#pfetch(id, q.url, q.method, q.body == null ? '' : q.body)) { #busy = 0; delete #asks[id]; #job(() => q.done(0, '', '')); } } };
+// one request at a time goes out; done(status, header text, body). script: it is a <script>'s file, which may come from
+// anywhere; whether a page may see another site's answer is for the browser to decide (status 0: it may not)
+#ask = (url, method, body, type, done, script = false) => { #waiting.push({ url, method, body, type, done, script }); #pumpasks(); };
+#pumpasks = () => { while (!#busy && #waiting.length) { const q = #waiting.shift(), id = ++#askid; #asks[id] = q; #busy = id; if (!#pfetch(id, q.url, q.method, q.body == null ? '' : q.body, q.script)) { #busy = 0; delete #asks[id]; #job(() => q.done(0, '', '')); } } };
 #keep(3, (id, status, head, body) => { const q = #asks[id]; delete #asks[id]; if (#busy === id) #busy = 0; if (q) try { q.done(status, head, body); } catch (e) { #report(e); } #pumpasks(); });
 #headers = t => new Headers(t.split('\n').slice(1).map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null; }).filter(x => x));
 fetch = (u, o = {}) => new Promise((ok, no) => {
@@ -470,7 +471,7 @@ TextDecoder = class TextDecoder { decode(a) { return a ? decodeURIComponent(Arra
   if (c.nodeType !== 1) return;
   for (const s of c.localName === 'script' ? [c] : c.querySelectorAll('script')) {
     if (s['#ran'] || !#isjs(s)) continue; const src = s.getAttribute('src'); if (src === null && !s.textContent) continue; s['#ran'] = true;
-    if (src === null) #exec(s, s.textContent); else #ask(#resolve(src), 'GET', null, '', (status, h, b) => { const ok = status >= 200 && status < 300; if (ok) #exec(s, b); #fire(s, new Event(ok ? 'load' : 'error')); });
+    if (src === null) #exec(s, s.textContent); else #ask(#resolve(src), 'GET', null, '', (status, h, b) => { const ok = status >= 200 && status < 300; if (ok) #exec(s, b); #fire(s, new Event(ok ? 'load' : 'error')); }, true);
   }
   if (c.localName === 'img' || c.localName === 'link') setTimeout(() => #fire(c, new Event('load')), 0);
 };
