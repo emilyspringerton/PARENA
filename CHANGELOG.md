@@ -1,4 +1,5 @@
 ## 2026-12-26
+- feat(shankpit): `bigo_fleet_rules.prn` (new): nine vessels for BIG_O's water, jet ski to oil tanker: how each floats, steers and is shaped, its deck as a list of parts, where they lie and sail, the wind, The Men's patrol boats and their gun, how a tanker ends. `shankpit/words.prn`: nineteen phrases in 13 languages.
 - feat(shankpit): `bigo_barista_rules.prn` (new): the robot barista of HALF-LIFE COFFEE: where it stands, what it does next, when it waits, what its coffee is worth. `bigo_campus_plans.prn`: its bar in the lobby (letters `J`, `B`). `ui/words.prn`: six lines of it in 13 languages.
 - feat(net): `net/h2_client.prn`: `h2-next-page!` asks for another page on the open connection (the last page's streams are cancelled, a PING goes along so a dead connection can be told from a slow server), `h2-can-request` says whether it would take one. `net/h2_wire.prn`: `h2-put-ping!`.
 - feat(shankpit): `bigo_campus_plans.prn`: `campus-tanks`, `campus-tank`: four aquariums, out of the same drawing as the rooms round them (letter `Q`).
