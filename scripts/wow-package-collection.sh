@@ -27,6 +27,7 @@
 #   RATATOSKR_ADDON / RATATOSKR_VAR  critter census folder / its global     (RatatoskrRoll / RatatoskrRollDB)
 #   VOLVA_ADDON / VOLVA_VAR          fortune folder / its global            (Volva / VolvaDB)
 #   SAGA_ADDON / SAGA_VAR            joke achievements folder / its global  (SagaOfFools / SagaOfFoolsDB)
+#   MACROSYNC_LIMIT / _CLASS_LIMITS  macros per set (0 = all) / per class  (0 / none; e.g. SHAMAN=12,MAGE=6)
 #   DAGR_ADDON / DAGR_VAR            UTC clock folder / its global          (Dagr / DagrDB)
 #   COLLECTION_HUB_ADDON / _VAR      settings and status window / its global (CollectionHub / CollectionHubDB)
 #   PARENA_BIN                       compiler driver                       (./.parena-bootstrap)
@@ -99,7 +100,8 @@ wrap() {
 glue() {
   sed -e "s/@ADDON@/${3:-}/g" -e "s/@VAR@/${4:-}/g" -e "s/@KEEP@/$J_KEEP/g" -e "s/@POLL@/$J_POLL/g" \
       -e "s/@FAFNIR_VAR@/$F_VAR/g" -e "s/@HRUNGNIR_VAR@/$H_VAR/g" -e "s/@RATATOSKR_VAR@/$R_VAR/g" \
-      -e "s/@VOLVA_VAR@/$V_VAR/g" -e "s/@JOURNAL_VAR@/$J_VAR/g" "$1" > "$2"
+      -e "s/@VOLVA_VAR@/$V_VAR/g" -e "s/@MACROSYNC_LIMIT@/${MACROSYNC_LIMIT:-0}/g" \
+      -e "s/@MACROSYNC_CLASS_LIMITS@/${MACROSYNC_CLASS_LIMITS:-}/g" -e "s/@JOURNAL_VAR@/$J_VAR/g" "$1" > "$2"
   if grep -q '@[A-Z_]*@' "$2"; then die "unfilled placeholder left in $2"; fi
 }
 
@@ -205,6 +207,9 @@ toc "$bd/$B_ADDON.toc" "Character Board" "Every character's level, xp, rested, g
 # MacroSync (the spec's own addon): the sync rules and the class macro sets, two PARENA modules. /ascend
 M_ADDON="${MACROSYNC_ADDON:-MacroSync}"
 M_VAR="${MACROSYNC_VAR:-MacroSyncDB}"
+# MACROSYNC_LIMIT: only the first N macros of a set (0 = all); MACROSYNC_CLASS_LIMITS: per class, "SHAMAN=12,MAGE=6".
+case "${MACROSYNC_LIMIT:-0}" in *[!0-9]*) die "MACROSYNC_LIMIT must be digits" ;; esac
+case "${MACROSYNC_CLASS_LIMITS:-}" in *[!A-Z0-9=,]*) die "MACROSYNC_CLASS_LIMITS looks like SHAMAN=12,MAGE=6" ;; esac
 for n in "$M_ADDON" "$M_VAR"; do
   case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
   case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
@@ -357,7 +362,7 @@ IN GAME
   /fortune          Völva: today's fortune again (a new one opens at every login)
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
-  /ascend            MacroSync: load your class's macros (paladin, priest, mage, shaman, druid); /ascend healer for mouseover heals; /ascend preview changes nothing
+  /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
 

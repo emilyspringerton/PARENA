@@ -41,7 +41,7 @@ local function session(w)
     env.GetRealmName = function() return "Forever" end
     env.UnitClass = function() return w.class:sub(1, 1) .. w.class:sub(2):lower(), w.class end
     env.InCombatLockdown = function() return w.combat end
-    env.MAX_CHARACTER_MACROS = w.max
+    env.MAX_CHARACTER_MACROS = not w.unnamed_limit and w.max or nil
     env.C_Spell = { GetSpellInfo = function(name) if w.known[name] then return { name = name } end end }
     local function all() local t = {}; for _, m in ipairs(w.account) do t[#t + 1] = m end; for _, m in ipairs(w.char) do t[#t + 1] = m end; return t end
     env.GetNumMacros = function() return #w.account, #w.char end
@@ -159,7 +159,7 @@ s = session(t)
 out = s.ascend()
 has(out, "the client shortened: PalJudge", "a body the client cut is caught by reading it back")
 
-local k = world("WARLOCK", { "Shadow Bolt" })
+local k = world("MONK", { "Jab" })
 s = session(k)
 out = s.ascend()
 has(out, "the Flame holds no words for you", "a class with no set yet is told so")
@@ -185,16 +185,17 @@ eq(#pr.char, 16, "and nothing is duplicated")
 -- ===== mage, shaman, druid: every set is complete on a fresh character, and choices pick the best known ======
 for _, case in ipairs({
     { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor" },
-    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon" },
-    { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild" },
+    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 12 },
+    { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild", 18 },
     { "WARRIOR", { "Heroic Strike", "Battle Stance", "Battle Shout", "Charge" }, "WarStrike", "Heroic Strike" },
     { "ROGUE", { "Sinister Strike", "Stealth", "Eviscerate" }, "RogSinister", "Sinister Strike" },
+    { "WARLOCK", { "Shadow Bolt", "Demon Skin", "Summon Imp" }, "LokArmor", "Demon Skin" },
     { "HUNTER", { "Auto Shot", "Raptor Strike", "Aspect of the Monkey", "Track Beasts" }, "HunAspect", "Aspect of the Monkey" },
 }) do
     local cw = world(case[1], case[2])
     s = session(cw)
     out = s.ascend()
-    eq(#cw.char, 16, case[1] .. ": all sixteen written on a fresh character")
+    eq(#cw.char, case[5] or 16, case[1] .. ": the whole set (or every slot) written on a fresh character")
     eq(find(cw.char, case[3]).body:find(case[4], 1, true) ~= nil, true, case[1] .. ": " .. case[3] .. " uses the known " .. case[4])
     local named = true
     for _, m in ipairs(cw.char) do if #m.name > 16 then named = false end end
@@ -202,7 +203,7 @@ for _, case in ipairs({
 end
 local dr = world("DRUID", {})
 s = session(dr)
-s.ascend()
+s.ascend("healer")
 eq(find(dr.char, "DruCaster").body, "/cancelform", "a macro with no spell choice is written as is")
 
 -- ===== warrior, rogue, hunter: the class-specific conditionals survive resolution ==========================
@@ -223,7 +224,7 @@ eq(find(hu.char, "HunPetAttack").body, "/petattack [@mouseover,harm,nodead][]", 
 -- ===== every class's set is built in, and fits the client ==================================================
 local SETS = s.env.RefluxCore.modules["collection/macros"]
 local classes = SETS.macroClasses()
-eq(table.concat(classes, ","), "PALADIN,PRIEST,MAGE,SHAMAN,DRUID,WARRIOR,ROGUE,HUNTER", "eight classes have a set")
+eq(table.concat(classes, ","), "PALADIN,PRIEST,MAGE,SHAMAN,DRUID,WARRIOR,ROGUE,HUNTER,WARLOCK", "nine classes have a set")
 for _, class in ipairs(classes) do
     local set, names_ok, tag_ok, len_ok, uniq = SETS.macroSet(class), true, true, true, {}
     local tag = set[1] and set[1][1]:sub(1, 3)
@@ -239,7 +240,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, 16, class .. ": sixteen macros")
+    eq(#set, ({ SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")
@@ -292,6 +293,15 @@ for _, case in ipairs({ { "PRIEST", "Pri" }, { "PALADIN", "Pal" }, { "SHAMAN", "
     eq(good, true, case[1] .. " healer: names unique, tagged, short enough; bodies fit")
     eq(mouse >= 7, true, case[1] .. " healer: at least seven work on a friend under the mouse")
 end
+
+-- ===== a client that names no slot limit (WoW Forever has no MAX_CHARACTER_MACROS): it is asked, not guessed ====
+local nl = world("DRUID", { "Wrath" })
+nl.unnamed_limit = true
+s = session(nl)
+out = s.ascend()
+eq(#nl.char, 18, "macros are written until the client refuses")
+has(out, "no slot free for: DruGrowl, DruFaerie", "and the refused ones are reported")
+eq(s.env.MacroSyncDB.managed.DruGrowl, nil, "and not remembered as written")
 
 -- ===== REFLUX: ascends reach the journal ================================================================
 local j = world("PALADIN", { "Judgement" })

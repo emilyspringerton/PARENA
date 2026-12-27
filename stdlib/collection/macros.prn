@@ -30,7 +30,7 @@
 (module collection/macros)
 (export macro-set macro-heal-set macro-set-for macro-classes)
 
-(defn macro-classes [] : Any (lua/array "PALADIN" "PRIEST" "MAGE" "SHAMAN" "DRUID" "WARRIOR" "ROGUE" "HUNTER"))
+(defn macro-classes [] : Any (lua/array "PALADIN" "PRIEST" "MAGE" "SHAMAN" "DRUID" "WARRIOR" "ROGUE" "HUNTER" "WARLOCK"))
 
 (defn macro-paladin [] : Any
   (lua/array
@@ -102,45 +102,48 @@
     (lua/array "MagFood" "#showtooltip\n/cast {Conjure Refreshment|Conjure Food}")
     (lua/array "MagEvocate" "#showtooltip\n/cast {Evocation}")))
 
-;; SHAMAN -- shocks, heals, weapons, shields and one macro per totem element (shift picks the other totem).
+;; SHAMAN -- shocks, heals, weapons, shields and one macro per totem element. Shift and ctrl pick the other spells of
+;; the same kind, so twelve macros cover what sixteen did (see each body); ShaKick interrupts.
 (defn macro-shaman [] : Any
   (lua/array
-    (lua/array "ShaBolt" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Lightning Bolt}")
-    (lua/array "ShaChain" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Chain Lightning}")
-    (lua/array "ShaShock" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Earth Shock}")
-    (lua/array "ShaFrostShock" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Frost Shock}")
-    (lua/array "ShaFlameShock" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Flame Shock}")
-    (lua/array "ShaPurge" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Purge}")
-    (lua/array "ShaHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Wave}")
-    (lua/array "ShaQuickHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Surge|Lesser Healing Wave|Healing Wave}")
-    (lua/array "ShaChainHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Chain Heal}")
-    (lua/array "ShaCure" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Purify Spirit|Cleanse Spirit|Cure Poison}")
-    (lua/array "ShaWeapon" "#showtooltip\n/cast [mod:shift] {Flametongue Weapon}; {Windfury Weapon|Rockbiter Weapon}")
+    (lua/array "ShaBolt" "#showtooltip\n/startattack [@mouseover,harm,nodead][harm,nodead]\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Chain Lightning|Lightning Bolt}; [@mouseover,harm,nodead][] {Lightning Bolt}")
+    (lua/array "ShaShock" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Frost Shock|Earth Shock}; [mod:ctrl,@mouseover,harm,nodead][mod:ctrl] {Flame Shock|Earth Shock}; [@mouseover,harm,nodead][] {Earth Shock}")
+    (lua/array "ShaKick" "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][] {Wind Shear|Earth Shock}")
+    (lua/array "ShaPurge" "#showtooltip\n/cast [mod:shift,harm,nodead] {Purge}; [@mouseover,harm,nodead][] {Purge}")
+    (lua/array "ShaHeal" "#showtooltip\n/cast [mod:ctrl,@mouseover,help,nodead][mod:ctrl] {Chain Heal|Healing Wave}; [mod:shift,@mouseover,help,nodead][mod:shift] {Healing Wave};[@mouseover,help,nodead][help,nodead][@player] {Healing Surge|Lesser Healing Wave|Healing Wave}")
+    (lua/array "ShaCure" "#showtooltip\n/cast [mod:shift,@mouseover,help,nodead][mod:shift,help,nodead][mod:shift,@player] {Cure Disease|Cleanse Spirit|Purify Spirit}; [@mouseover,help,nodead][help,nodead][@player] {Cure Poison|Cleanse Spirit|Purify Spirit}")
+    (lua/array "ShaWeapon" "#showtooltip\n/cast [mod:shift] {Flametongue Weapon|Rockbiter Weapon}; [mod:ctrl] {Frostbrand Weapon|Rockbiter Weapon}; {Windfury Weapon|Rockbiter Weapon}")
     (lua/array "ShaShield" "#showtooltip\n/cast [mod:shift] {Water Shield|Lightning Shield}; {Lightning Shield}")
-    (lua/array "ShaGhost" "#showtooltip\n/cast {Ghost Wolf}")
-    (lua/array "ShaEarthTotem" "#showtooltip\n/cast [mod:shift] {Earthbind Totem}; {Stoneskin Totem|Strength of Earth Totem}")
-    (lua/array "ShaFireTotem" "#showtooltip\n/cast [mod:shift] {Fire Nova Totem}; {Searing Totem}")
-    (lua/array "ShaWaterTotem" "#showtooltip\n/cast [mod:shift] {Mana Spring Totem}; {Healing Stream Totem}")))
+    (lua/array "ShaEarth" "#showtooltip\n/cast [mod:shift] {Earthbind Totem}; [mod:ctrl] {Tremor Totem|Earthbind Totem}; {Stoneskin Totem|Strength of Earth Totem}")
+    (lua/array "ShaFire" "#showtooltip\n/cast [mod:shift] {Fire Nova Totem|Searing Totem}; [mod:ctrl] {Magma Totem|Searing Totem}; {Searing Totem}")
+    (lua/array "ShaWater" "#showtooltip\n/cast [mod:shift] {Mana Spring Totem|Healing Stream Totem}; [mod:ctrl] {Poison Cleansing Totem|Healing Stream Totem}; {Healing Stream Totem}")
+    (lua/array "ShaAir" "#showtooltip\n/cast [mod:ctrl,nocombat] {Ghost Wolf}; [mod:shift] {Grounding Totem|Windfury Totem}; {Windfury Totem|Grace of Air Totem|Ghost Wolf}")))
 
-;; DRUID -- caster damage, roots, heals, buffs, cure, the forms, and a way back to caster form.
+;; DRUID -- heals, cures and buffs (they leave a form first), caster damage and roots, then cat and bear: each form
+;; macro shifts into its form when you are not in it. Twenty macros: on a client with fewer slots the last ones are
+;; reported as not placed, never forced.
 (defn macro-druid [] : Any
   (lua/array
-    (lua/array "DruWrath" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Wrath}")
-    (lua/array "DruMoonfire" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Moonfire}")
-    (lua/array "DruRoots" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Entangling Roots}")
-    (lua/array "DruClaw" "#showtooltip\n/startattack\n/cast {Mangle|Claw}")
-    (lua/array "DruHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Touch|Regrowth}")
-    (lua/array "DruRegrowth" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Regrowth}")
-    (lua/array "DruRejuv" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Rejuvenation}")
-    (lua/array "DruMark" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Gift of the Wild|Mark of the Wild}")
-    (lua/array "DruThorns" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Thorns}")
-    (lua/array "DruCure" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Remove Corruption|Remove Curse|Abolish Poison|Cure Poison}")
-    (lua/array "DruInnervate" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Innervate}")
-    (lua/array "DruRebirth" "#showtooltip\n/cast [@mouseover,help,dead][help,dead] {Rebirth}")
-    (lua/array "DruBear" "#showtooltip\n/cast {Dire Bear Form|Bear Form}")
-    (lua/array "DruCat" "#showtooltip\n/cast {Cat Form}")
-    (lua/array "DruTravel" "#showtooltip\n/cast {Travel Form}")
-    (lua/array "DruCaster" "/cancelform")))
+    (lua/array "DruHeal" "#showtooltip\n/cancelform [form]\n/cast [mod:ctrl,@mouseover,help,nodead][mod:ctrl] {Swiftmend|Regrowth|Healing Touch}; [mod:shift,@mouseover,help,nodead][mod:shift] {Healing Touch}; [@mouseover,help,nodead][help,nodead][@player] {Regrowth|Healing Touch}")
+    (lua/array "DruRejuv" "#showtooltip\n/cancelform [form]\n/cast [mod:ctrl,@mouseover,help,nodead][mod:ctrl] {Wild Growth|Rejuvenation}; [mod:shift,@mouseover,help,nodead][mod:shift] {Lifebloom|Rejuvenation}; [@mouseover,help,nodead][help,nodead][@player] {Rejuvenation}")
+    (lua/array "DruNSHeal" "#showtooltip {Healing Touch}\n/cancelform [form]\n/cast {Nature's Swiftness|Healing Touch}\n/cast [@mouseover,help,nodead][help,nodead][@player] {Healing Touch}")
+    (lua/array "DruTranq" "#showtooltip\n/cast [mod:shift] {Barkskin|Tranquility}; {Tranquility}")
+    (lua/array "DruCure" "#showtooltip\n/cancelform [form]\n/cast [mod:shift,@mouseover,help,nodead][mod:shift] {Abolish Poison|Cure Poison|Remove Corruption}; [@mouseover,help,nodead][help,nodead][@player] {Remove Corruption|Remove Curse}")
+    (lua/array "DruInnervate" "#showtooltip\n/cancelform [form]\n/cast [@mouseover,help,nodead][help,nodead][@player] {Innervate}")
+    (lua/array "DruRebirth" "#showtooltip\n/cancelform [form]\n/cast [nocombat,@mouseover,help,dead][nocombat,help,dead] {Revive|Rebirth}; [@mouseover,help,dead][help,dead] {Rebirth}")
+    (lua/array "DruMark" "#showtooltip\n/cancelform [form]\n/cast [mod:shift,@mouseover,help,nodead][mod:shift] {Thorns}; [@mouseover,help,nodead][help,nodead][@player] {Gift of the Wild|Mark of the Wild}")
+    (lua/array "DruWrath" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Starfire|Wrath}; [@mouseover,harm,nodead][] {Wrath}")
+    (lua/array "DruMoonfire" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Insect Swarm|Moonfire}; [@mouseover,harm,nodead][] {Moonfire}")
+    (lua/array "DruRoots" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Hibernate|Entangling Roots}; [@mouseover,harm,nodead][] {Entangling Roots}")
+    (lua/array "DruClaw" "#showtooltip\n/startattack [stance:3]\n/cast [nostance:3] {Cat Form}; [stealth] {Ravage|Pounce|Claw}; [mod:shift] {Shred|Claw}; {Mangle (Cat)|Claw}")
+    (lua/array "DruRake" "#showtooltip\n/startattack\n/cast [mod:shift] {Tiger's Fury|Rake}; [@mouseover,harm,nodead][] {Rake}")
+    (lua/array "DruFinish" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Rip|Ferocious Bite}; [@mouseover,harm,nodead][] {Ferocious Bite|Rip}")
+    (lua/array "DruProwl" "#showtooltip\n/cast [nostance:3] {Cat Form}; [mod:shift] {Dash|Prowl}; {Prowl}")
+    (lua/array "DruMaul" "#showtooltip\n/startattack [stance:1]\n/cast [nostance:1] {Dire Bear Form|Bear Form}; [mod:shift] {Swipe|Maul}; {Mangle (Bear)|Maul}")
+    (lua/array "DruBash" "#showtooltip\n/cast [mod:ctrl] {Frenzied Regeneration|Enrage|Bash}; [mod:shift] {Demoralizing Roar|Bash}; [@mouseover,harm,nodead][] {Bash}")
+    (lua/array "DruTravel" "#showtooltip\n/cancelform [mod:shift]\n/cast [nomod:shift] {Travel Form}")
+    (lua/array "DruGrowl" "#showtooltip\n/cast [mod:ctrl,@mouseover,harm,nodead][mod:ctrl] {Feral Charge|Growl}; [mod:shift] {Challenging Roar|Growl}; [@mouseover,harm,nodead][] {Growl}")
+    (lua/array "DruFaerie" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Hurricane|Faerie Fire}; [stance:1/3,@mouseover,harm,nodead][stance:1/3] {Faerie Fire (Feral)|Faerie Fire}; [@mouseover,harm,nodead][] {Faerie Fire}")))
 
 ;; WARRIOR -- stance-aware (classic stances: 1 Battle, 2 Defensive, 3 Berserker). The main strike is whichever
 ;; talent strike the character has, falling back to Heroic Strike; shift and ctrl pick the other stances.
@@ -204,6 +207,27 @@
     (lua/array "HunTrack" "#showtooltip\n/cast [mod:shift] {Track Humanoids}; {Track Beasts}")
     (lua/array "HunPet" "#showtooltip\n/cast [@pet,dead] {Revive Pet}; [nopet] {Call Pet}; {Mend Pet}")
     (lua/array "HunPetAttack" "/petattack [@mouseover,harm,nodead][]")))
+
+;; WARLOCK -- the pet goes in with the first bolt; curses and drains on shift; fear, wand, life tap, armor, the demons
+;; on one button (shift voidwalker, ctrl succubus), a healthstone, the pet's own attack, the mount.
+(defn macro-warlock [] : Any
+  (lua/array
+    (lua/array "LokBolt" "#showtooltip\n/petattack [@mouseover,harm,nodead][harm,nodead]\n/cast [@mouseover,harm,nodead][] {Shadow Bolt}")
+    (lua/array "LokImmolate" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Immolate}")
+    (lua/array "LokCorrupt" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Corruption}")
+    (lua/array "LokCurse" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Curse of Weakness}; [@mouseover,harm,nodead][] {Curse of Agony}")
+    (lua/array "LokDrain" "#showtooltip\n/cast [mod:shift] {Drain Soul}; {Drain Life}")
+    (lua/array "LokFear" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Fear}")
+    (lua/array "LokBurn" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Shadowburn|Searing Pain}")
+    (lua/array "LokWand" "#showtooltip\n/cast !{Shoot}")
+    (lua/array "LokTap" "#showtooltip\n/cast {Life Tap}")
+    (lua/array "LokFunnel" "#showtooltip\n/cast {Health Funnel}")
+    (lua/array "LokArmor" "#showtooltip\n/cast {Demon Armor|Demon Skin}")
+    (lua/array "LokBreath" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Unending Breath}")
+    (lua/array "LokImp" "#showtooltip\n/cast [mod:shift] {Summon Voidwalker|Summon Imp}; [mod:ctrl] {Summon Succubus|Summon Imp}; {Summon Imp}")
+    (lua/array "LokStone" "#showtooltip\n/cast {Create Healthstone (Minor)|Create Healthstone}")
+    (lua/array "LokPetAtk" "/petattack [@mouseover,harm,nodead][]")
+    (lua/array "LokMount" "#showtooltip\n/cast {Summon Dreadsteed|Summon Felsteed}")))
 
 ;; THE HEALER SETS (/ascend healer) -- a priest, paladin, shaman or druid who is healing. Every single-target heal, cure
 ;; and buff goes to the friend under the mouse, else a friendly target, else yourself, so party and raid frames are
@@ -300,7 +324,8 @@
           (if (= class "DRUID") (macro-druid)
             (if (= class "WARRIOR") (macro-warrior)
               (if (= class "ROGUE") (macro-rogue)
-                (if (= class "HUNTER") (macro-hunter) (lua/array))))))))))
+                (if (= class "HUNTER") (macro-hunter)
+                  (if (= class "WARLOCK") (macro-warlock) (lua/array)))))))))))
 
 ;; The set for a class in a role (macrosync.prn's ms-role): 1 is the healer set, anything else the levelling set.
 (defn macro-set-for [(class : String) (role : I32)] : Any
