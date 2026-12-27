@@ -5767,7 +5767,17 @@ static inline void js_html_encode(const char *s, int attr, char *out) {
  * arena, js_page_arena() */
 static inline Arena *js_page_arena(void) { static Arena a; return &a; }
 static inline void **js_keep_slot(int i) { static void *p[4]; return &p[i & 3]; }
-static inline void js_keep_put(int i, const void *v, size_t n, Arena *a) { void *p = arena_alloc(a, n); memcpy(p, v, n); *js_keep_slot(i) = p; }
+/* the struct itself stays put while v16/gc.prn moves what it points to (one too big for its place goes to the arena) */
+#define JS_KEEP_BYTES 8192
+static inline unsigned char *js_keep_store(int i) {
+    static union { double d; void *p; unsigned char b[JS_KEEP_BYTES]; } u[4];
+    return u[i & 3].b;
+}
+static inline void js_keep_put(int i, const void *v, size_t n, Arena *a) {
+    void *p = n <= JS_KEEP_BYTES ? (void *)js_keep_store(i) : arena_alloc(a, n);
+    memcpy(p, v, n);
+    *js_keep_slot(i) = p;
+}
 static inline int js_arena_bytes(const Arena *a) {
     const ParenaArenaBlock *b;
     size_t n = 0;
@@ -5784,6 +5794,71 @@ static inline int js_too_big(const Arena *a, int cap) {
     if (parena_static_pool_used() + 3u * big > (size_t)PARENA_STATIC_POOL_BYTES) return 1;
 #endif
     return 0;
+}
+/* ---- moving a context to a fresh arena (v16/gc.prn). Strings are shared by many objects (property names above all), so
+ * a table remembers where each one went; it lives in a scratch arena for as long as one collection takes. */
+typedef struct { const char **from; char **to; size_t cap, n; Arena *scratch; } JsMoved;
+static inline JsMoved *js_moved(void) { static JsMoved t; return &t; }
+static inline void js_moved_size(JsMoved *t, size_t cap) {
+    t->cap = cap; t->n = 0;
+    t->from = (const char **)arena_alloc(t->scratch, cap * sizeof *t->from);
+    t->to = (char **)arena_alloc(t->scratch, cap * sizeof *t->to);
+    memset((void *)t->from, 0, cap * sizeof *t->from);
+}
+static inline int js_moved_begin(Arena *scratch) { js_moved()->scratch = scratch; js_moved_size(js_moved(), 4096); return 0; }
+static inline size_t js_moved_at(const JsMoved *t, const char *s) {
+    size_t h = ((size_t)s >> 3) * (size_t)2654435761u;
+    h = (h ^ (h >> 15)) & (t->cap - 1);
+    while (t->from[h] && t->from[h] != s) h = (h + 1) & (t->cap - 1);
+    return h;
+}
+static inline char *js_move_str(const char *s, Arena *to) {
+    JsMoved *t = js_moved();
+    size_t h, i;
+    if (!s) s = "";
+    if (t->n * 2 >= t->cap) {
+        const char **f = t->from;
+        char **d = t->to;
+        size_t cap = t->cap, n = t->n;
+        js_moved_size(t, cap * 2);
+        for (i = 0; i < cap; i++) if (f[i]) { h = js_moved_at(t, f[i]); t->from[h] = f[i]; t->to[h] = d[i]; }
+        t->n = n;
+    }
+    h = js_moved_at(t, s);
+    if (!t->from[h]) {
+        size_t n = strlen(s);
+        t->from[h] = s;
+        t->to[h] = (char *)arena_alloc(to, n + 1);
+        memcpy(t->to[h], s, n + 1);
+        t->n++;
+    }
+    return t->to[h];
+}
+/* the first n elements of v go to `to`, whose blocks `home` takes over at the end (js_arena_take) */
+static inline void js_move_vec(Vec *v, int n, Arena *to, Arena *home) {
+    ParenaVecSlot *was = v->items;
+    size_t want = n < 0 ? 0 : (size_t)n < v->count ? (size_t)n : v->count;
+    v->arena = to; v->items = NULL; v->capacity = 0; v->count = 0;
+    if (want) { vec_reserve_(v, want); memcpy(v->items, was, want * sizeof *was); v->count = want; }
+    v->arena = home;
+}
+/* the struct that element i of v points to: a copy of it in `to` */
+static inline void *js_move_item(Vec *v, int i, size_t n, Arena *to) {
+    void *p = arena_alloc(to, n);
+    memcpy(p, v->items[i].p, n);
+    v->items[i].p = p;
+    return p;
+}
+static inline Arena *js_spare_arena(void) { static Arena a; return &a; }
+static inline void js_arena_take(Arena *home, Arena *to) { arena_free_all(home); home->head = to->head; to->head = NULL; }
+/* how many bytes the pool blocks come from still has (malloc: plenty) */
+static inline int js_pool_room(void) {
+#if defined(PARENA_NO_MALLOC) && defined(PARENA_STATIC_POOL_BYTES)
+    size_t used = parena_static_pool_used();
+    return used >= (size_t)PARENA_STATIC_POOL_BYTES ? 0 : (int)((size_t)PARENA_STATIC_POOL_BYTES - used);
+#else
+    return 1000000000;
+#endif
 }
 /* the wall clock in ms since 1970, and how many minutes local time is behind UTC at ms t. A freestanding module has no
  * clock: its embedder may set js_clock_ms. */

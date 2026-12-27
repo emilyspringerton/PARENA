@@ -1,16 +1,18 @@
 ;; stdlib/v16/host.prn -- what V16 gets from the outside world when it runs on its own (the command line, the tests, the
 ;; WebAssembly module): a clock. An embedder with more to offer builds its own module of this interface instead of this
-;; file -- the browser's is v16/dom.prn. The engine asks for three things:
+;; file -- the browser's is v16/dom.prn. The engine asks for these things:
 ;;   host-paths   where the host's functions are found, separated by blanks ("#now", "Foo.bar"); the first is number 0
 ;;   host-call!   run function `fnid`: the arguments are on the stack from index `first` on; one of the finish-*! functions
 ;;                puts the result in their place
 ;;   host-prelude-count, -part, -ends?  JavaScript to run when a context starts, after the engine's own prelude (made by
 ;;                scripts/gen_js_prelude.py; none here)
+;;   host-gc-roots!, -node!, -move!     its part in collecting garbage (see v16/gc.prn); nothing here
 
 (module v16/host)
 (import string)
 (import v16/engine)
-(export host-paths host-call! host-prelude-count host-prelude-part host-prelude-ends?)
+(import v16/gc)
+(export host-paths host-call! host-prelude-count host-prelude-part host-prelude-ends? host-gc-roots! host-gc-node! host-gc-move!)
 
 (defn host-paths [] : String @ Region "#now #tz")
 
@@ -34,3 +36,9 @@
 (defn host-prelude-part [(i : I32)] : String @ Region "")
 
 (defn host-prelude-ends? [(i : I32)] : Bool true)
+
+(defn host-gc-roots! [(m : &mut Js) (g : &mut Gc) (all : Bool) (sc : Arena @ Region)] : Unit unit)
+
+(defn host-gc-node! [(m : &mut Js) (g : &mut Gc) (n : I32)] : Unit unit)
+
+(defn host-gc-move! [(m : &mut Js) (to : Arena @ Region) (home : Arena @ Region) (all : Bool)] : Unit unit)

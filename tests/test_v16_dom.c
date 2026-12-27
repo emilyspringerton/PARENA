@@ -73,6 +73,7 @@ static void feed(const char *dir, int final) {
         int s;
         const char *url;
         g_pos = dom_feed_(g_page, g_pos, g_len, final, &A);
+        js_tidy_(J, &A);
         s = dom_ready_script();
         if (s < 0) return;
         url = life(0, s, 0, NULL);
@@ -89,7 +90,8 @@ static void feed(const char *dir, int final) {
 }
 
 static char g_out[1 << 20];
-static void run_page(const char *dir, const char *src, int piece) {
+static int g_bytes;
+static void run_page(const char *dir, const char *src, int piece, int gc) {
     static Js boot;
     int i = 0, n = (int)strlen(src), k;
     size_t u = 0;
@@ -100,6 +102,7 @@ static void run_page(const char *dir, const char *src, int piece) {
     dom_new_(&A);
     js_boot_(J, &A);
     js_prelude_(J, &A);
+    if (gc) { js_collects_(J, &A); J->gcon = gc; }
     g_page[0] = '\0'; g_len = g_pos = 0; g_notes[0] = '\0';
     while (i < n) {
         k = piece > 0 && i + piece < n ? piece : n - i;
@@ -116,10 +119,12 @@ static void run_page(const char *dir, const char *src, int piece) {
         double w = J->wake - js_now_ms();
         if (w > 0) { struct timespec ts; ts.tv_sec = 0; ts.tv_nsec = (long)((w < 50 ? w : 50) * 1e6); nanosleep(&ts, NULL); }
         if (J->wake <= js_now_ms() && js_begin_call_(J, 2)) js_call_(J, 0, &A);
+        js_tidy_(J, &A);
     }
     sync_page();
     u = (size_t)snprintf(g_out, sizeof g_out, "%s%s", J->obuf, g_notes);
     snprintf(g_out + u, sizeof g_out - u, "----\n%s\n", dom_html_(J, 0, &A));
+    g_bytes = js_arena_bytes(&A);
     arena_free_all(&A);
 }
 
@@ -134,8 +139,9 @@ int main(int argc, char **argv) {
         snprintf(base, sizeof base, "%s", argv[2]);
         q = strrchr(base, '/');
         if (q) *q = '\0'; else strcpy(base, ".");
-        run_page(base, s, argc > 3 ? atoi(argv[3]) : 0);
+        run_page(base, s, argc > 3 ? atoi(argv[3]) : 0, argc > 4 ? atoi(argv[4]) : 0);
         fputs(g_out, stdout);
+        if (argc > 4) fprintf(stderr, "%d collections, arena %d KB, %d objects, %d strings, %d nodes\n", J->gcn, g_bytes / 1024, vec_len(&J->objs), vec_len(&J->strs), vec_len(&dm()->dkind));
         free(s);
         return 0;
     }
@@ -145,22 +151,22 @@ int main(int argc, char **argv) {
         size_t n = strlen(e->d_name);
         char p[600];
         char *src, *want;
-        int piece;
+        int how; /* at once, in pieces, in pieces and collecting garbage at every chance */
         if (n < 6 || strcmp(e->d_name + n - 5, ".html") != 0) continue;
         snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         src = slurp(p);
         strcpy(p + strlen(p) - 5, ".out");
         want = slurp(p);
         total++;
-        for (piece = 0; piece < 12; piece += 11) {
-            run_page(dir, src, piece);
+        for (how = 0; how < 3; how++) {
+            run_page(dir, src, how ? 11 : 0, how == 2 ? 2 : 0);
             if (!want || strcmp(g_out, want) != 0) {
-                printf("FAIL: %s (%s)\n--- got ---\n%s", e->d_name, piece ? "in pieces" : "at once", g_out);
+                printf("FAIL: %s (%s)\n--- got ---\n%s", e->d_name, how == 2 ? "collecting garbage" : how ? "in pieces" : "at once", g_out);
                 failed++;
                 break;
             }
         }
-        if (piece >= 12) printf("PASS: %s\n", e->d_name);
+        if (how == 3) printf("PASS: %s\n", e->d_name);
         free(src); free(want);
     }
     closedir(d);

@@ -295,9 +295,9 @@ test-v16-parser: build
 		runtime/parena_runtime.c -o /tmp/test_v16_parser_bin -lm
 	/tmp/test_v16_parser_bin
 
-# The V16 engine is four modules: the language, its library written in JavaScript, and what the host adds
+# The V16 engine is five modules: the language, its library written in JavaScript, its garbage collector, and what the host adds
 # (here: only a clock). prelude.prn is generated from prelude.js.
-V16_PRN = stdlib/string.prn stdlib/v16/prelude.prn stdlib/v16/host.prn stdlib/v16/engine.prn
+V16_PRN = stdlib/string.prn stdlib/v16/prelude.prn stdlib/v16/host.prn stdlib/v16/gc.prn stdlib/v16/engine.prn
 v16-prelude:
 	python3 scripts/gen_js_prelude.py stdlib/v16/prelude.js stdlib/v16/prelude.prn v16/prelude prelude
 	python3 scripts/gen_js_prelude.py stdlib/v16/dom.js stdlib/v16/domjs.prn v16/domjs dom-js
@@ -313,7 +313,7 @@ test-v16-engine: build
 
 # test-v16-dom -- V16 with a document (stdlib/v16/dom.prn): pages in, what their scripts did out. The expected output
 # was checked against jsdom (tests/v16dom/jsdom_check.js). tests/v16dom/page.prn stands in for the browser.
-V16_DOM_PRN = stdlib/string.prn stdlib/v16/prelude.prn stdlib/v16/domjs.prn tests/v16dom/page.prn stdlib/v16/dom.prn stdlib/v16/engine.prn
+V16_DOM_PRN = stdlib/string.prn stdlib/v16/prelude.prn stdlib/v16/domjs.prn tests/v16dom/page.prn stdlib/v16/dom.prn stdlib/v16/gc.prn stdlib/v16/engine.prn
 test-v16-dom: build
 	./parena build $(V16_DOM_PRN) -o tests/test_v16_dom_gen.c
 	$(CC) -std=c99 -Wall -Wextra -pedantic -Werror -O1 -g -fsanitize=address,undefined -DPARENA_NO_GRAPHICS -I runtime -I tests \

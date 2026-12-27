@@ -1,0 +1,533 @@
+;; stdlib/v16/gc.prn -- V16's garbage collector, for contexts that live long: a page whose clock ticks all day makes
+;; garbage all day. There is no heap to give single objects back to, only an arena; so a collection marks what can still
+;; be reached, moves it to a fresh arena, and drops the old one. Every value refers to strings, objects, closures, ...
+;; by number, and the numbers stay: what is freed is a number for the next new string, object or closure (:gfs, :gfo, ...).
+;;
+;; An embedder turns it on for a context with an arena of its own, `(js-collects! m a)`, after js-prelude!. From then on
+;; the engine collects by itself, in two places:
+;;   - in the middle of a script, between two instructions of its outermost level (never inside a builtin that has
+;;     called back into JavaScript: it may hold addresses). Nodes of the host's document count as reachable then;
+;;   - between tasks, when the embedder calls `(js-tidy! m a)`: everything unreachable goes, nodes too.
+;; So addresses into the arena do not survive js-run!, js-call! and js-tidy!; the context itself (js_keep_put) does.
+;;
+;; The host has a part in it (three functions of its interface, see v16/host.prn): host-gc-roots! marks what it holds on
+;; to, host-gc-node! is told of an object that stands for one of its nodes, host-gc-move! moves its own tables.
+
+(module v16/gc)
+(import string)
+(import vec)
+(import v16/engine)
+(import v16/host)
+(export js-collects! js-tidy! js-collect! gc-time? gc-value! gc-object! gc-str gc-vec!)
+
+;; the marks, a byte per number: reached or not. What was reached and is still to be looked into is on :gstk, as
+;; number * 8 + kind.
+(defstruct Gc
+  (gms : String @ Region)       ;; strings
+  (gmo : String @ Region)       ;; 0 objects
+  (gmf : String @ Region)       ;; 1 closures
+  (gmu : String @ Region)       ;; 2 cells of captured variables
+  (gmc : String @ Region)       ;; 3 generators
+  (gmr : String @ Region)       ;; 4 regular expressions
+  (gstk : (Vec I32) @ Region)
+  (gall : Bool))                ;; the host's nodes may go too
+
+(defn gc-byte [(b : String @ Region) (i : I32)] : I32
+  #target
+  {:c (inline-c "b[i]")})
+
+(defn gc-set-byte! [(b : String @ Region) (i : I32)] : Unit
+  #target
+  {:c (inline-c "b[i] = 1;")})
+
+(defn gc-marks [(n : I32) (a : Arena @ Region)] : String @ Region
+  (let [b (alloc a String (+ n 1))]
+    #target
+    {:c (inline-c "memset(b, 0, (size_t)n + 1);")}
+    b))
+
+;; ---- when
+(defn js-collects! [(m : &mut Js) (a : Arena @ Region)] : Unit
+  (do
+    (set! (get-field m :gcon) 1)
+    (gc-limits! m a)))
+
+;; the next collection comes when half of what is free now is used up
+(defn gc-limits! [(m : &mut Js) (a : Arena @ Region)] : Unit
+  (let [live (arena-bytes a)]
+    (do
+      (set! (get-field m :gcat) (/ (get-field m :budget) 2))
+      (set! (get-field m :gclim) (+ live (/ (- (get-field m :cap) live) 2))))))
+
+(defn gc-time? [(m : &Js) (a : Arena @ Region)] : Bool
+  (and (> (get-field m :gcon) 0)
+       (or (= (get-field m :gcon) 2) (or (< (get-field m :budget) (get-field m :gcat)) (> (arena-bytes a) (get-field m :gclim))))))
+
+;; between tasks
+(defn js-tidy! [(m : &mut Js) (a : Arena @ Region)] : Unit
+  (if (and (> (get-field m :gcon) 0) (and (< (get-field m :halt) 2) (or (= (get-field m :gcdue) 1) (gc-time? m a))))
+    (js-collect! m a true) unit))
+
+(defn gc-room? [(a : Arena @ Region)] : Bool
+  #target
+  {:c (inline-c "js_pool_room() > js_arena_bytes(a) + 524288")})
+
+(defn js-collect! [(m : &mut Js) (a : Arena @ Region) (all : Bool)] : Unit
+  (do
+    (set! (get-field m :gcdue) (if all 0 1))
+    (if (and (> (get-field m :gcon) 0) (gc-room? a))
+      (with-arena [sc :region/scratch 65536]
+        (gc-run! m a all &mut sc))
+      (gc-limits! m a))
+    unit))
+
+(defn gc-spare [] : Arena
+  #target
+  {:c (inline-c "js_spare_arena()")})
+
+(defn gc-take! [(a : Arena @ Region) (to : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_arena_take(a, to);")})
+
+(defn gc-begin! [(sc : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_moved_begin(sc);")})
+
+(defn gc-run! [(m : &mut Js) (a : Arena @ Region) (all : Bool) (sc : Arena @ Region)] : Unit
+  (let [g {:gms (gc-marks (vec/len &(get-field m :strs)) sc) :gmo (gc-marks (vec/len &(get-field m :objs)) sc)
+           :gmf (gc-marks (vec/len &(get-field m :clfid)) sc) :gmu (gc-marks (vec/len &(get-field m :upslot)) sc)
+           :gmc (gc-marks (vec/len &(get-field m :cos)) sc) :gmr (gc-marks (vec/len &(get-field m :rxs)) sc)
+           :gstk (vec/new sc) :gall all}
+        to (gc-spare)]
+    (do
+      (gc-begin! sc)
+      (gc-roots! m &mut g)
+      (host-gc-roots! m &mut g all sc)
+      (gc-trace! m &mut g)
+      (gc-move! m &mut g to a)
+      (host-gc-move! m to a all)
+      (gc-take! a to)
+      (set! (get-field m :gcn) (+ (get-field m :gcn) 1))
+      (set! (get-field m :budget) (- (get-field m :gctot) (arena-bytes a)))
+      (gc-limits! m a)
+      (if (< (get-field m :budget) (/ (get-field m :gctot) 16)) (out-of-memory! m) unit))))
+
+;; ---- marking
+(defn gc-push! [(g : &mut Gc) (marks : String @ Region) (n : I32) (i : I32) (kind : I32)] : Unit
+  (if (or (< i 0) (>= i n))
+    unit
+    (if (= (gc-byte marks i) 0)
+      (do (gc-set-byte! marks i) (vec/push! &mut (get-field g :gstk) (+ (* i 8) kind)) unit) unit)))
+
+(defn gc-object! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (gc-push! g (get-field g :gmo) (vec/len &(get-field m :objs)) i 0))
+
+(defn gc-closure! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (gc-push! g (get-field g :gmf) (vec/len &(get-field m :clfid)) i 1))
+
+(defn gc-cell! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (gc-push! g (get-field g :gmu) (vec/len &(get-field m :upslot)) i 2))
+
+(defn gc-co! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (gc-push! g (get-field g :gmc) (vec/len &(get-field m :cos)) i 3))
+
+(defn gc-string! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (if (or (< i 0) (>= i (vec/len &(get-field m :strs)))) unit (gc-set-byte! (get-field g :gms) i)))
+
+(defn gc-regex! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (if (or (< i 0) (>= i (vec/len &(get-field m :rxs)))) unit (gc-set-byte! (get-field g :gmr) i)))
+
+(defn gc-value! [(m : &mut Js) (g : &mut Gc) (t : I32) (x : F64)] : Unit
+  (cond
+    ((or (< t 4) (= t (t-uninit))) unit)
+    ((= t (t-str)) (gc-string! m g (f64-to-i32 x)))
+    ((or (= t (t-obj)) (or (= t (t-arr)) (= t (t-bound)))) (gc-object! m g (f64-to-i32 x)))
+    ((= t (t-fn)) (gc-closure! m g (f64-to-i32 x)))
+    ((= t (t-acc)) (gc-accessor! m g (f64-to-i32 x)))
+    (true unit)))
+
+(defn gc-accessor! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (do
+    (gc-closure! m g (vec-i32 &(get-field m :acget) i))
+    (gc-closure! m g (vec-i32 &(get-field m :acset) i))))
+
+;; n values in two parallel tables
+(defn gc-values! [(m : &mut Js) (g : &mut Gc) (tags : &(Vec I32)) (vals : &(Vec F64)) (n : I32)] : Unit
+  (loop [i 0]
+    (if (>= i n)
+      unit
+      (do (gc-value! m g (vec-i32 tags i) (deref (vec/get vals i))) (recur (+ i 1))))))
+
+(defn gc-roots! [(m : &mut Js) (g : &mut Gc)] : Unit
+  (do
+    (loop [i 0]
+      (if (>= i (vec/len &(get-field m :kstrs))) unit (do (gc-string! m g (vec-i32 &(get-field m :kstrs) i)) (recur (+ i 1)))))
+    (gc-values! m g &(get-field m :gtags) &(get-field m :gvals) (vec/len &(get-field m :gtags)))
+    (gc-values! m g &(get-field m :ktag) &(get-field m :kval) (vec/len &(get-field m :ktag)))
+    (gc-values! m g &(get-field m :stags) &(get-field m :svals) (get-field m :sp))
+    (gc-value! m g (get-field m :exct) (get-field m :excv))
+    (gc-builtins! m g)
+    (gc-frames! m g)
+    (gc-cells! m g &(get-field m :openup) 0 (get-field m :nopen))
+    (gc-object! m g (get-field m :jobs))
+    (gc-object! m g (get-field m :newobj))
+    (gc-object! m g (get-field m :pobj))
+    (gc-object! m g (get-field m :parr))
+    (gc-object! m g (get-field m :pstr))
+    (gc-object! m g (get-field m :pnum))
+    (gc-object! m g (get-field m :pbool))
+    (gc-object! m g (get-field m :pfn))
+    (gc-object! m g (get-field m :prx))
+    (gc-object! m g (get-field m :perr))
+    (gc-object! m g (get-field m :pgen))))
+
+(defn gc-builtins! [(m : &mut Js) (g : &mut Gc)] : Unit
+  (loop [i 0]
+    (if (>= i (vec/len &(get-field m :biobj))) unit (do (gc-object! m g (vec-i32 &(get-field m :biobj) i)) (recur (+ i 1))))))
+
+(defn gc-frames! [(m : &mut Js) (g : &mut Gc)] : Unit
+  (do
+    (gc-closure! m g (get-field m :cur))
+    (loop [i 0]
+      (if (>= i (get-field m :cd))
+        unit
+        (do
+          (gc-closure! m g (vec-i32 &(get-field m :fclo) i))
+          (gc-object! m g (vec-i32 &(get-field m :fctor) i))
+          (gc-co! m g (vec-i32 &(get-field m :fco) i))
+          (recur (+ i 1)))))
+    (loop [h 0]
+      (if (>= h (get-field m :hn)) unit (do (gc-closure! m g (vec-i32 &(get-field m :hclo) h)) (recur (+ h 1)))))))
+
+(defn gc-cells! [(m : &mut Js) (g : &mut Gc) (ids : &(Vec I32)) (from : I32) (n : I32)] : Unit
+  (loop [i 0]
+    (if (>= i n)
+      unit
+      (do (gc-cell! m g (vec-i32 ids (+ from i))) (recur (+ i 1))))))
+
+(defn gc-trace! [(m : &mut Js) (g : &mut Gc)] : Unit
+  (loop [n 0]
+    (let [w (take-id! &mut (get-field g :gstk))]
+      (if (< w 0)
+        unit
+        (do (gc-look-into! m g (/ w 8) (bit-and w 7)) (recur 0))))))
+
+(defn gc-look-into! [(m : &mut Js) (g : &mut Gc) (i : I32) (kind : I32)] : Unit
+  (cond
+    ((= kind 0) (gc-in-object! m g (obj-at m i)))
+    ((= kind 1) (gc-in-closure! m g i))
+    ((= kind 2) (gc-value! m g (vec-i32 &(get-field m :uptag) i) (deref (vec/get &(get-field m :upval) i))))
+    (true (gc-in-co! m g (co-at m i)))))
+
+(defn gc-in-closure! [(m : &mut Js) (g : &mut Gc) (i : I32)] : Unit
+  (do
+    (gc-object! m g (vec-i32 &(get-field m :clobj) i))
+    (gc-object! m g (vec-i32 &(get-field m :clhome) i))
+    (gc-cells! m g &(get-field m :clups) (vec-i32 &(get-field m :clstart) i) (vec-i32 &(get-field m :cllen) i))))
+
+(defn gc-in-co! [(m : &mut Js) (g : &mut Gc) (o : &Co)] : Unit
+  (do
+    (gc-closure! m g (get-field o :cclo))
+    (gc-values! m g &(get-field o :cst) &(get-field o :csv) (vec/len &(get-field o :cst)))
+    (gc-cells! m g &(get-field o :cups) 0 (vec/len &(get-field o :cups)))))
+
+(defn gc-in-object! [(m : &mut Js) (g : &mut Gc) (o : &JsObj)] : Unit
+  (do
+    (gc-object! m g (get-field o :proto))
+    (gc-object! m g (get-field o :ext))
+    (gc-values! m g &(get-field o :otags) &(get-field o :ovals) (vec/len &(get-field o :otags)))
+    (loop [k 0]
+      (if (>= k (vec/len &(get-field o :keys)))
+        unit
+        (do
+          (if (and (= (char-at (name-at &(get-field o :keys) k) 0) 35) (= (vec-i32 &(get-field o :otags) k) (t-num)))
+            (gc-hidden! m g (name-at &(get-field o :keys) k) (f64-to-i32 (deref (vec/get &(get-field o :ovals) k)))) unit)
+          (recur (+ k 1)))))))
+
+;; the engine's own properties that hold the number of something
+(defn gc-hidden! [(m : &mut Js) (g : &mut Gc) (key : String @ Region) (i : I32)] : Unit
+  (cond
+    ((str-eq? key "#n") (if (get-field g :gall) (host-gc-node! m g i) unit))
+    ((str-eq? key "#co") (gc-co! m g i))
+    ((str-eq? key "#rx") (gc-regex! m g i))
+    (true unit)))
+
+;; ---- moving
+(defn gc-str [(s : String @ Region) (to : Arena @ Region)] : String @ Region
+  #target
+  {:c (inline-c "js_move_str(s, to)")})
+
+(defn gc-vec! [(v1 : &mut (Vec I32)) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(v1, n, to, home);")})
+
+(defn gc-vecf! [(v1 : &mut (Vec F64)) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(v1, n, to, home);")})
+
+(defn gc-vecs! [(v1 : &mut (Vec String)) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(v1, n, to, home);")})
+
+;; all the strings of a table
+(defn gc-strings! [(v1 : &mut (Vec String)) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vecs! v1 (vec/len v1) to home)
+    (loop [i 0]
+      (if (>= i (vec/len v1)) unit (do (vec/set-at! v1 i (gc-str (name-at v1 i) to)) (recur (+ i 1)))))))
+
+;; how long a table with these marks still has to be
+(defn gc-last [(marks : String @ Region) (n : I32)] : I32
+  (loop [i n]
+    (if (<= i 0) 0 (if (= (gc-byte marks (- i 1)) 1) i (recur (- i 1))))))
+
+;; the numbers below n that are free, the lowest last (it is taken first)
+(defn gc-free! [(ids : &mut (Vec I32)) (marks : String @ Region) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vec! ids 0 to home)
+    (gc-reserve! ids (gc-holes marks n) to home)
+    (loop [i (- n 1)]
+      (if (< i 0)
+        unit
+        (do (if (= (gc-byte marks i) 0) (do (vec/push! ids i) unit) unit) (recur (- i 1)))))))
+
+(defn gc-holes [(marks : String @ Region) (n : I32)] : I32
+  (loop [i 0 k 0]
+    (if (>= i n) k (recur (+ i 1) (if (= (gc-byte marks i) 0) (+ k 1) k)))))
+
+(defn gc-reserve! [(v1 : &mut (Vec I32)) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "{ v1->arena = to; vec_reserve(v1, n); v1->arena = home; }")})
+
+(defn gc-move! [(m : &mut Js) (g : &mut Gc) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-move-strs! m g (gc-last (get-field g :gms) (vec/len &(get-field m :strs))) to home)
+    (gc-move-objs! m g (gc-last (get-field g :gmo) (vec/len &(get-field m :objs))) to home)
+    (gc-move-closures! m g (gc-last (get-field g :gmf) (vec/len &(get-field m :clfid))) to home)
+    (gc-move-cells! m g (gc-last (get-field g :gmu) (vec/len &(get-field m :upslot))) to home)
+    (gc-move-cos! m g (gc-last (get-field g :gmc) (vec/len &(get-field m :cos))) to home)
+    (gc-move-rxs! m g (gc-last (get-field g :gmr) (vec/len &(get-field m :rxs))) to home)
+    (gc-move-program! m to home)
+    (gc-move-stacks! m to home)
+    (gc-move-texts! m to)
+    (gc-forget! m home)))
+
+(defn gc-move-strs! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vecs! &mut (get-field m :strs) n to home)
+    (gc-free! &mut (get-field m :gfs) (get-field g :gms) n to home)
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do
+          (vec/set-at! &mut (get-field m :strs) i (gc-str (if (= (gc-byte (get-field g :gms) i) 1) (str-of m i) "") to))
+          (recur (+ i 1)))))))
+
+(defn gc-obj-to! [(m : &mut Js) (i : I32) (to : Arena @ Region)] : &JsObj
+  #target
+  {:c (inline-c "(JsObj *)js_move_item(&m->objs, i, sizeof(JsObj), to)")})
+
+(defn gc-objs-vec! [(m : &mut Js) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(&m->objs, n, to, home);")})
+
+(defn gc-move-objs! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-objs-vec! m n to home)
+    (gc-free! &mut (get-field m :gfo) (get-field g :gmo) n to home)
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do
+          (gc-move-obj! (gc-obj-to! m i to) (gc-byte (get-field g :gmo) i) to home)
+          (recur (+ i 1)))))))
+
+;; a dead object leaves an empty one in its place until the number is used again
+(defn gc-move-obj! [(o : &mut JsObj) (live : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (if (= live 1)
+    (do
+      (gc-strings! &mut (get-field o :keys) to home)
+      (gc-vec! &mut (get-field o :otags) (vec/len &(get-field o :otags)) to home)
+      (gc-vecf! &mut (get-field o :ovals) (vec/len &(get-field o :ovals)) to home))
+    (do
+      (set! (get-field o :kind) 8)
+      (set! (get-field o :proto) -1)
+      (set! (get-field o :ext) -1)
+      (gc-vecs! &mut (get-field o :keys) 0 to home)
+      (gc-vec! &mut (get-field o :otags) 0 to home)
+      (gc-vecf! &mut (get-field o :ovals) 0 to home))))
+
+;; the lists of captured cells are written anew, one behind the other
+(defn gc-move-closures! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vec! &mut (get-field m :clfid) n to home)
+    (gc-vec! &mut (get-field m :clobj) n to home)
+    (gc-vec! &mut (get-field m :clhome) n to home)
+    (gc-vec! &mut (get-field m :cllen) n to home)
+    (gc-free! &mut (get-field m :gff) (get-field g :gmf) n to home)
+    (gc-captures! m g n (vec/new to))
+    (gc-vec! &mut (get-field m :clstart) n to home)
+    (gc-vec! &mut (get-field m :clups) (vec/len &(get-field m :clups)) to home)))
+
+(defn gc-captures! [(m : &mut Js) (g : &mut Gc) (n : I32) (list : (Vec I32) @ Region)] : Unit
+  (do
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (let [k (if (= (gc-byte (get-field g :gmf) i) 1) (vec-i32 &(get-field m :cllen) i) 0)
+              at (vec/len &list)]
+          (do
+            (gc-captured! m &mut list (vec-i32 &(get-field m :clstart) i) k)
+            (vec/set-at! &mut (get-field m :clstart) i at)
+            (recur (+ i 1))))))
+    (set! (get-field m :clups) list)))
+
+(defn gc-captured! [(m : &mut Js) (list : &mut (Vec I32)) (from : I32) (k : I32)] : Unit
+  (loop [j 0]
+    (if (>= j k) unit (do (vec/push! list (vec-i32 &(get-field m :clups) (+ from j))) (recur (+ j 1))))))
+
+(defn gc-move-cells! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vec! &mut (get-field m :upslot) n to home)
+    (gc-vec! &mut (get-field m :uptag) n to home)
+    (gc-vecf! &mut (get-field m :upval) n to home)
+    (gc-free! &mut (get-field m :gfu) (get-field g :gmu) n to home)))
+
+(defn gc-co-to! [(m : &mut Js) (i : I32) (to : Arena @ Region)] : &Co
+  #target
+  {:c (inline-c "(Co *)js_move_item(&m->cos, i, sizeof(Co), to)")})
+
+(defn gc-cos-vec! [(m : &mut Js) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(&m->cos, n, to, home);")})
+
+(defn gc-move-cos! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-cos-vec! m n to home)
+    (gc-free! &mut (get-field m :gfc) (get-field g :gmc) n to home)
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do (gc-move-co! (gc-co-to! m i to) (gc-byte (get-field g :gmc) i) to home) (recur (+ i 1)))))))
+
+(defn gc-move-co! [(o : &mut Co) (live : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vec! &mut (get-field o :cst) (* live (vec/len &(get-field o :cst))) to home)
+    (gc-vecf! &mut (get-field o :csv) (* live (vec/len &(get-field o :csv))) to home)
+    (gc-vec! &mut (get-field o :cups) (* live (vec/len &(get-field o :cups))) to home)
+    (gc-vec! &mut (get-field o :crel) (* live (vec/len &(get-field o :crel))) to home)
+    (gc-vec! &mut (get-field o :chs) (* live (vec/len &(get-field o :chs))) to home)))
+
+(defn gc-rx-to! [(m : &mut Js) (i : I32) (to : Arena @ Region)] : &Rx
+  #target
+  {:c (inline-c "(Rx *)js_move_item(&m->rxs, i, sizeof(Rx), to)")})
+
+(defn gc-rxs-vec! [(m : &mut Js) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "js_move_vec(&m->rxs, n, to, home);")})
+
+(defn gc-move-rxs! [(m : &mut Js) (g : &mut Gc) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-rxs-vec! m n to home)
+    (gc-free! &mut (get-field m :gfr) (get-field g :gmr) n to home)
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do (gc-move-rx! (gc-rx-to! m i to) (gc-byte (get-field g :gmr) i) to home) (recur (+ i 1)))))))
+
+(defn gc-move-rx! [(r : &mut Rx) (live : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (set! (get-field r :xsrc) (gc-str (if (= live 1) (get-field r :xsrc) "") to))
+    (gc-vec! &mut (get-field r :xcode) (* live (vec/len &(get-field r :xcode))) to home)
+    (gc-vec! &mut (get-field r :xsets) (* live (vec/len &(get-field r :xsets))) to home)
+    (gc-vec! &mut (get-field r :xnames) (* live (vec/len &(get-field r :xnames))) to home)))
+
+(defn gc-whole! [(v1 : &mut (Vec I32)) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (gc-vec! v1 (vec/len v1) to home))
+
+(defn gc-wholef! [(v1 : &mut (Vec F64)) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (gc-vecf! v1 (vec/len v1) to home))
+
+(defn gc-move-program! [(m : &mut Js) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-whole! &mut (get-field m :code) to home)
+    (gc-wholef! &mut (get-field m :nums) to home)
+    (gc-whole! &mut (get-field m :kstrs) to home)
+    (gc-whole! &mut (get-field m :fpc) to home)
+    (gc-whole! &mut (get-field m :fnp) to home)
+    (gc-whole! &mut (get-field m :fnl) to home)
+    (gc-whole! &mut (get-field m :fnlen) to home)
+    (gc-whole! &mut (get-field m :fnargs) to home)
+    (gc-whole! &mut (get-field m :fnrest) to home)
+    (gc-whole! &mut (get-field m :fnkind) to home)
+    (gc-strings! &mut (get-field m :fnname) to home)
+    (gc-strings! &mut (get-field m :gnames) to home)
+    (gc-whole! &mut (get-field m :gtags) to home)
+    (gc-wholef! &mut (get-field m :gvals) to home)
+    (gc-whole! &mut (get-field m :biobj) to home)
+    (gc-whole! &mut (get-field m :acget) to home)
+    (gc-whole! &mut (get-field m :acset) to home)
+    (gc-whole! &mut (get-field m :ktag) to home)
+    (gc-wholef! &mut (get-field m :kval) to home)))
+
+(defn gc-move-stacks! [(m : &mut Js) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-whole! &mut (get-field m :stags) to home)
+    (gc-wholef! &mut (get-field m :svals) to home)
+    (gc-whole! &mut (get-field m :fret) to home)
+    (gc-whole! &mut (get-field m :ffp) to home)
+    (gc-whole! &mut (get-field m :fclo) to home)
+    (gc-whole! &mut (get-field m :fctor) to home)
+    (gc-whole! &mut (get-field m :fco) to home)
+    (gc-whole! &mut (get-field m :openup) to home)
+    (gc-whole! &mut (get-field m :hpc) to home)
+    (gc-whole! &mut (get-field m :hsp) to home)
+    (gc-whole! &mut (get-field m :hfp) to home)
+    (gc-whole! &mut (get-field m :hcd) to home)
+    (gc-whole! &mut (get-field m :hclo) to home)))
+
+(defn gc-copy [(s : String @ Region) (n : I32) (cap : I32) (to : Arena @ Region)] : String @ Region
+  (let [b (alloc to String cap)]
+    #target
+    {:c (inline-c "{ memcpy(b, s, (size_t)n); b[n] = 0; }")}
+    b))
+
+(defn gc-move-texts! [(m : &mut Js) (to : Arena @ Region)] : Unit
+  (let [cap (+ 256 (get-field m :sbn))]
+    (do
+      (set! (get-field m :sb) (gc-copy (get-field m :sb) (get-field m :sbn) cap to))
+      (set! (get-field m :sbcap) cap)
+      (set! (get-field m :obuf) (gc-copy (get-field m :obuf) (get-field m :olen) (get-field m :ocap) to))
+      (set! (get-field m :err) (gc-str (get-field m :err) to))
+      (set! (get-field m :src) "")
+      (set! (get-field m :len) 0)
+      (set! (get-field m :pos) 0))))
+
+;; what only a compilation (which never sees a collection) or one regular expression match uses
+(defn gc-forget! [(m : &mut Js) (home : Arena @ Region)] : Unit
+  (do
+    (gc-forget-fcs! m home)
+    (set! (get-field m :fstack) (vec/new home))
+    (set! (get-field m :lnames) (vec/new home))
+    (set! (get-field m :lslot) (vec/new home))
+    (set! (get-field m :lvar) (vec/new home))
+    (set! (get-field m :brk) (vec/new home))
+    (set! (get-field m :brkd) (vec/new home))
+    (set! (get-field m :cnt) (vec/new home))
+    (set! (get-field m :cntd) (vec/new home))
+    (set! (get-field m :ltry) (vec/new home))
+    (set! (get-field m :lfin) (vec/new home))
+    (set! (get-field m :lkind) (vec/new home))
+    (set! (get-field m :lbn) (vec/new home))
+    (set! (get-field m :lbl) (vec/new home))
+    (set! (get-field m :finpos) (vec/new home))
+    (set! (get-field m :fintry) (vec/new home))
+    (set! (get-field m :hs) (vec/new home))
+    (set! (get-field m :he) (vec/new home))
+    (set! (get-field m :rcap) (vec/new home))
+    (set! (get-field m :rbt) (vec/new home))
+    (set! (get-field m :rbn) 0)))
+
+(defn gc-forget-fcs! [(m : &mut Js) (home : Arena @ Region)] : Unit
+  #target
+  {:c (inline-c "m->fcs = vec_new(home);")})

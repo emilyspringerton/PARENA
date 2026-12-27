@@ -10,7 +10,9 @@
 ;; MEMORY MODEL: there is no malloc and no free. Tokens, bytecode, constants, the value stack, strings, arrays, objects,
 ;; output text: all of it is bump-allocated from the Arena the host passes in, and dropping that arena drops the
 ;; context. A script that allocates without bound is stopped by the arena budget (charged before each allocation) and by
-;; a check of the arena's real size every 256 instructions, so it never takes the host's pool down with it.
+;; a check of the arena's real size every 256 instructions, so it never takes the host's pool down with it. A context
+;; that is to live long (a page) has an arena of its own and has garbage collected: v16/gc.prn moves what is still
+;; reachable to a fresh arena and drops the old one.
 ;;
 ;; VALUES are (tag, payload) pairs in two parallel scalar Vecs, never boxed. tag 0 undefined, 1 null, 2 bool, 3 number,
 ;; 4 string (payload = index into the string table), 5 function (closure id), 6 builtin function (its number), 7 array /
@@ -29,7 +31,7 @@
 ;;   - iterators are read to their end before a for-of starts its body (at most 100000 elements);
 ;;   - symbols are strings no program would write; typeof gives "string" for them;
 ;;   - not there: modules (import / export), async generators, typed arrays, BigInt, Intl, WeakRef, tagged templates with
-;;     `${ }` parts, `eval` of statements, garbage collection.
+;;     `${ }` parts, `eval` of statements.
 ;;   - limits, all reported as ordinary errors: instructions per task, arena bytes, 1024 frames, 120 nested callbacks.
 ;;
 ;; VS0 quirks respected (see STDLIB.md "v16/parser"): no `let` inside `do`, no variadic `+`/`or`, no struct field
@@ -41,6 +43,7 @@
 (import vec)
 (import v16/prelude)
 (import v16/host)
+(import v16/gc)
 (export v16-eval v16-eval-limited v16-eval-bounded)
 
 ;; ------------------------------------------------------------------------------------------------
@@ -229,6 +232,7 @@
   (code : (Vec I32) @ Region)
   (nums : (Vec F64) @ Region)
   (strs : (Vec String) @ Region)
+  (kstrs : (Vec I32) @ Region)  ;; the strings that are constants of the program
   (fpc : (Vec I32) @ Region)
   (fnp : (Vec I32) @ Region)
   (fnl : (Vec I32) @ Region)
@@ -300,6 +304,7 @@
   (clups : (Vec I32) @ Region)
   (clobj : (Vec I32) @ Region)
   (clhome : (Vec I32) @ Region)
+  (cllen : (Vec I32) @ Region)  ;; how many cells it captured
   (biobj : (Vec I32) @ Region)  ;; per builtin: the object with its properties, -1 none
   (upslot : (Vec I32) @ Region)
   (uptag : (Vec I32) @ Region)
@@ -310,6 +315,20 @@
   (acset : (Vec I32) @ Region)
   (ktag : (Vec I32) @ Region)   ;; values the prelude keeps for the host (see keep-value!)
   (kval : (Vec F64) @ Region)
+  ;; collecting garbage (v16/gc.prn): 1 = on, 2 = at every chance (for tests); the budget a fresh context gets; collect when the budget is below gcat or the
+  ;; arena above gclim; 1 = nodes of the document may be garbage too. Then the ids that are free again, per table.
+  (gcon : I32)
+  (gctot : I32)
+  (gcat : I32)
+  (gclim : I32)
+  (gcdue : I32)
+  (gcn : I32)
+  (gfs : (Vec I32) @ Region)
+  (gfo : (Vec I32) @ Region)
+  (gff : (Vec I32) @ Region)
+  (gfu : (Vec I32) @ Region)
+  (gfc : (Vec I32) @ Region)
+  (gfr : (Vec I32) @ Region)
   (jobs : I32)                  ;; the microtask queue: an array (function, argument, ...), -1 before the first
   (jobat : I32)
   ;; the prototypes of strings, numbers, ...
@@ -858,8 +877,8 @@
     (do (vec/push! &mut (get-field c :nums) x) k)))
 
 (defn add-str-const! [(c : &mut Js) (s : String @ Region)] : I32
-  (let [k (vec/len &(get-field c :strs))]
-    (do (vec/push! &mut (get-field c :strs) s) k)))
+  (let [k (f64-to-i32 (new-str! c s))]
+    (do (vec/push! &mut (get-field c :kstrs) k) k)))
 
 (defn tok-text [(c : &Js) (dest : Arena @ Region)] : String @ Region
   (substring (get-field c :src) (get-field c :ts) (get-field c :te) dest))
@@ -3266,10 +3285,19 @@
 (defn str-val [(m : &Js) (x : F64)] : String @ Region
   (str-of m (f64-to-i32 x)))
 
+;; an id that the last collection found free, -1 none
+(defn take-id! [(v1 : &mut (Vec I32))] : I32
+  (let [n (vec/len v1)]
+    (if (= n 0)
+      -1
+      (let [x (vec-i32 v1 (- n 1))]
+        (do (vec/truncate! v1 (- n 1)) x)))))
+
 (defn new-str! [(m : &mut Js) (s : String @ Region)] : F64
-  (let [id (vec/len &(get-field m :strs))]
+  (let [f (take-id! &mut (get-field m :gfs))
+        id (if (< f 0) (vec/len &(get-field m :strs)) f)]
     (do
-      (vec/push! &mut (get-field m :strs) s)
+      (if (< f 0) (vec/push! &mut (get-field m :strs) s) (vec/set-at! &mut (get-field m :strs) f s))
       (to-f64 id))))
 
 (defn to-f64 [(x : I32)] : F64
@@ -3349,13 +3377,20 @@
   (let [p (vec/get &mut (get-field m :objs) id)] p))
 
 (defn new-obj-id! [(m : &mut Js) (kind : I32) (a : Arena @ Region)] : I32
-  (let [id (vec/len &(get-field m :objs))]
+  (let [f (take-id! &mut (get-field m :gfo))
+        id (if (< f 0) (vec/len &(get-field m :objs)) f)]
     (do
       (charge! m 256)
       (vec/push! &mut (get-field m :objs)
                  {:kind kind :proto (if (= kind (t-arr)) (get-field m :parr) (get-field m :pobj)) :ext -1
                   :keys (vec/new a) :otags (vec/new a) :ovals (vec/new a)})
+      (if (< f 0) unit (last-to! &mut (get-field m :objs) f))
       id)))
+
+;; the element pushed last belongs at the free place i
+(defn last-to! [(v1 : &mut (Vec JsObj)) (i : I32)] : Unit
+  #target
+  {:c (inline-c "{ v1->items[i] = v1->items[v1->count - 1]; v1->count--; }")})
 
 (defn new-obj! [(m : &mut Js) (kind : I32) (a : Arena @ Region)] : Unit
   (let [id (new-obj-id! m kind a)]
@@ -4235,12 +4270,15 @@
     (set! (get-field m :nopen) (+ (get-field m :nopen) 1))))
 
 (defn new-upvalue! [(m : &mut Js) (abs : I32)] : I32
-  (let [uid (vec/len &(get-field m :upslot))]
+  (let [f (take-id! &mut (get-field m :gfu))
+        uid (if (< f 0) (vec/len &(get-field m :upslot)) f)]
     (do
       (charge! m 48)
-      (vec/push! &mut (get-field m :upslot) abs)
-      (vec/push! &mut (get-field m :uptag) 0)
-      (vec/push! &mut (get-field m :upval) 0.0)
+      (if (< f 0)
+        (do
+          (vec/push! &mut (get-field m :upslot) abs)
+          (vec/push! &mut (get-field m :uptag) 0)
+          (vec/push! &mut (get-field m :upval) 0.0)) unit)
       (open-again! m uid abs)
       uid)))
 
@@ -4304,13 +4342,15 @@
     -1))
 
 (defn new-closure-id! [(m : &mut Js) (fid : I32)] : I32
-  (let [cid (vec/len &(get-field m :clfid))
+  (let [f (take-id! &mut (get-field m :gff))
+        cid (if (< f 0) (vec/len &(get-field m :clfid)) f)
         home (home-of-new m fid)]
     (do
-      (vec/push! &mut (get-field m :clfid) fid)
-      (vec/push! &mut (get-field m :clstart) (vec/len &(get-field m :clups)))
-      (vec/push! &mut (get-field m :clobj) -1)
-      (vec/push! &mut (get-field m :clhome) home)
+      (put-i32! &mut (get-field m :clfid) cid fid)
+      (put-i32! &mut (get-field m :clstart) cid (vec/len &(get-field m :clups)))
+      (put-i32! &mut (get-field m :clobj) cid -1)
+      (put-i32! &mut (get-field m :clhome) cid home)
+      (put-i32! &mut (get-field m :cllen) cid 0)
       cid)))
 
 (defn op-mkfn! [(m : &mut Js)] : Unit
@@ -4319,6 +4359,7 @@
         cid (new-closure-id! m fid)]
     (do
       (charge! m (+ 64 (* n 16)))
+      (vec/set-at! &mut (get-field m :cllen) cid n)
       (capture-ups! m n)
       (push! m (t-fn) (to-f64 cid)))))
 
@@ -4473,7 +4514,7 @@
       ((> (get-field m :halt) 0) unit)
       ((> (get-field m :exc) 0) (do (unwind! m a) (recur 0)))
       ((or (<= (get-field m :cd) target) (<= (get-field m :hn) h)) unit)
-      (true (do (step! m a) (recur 0))))))
+      (true (do (step! m a) (if (and (= (get-field m :gcdue) 2) (= (get-field m :nest) 1)) (js-collect! m a false) unit) (recur 0))))))
 
 (defn pcall-end! [(m : &mut Js) (h : I32)] : Bool
   (cond
@@ -4539,7 +4580,8 @@
     (if (and (= (get-field m :exc) 0) (>= kind 32)) (drive-co! m a) unit)))
 
 (defn start-co! [(m : &mut Js) (cid : I32) (fid : I32) (argc : I32) (proto : I32) (a : Arena @ Region)] : Unit
-  (let [ci (vec/len &(get-field m :cos))]
+  (let [f (take-id! &mut (get-field m :gfc))
+        ci (if (< f 0) (vec/len &(get-field m :cos)) f)]
     (do
       (pop-to! m 1)
       (enter-fn! m cid fid argc a)
@@ -4548,6 +4590,7 @@
           (charge! m 512)
           (vec/push! &mut (get-field m :cos)
             {:cstate 0 :cclo cid :cpc 0 :cst (vec/new a) :csv (vec/new a) :cups (vec/new a) :crel (vec/new a) :chs (vec/new a)})
+          (if (< f 0) unit (last-to! &mut (get-field m :cos) f))
           (suspend! m ci)
           (co-set-state! m ci 0)
           (push-co! m ci (obj-with-proto! m proto a))) unit))))
@@ -4751,6 +4794,7 @@
     (do
       (vec/set-at! &mut (get-field m :clfid) cid (fid-of m f))
       (vec/set-at! &mut (get-field m :clstart) cid (vec-i32 &(get-field m :clstart) f))
+      (vec/set-at! &mut (get-field m :cllen) cid (vec-i32 &(get-field m :cllen) f))
       (pop-to! m 1))))
 
 ;; [ctor proto fn] -> [ctor proto]: remember an instance field's initializer, or run a static one
@@ -5412,13 +5456,15 @@
 
 ;; compile a pattern; its number, -1 when it is malformed (a SyntaxError is pending)
 (defn rx-compile! [(m : &mut Js) (src : String @ Region) (flags : String @ Region) (a : Arena @ Region)] : I32
-  (let [id (vec/len &(get-field m :rxs))]
+  (let [f (take-id! &mut (get-field m :gfr))
+        id (if (< f 0) (vec/len &(get-field m :rxs)) f)]
     (do
       (charge! m (+ 512 (* (length src) 16)))
       (vec/push! &mut (get-field m :rxs)
         {:xsrc src :xpos 0 :xbad 0 :xcaps 0 :xregs 0 :xicase (if (>= (str-index-of flags "i" 0) 0) 1 0)
          :xmulti (if (>= (str-index-of flags "m" 0) 0) 1 0) :xdotall (if (>= (str-index-of flags "s" 0) 0) 1 0)
          :xcode (vec/new a) :xsets (vec/new a) :xnames (vec/new a)})
+      (if (< f 0) unit (last-to! &mut (get-field m :rxs) f))
       (rx-program! (rx-at m id))
       (if (= (get-field (rx-at m id) :xbad) 1)
         (do
@@ -7240,6 +7286,7 @@
       (do
         (set! (get-field m :ticks) 0)
         (if (>= (get-field m :steps) (get-field m :limit)) (halt-with! m 1 "Error: execution step limit exceeded") unit)
+        (if (and (= (get-field m :nest) 1) (gc-time? m a)) (set! (get-field m :gcdue) 2) unit)
         (if (too-big? a (get-field m :cap)) (out-of-memory! m) unit)) unit)
     (if (= (get-field m :halt) 0) (dispatch-a! m (fetch! m) a) unit)))
 
@@ -7253,7 +7300,7 @@
 ;; ------------------------------------------------------------------------------------------------
 (defn js-new [(limit : I32) (budget : I32) (cap : I32) (a : Arena @ Region)] : Js
   {:src "" :len 0 :pos 0 :tk 0 :tc 0 :ts 0 :te 0 :tn 0.0 :tnl 0 :tval 0
-   :code (vec/new a) :nums (vec/new a) :strs (vec/new a) :fpc (vec/new a) :fnp (vec/new a) :fnl (vec/new a) :fnlen (vec/new a) :nodflt 0
+   :code (vec/new a) :nums (vec/new a) :strs (vec/new a) :kstrs (vec/new a) :fpc (vec/new a) :fnp (vec/new a) :fnl (vec/new a) :fnlen (vec/new a) :nodflt 0
    :fnargs (vec/new a) :fnrest (vec/new a) :fnkind (vec/new a) :fnname (vec/new a) :prog 0
    :gnames (vec/new a) :fcs (vec/new a) :fstack (vec/new a) :lnames (vec/new a) :lslot (vec/new a) :lvar (vec/new a)
    :quiet 0 :noassign 0 :bdepth 0 :ltop 0 :lbase 0 :lmax 0 :fdepth 0 :smark 0
@@ -7263,9 +7310,10 @@
    :finpos (vec/new a) :fintry (vec/new a) :fintop 0 :finb 0 :hs (vec/new a) :he (vec/new a) :pdepth 0 :err ""
    :stags (vec/new a) :svals (vec/new a) :gtags (vec/new a) :gvals (vec/new a)
    :fret (vec/new a) :ffp (vec/new a) :fclo (vec/new a) :fctor (vec/new a) :fco (vec/new a) :objs (vec/new a) :cos (vec/new a) :rxs (vec/new a)
-   :clfid (vec/new a) :clstart (vec/new a) :clups (vec/new a) :clobj (vec/new a) :clhome (vec/new a) :biobj (vec/new a)
+   :clfid (vec/new a) :clstart (vec/new a) :clups (vec/new a) :clobj (vec/new a) :clhome (vec/new a) :cllen (vec/new a) :biobj (vec/new a)
    :upslot (vec/new a) :uptag (vec/new a) :upval (vec/new a) :openup (vec/new a) :nopen 0
-   :acget (vec/new a) :acset (vec/new a) :ktag (vec/new a) :kval (vec/new a) :jobs -1 :jobat 0
+   :acget (vec/new a) :acset (vec/new a) :ktag (vec/new a) :kval (vec/new a) :gcon 0 :gctot budget :gcat 0 :gclim 0 :gcdue 0 :gcn 0
+   :gfs (vec/new a) :gfo (vec/new a) :gff (vec/new a) :gfu (vec/new a) :gfc (vec/new a) :gfr (vec/new a) :jobs -1 :jobat 0
    :pobj -1 :parr -1 :pstr -1 :pnum -1 :pbool -1 :pfn -1 :prx -1 :perr -1 :pgen -1
    :hpc (vec/new a) :hsp (vec/new a) :hfp (vec/new a) :hcd (vec/new a) :hclo (vec/new a) :hn 0
    :exc 0 :exct 0 :excv 0.0 :nest 0 :newobj -1 :fo -1 :fi -1
@@ -7520,7 +7568,7 @@
         unit
         (if (>= (get-field m :jobat) (arr-len m (get-field m :jobs)))
           (do (set-array-len! (obj-at m (get-field m :jobs)) 0) (set! (get-field m :jobat) 0) unit)
-          (do (run-job! m (get-field m :jobs) (get-field m :jobat) a) (recur (+ n 1))))))
+          (do (js-tidy! m a) (run-job! m (get-field m :jobs) (get-field m :jobat) a) (recur (+ n 1))))))
     ok))
 
 (defn run-job! [(m : &mut Js) (id : I32) (at : I32) (a : Arena @ Region)] : Unit
@@ -7542,8 +7590,18 @@
       (push-undef! m)
       true)))
 
+;; true: it returned, and its value is on top of the stack
 (defn js-call! [(m : &mut Js) (argc : I32) (a : Arena @ Region)] : Bool
-  (js-after! m (run-task! m argc a) a))
+  (let [ok (run-task! m argc a)]
+    (if (or (< (get-field m :jobs) 0) (= (arr-len m (get-field m :jobs)) 0))
+      ok
+      (do
+        (keep-value! m 15 (top-tag m) (top-val m))
+        (js-after! m ok a)
+        (if (js-dead? m) unit
+          (do (task-begin! m) (push! m (vec-i32 &(get-field m :ktag) 15) (deref (vec/get &(get-field m :kval) 15)))))
+        (keep-value! m 15 0 0.0)
+        ok))))
 
 ;; the libraries written in JavaScript: the engine's (v16/prelude.prn), then the host's. A script comes in pieces.
 (defn js-prelude! [(m : &mut Js) (a : Arena @ Region)] : Unit

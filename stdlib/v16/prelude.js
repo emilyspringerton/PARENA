@@ -307,10 +307,9 @@ Promise = class Promise {
 };
 #keep(0, function (g) {
   return new Promise((ok, no) => {
-    const co = g['#co'];
-    const step = (mode, v) => {
-      let r; try { r = #resume(co, mode, v); } catch (e) { return no(e); }
-      if (#costate(co) === 3) ok(r); else Promise.resolve(r).then(v => step(0, v), e => step(1, e));
+    const step = (mode, v) => { // (g itself, not its number, keeps the frame from being collected)
+      let r; try { r = #resume(g['#co'], mode, v); } catch (e) { return no(e); }
+      if (#costate(g['#co']) === 3) ok(r); else Promise.resolve(r).then(v => step(0, v), e => step(1, e));
     };
     step(0);
   });

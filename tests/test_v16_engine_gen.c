@@ -15,6 +15,29 @@ static inline __attribute__((unused)) ParseError ParseError_new(char * message) 
 }
 
 typedef struct {
+    char * gms;
+    char * gmo;
+    char * gmf;
+    char * gmu;
+    char * gmc;
+    char * gmr;
+    Vec gstk;
+    int gall;
+} Gc;
+static inline __attribute__((unused)) Gc Gc_new(char * gms, char * gmo, char * gmf, char * gmu, char * gmc, char * gmr, Vec gstk, int gall) {
+    Gc v;
+    v.gms = gms;
+    v.gmo = gmo;
+    v.gmf = gmf;
+    v.gmu = gmu;
+    v.gmc = gmc;
+    v.gmr = gmr;
+    v.gstk = gstk;
+    v.gall = gall;
+    return v;
+}
+
+typedef struct {
     int kind;
     int proto;
     int ext;
@@ -140,6 +163,7 @@ typedef struct {
     Vec code;
     Vec nums;
     Vec strs;
+    Vec kstrs;
     Vec fpc;
     Vec fnp;
     Vec fnl;
@@ -207,6 +231,7 @@ typedef struct {
     Vec clups;
     Vec clobj;
     Vec clhome;
+    Vec cllen;
     Vec biobj;
     Vec upslot;
     Vec uptag;
@@ -217,6 +242,18 @@ typedef struct {
     Vec acset;
     Vec ktag;
     Vec kval;
+    int gcon;
+    int gctot;
+    int gcat;
+    int gclim;
+    int gcdue;
+    int gcn;
+    Vec gfs;
+    Vec gfo;
+    Vec gff;
+    Vec gfu;
+    Vec gfc;
+    Vec gfr;
     int jobs;
     int jobat;
     int pobj;
@@ -269,7 +306,7 @@ typedef struct {
     int olen;
     int ocap;
 } Js;
-static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, int tk, int tc, int ts, int te, double tn, int tnl, int tval, Vec code, Vec nums, Vec strs, Vec fpc, Vec fnp, Vec fnl, Vec fnlen, Vec fnargs, Vec fnrest, Vec fnkind, Vec fnname, int prog, Vec gnames, Vec fcs, Vec fstack, Vec lnames, Vec lslot, Vec lvar, int quiet, int nodflt, int noassign, int bdepth, int ltop, int lbase, int lmax, int fdepth, int smark, Vec brk, Vec brkd, int brktop, Vec cnt, Vec cntd, int cnttop, int lastget, int lastkind, int trydepth, Vec ltry, Vec lfin, Vec lkind, int ltrytop, int ldb, Vec lbn, Vec lbl, int lbtop, int lbnew, Vec finpos, Vec fintry, int fintop, int finb, Vec hs, Vec he, int pdepth, char * err, Vec stags, Vec svals, Vec gtags, Vec gvals, Vec fret, Vec ffp, Vec fclo, Vec fctor, Vec fco, Vec objs, Vec cos, Vec rxs, Vec clfid, Vec clstart, Vec clups, Vec clobj, Vec clhome, Vec biobj, Vec upslot, Vec uptag, Vec upval, Vec openup, int nopen, Vec acget, Vec acset, Vec ktag, Vec kval, int jobs, int jobat, int pobj, int parr, int pstr, int pnum, int pbool, int pfn, int prx, int perr, int pgen, Vec hpc, Vec hsp, Vec hfp, Vec hcd, Vec hclo, int hn, int exc, int exct, double excv, int nest, int newobj, int fo, int fi, Vec rcap, Vec rbt, int rbn, int rpc, int rfuel, int jpos, int jend, char * sb, int sbn, int sbcap, int nsym, double seed, double wake, int cur, int sp, int fp, int pc, int cd, int halt, int steps, int ticks, int limit, int budget, int cap, char * obuf, int olen, int ocap) {
+static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, int tk, int tc, int ts, int te, double tn, int tnl, int tval, Vec code, Vec nums, Vec strs, Vec kstrs, Vec fpc, Vec fnp, Vec fnl, Vec fnlen, Vec fnargs, Vec fnrest, Vec fnkind, Vec fnname, int prog, Vec gnames, Vec fcs, Vec fstack, Vec lnames, Vec lslot, Vec lvar, int quiet, int nodflt, int noassign, int bdepth, int ltop, int lbase, int lmax, int fdepth, int smark, Vec brk, Vec brkd, int brktop, Vec cnt, Vec cntd, int cnttop, int lastget, int lastkind, int trydepth, Vec ltry, Vec lfin, Vec lkind, int ltrytop, int ldb, Vec lbn, Vec lbl, int lbtop, int lbnew, Vec finpos, Vec fintry, int fintop, int finb, Vec hs, Vec he, int pdepth, char * err, Vec stags, Vec svals, Vec gtags, Vec gvals, Vec fret, Vec ffp, Vec fclo, Vec fctor, Vec fco, Vec objs, Vec cos, Vec rxs, Vec clfid, Vec clstart, Vec clups, Vec clobj, Vec clhome, Vec cllen, Vec biobj, Vec upslot, Vec uptag, Vec upval, Vec openup, int nopen, Vec acget, Vec acset, Vec ktag, Vec kval, int gcon, int gctot, int gcat, int gclim, int gcdue, int gcn, Vec gfs, Vec gfo, Vec gff, Vec gfu, Vec gfc, Vec gfr, int jobs, int jobat, int pobj, int parr, int pstr, int pnum, int pbool, int pfn, int prx, int perr, int pgen, Vec hpc, Vec hsp, Vec hfp, Vec hcd, Vec hclo, int hn, int exc, int exct, double excv, int nest, int newobj, int fo, int fi, Vec rcap, Vec rbt, int rbn, int rpc, int rfuel, int jpos, int jend, char * sb, int sbn, int sbcap, int nsym, double seed, double wake, int cur, int sp, int fp, int pc, int cd, int halt, int steps, int ticks, int limit, int budget, int cap, char * obuf, int olen, int ocap) {
     Js v;
     v.src = src;
     v.len = len;
@@ -284,6 +321,7 @@ static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, in
     v.code = code;
     v.nums = nums;
     v.strs = strs;
+    v.kstrs = kstrs;
     v.fpc = fpc;
     v.fnp = fnp;
     v.fnl = fnl;
@@ -351,6 +389,7 @@ static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, in
     v.clups = clups;
     v.clobj = clobj;
     v.clhome = clhome;
+    v.cllen = cllen;
     v.biobj = biobj;
     v.upslot = upslot;
     v.uptag = uptag;
@@ -361,6 +400,18 @@ static inline __attribute__((unused)) Js Js_new(char * src, int len, int pos, in
     v.acset = acset;
     v.ktag = ktag;
     v.kval = kval;
+    v.gcon = gcon;
+    v.gctot = gctot;
+    v.gcat = gcat;
+    v.gclim = gclim;
+    v.gcdue = gcdue;
+    v.gcn = gcn;
+    v.gfs = gfs;
+    v.gfo = gfo;
+    v.gff = gff;
+    v.gfu = gfu;
+    v.gfc = gfc;
+    v.gfr = gfr;
     v.jobs = jobs;
     v.jobat = jobat;
     v.pobj = pobj;
@@ -474,6 +525,77 @@ void host_call_(Js *, int, int, int, Arena *);
 int host_prelude_count();
 char * host_prelude_part(int);
 int host_prelude_ends_(int);
+void host_gc_roots_(Js *, Gc *, int, Arena *);
+void host_gc_node_(Js *, Gc *, int);
+void host_gc_move_(Js *, Arena *, Arena *, int);
+int gc_byte(char *, int);
+void gc_set_byte_(char *, int);
+char * gc_marks(int, Arena *);
+void js_collects_(Js *, Arena *);
+void gc_limits_(Js *, Arena *);
+int gc_time_(Js *, Arena *);
+void js_tidy_(Js *, Arena *);
+int gc_room_(Arena *);
+void js_collect_(Js *, Arena *, int);
+Arena * gc_spare();
+void gc_take_(Arena *, Arena *);
+void gc_begin_(Arena *);
+void gc_run_(Js *, Arena *, int, Arena *);
+void gc_push_(Gc *, char *, int, int, int);
+void gc_object_(Js *, Gc *, int);
+void gc_closure_(Js *, Gc *, int);
+void gc_cell_(Js *, Gc *, int);
+void gc_co_(Js *, Gc *, int);
+void gc_string_(Js *, Gc *, int);
+void gc_regex_(Js *, Gc *, int);
+void gc_value_(Js *, Gc *, int, double);
+void gc_accessor_(Js *, Gc *, int);
+void gc_values_(Js *, Gc *, Vec *, Vec *, int);
+void gc_roots_(Js *, Gc *);
+void gc_builtins_(Js *, Gc *);
+void gc_frames_(Js *, Gc *);
+void gc_cells_(Js *, Gc *, Vec *, int, int);
+void gc_trace_(Js *, Gc *);
+void gc_look_into_(Js *, Gc *, int, int);
+void gc_in_closure_(Js *, Gc *, int);
+void gc_in_co_(Js *, Gc *, Co *);
+void gc_in_object_(Js *, Gc *, JsObj *);
+void gc_hidden_(Js *, Gc *, char *, int);
+char * gc_str(char *, Arena *);
+void gc_vec_(Vec *, int, Arena *, Arena *);
+void gc_vecf_(Vec *, int, Arena *, Arena *);
+void gc_vecs_(Vec *, int, Arena *, Arena *);
+void gc_strings_(Vec *, Arena *, Arena *);
+int gc_last(char *, int);
+void gc_free_(Vec *, char *, int, Arena *, Arena *);
+int gc_holes(char *, int);
+void gc_reserve_(Vec *, int, Arena *, Arena *);
+void gc_move_(Js *, Gc *, Arena *, Arena *);
+void gc_move_strs_(Js *, Gc *, int, Arena *, Arena *);
+JsObj * gc_obj_to_(Js *, int, Arena *);
+void gc_objs_vec_(Js *, int, Arena *, Arena *);
+void gc_move_objs_(Js *, Gc *, int, Arena *, Arena *);
+void gc_move_obj_(JsObj *, int, Arena *, Arena *);
+void gc_move_closures_(Js *, Gc *, int, Arena *, Arena *);
+void gc_captures_(Js *, Gc *, int, Vec);
+void gc_captured_(Js *, Vec *, int, int);
+void gc_move_cells_(Js *, Gc *, int, Arena *, Arena *);
+Co * gc_co_to_(Js *, int, Arena *);
+void gc_cos_vec_(Js *, int, Arena *, Arena *);
+void gc_move_cos_(Js *, Gc *, int, Arena *, Arena *);
+void gc_move_co_(Co *, int, Arena *, Arena *);
+Rx * gc_rx_to_(Js *, int, Arena *);
+void gc_rxs_vec_(Js *, int, Arena *, Arena *);
+void gc_move_rxs_(Js *, Gc *, int, Arena *, Arena *);
+void gc_move_rx_(Rx *, int, Arena *, Arena *);
+void gc_whole_(Vec *, Arena *, Arena *);
+void gc_wholef_(Vec *, Arena *, Arena *);
+void gc_move_program_(Js *, Arena *, Arena *);
+void gc_move_stacks_(Js *, Arena *, Arena *);
+char * gc_copy(char *, int, int, Arena *);
+void gc_move_texts_(Js *, Arena *);
+void gc_forget_(Js *, Arena *);
+void gc_forget_fcs_(Js *, Arena *);
 int k_eof();
 int k_num();
 int k_str();
@@ -1047,6 +1169,7 @@ int code_at(Js *, int);
 int fetch_(Js *);
 char * str_of(Js *, int);
 char * str_val(Js *, double);
+int take_id_(Vec *);
 double new_str_(Js *, char *);
 double to_f64(int);
 int f64_to_i32(double);
@@ -1065,6 +1188,7 @@ char * sb_take_(Js *, int, Arena *);
 void sb_num_(Js *, int, Arena *);
 JsObj * obj_at(Js *, int);
 int new_obj_id_(Js *, int, Arena *);
+void last_to_(Vec *, int);
 void new_obj_(Js *, int, Arena *);
 int obj_with_proto_(Js *, int, Arena *);
 void set_proto_(Js *, int, int);
@@ -1915,7 +2039,7 @@ char * prelude_5(void) {
 }
 
 char * prelude_6(void) {
-    return "Promise = class Promise {\nconstructor(f) {\nthis['#s'] = 0; this['#w'] = [];\nconst [ok, no] = #settlers(this);\ntry { f(ok, no); } catch (e) { no(e); }\n}\nthen(ok, no) {\nconst p = new Promise(() => {});\nthis['#w'].push([p, ok, no]); if (this['#s']) #flush(this);\nreturn p;\n}\ncatch(no) { return this.then(undefined, no); }\nfinally(f) { return this.then(v => Promise.resolve(f()).then(() => v), e => Promise.resolve(f()).then(() => { throw e; })); }\nstatic resolve(v) { return v instanceof Promise ? v : new Promise(r => r(v)); }\nstatic reject(e) { return new Promise((r, no) => no(e)); }\nstatic withResolvers() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }\nstatic all(ps) { return new Promise((ok, no) => { ps = [...ps]; const r = ps.map(() => undefined); let n = ps.length; if (!n) ok(r); ps.forEach((p, i) => Promise.resolve(p).then(v => { r[i] = v; if (!--n) ok(r); }, no)); }); }\nstatic allSettled(ps) { return new Promise(ok => { ps = [...ps]; const r = ps.map(() => undefined); let n = ps.length; const put = (i, x) => { r[i] = x; if (!--n) ok(r); }; if (!n) ok(r); ps.forEach((p, i) => Promise.resolve(p).then(value => put(i, { status: 'fulfilled', value }), reason => put(i, { status: 'rejected', reason }))); }); }\nstatic race(ps) { return new Promise((ok, no) => { for (const p of ps) Promise.resolve(p).then(ok, no); }); }\nstatic any(ps) { return new Promise((ok, no) => { ps = [...ps]; const errors = []; let n = ps.length; ps.forEach((p, i) => Promise.resolve(p).then(ok, e => { errors[i] = e; if (!--n) { const x = new Error('All promises were rejected'); x.name = 'AggregateError'; x.errors = errors; no(x); } })); }); }\n};\n#settlers = p => {\nlet done = false;\nconst no = e => { if (!done) { done = true; #settle(p, 2, e); } };\nconst ok = v => {\nif (done) return; done = true;\nif (v === p) return #settle(p, 2, new TypeError('Chaining cycle detected for promise'));\nlet t; try { t = v !== null && (typeof v === 'object' || typeof v === 'function') ? v.then : undefined; } catch (e) { return #settle(p, 2, e); }\nif (typeof t !== 'function') return #settle(p, 1, v);\n#job(() => { const [a, b] = #settlers(p); try { t.call(v, a, b); } catch (e) { b(e); } });\n};\nreturn [ok, no];\n};\n#settle = (p, s, v) => { p['#s'] = s; p['#v'] = v; if (s === 2 && !p['#w'].length) #job(() => #job(() => { if (!p['#h']) #unhandled(v); })); #flush(p); };\n#unhandled = e => console.error('Uncaught (in promise)', e);\n#flush = p => {\nconst w = p['#w']; p['#w'] = []; if (w.length) p['#h'] = true;\nfor (const [q, ok, no] of w) #job(() => {\nconst f = p['#s'] === 1 ? ok : no, [a, b] = #settlers(q);\nif (typeof f !== 'function') return p['#s'] === 1 ? a(p['#v']) : b(p['#v']);\nlet r; try { r = f(p['#v']); } catch (e) { return b(e); }\na(r);\n});\n};\n#keep(0, function (g) {\nreturn new Promise((ok, no) => {\nconst co = g['#co'];\nconst step = (mode, v) => {\nlet r; try { r = #resume(co, mode, v); } catch (e) { return no(e); }\nif (#costate(co) === 3) ok(r); else Promise.resolve(r).then(v => step(0, v), e => step(1, e));\n};\nstep(0);\n});\n});\n";
+    return "Promise = class Promise {\nconstructor(f) {\nthis['#s'] = 0; this['#w'] = [];\nconst [ok, no] = #settlers(this);\ntry { f(ok, no); } catch (e) { no(e); }\n}\nthen(ok, no) {\nconst p = new Promise(() => {});\nthis['#w'].push([p, ok, no]); if (this['#s']) #flush(this);\nreturn p;\n}\ncatch(no) { return this.then(undefined, no); }\nfinally(f) { return this.then(v => Promise.resolve(f()).then(() => v), e => Promise.resolve(f()).then(() => { throw e; })); }\nstatic resolve(v) { return v instanceof Promise ? v : new Promise(r => r(v)); }\nstatic reject(e) { return new Promise((r, no) => no(e)); }\nstatic withResolvers() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }\nstatic all(ps) { return new Promise((ok, no) => { ps = [...ps]; const r = ps.map(() => undefined); let n = ps.length; if (!n) ok(r); ps.forEach((p, i) => Promise.resolve(p).then(v => { r[i] = v; if (!--n) ok(r); }, no)); }); }\nstatic allSettled(ps) { return new Promise(ok => { ps = [...ps]; const r = ps.map(() => undefined); let n = ps.length; const put = (i, x) => { r[i] = x; if (!--n) ok(r); }; if (!n) ok(r); ps.forEach((p, i) => Promise.resolve(p).then(value => put(i, { status: 'fulfilled', value }), reason => put(i, { status: 'rejected', reason }))); }); }\nstatic race(ps) { return new Promise((ok, no) => { for (const p of ps) Promise.resolve(p).then(ok, no); }); }\nstatic any(ps) { return new Promise((ok, no) => { ps = [...ps]; const errors = []; let n = ps.length; ps.forEach((p, i) => Promise.resolve(p).then(ok, e => { errors[i] = e; if (!--n) { const x = new Error('All promises were rejected'); x.name = 'AggregateError'; x.errors = errors; no(x); } })); }); }\n};\n#settlers = p => {\nlet done = false;\nconst no = e => { if (!done) { done = true; #settle(p, 2, e); } };\nconst ok = v => {\nif (done) return; done = true;\nif (v === p) return #settle(p, 2, new TypeError('Chaining cycle detected for promise'));\nlet t; try { t = v !== null && (typeof v === 'object' || typeof v === 'function') ? v.then : undefined; } catch (e) { return #settle(p, 2, e); }\nif (typeof t !== 'function') return #settle(p, 1, v);\n#job(() => { const [a, b] = #settlers(p); try { t.call(v, a, b); } catch (e) { b(e); } });\n};\nreturn [ok, no];\n};\n#settle = (p, s, v) => { p['#s'] = s; p['#v'] = v; if (s === 2 && !p['#w'].length) #job(() => #job(() => { if (!p['#h']) #unhandled(v); })); #flush(p); };\n#unhandled = e => console.error('Uncaught (in promise)', e);\n#flush = p => {\nconst w = p['#w']; p['#w'] = []; if (w.length) p['#h'] = true;\nfor (const [q, ok, no] of w) #job(() => {\nconst f = p['#s'] === 1 ? ok : no, [a, b] = #settlers(q);\nif (typeof f !== 'function') return p['#s'] === 1 ? a(p['#v']) : b(p['#v']);\nlet r; try { r = f(p['#v']); } catch (e) { return b(e); }\na(r);\n});\n};\n#keep(0, function (g) {\nreturn new Promise((ok, no) => {\nconst step = (mode, v) => { // (g itself, not its number, keeps the frame from being collected)\nlet r; try { r = #resume(g['#co'], mode, v); } catch (e) { return no(e); }\nif (#costate(g['#co']) === 3) ok(r); else Promise.resolve(r).then(v => step(0, v), e => step(1, e));\n};\nstep(0);\n});\n});\n";
 }
 
 char * prelude_7(void) {
@@ -1956,6 +2080,754 @@ char * host_prelude_part(int i __attribute__((unused))) {
 
 int host_prelude_ends_(int i __attribute__((unused))) {
     return 1;
+}
+
+void host_gc_roots_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int all __attribute__((unused)), Arena *sc __attribute__((unused))) {
+    (void)(NULL);
+}
+
+void host_gc_node_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused))) {
+    (void)(NULL);
+}
+
+void host_gc_move_(Js * m __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused)), int all __attribute__((unused))) {
+    (void)(NULL);
+}
+
+int gc_byte(char * b __attribute__((unused)), int i __attribute__((unused))) {
+    return (b[i]);
+}
+
+void gc_set_byte_(char * b __attribute__((unused)), int i __attribute__((unused))) {
+    b[i] = 1;
+}
+
+char * gc_marks(int n __attribute__((unused)), Arena *a __attribute__((unused))) {
+    char *b __attribute__((unused)) = (char *)arena_alloc(a, ((n + 1)) + 1);
+    memset(b, 0, (size_t)n + 1);
+    return b;
+}
+
+void js_collects_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
+    (void)(((m)->gcon = 1));
+    (void)(gc_limits_(m, a));
+}
+
+void gc_limits_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
+    int live __attribute__((unused)) = arena_bytes(a);
+    (void)(((m)->gcat = ((m)->budget / 2)));
+    (void)(((m)->gclim = (live + (((m)->cap - live) / 2))));
+}
+
+int gc_time_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
+    return (((m)->gcon > 0) && (((m)->gcon == 2) || (((m)->budget < (m)->gcat) || (arena_bytes(a) > (m)->gclim))));
+}
+
+void js_tidy_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
+    if ((((m)->gcon > 0) && (((m)->halt < 2) && (((m)->gcdue == 1) || gc_time_(m, a))))) {
+    (void)(js_collect_(m, a, 1));
+    } else {
+    (void)(NULL);
+    }
+}
+
+int gc_room_(Arena *a __attribute__((unused))) {
+    return (js_pool_room() > js_arena_bytes(a) + 524288);
+}
+
+void js_collect_(Js * m __attribute__((unused)), Arena *a __attribute__((unused)), int all __attribute__((unused))) {
+    (void)(((m)->gcdue = (all ? 0 : 1)));
+    if ((((m)->gcon > 0) && gc_room_(a))) {
+    {
+        Arena sc __attribute__((cleanup(arena_free_all)));
+        arena_init(&sc);
+    (void)(gc_run_(m, a, all, &(sc)));
+    }
+    } else {
+    (void)(gc_limits_(m, a));
+    }
+    (void)(NULL);
+}
+
+Arena * gc_spare(void) {
+    return (js_spare_arena());
+}
+
+void gc_take_(Arena *a __attribute__((unused)), Arena *to __attribute__((unused))) {
+    js_arena_take(a, to);
+}
+
+void gc_begin_(Arena *sc __attribute__((unused))) {
+    js_moved_begin(sc);
+}
+
+void gc_run_(Js * m __attribute__((unused)), Arena *a __attribute__((unused)), int all __attribute__((unused)), Arena *sc __attribute__((unused))) {
+    Gc g __attribute__((unused)) = Gc_new(gc_marks(vec_len(&((m)->strs)), sc), gc_marks(vec_len(&((m)->objs)), sc), gc_marks(vec_len(&((m)->clfid)), sc), gc_marks(vec_len(&((m)->upslot)), sc), gc_marks(vec_len(&((m)->cos)), sc), gc_marks(vec_len(&((m)->rxs)), sc), vec_new(sc), all);
+    Arena *to __attribute__((unused)) = gc_spare();
+    (void)(gc_begin_(sc));
+    (void)(gc_roots_(m, &(g)));
+    (void)(host_gc_roots_(m, &(g), all, sc));
+    (void)(gc_trace_(m, &(g)));
+    (void)(gc_move_(m, &(g), to, a));
+    (void)(host_gc_move_(m, to, a, all));
+    (void)(gc_take_(a, to));
+    (void)(((m)->gcn = ((m)->gcn + 1)));
+    (void)(((m)->budget = ((m)->gctot - arena_bytes(a))));
+    (void)(gc_limits_(m, a));
+    if (((m)->budget < ((m)->gctot / 16))) {
+    (void)(out_of_memory_(m));
+    } else {
+    (void)(NULL);
+    }
+}
+
+void gc_push_(Gc * g __attribute__((unused)), char * marks __attribute__((unused)), int n __attribute__((unused)), int i __attribute__((unused)), int kind __attribute__((unused))) {
+    if (((i < 0) || (i >= n))) {
+    (void)(NULL);
+    } else {
+    if ((gc_byte(marks, i) == 0)) {
+    (void)(gc_set_byte_(marks, i));
+    (void)(vec_push_(&((g)->gstk), vec_box_i32(&((g)->gstk), ((i * 8) + kind))));
+    (void)(NULL);
+    } else {
+    (void)(NULL);
+    }
+    }
+}
+
+void gc_object_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_push_(g, (g)->gmo, vec_len(&((m)->objs)), i, 0));
+}
+
+void gc_closure_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_push_(g, (g)->gmf, vec_len(&((m)->clfid)), i, 1));
+}
+
+void gc_cell_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_push_(g, (g)->gmu, vec_len(&((m)->upslot)), i, 2));
+}
+
+void gc_co_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_push_(g, (g)->gmc, vec_len(&((m)->cos)), i, 3));
+}
+
+void gc_string_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    if (((i < 0) || (i >= vec_len(&((m)->strs))))) {
+    (void)(NULL);
+    } else {
+    (void)(gc_set_byte_((g)->gms, i));
+    }
+}
+
+void gc_regex_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    if (((i < 0) || (i >= vec_len(&((m)->rxs))))) {
+    (void)(NULL);
+    } else {
+    (void)(gc_set_byte_((g)->gmr, i));
+    }
+}
+
+void gc_value_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused))) {
+    if (((t < 4) || (t == t_uninit()))) {
+    (void)(NULL);
+    } else {
+    if ((t == t_str())) {
+    (void)(gc_string_(m, g, f64_to_i32(x)));
+    } else {
+    if (((t == t_obj()) || ((t == t_arr()) || (t == t_bound())))) {
+    (void)(gc_object_(m, g, f64_to_i32(x)));
+    } else {
+    if ((t == t_fn())) {
+    (void)(gc_closure_(m, g, f64_to_i32(x)));
+    } else {
+    if ((t == t_acc())) {
+    (void)(gc_accessor_(m, g, f64_to_i32(x)));
+    } else {
+    (void)(NULL);
+    }
+    }
+    }
+    }
+    }
+}
+
+void gc_accessor_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_closure_(m, g, vec_i32(&((m)->acget), i)));
+    (void)(gc_closure_(m, g, vec_i32(&((m)->acset), i)));
+}
+
+void gc_values_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), Vec * tags __attribute__((unused)), Vec * vals __attribute__((unused)), int n __attribute__((unused))) {
+    void * __loop_result_2 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_2 = NULL;
+        break;
+        } else {
+        (void)(gc_value_(m, g, vec_i32(tags, i), (*((double *)(vec_get(vals, i))))));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_roots_(Js * m __attribute__((unused)), Gc * g __attribute__((unused))) {
+    void * __loop_result_3 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= vec_len(&((m)->kstrs)))) {
+        __loop_result_3 = NULL;
+        break;
+        } else {
+        (void)(gc_string_(m, g, vec_i32(&((m)->kstrs), i)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    (void)(gc_values_(m, g, &((m)->gtags), &((m)->gvals), vec_len(&((m)->gtags))));
+    (void)(gc_values_(m, g, &((m)->ktag), &((m)->kval), vec_len(&((m)->ktag))));
+    (void)(gc_values_(m, g, &((m)->stags), &((m)->svals), (m)->sp));
+    (void)(gc_value_(m, g, (m)->exct, (m)->excv));
+    (void)(gc_builtins_(m, g));
+    (void)(gc_frames_(m, g));
+    (void)(gc_cells_(m, g, &((m)->openup), 0, (m)->nopen));
+    (void)(gc_object_(m, g, (m)->jobs));
+    (void)(gc_object_(m, g, (m)->newobj));
+    (void)(gc_object_(m, g, (m)->pobj));
+    (void)(gc_object_(m, g, (m)->parr));
+    (void)(gc_object_(m, g, (m)->pstr));
+    (void)(gc_object_(m, g, (m)->pnum));
+    (void)(gc_object_(m, g, (m)->pbool));
+    (void)(gc_object_(m, g, (m)->pfn));
+    (void)(gc_object_(m, g, (m)->prx));
+    (void)(gc_object_(m, g, (m)->perr));
+    (void)(gc_object_(m, g, (m)->pgen));
+}
+
+void gc_builtins_(Js * m __attribute__((unused)), Gc * g __attribute__((unused))) {
+    void * __loop_result_4 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= vec_len(&((m)->biobj)))) {
+        __loop_result_4 = NULL;
+        break;
+        } else {
+        (void)(gc_object_(m, g, vec_i32(&((m)->biobj), i)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_frames_(Js * m __attribute__((unused)), Gc * g __attribute__((unused))) {
+    (void)(gc_closure_(m, g, (m)->cur));
+    void * __loop_result_5 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= (m)->cd)) {
+        __loop_result_5 = NULL;
+        break;
+        } else {
+        (void)(gc_closure_(m, g, vec_i32(&((m)->fclo), i)));
+        (void)(gc_object_(m, g, vec_i32(&((m)->fctor), i)));
+        (void)(gc_co_(m, g, vec_i32(&((m)->fco), i)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    void * __loop_result_6 __attribute__((unused));
+    int h __attribute__((unused)) = 0;
+    while (1) {
+        if ((h >= (m)->hn)) {
+        __loop_result_6 = NULL;
+        break;
+        } else {
+        (void)(gc_closure_(m, g, vec_i32(&((m)->hclo), h)));
+        int __recur_tmp_0 = (h + 1);
+        h = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_cells_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), Vec * ids __attribute__((unused)), int from __attribute__((unused)), int n __attribute__((unused))) {
+    void * __loop_result_7 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_7 = NULL;
+        break;
+        } else {
+        (void)(gc_cell_(m, g, vec_i32(ids, (from + i))));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_trace_(Js * m __attribute__((unused)), Gc * g __attribute__((unused))) {
+    void * __loop_result_8 __attribute__((unused));
+    int n __attribute__((unused)) = 0;
+    while (1) {
+        int w __attribute__((unused)) = take_id_(&((g)->gstk));
+        if ((w < 0)) {
+        __loop_result_8 = NULL;
+        break;
+        } else {
+        (void)(gc_look_into_(m, g, (w / 8), (w & 7)));
+        int __recur_tmp_0 = 0;
+        n = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_look_into_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused)), int kind __attribute__((unused))) {
+    (void)(((kind == 0) ? gc_in_object_(m, g, obj_at(m, i)) : ((kind == 1) ? gc_in_closure_(m, g, i) : ((kind == 2) ? gc_value_(m, g, vec_i32(&((m)->uptag), i), (*((double *)(vec_get(&((m)->upval), i))))) : gc_in_co_(m, g, co_at(m, i))))));
+}
+
+void gc_in_closure_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int i __attribute__((unused))) {
+    (void)(gc_object_(m, g, vec_i32(&((m)->clobj), i)));
+    (void)(gc_object_(m, g, vec_i32(&((m)->clhome), i)));
+    (void)(gc_cells_(m, g, &((m)->clups), vec_i32(&((m)->clstart), i), vec_i32(&((m)->cllen), i)));
+}
+
+void gc_in_co_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), Co * o __attribute__((unused))) {
+    (void)(gc_closure_(m, g, (o)->cclo));
+    (void)(gc_values_(m, g, &((o)->cst), &((o)->csv), vec_len(&((o)->cst))));
+    (void)(gc_cells_(m, g, &((o)->cups), 0, vec_len(&((o)->cups))));
+}
+
+void gc_in_object_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), JsObj * o __attribute__((unused))) {
+    (void)(gc_object_(m, g, (o)->proto));
+    (void)(gc_object_(m, g, (o)->ext));
+    (void)(gc_values_(m, g, &((o)->otags), &((o)->ovals), vec_len(&((o)->otags))));
+    void * __loop_result_9 __attribute__((unused));
+    int k __attribute__((unused)) = 0;
+    while (1) {
+        if ((k >= vec_len(&((o)->keys)))) {
+        __loop_result_9 = NULL;
+        break;
+        } else {
+    if (((char_at(name_at(&((o)->keys), k), 0) == 35) && (vec_i32(&((o)->otags), k) == t_num()))) {
+    (void)(gc_hidden_(m, g, name_at(&((o)->keys), k), f64_to_i32((*((double *)(vec_get(&((o)->ovals), k)))))));
+    } else {
+    (void)(NULL);
+    }
+        int __recur_tmp_0 = (k + 1);
+        k = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_hidden_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), char * key __attribute__((unused)), int i __attribute__((unused))) {
+    if (str_eq_(key, "#n")) {
+    if ((g)->gall) {
+    (void)(host_gc_node_(m, g, i));
+    } else {
+    (void)(NULL);
+    }
+    } else {
+    if (str_eq_(key, "#co")) {
+    (void)(gc_co_(m, g, i));
+    } else {
+    if (str_eq_(key, "#rx")) {
+    (void)(gc_regex_(m, g, i));
+    } else {
+    (void)(NULL);
+    }
+    }
+    }
+}
+
+char * gc_str(char * s __attribute__((unused)), Arena *to __attribute__((unused))) {
+    return (js_move_str(s, to));
+}
+
+void gc_vec_(Vec * v1 __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(v1, n, to, home);
+}
+
+void gc_vecf_(Vec * v1 __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(v1, n, to, home);
+}
+
+void gc_vecs_(Vec * v1 __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(v1, n, to, home);
+}
+
+void gc_strings_(Vec * v1 __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vecs_(v1, vec_len(v1), to, home));
+    void * __loop_result_10 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= vec_len(v1))) {
+        __loop_result_10 = NULL;
+        break;
+        } else {
+        (void)(vec_set_at_(v1, i, gc_str(name_at(v1, i), to)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+int gc_last(char * marks __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_11 __attribute__((unused));
+    int i __attribute__((unused)) = n;
+    while (1) {
+        if ((i <= 0)) {
+        __loop_result_11 = 0;
+        break;
+        } else {
+        if ((gc_byte(marks, (i - 1)) == 1)) {
+        __loop_result_11 = i;
+        break;
+        } else {
+        int __recur_tmp_0 = (i - 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+        }
+    }
+    return __loop_result_11;
+}
+
+void gc_free_(Vec * ids __attribute__((unused)), char * marks __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vec_(ids, 0, to, home));
+    (void)(gc_reserve_(ids, gc_holes(marks, n), to, home));
+    void * __loop_result_12 __attribute__((unused));
+    int i __attribute__((unused)) = (n - 1);
+    while (1) {
+        if ((i < 0)) {
+        __loop_result_12 = NULL;
+        break;
+        } else {
+    if ((gc_byte(marks, i) == 0)) {
+    (void)(vec_push_(ids, vec_box_i32(ids, i)));
+    (void)(NULL);
+    } else {
+    (void)(NULL);
+    }
+        int __recur_tmp_0 = (i - 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+int gc_holes(char * marks __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_13 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    int k __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_13 = k;
+        break;
+        } else {
+        int __recur_tmp_0 = (i + 1);
+        int __recur_tmp_1 = ((gc_byte(marks, i) == 0) ? (k + 1) : k);
+        i = __recur_tmp_0;
+        k = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_13;
+}
+
+void gc_reserve_(Vec * v1 __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    { v1->arena = to; vec_reserve(v1, n); v1->arena = home; }
+}
+
+void gc_move_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_move_strs_(m, g, gc_last((g)->gms, vec_len(&((m)->strs))), to, home));
+    (void)(gc_move_objs_(m, g, gc_last((g)->gmo, vec_len(&((m)->objs))), to, home));
+    (void)(gc_move_closures_(m, g, gc_last((g)->gmf, vec_len(&((m)->clfid))), to, home));
+    (void)(gc_move_cells_(m, g, gc_last((g)->gmu, vec_len(&((m)->upslot))), to, home));
+    (void)(gc_move_cos_(m, g, gc_last((g)->gmc, vec_len(&((m)->cos))), to, home));
+    (void)(gc_move_rxs_(m, g, gc_last((g)->gmr, vec_len(&((m)->rxs))), to, home));
+    (void)(gc_move_program_(m, to, home));
+    (void)(gc_move_stacks_(m, to, home));
+    (void)(gc_move_texts_(m, to));
+    (void)(gc_forget_(m, home));
+}
+
+void gc_move_strs_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vecs_(&((m)->strs), n, to, home));
+    (void)(gc_free_(&((m)->gfs), (g)->gms, n, to, home));
+    void * __loop_result_14 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_14 = NULL;
+        break;
+        } else {
+        (void)(vec_set_at_(&((m)->strs), i, gc_str(((gc_byte((g)->gms, i) == 1) ? str_of(m, i) : ""), to)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+JsObj * gc_obj_to_(Js * m __attribute__((unused)), int i __attribute__((unused)), Arena *to __attribute__((unused))) {
+    return ((JsObj *)js_move_item(&m->objs, i, sizeof(JsObj), to));
+}
+
+void gc_objs_vec_(Js * m __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(&m->objs, n, to, home);
+}
+
+void gc_move_objs_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_objs_vec_(m, n, to, home));
+    (void)(gc_free_(&((m)->gfo), (g)->gmo, n, to, home));
+    void * __loop_result_15 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_15 = NULL;
+        break;
+        } else {
+        (void)(gc_move_obj_(gc_obj_to_(m, i, to), gc_byte((g)->gmo, i), to, home));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_move_obj_(JsObj * o __attribute__((unused)), int live __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    if ((live == 1)) {
+    (void)(gc_strings_(&((o)->keys), to, home));
+    (void)(gc_vec_(&((o)->otags), vec_len(&((o)->otags)), to, home));
+    (void)(gc_vecf_(&((o)->ovals), vec_len(&((o)->ovals)), to, home));
+    } else {
+    (void)(((o)->kind = 8));
+    (void)(((o)->proto = -1));
+    (void)(((o)->ext = -1));
+    (void)(gc_vecs_(&((o)->keys), 0, to, home));
+    (void)(gc_vec_(&((o)->otags), 0, to, home));
+    (void)(gc_vecf_(&((o)->ovals), 0, to, home));
+    }
+}
+
+void gc_move_closures_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vec_(&((m)->clfid), n, to, home));
+    (void)(gc_vec_(&((m)->clobj), n, to, home));
+    (void)(gc_vec_(&((m)->clhome), n, to, home));
+    (void)(gc_vec_(&((m)->cllen), n, to, home));
+    (void)(gc_free_(&((m)->gff), (g)->gmf, n, to, home));
+    (void)(gc_captures_(m, g, n, vec_new(to)));
+    (void)(gc_vec_(&((m)->clstart), n, to, home));
+    (void)(gc_vec_(&((m)->clups), vec_len(&((m)->clups)), to, home));
+}
+
+void gc_captures_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Vec list __attribute__((unused))) {
+    void * __loop_result_16 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_16 = NULL;
+        break;
+        } else {
+        int k __attribute__((unused)) = ((gc_byte((g)->gmf, i) == 1) ? vec_i32(&((m)->cllen), i) : 0);
+        int at __attribute__((unused)) = vec_len(&(list));
+        (void)(gc_captured_(m, &(list), vec_i32(&((m)->clstart), i), k));
+        (void)(vec_set_at_(&((m)->clstart), i, vec_box_i32(&((m)->clstart), at)));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    (void)(((m)->clups = list));
+}
+
+void gc_captured_(Js * m __attribute__((unused)), Vec * list __attribute__((unused)), int from __attribute__((unused)), int k __attribute__((unused))) {
+    void * __loop_result_17 __attribute__((unused));
+    int j __attribute__((unused)) = 0;
+    while (1) {
+        if ((j >= k)) {
+        __loop_result_17 = NULL;
+        break;
+        } else {
+        (void)(vec_push_(list, vec_box_i32(list, vec_i32(&((m)->clups), (from + j)))));
+        int __recur_tmp_0 = (j + 1);
+        j = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_move_cells_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vec_(&((m)->upslot), n, to, home));
+    (void)(gc_vec_(&((m)->uptag), n, to, home));
+    (void)(gc_vecf_(&((m)->upval), n, to, home));
+    (void)(gc_free_(&((m)->gfu), (g)->gmu, n, to, home));
+}
+
+Co * gc_co_to_(Js * m __attribute__((unused)), int i __attribute__((unused)), Arena *to __attribute__((unused))) {
+    return ((Co *)js_move_item(&m->cos, i, sizeof(Co), to));
+}
+
+void gc_cos_vec_(Js * m __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(&m->cos, n, to, home);
+}
+
+void gc_move_cos_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_cos_vec_(m, n, to, home));
+    (void)(gc_free_(&((m)->gfc), (g)->gmc, n, to, home));
+    void * __loop_result_18 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_18 = NULL;
+        break;
+        } else {
+        (void)(gc_move_co_(gc_co_to_(m, i, to), gc_byte((g)->gmc, i), to, home));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_move_co_(Co * o __attribute__((unused)), int live __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vec_(&((o)->cst), (live * vec_len(&((o)->cst))), to, home));
+    (void)(gc_vecf_(&((o)->csv), (live * vec_len(&((o)->csv))), to, home));
+    (void)(gc_vec_(&((o)->cups), (live * vec_len(&((o)->cups))), to, home));
+    (void)(gc_vec_(&((o)->crel), (live * vec_len(&((o)->crel))), to, home));
+    (void)(gc_vec_(&((o)->chs), (live * vec_len(&((o)->chs))), to, home));
+}
+
+Rx * gc_rx_to_(Js * m __attribute__((unused)), int i __attribute__((unused)), Arena *to __attribute__((unused))) {
+    return ((Rx *)js_move_item(&m->rxs, i, sizeof(Rx), to));
+}
+
+void gc_rxs_vec_(Js * m __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    js_move_vec(&m->rxs, n, to, home);
+}
+
+void gc_move_rxs_(Js * m __attribute__((unused)), Gc * g __attribute__((unused)), int n __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_rxs_vec_(m, n, to, home));
+    (void)(gc_free_(&((m)->gfr), (g)->gmr, n, to, home));
+    void * __loop_result_19 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_19 = NULL;
+        break;
+        } else {
+        (void)(gc_move_rx_(gc_rx_to_(m, i, to), gc_byte((g)->gmr, i), to, home));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+}
+
+void gc_move_rx_(Rx * r __attribute__((unused)), int live __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(((r)->xsrc = gc_str(((live == 1) ? (r)->xsrc : ""), to)));
+    (void)(gc_vec_(&((r)->xcode), (live * vec_len(&((r)->xcode))), to, home));
+    (void)(gc_vec_(&((r)->xsets), (live * vec_len(&((r)->xsets))), to, home));
+    (void)(gc_vec_(&((r)->xnames), (live * vec_len(&((r)->xnames))), to, home));
+}
+
+void gc_whole_(Vec * v1 __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vec_(v1, vec_len(v1), to, home));
+}
+
+void gc_wholef_(Vec * v1 __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_vecf_(v1, vec_len(v1), to, home));
+}
+
+void gc_move_program_(Js * m __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_whole_(&((m)->code), to, home));
+    (void)(gc_wholef_(&((m)->nums), to, home));
+    (void)(gc_whole_(&((m)->kstrs), to, home));
+    (void)(gc_whole_(&((m)->fpc), to, home));
+    (void)(gc_whole_(&((m)->fnp), to, home));
+    (void)(gc_whole_(&((m)->fnl), to, home));
+    (void)(gc_whole_(&((m)->fnlen), to, home));
+    (void)(gc_whole_(&((m)->fnargs), to, home));
+    (void)(gc_whole_(&((m)->fnrest), to, home));
+    (void)(gc_whole_(&((m)->fnkind), to, home));
+    (void)(gc_strings_(&((m)->fnname), to, home));
+    (void)(gc_strings_(&((m)->gnames), to, home));
+    (void)(gc_whole_(&((m)->gtags), to, home));
+    (void)(gc_wholef_(&((m)->gvals), to, home));
+    (void)(gc_whole_(&((m)->biobj), to, home));
+    (void)(gc_whole_(&((m)->acget), to, home));
+    (void)(gc_whole_(&((m)->acset), to, home));
+    (void)(gc_whole_(&((m)->ktag), to, home));
+    (void)(gc_wholef_(&((m)->kval), to, home));
+}
+
+void gc_move_stacks_(Js * m __attribute__((unused)), Arena *to __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_whole_(&((m)->stags), to, home));
+    (void)(gc_wholef_(&((m)->svals), to, home));
+    (void)(gc_whole_(&((m)->fret), to, home));
+    (void)(gc_whole_(&((m)->ffp), to, home));
+    (void)(gc_whole_(&((m)->fclo), to, home));
+    (void)(gc_whole_(&((m)->fctor), to, home));
+    (void)(gc_whole_(&((m)->fco), to, home));
+    (void)(gc_whole_(&((m)->openup), to, home));
+    (void)(gc_whole_(&((m)->hpc), to, home));
+    (void)(gc_whole_(&((m)->hsp), to, home));
+    (void)(gc_whole_(&((m)->hfp), to, home));
+    (void)(gc_whole_(&((m)->hcd), to, home));
+    (void)(gc_whole_(&((m)->hclo), to, home));
+}
+
+char * gc_copy(char * s __attribute__((unused)), int n __attribute__((unused)), int cap __attribute__((unused)), Arena *to __attribute__((unused))) {
+    char *b __attribute__((unused)) = (char *)arena_alloc(to, (cap) + 1);
+    { memcpy(b, s, (size_t)n); b[n] = 0; }
+    return b;
+}
+
+void gc_move_texts_(Js * m __attribute__((unused)), Arena *to __attribute__((unused))) {
+    int cap __attribute__((unused)) = (256 + (m)->sbn);
+    (void)(((m)->sb = gc_copy((m)->sb, (m)->sbn, cap, to)));
+    (void)(((m)->sbcap = cap));
+    (void)(((m)->obuf = gc_copy((m)->obuf, (m)->olen, (m)->ocap, to)));
+    (void)(((m)->err = gc_str((m)->err, to)));
+    (void)(((m)->src = ""));
+    (void)(((m)->len = 0));
+    (void)(((m)->pos = 0));
+}
+
+void gc_forget_(Js * m __attribute__((unused)), Arena *home __attribute__((unused))) {
+    (void)(gc_forget_fcs_(m, home));
+    (void)(((m)->fstack = vec_new(home)));
+    (void)(((m)->lnames = vec_new(home)));
+    (void)(((m)->lslot = vec_new(home)));
+    (void)(((m)->lvar = vec_new(home)));
+    (void)(((m)->brk = vec_new(home)));
+    (void)(((m)->brkd = vec_new(home)));
+    (void)(((m)->cnt = vec_new(home)));
+    (void)(((m)->cntd = vec_new(home)));
+    (void)(((m)->ltry = vec_new(home)));
+    (void)(((m)->lfin = vec_new(home)));
+    (void)(((m)->lkind = vec_new(home)));
+    (void)(((m)->lbn = vec_new(home)));
+    (void)(((m)->lbl = vec_new(home)));
+    (void)(((m)->finpos = vec_new(home)));
+    (void)(((m)->fintry = vec_new(home)));
+    (void)(((m)->hs = vec_new(home)));
+    (void)(((m)->he = vec_new(home)));
+    (void)(((m)->rcap = vec_new(home)));
+    (void)(((m)->rbt = vec_new(home)));
+    (void)(((m)->rbn = 0));
+}
+
+void gc_forget_fcs_(Js * m __attribute__((unused)), Arena *home __attribute__((unused))) {
+    m->fcs = vec_new(home);
 }
 
 int k_eof(void) {
@@ -2796,11 +3668,11 @@ int peek_at(char * src __attribute__((unused)), int i __attribute__((unused)), i
 
 int range_eq_(char * src __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused)), char * kw __attribute__((unused))) {
     if (((e - s) == length(kw))) {
-    int __loop_result_2 __attribute__((unused));
+    int __loop_result_20 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= (e - s))) {
-        __loop_result_2 = 1;
+        __loop_result_20 = 1;
         break;
         } else {
         if ((char_at(src, (s + k)) == char_at(kw, k))) {
@@ -2808,12 +3680,12 @@ int range_eq_(char * src __attribute__((unused)), int s __attribute__((unused)),
         k = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_2 = 0;
+        __loop_result_20 = 0;
         break;
         }
         }
     }
-    return __loop_result_2;
+    return __loop_result_20;
     } else {
     return 0;
     }
@@ -2842,7 +3714,7 @@ int js_ws_(int ch __attribute__((unused))) {
 }
 
 int skip_spaces(char * s __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_3 __attribute__((unused));
+    int __loop_result_21 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if (((j < n) && js_ws_(char_at(s, j)))) {
@@ -2850,11 +3722,11 @@ int skip_spaces(char * s __attribute__((unused)), int i __attribute__((unused)),
         j = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_3 = j;
+        __loop_result_21 = j;
         break;
         }
     }
-    return __loop_result_3;
+    return __loop_result_21;
 }
 
 double str_to_num(char * s __attribute__((unused))) {
@@ -2929,11 +3801,11 @@ int str_cmp(char * a __attribute__((unused)), char * b __attribute__((unused))) 
 }
 
 int match_at_(char * hay __attribute__((unused)), char * needle __attribute__((unused)), int i __attribute__((unused)), int nl __attribute__((unused))) {
-    int __loop_result_4 __attribute__((unused));
+    int __loop_result_22 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= nl)) {
-        __loop_result_4 = 1;
+        __loop_result_22 = 1;
         break;
         } else {
         if ((char_at(hay, (i + k)) == char_at(needle, k))) {
@@ -2941,26 +3813,26 @@ int match_at_(char * hay __attribute__((unused)), char * needle __attribute__((u
         k = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_4 = 0;
+        __loop_result_22 = 0;
         break;
         }
         }
     }
-    return __loop_result_4;
+    return __loop_result_22;
 }
 
 int str_index_of(char * hay __attribute__((unused)), char * needle __attribute__((unused)), int from __attribute__((unused))) {
     int hl __attribute__((unused)) = length(hay);
     int nl __attribute__((unused)) = length(needle);
-    int __loop_result_5 __attribute__((unused));
+    int __loop_result_23 __attribute__((unused));
     int i __attribute__((unused)) = ((from < 0) ? 0 : from);
     while (1) {
         if (((i + nl) > hl)) {
-        __loop_result_5 = -1;
+        __loop_result_23 = -1;
         break;
         } else {
         if (match_at_(hay, needle, i, nl)) {
-        __loop_result_5 = i;
+        __loop_result_23 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -2969,7 +3841,7 @@ int str_index_of(char * hay __attribute__((unused)), char * needle __attribute__
         }
         }
     }
-    return __loop_result_5;
+    return __loop_result_23;
 }
 
 void fail_(Js * c __attribute__((unused)), char * msg __attribute__((unused))) {
@@ -2988,11 +3860,11 @@ void tok_set_(Js * c __attribute__((unused)), int kind __attribute__((unused)), 
 }
 
 int line_comment_end(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_6 __attribute__((unused));
+    int __loop_result_24 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if (((j >= n) || (char_at(src, j) == 10))) {
-        __loop_result_6 = j;
+        __loop_result_24 = j;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -3000,19 +3872,19 @@ int line_comment_end(char * src __attribute__((unused)), int i __attribute__((un
         continue;
         }
     }
-    return __loop_result_6;
+    return __loop_result_24;
 }
 
 int block_comment_end(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_7 __attribute__((unused));
+    int __loop_result_25 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if ((j >= n)) {
-        __loop_result_7 = n;
+        __loop_result_25 = n;
         break;
         } else {
         if (((char_at(src, j) == 42) && (peek_at(src, (j + 1), n) == 47))) {
-        __loop_result_7 = (j + 2);
+        __loop_result_25 = (j + 2);
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -3021,15 +3893,15 @@ int block_comment_end(char * src __attribute__((unused)), int i __attribute__((u
         }
         }
     }
-    return __loop_result_7;
+    return __loop_result_25;
 }
 
 int js_skip_ws(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_8 __attribute__((unused));
+    int __loop_result_26 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if ((j >= n)) {
-        __loop_result_8 = j;
+        __loop_result_26 = j;
         break;
         } else {
         if (((char_at(src, j) == 32) || ((char_at(src, j) == 9) || ((char_at(src, j) == 10) || (char_at(src, j) == 13))))) {
@@ -3047,18 +3919,18 @@ int js_skip_ws(char * src __attribute__((unused)), int i __attribute__((unused))
         j = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_8 = j;
+        __loop_result_26 = j;
         break;
         }
         }
         }
         }
     }
-    return __loop_result_8;
+    return __loop_result_26;
 }
 
 int scan_digits(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_9 __attribute__((unused));
+    int __loop_result_27 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if (((j < n) && js_digit_(char_at(src, j)))) {
@@ -3066,11 +3938,11 @@ int scan_digits(char * src __attribute__((unused)), int i __attribute__((unused)
         j = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_9 = j;
+        __loop_result_27 = j;
         break;
         }
     }
-    return __loop_result_9;
+    return __loop_result_27;
 }
 
 int scan_exp(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
@@ -3095,7 +3967,7 @@ int scan_number(char * src __attribute__((unused)), int i __attribute__((unused)
 }
 
 int scan_ident(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_10 __attribute__((unused));
+    int __loop_result_28 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if (((j < n) && is_idch_(char_at(src, j)))) {
@@ -3103,20 +3975,20 @@ int scan_ident(char * src __attribute__((unused)), int i __attribute__((unused))
         j = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_10 = j;
+        __loop_result_28 = j;
         break;
         }
     }
-    return __loop_result_10;
+    return __loop_result_28;
 }
 
 int scan_string(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
     int q __attribute__((unused)) = char_at(src, i);
-    int __loop_result_11 __attribute__((unused));
+    int __loop_result_29 __attribute__((unused));
     int j __attribute__((unused)) = (i + 1);
     while (1) {
         if ((j >= n)) {
-        __loop_result_11 = n;
+        __loop_result_29 = n;
         break;
         } else {
         if ((char_at(src, j) == 92)) {
@@ -3125,7 +3997,7 @@ int scan_string(char * src __attribute__((unused)), int i __attribute__((unused)
         continue;
         } else {
         if ((char_at(src, j) == q)) {
-        __loop_result_11 = j;
+        __loop_result_29 = j;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -3135,7 +4007,7 @@ int scan_string(char * src __attribute__((unused)), int i __attribute__((unused)
         }
         }
     }
-    return __loop_result_11;
+    return __loop_result_29;
 }
 
 int kw_code(char * src __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
@@ -3153,15 +4025,15 @@ int kw_code2(char * src __attribute__((unused)), int s __attribute__((unused)), 
 }
 
 int has_newline_(char * src __attribute__((unused)), int i __attribute__((unused)), int e __attribute__((unused))) {
-    int __loop_result_12 __attribute__((unused));
+    int __loop_result_30 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if ((j >= e)) {
-        __loop_result_12 = 0;
+        __loop_result_30 = 0;
         break;
         } else {
         if ((char_at(src, j) == 10)) {
-        __loop_result_12 = 1;
+        __loop_result_30 = 1;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -3170,7 +4042,7 @@ int has_newline_(char * src __attribute__((unused)), int i __attribute__((unused
         }
         }
     }
-    return __loop_result_12;
+    return __loop_result_30;
 }
 
 int ends_value_(Js * c __attribute__((unused))) {
@@ -3207,11 +4079,11 @@ void lex_radix_(Js * c __attribute__((unused)), char * src __attribute__((unused
 }
 
 int scan_tpl(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_13 __attribute__((unused));
+    int __loop_result_31 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if ((j >= n)) {
-        __loop_result_13 = n;
+        __loop_result_31 = n;
         break;
         } else {
         if ((char_at(src, j) == 92)) {
@@ -3220,7 +4092,7 @@ int scan_tpl(char * src __attribute__((unused)), int i __attribute__((unused)), 
         continue;
         } else {
         if ((char_at(src, j) == 96)) {
-        __loop_result_13 = j;
+        __loop_result_31 = j;
         break;
         } else {
         if (((char_at(src, j) == 36) && (peek_at(src, (j + 1), n) == 123))) {
@@ -3236,21 +4108,21 @@ int scan_tpl(char * src __attribute__((unused)), int i __attribute__((unused)), 
         }
         }
     }
-    return __loop_result_13;
+    return __loop_result_31;
 }
 
 int scan_tpl_expr(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_14 __attribute__((unused));
+    int __loop_result_32 __attribute__((unused));
     int j __attribute__((unused)) = i;
     int d __attribute__((unused)) = 0;
     while (1) {
         int ch __attribute__((unused)) = peek_at(src, j, n);
         if ((j >= n)) {
-        __loop_result_14 = n;
+        __loop_result_32 = n;
         break;
         } else {
         if (((ch == 125) && (d == 0))) {
-        __loop_result_14 = j;
+        __loop_result_32 = j;
         break;
         } else {
         if ((ch == 125)) {
@@ -3293,7 +4165,7 @@ int scan_tpl_expr(char * src __attribute__((unused)), int i __attribute__((unuse
         }
         }
     }
-    return __loop_result_14;
+    return __loop_result_32;
 }
 
 void lex_template_(Js * c __attribute__((unused)), char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
@@ -3307,13 +4179,13 @@ void lex_template_(Js * c __attribute__((unused)), char * src __attribute__((unu
 }
 
 int scan_regex(char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_15 __attribute__((unused));
+    int __loop_result_33 __attribute__((unused));
     int j __attribute__((unused)) = i;
     int cls __attribute__((unused)) = 0;
     while (1) {
         int ch __attribute__((unused)) = peek_at(src, j, n);
         if (((j >= n) || (ch == 10))) {
-        __loop_result_15 = n;
+        __loop_result_33 = n;
         break;
         } else {
         if ((ch == 92)) {
@@ -3338,7 +4210,7 @@ int scan_regex(char * src __attribute__((unused)), int i __attribute__((unused))
         continue;
         } else {
         if (((ch == 47) && (cls == 0))) {
-        __loop_result_15 = j;
+        __loop_result_33 = j;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -3352,7 +4224,7 @@ int scan_regex(char * src __attribute__((unused)), int i __attribute__((unused))
         }
         }
     }
-    return __loop_result_15;
+    return __loop_result_33;
 }
 
 void lex_regex_(Js * c __attribute__((unused)), char * src __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused))) {
@@ -3523,8 +4395,8 @@ int add_num_const_(Js * c __attribute__((unused)), double x __attribute__((unuse
 }
 
 int add_str_const_(Js * c __attribute__((unused)), char * s __attribute__((unused))) {
-    int k __attribute__((unused)) = vec_len(&((c)->strs));
-    (void)(vec_push_(&((c)->strs), s));
+    int k __attribute__((unused)) = f64_to_i32(new_str_(c, s));
+    (void)(vec_push_(&((c)->kstrs), vec_box_i32(&((c)->kstrs), k)));
     return k;
 }
 
@@ -3538,15 +4410,15 @@ char * name_at(Vec * names __attribute__((unused)), int i __attribute__((unused)
 }
 
 int find_name(Vec * names __attribute__((unused)), int lo __attribute__((unused)), int hi __attribute__((unused)), char * s __attribute__((unused))) {
-    int __loop_result_16 __attribute__((unused));
+    int __loop_result_34 __attribute__((unused));
     int i __attribute__((unused)) = (hi - 1);
     while (1) {
         if ((i < lo)) {
-        __loop_result_16 = -1;
+        __loop_result_34 = -1;
         break;
         } else {
         if (str_eq_(name_at(names, i), s)) {
-        __loop_result_16 = i;
+        __loop_result_34 = i;
         break;
         } else {
         int __recur_tmp_0 = (i - 1);
@@ -3555,7 +4427,7 @@ int find_name(Vec * names __attribute__((unused)), int lo __attribute__((unused)
         }
         }
     }
-    return __loop_result_16;
+    return __loop_result_34;
 }
 
 int find_entry(Js * c __attribute__((unused)), char * s __attribute__((unused))) {
@@ -3659,11 +4531,11 @@ int at_eof_(Js * c __attribute__((unused))) {
 }
 
 void skip_group_(Js * c __attribute__((unused))) {
-    void * __loop_result_17 __attribute__((unused));
+    void * __loop_result_35 __attribute__((unused));
     int d __attribute__((unused)) = 0;
     while (1) {
         if (at_eof_(c)) {
-        __loop_result_17 = NULL;
+        __loop_result_35 = NULL;
         break;
         } else {
         if (at_opener_(c)) {
@@ -3674,7 +4546,7 @@ void skip_group_(Js * c __attribute__((unused))) {
         } else {
         if ((at_closer_(c) && (d <= 1))) {
         (void)(next_token_(c));
-        __loop_result_17 = NULL;
+        __loop_result_35 = NULL;
         break;
         } else {
         if (at_closer_(c)) {
@@ -3695,11 +4567,11 @@ void skip_group_(Js * c __attribute__((unused))) {
 }
 
 void skip_to_comma_(Js * c __attribute__((unused))) {
-    void * __loop_result_18 __attribute__((unused));
+    void * __loop_result_36 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || (at_closer_(c) || at_op_(c, p_comma())))) {
-        __loop_result_18 = NULL;
+        __loop_result_36 = NULL;
         break;
         } else {
         if (at_opener_(c)) {
@@ -3913,12 +4785,12 @@ void hoist_binding_(Js * c __attribute__((unused)), int kind __attribute__((unus
 }
 
 void hoist_elements_(Js * c __attribute__((unused)), int kind __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_19 __attribute__((unused));
+    void * __loop_result_37 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || at_closer_(c))) {
         (void)(next_token_(c));
-        __loop_result_19 = NULL;
+        __loop_result_37 = NULL;
         break;
         } else {
         if ((at_op_(c, p_comma()) || at_op_(c, p_ellip()))) {
@@ -3938,12 +4810,12 @@ void hoist_elements_(Js * c __attribute__((unused)), int kind __attribute__((unu
 }
 
 void hoist_props_(Js * c __attribute__((unused)), int kind __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_20 __attribute__((unused));
+    void * __loop_result_38 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || at_closer_(c))) {
         (void)(next_token_(c));
-        __loop_result_20 = NULL;
+        __loop_result_38 = NULL;
         break;
         } else {
         if ((at_op_(c, p_comma()) || at_op_(c, p_ellip()))) {
@@ -3985,7 +4857,7 @@ int control_word_(int w __attribute__((unused))) {
 }
 
 void hoist_walk_(Js * c __attribute__((unused)), int own __attribute__((unused)), int vars __attribute__((unused)), int depth __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_21 __attribute__((unused));
+    void * __loop_result_39 __attribute__((unused));
     int pk __attribute__((unused)) = 0;
     int pc __attribute__((unused)) = 0;
     int fnp __attribute__((unused)) = 0;
@@ -3996,12 +4868,12 @@ void hoist_walk_(Js * c __attribute__((unused)), int own __attribute__((unused))
         int op __attribute__((unused)) = (k == k_op());
         int start __attribute__((unused)) = ((pk == 0) || (((pk == k_op()) && ((pc == p_semi()) || (pc == p_rbrace()))) || (((c)->tnl == 1) && ((!((pk == k_op()))) || ((pc == p_rparen()) || (pc == p_rbrack()))))));
         if (((k == k_eof()) || (op && ((t == p_rparen()) || ((t == p_rbrace()) || (t == p_rbrack())))))) {
-        __loop_result_21 = NULL;
+        __loop_result_39 = NULL;
         break;
         } else {
         if ((depth > 200)) {
         (void)(fail_(c, "SyntaxError: nesting is too deep"));
-        __loop_result_21 = NULL;
+        __loop_result_39 = NULL;
         break;
         } else {
         if ((op && (t == p_lbrace()))) {
@@ -4196,11 +5068,11 @@ void hoist_(Js * c __attribute__((unused)), int vars __attribute__((unused)), Ar
 }
 
 void hoist_functions_(Js * c __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_22 __attribute__((unused));
+    void * __loop_result_40 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if (((i >= to) || failed_(c))) {
-        __loop_result_22 = NULL;
+        __loop_result_40 = NULL;
         break;
         } else {
         (void)(lx_seek_(c, (*((int *)(vec_get(&((c)->hs), i))))));
@@ -4214,15 +5086,15 @@ void hoist_functions_(Js * c __attribute__((unused)), int from __attribute__((un
 }
 
 int hoisted_end(Js * c __attribute__((unused))) {
-    int __loop_result_23 __attribute__((unused));
+    int __loop_result_41 __attribute__((unused));
     int i __attribute__((unused)) = (vec_len(&((c)->hs)) - 1);
     while (1) {
         if ((i < 0)) {
-        __loop_result_23 = -1;
+        __loop_result_41 = -1;
         break;
         } else {
         if ((((*((int *)(vec_get(&((c)->hs), i)))) == (c)->ts) && ((*((int *)(vec_get(&((c)->he), i)))) >= 0))) {
-        __loop_result_23 = (*((int *)(vec_get(&((c)->he), i))));
+        __loop_result_41 = (*((int *)(vec_get(&((c)->he), i))));
         break;
         } else {
         int __recur_tmp_0 = (i - 1);
@@ -4231,7 +5103,7 @@ int hoisted_end(Js * c __attribute__((unused))) {
         }
         }
     }
-    return __loop_result_23;
+    return __loop_result_41;
 }
 
 void fn_begin_(Js * c __attribute__((unused)), int kind __attribute__((unused)), char * name __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -4305,11 +5177,11 @@ void emit_mkfn_(Js * c __attribute__((unused)), int fid __attribute__((unused)),
 }
 
 void emit_ups_(Js * c __attribute__((unused)), FnCg * fc __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_24 __attribute__((unused));
+    void * __loop_result_42 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= n)) {
-        __loop_result_24 = NULL;
+        __loop_result_42 = NULL;
         break;
         } else {
         (void)(emit_(c, (*((int *)(vec_get(&((fc)->upfrom), k))))));
@@ -4355,7 +5227,7 @@ int param_slots1_(Js * c __attribute__((unused)), Arena *dest __attribute__((unu
 }
 
 int param_slots_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_25 __attribute__((unused));
+    int __loop_result_43 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     int extra __attribute__((unused)) = 0;
     while (1) {
@@ -4365,7 +5237,7 @@ int param_slots_(Js * c __attribute__((unused)), Arena *dest __attribute__((unus
     } else {
     (void)(NULL);
     }
-        __loop_result_25 = extra;
+        __loop_result_43 = extra;
         break;
         } else {
         if (accept_op_(c, p_ellip())) {
@@ -4391,13 +5263,13 @@ int param_slots_(Js * c __attribute__((unused)), Arena *dest __attribute__((unus
         continue;
         } else {
         (void)(fail_(c, "SyntaxError: bad parameter list"));
-        __loop_result_25 = 0;
+        __loop_result_43 = 0;
         break;
         }
         }
         }
     }
-    return __loop_result_25;
+    return __loop_result_43;
 }
 
 int param_slot_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -4423,11 +5295,11 @@ int param_end_(Js * c __attribute__((unused)), int extra __attribute__((unused))
 }
 
 void param_values_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_26 __attribute__((unused));
+    void * __loop_result_44 __attribute__((unused));
     int slot __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || accept_op_(c, p_rparen()))) {
-        __loop_result_26 = NULL;
+        __loop_result_44 = NULL;
         break;
         } else {
         if (accept_op_(c, p_ellip())) {
@@ -4616,16 +5488,16 @@ void bind_pattern_(Js * c __attribute__((unused)), int arr __attribute__((unused
 }
 
 void bind_elements_(Js * c __attribute__((unused)), int slot __attribute__((unused)), int mode __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_27 __attribute__((unused));
+    void * __loop_result_45 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: unterminated pattern"));
-        __loop_result_27 = NULL;
+        __loop_result_45 = NULL;
         break;
         } else {
         if (accept_op_(c, p_rbrack())) {
-        __loop_result_27 = NULL;
+        __loop_result_45 = NULL;
         break;
         } else {
         if (accept_op_(c, p_comma())) {
@@ -4667,11 +5539,11 @@ void bind_with_default_(Js * c __attribute__((unused)), int mode __attribute__((
 }
 
 void skip_target_(Js * c __attribute__((unused))) {
-    void * __loop_result_28 __attribute__((unused));
+    void * __loop_result_46 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || (at_closer_(c) || (at_op_(c, p_comma()) || at_op_(c, p_assign()))))) {
-        __loop_result_28 = NULL;
+        __loop_result_46 = NULL;
         break;
         } else {
         if (at_opener_(c)) {
@@ -4697,16 +5569,16 @@ void bind_props_(Js * c __attribute__((unused)), int slot __attribute__((unused)
 }
 
 void bind_props_loop_(Js * c __attribute__((unused)), int slot __attribute__((unused)), int keys __attribute__((unused)), int mode __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_29 __attribute__((unused));
+    void * __loop_result_47 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: unterminated pattern"));
-        __loop_result_29 = NULL;
+        __loop_result_47 = NULL;
         break;
         } else {
         if (accept_op_(c, p_rbrace())) {
-        __loop_result_29 = NULL;
+        __loop_result_47 = NULL;
         break;
         } else {
         if (accept_op_(c, p_comma())) {
@@ -4982,16 +5854,16 @@ void yield_all_loop_(Js * c __attribute__((unused)), int jexit __attribute__((un
 
 void parse_array_lit_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
     (void)(emit_(c, o_newarr()));
-    void * __loop_result_30 __attribute__((unused));
+    void * __loop_result_48 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_rbrack())) {
-        __loop_result_30 = NULL;
+        __loop_result_48 = NULL;
         break;
         } else {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: unterminated array literal"));
-        __loop_result_30 = NULL;
+        __loop_result_48 = NULL;
         break;
         } else {
         if (accept_op_(c, p_comma())) {
@@ -5028,16 +5900,16 @@ void array_item_(Js * c __attribute__((unused)), Arena *dest __attribute__((unus
 
 void parse_object_lit_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
     (void)(emit_(c, o_newobj()));
-    void * __loop_result_31 __attribute__((unused));
+    void * __loop_result_49 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_rbrace())) {
-        __loop_result_31 = NULL;
+        __loop_result_49 = NULL;
         break;
         } else {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: unterminated object literal"));
-        __loop_result_31 = NULL;
+        __loop_result_49 = NULL;
         break;
         } else {
         (void)(object_item_(c, dest));
@@ -5202,16 +6074,16 @@ void default_ctor_(Js * c __attribute__((unused)), int derived __attribute__((un
 }
 
 void class_members_(Js * c __attribute__((unused)), int derived __attribute__((unused)), char * name __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_32 __attribute__((unused));
+    void * __loop_result_50 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_rbrace())) {
-        __loop_result_32 = NULL;
+        __loop_result_50 = NULL;
         break;
         } else {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: expected '}' after class body"));
-        __loop_result_32 = NULL;
+        __loop_result_50 = NULL;
         break;
         } else {
         if (accept_op_(c, p_semi())) {
@@ -5453,7 +6325,7 @@ void template_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused
 }
 
 void template_parts_(Js * c __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_33 __attribute__((unused));
+    void * __loop_result_51 __attribute__((unused));
     int i __attribute__((unused)) = s;
     while (1) {
         int j __attribute__((unused)) = tpl_text_end((c)->src, i, e);
@@ -5464,7 +6336,7 @@ void template_parts_(Js * c __attribute__((unused)), int s __attribute__((unused
     (void)(NULL);
     }
         if ((failed_(c) || (j >= e))) {
-        __loop_result_33 = NULL;
+        __loop_result_51 = NULL;
         break;
         } else {
         int q __attribute__((unused)) = scan_tpl_expr((c)->src, (j + 2), e);
@@ -5477,11 +6349,11 @@ void template_parts_(Js * c __attribute__((unused)), int s __attribute__((unused
 }
 
 int tpl_text_end(char * src __attribute__((unused)), int i __attribute__((unused)), int e __attribute__((unused))) {
-    int __loop_result_34 __attribute__((unused));
+    int __loop_result_52 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if ((j >= e)) {
-        __loop_result_34 = e;
+        __loop_result_52 = e;
         break;
         } else {
         if ((char_at(src, j) == 92)) {
@@ -5490,7 +6362,7 @@ int tpl_text_end(char * src __attribute__((unused)), int i __attribute__((unused
         continue;
         } else {
         if (((char_at(src, j) == 36) && (peek_at(src, (j + 1), e) == 123))) {
-        __loop_result_34 = j;
+        __loop_result_52 = j;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -5500,7 +6372,7 @@ int tpl_text_end(char * src __attribute__((unused)), int i __attribute__((unused
         }
         }
     }
-    return __loop_result_34;
+    return __loop_result_52;
 }
 
 void template_expr_(Js * c __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -5593,7 +6465,7 @@ void new_args_(Js * c __attribute__((unused)), int n __attribute__((unused))) {
 void new_callee_(Js * c __attribute__((unused)), int na __attribute__((unused)), Arena *dest __attribute__((unused))) {
     (void)(((c)->noassign = 1));
     (void)(parse_primary_(c, dest));
-    void * __loop_result_35 __attribute__((unused));
+    void * __loop_result_53 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_dot())) {
@@ -5611,7 +6483,7 @@ void new_callee_(Js * c __attribute__((unused)), int na __attribute__((unused)),
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_35 = NULL;
+        __loop_result_53 = NULL;
         break;
         }
         }
@@ -5620,16 +6492,16 @@ void new_callee_(Js * c __attribute__((unused)), int na __attribute__((unused)),
 }
 
 int parse_args_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    int __loop_result_36 __attribute__((unused));
+    int __loop_result_54 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_rparen())) {
-        __loop_result_36 = n;
+        __loop_result_54 = n;
         break;
         } else {
         if ((at_eof_(c) || failed_(c))) {
         (void)(fail_(c, "SyntaxError: expected ',' or ')' in arguments"));
-        __loop_result_36 = n;
+        __loop_result_54 = n;
         break;
         } else {
         if (accept_op_(c, p_ellip())) {
@@ -5659,7 +6531,7 @@ int parse_args_(Js * c __attribute__((unused)), Arena *dest __attribute__((unuse
         }
         }
     }
-    return __loop_result_36;
+    return __loop_result_54;
 }
 
 void arg_end_(Js * c __attribute__((unused))) {
@@ -5690,15 +6562,15 @@ int callee_(Js * c __attribute__((unused)), int s0 __attribute__((unused)), Aren
 }
 
 int dotted_end(char * src __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
-    int __loop_result_37 __attribute__((unused));
+    int __loop_result_55 __attribute__((unused));
     int i __attribute__((unused)) = s;
     while (1) {
         if (((i - s) > 60)) {
-        __loop_result_37 = s;
+        __loop_result_55 = s;
         break;
         } else {
         if ((i >= e)) {
-        __loop_result_37 = e;
+        __loop_result_55 = e;
         break;
         } else {
         if ((is_idch_(char_at(src, i)) || (char_at(src, i) == 46))) {
@@ -5707,17 +6579,17 @@ int dotted_end(char * src __attribute__((unused)), int s __attribute__((unused))
         continue;
         } else {
         if ((skip_spaces(src, i, e) >= e)) {
-        __loop_result_37 = i;
+        __loop_result_55 = i;
         break;
         } else {
-        __loop_result_37 = s;
+        __loop_result_55 = s;
         break;
         }
         }
         }
         }
     }
-    return __loop_result_37;
+    return __loop_result_55;
 }
 
 void parse_postfix_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -5729,7 +6601,7 @@ void parse_postfix_(Js * c __attribute__((unused)), Arena *dest __attribute__((u
 }
 
 void postfix_loop_(Js * c __attribute__((unused)), int s0 __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_38 __attribute__((unused));
+    void * __loop_result_56 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_dot())) {
@@ -5758,20 +6630,20 @@ void postfix_loop_(Js * c __attribute__((unused)), int s0 __attribute__((unused)
         } else {
         if (accept_op_(c, p_optdot())) {
         (void)(postfix_optional_(c, s0, dest));
-        __loop_result_38 = NULL;
+        __loop_result_56 = NULL;
         break;
         } else {
         if (assign_op_(c)) {
         (void)(member_assign_(c, dest));
-        __loop_result_38 = NULL;
+        __loop_result_56 = NULL;
         break;
         } else {
         if (step_op_(c)) {
         (void)(member_step_(c, dest));
-        __loop_result_38 = NULL;
+        __loop_result_56 = NULL;
         break;
         } else {
-        __loop_result_38 = NULL;
+        __loop_result_56 = NULL;
         break;
         }
         }
@@ -6003,7 +6875,7 @@ void parse_binary_(Js * c __attribute__((unused)), int min __attribute__((unused
 }
 
 void binary_rest_(Js * c __attribute__((unused)), int min __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_39 __attribute__((unused));
+    void * __loop_result_57 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         int prec __attribute__((unused)) = bin_prec(c);
@@ -6013,7 +6885,7 @@ void binary_rest_(Js * c __attribute__((unused)), int min __attribute__((unused)
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_39 = NULL;
+        __loop_result_57 = NULL;
         break;
         }
     }
@@ -6097,7 +6969,7 @@ void parse_assign_(Js * c __attribute__((unused)), Arena *dest __attribute__((un
 
 void parse_expr_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
     (void)(parse_assign_(c, dest));
-    void * __loop_result_40 __attribute__((unused));
+    void * __loop_result_58 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_comma())) {
@@ -6108,7 +6980,7 @@ void parse_expr_(Js * c __attribute__((unused)), Arena *dest __attribute__((unus
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_40 = NULL;
+        __loop_result_58 = NULL;
         break;
         }
     }
@@ -6272,16 +7144,16 @@ void scope_out_(Js * c __attribute__((unused)), int mark __attribute__((unused))
 }
 
 void block_items_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_41 __attribute__((unused));
+    void * __loop_result_59 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_rbrace())) {
-        __loop_result_41 = NULL;
+        __loop_result_59 = NULL;
         break;
         } else {
         if (at_eof_(c)) {
         (void)(fail_(c, "SyntaxError: expected '}'"));
-        __loop_result_41 = NULL;
+        __loop_result_59 = NULL;
         break;
         } else {
         (void)(parse_statement_(c, dest));
@@ -6307,7 +7179,7 @@ void declare_if_new_(Js * c __attribute__((unused)), char * name __attribute__((
 
 void parse_decls_(Js * c __attribute__((unused)), int kind __attribute__((unused)), Arena *dest __attribute__((unused))) {
     (void)(decl_binding_(c, kind, dest));
-    void * __loop_result_42 __attribute__((unused));
+    void * __loop_result_60 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (accept_op_(c, p_comma())) {
@@ -6316,7 +7188,7 @@ void parse_decls_(Js * c __attribute__((unused)), int kind __attribute__((unused
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_42 = NULL;
+        __loop_result_60 = NULL;
         break;
         }
     }
@@ -6426,12 +7298,12 @@ void leave_loop_(Js * c __attribute__((unused)), int i __attribute__((unused)), 
 }
 
 int settle_(Js * c __attribute__((unused)), Vec * at __attribute__((unused)), Vec * who __attribute__((unused)), int n __attribute__((unused)), int i __attribute__((unused)), int target __attribute__((unused))) {
-    int __loop_result_43 __attribute__((unused));
+    int __loop_result_61 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     int w __attribute__((unused)) = 0;
     while (1) {
         if ((k >= n)) {
-        __loop_result_43 = w;
+        __loop_result_61 = w;
         break;
         } else {
         if (((*((int *)(vec_get(who, k)))) == i)) {
@@ -6452,7 +7324,7 @@ int settle_(Js * c __attribute__((unused)), Vec * at __attribute__((unused)), Ve
         }
         }
     }
-    return __loop_result_43;
+    return __loop_result_61;
 }
 
 void jump_stmt_(Js * c __attribute__((unused)), int brk __attribute__((unused)), Arena *dest __attribute__((unused))) {
@@ -6465,15 +7337,15 @@ void jump_stmt_(Js * c __attribute__((unused)), int brk __attribute__((unused)),
 }
 
 int nearest_loop(Js * c __attribute__((unused)), int brk __attribute__((unused))) {
-    int __loop_result_44 __attribute__((unused));
+    int __loop_result_62 __attribute__((unused));
     int i __attribute__((unused)) = ((c)->ltrytop - 1);
     while (1) {
         if ((i < (c)->ldb)) {
-        __loop_result_44 = -1;
+        __loop_result_62 = -1;
         break;
         } else {
         if (((*((int *)(vec_get(&((c)->lkind), i)))) <= (brk ? 1 : 0))) {
-        __loop_result_44 = i;
+        __loop_result_62 = i;
         break;
         } else {
         int __recur_tmp_0 = (i - 1);
@@ -6482,7 +7354,7 @@ int nearest_loop(Js * c __attribute__((unused)), int brk __attribute__((unused))
         }
         }
     }
-    return __loop_result_44;
+    return __loop_result_62;
 }
 
 int label_loop(Js * c __attribute__((unused)), char * name __attribute__((unused))) {
@@ -6535,7 +7407,7 @@ void labelled_(Js * c __attribute__((unused)), char * name __attribute__((unused
 void leave_to_(Js * c __attribute__((unused)), int tryd __attribute__((unused)), int fin __attribute__((unused)), Arena *dest __attribute__((unused))) {
     int td __attribute__((unused)) = (c)->trydepth;
     int ft __attribute__((unused)) = (c)->fintop;
-    void * __loop_result_45 __attribute__((unused));
+    void * __loop_result_63 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((c)->fintop > fin)) {
@@ -6544,7 +7416,7 @@ void leave_to_(Js * c __attribute__((unused)), int tryd __attribute__((unused)),
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_45 = NULL;
+        __loop_result_63 = NULL;
         break;
         }
     }
@@ -6562,11 +7434,11 @@ void leave_finally_(Js * c __attribute__((unused)), int i __attribute__((unused)
 }
 
 void emit_endtrys_(Js * c __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_46 __attribute__((unused));
+    void * __loop_result_64 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_46 = NULL;
+        __loop_result_64 = NULL;
         break;
         } else {
         (void)(emit_(c, o_endtry()));
@@ -6671,7 +7543,7 @@ void for_head_(Js * c __attribute__((unused)), int wait __attribute__((unused)),
 
 int each_kind_(Js * c __attribute__((unused))) {
     Lx s __attribute__((unused)) = lx_save(c);
-    void * __loop_result_47 __attribute__((unused));
+    void * __loop_result_65 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (at_opener_(c)) {
@@ -6686,7 +7558,7 @@ int each_kind_(Js * c __attribute__((unused))) {
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_47 = NULL;
+        __loop_result_65 = NULL;
         break;
         }
         }
@@ -6739,11 +7611,11 @@ void for_each_(Js * c __attribute__((unused)), int mode __attribute__((unused)),
 }
 
 void each_skip_target_(Js * c __attribute__((unused))) {
-    void * __loop_result_48 __attribute__((unused));
+    void * __loop_result_66 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || (at_kw_(c, w_in()) || ((n > 0) && at_word_(c, "of"))))) {
-        __loop_result_48 = NULL;
+        __loop_result_66 = NULL;
         break;
         } else {
         if (at_opener_(c)) {
@@ -6806,12 +7678,12 @@ void for_cond_(Js * c __attribute__((unused)), int base __attribute__((unused)),
 void for_update_(Js * c __attribute__((unused)), int top __attribute__((unused)), int jexit __attribute__((unused)), int base __attribute__((unused)), int nf __attribute__((unused)), Arena *dest __attribute__((unused))) {
     Lx s __attribute__((unused)) = lx_save(c);
     int li __attribute__((unused)) = enter_loop_(c, 0);
-    void * __loop_result_49 __attribute__((unused));
+    void * __loop_result_67 __attribute__((unused));
     int d __attribute__((unused)) = 0;
     while (1) {
         if ((at_eof_(c) || at_op_(c, p_rparen()))) {
         (void)(next_token_(c));
-        __loop_result_49 = NULL;
+        __loop_result_67 = NULL;
         break;
         } else {
         if (at_opener_(c)) {
@@ -6864,7 +7736,7 @@ void switch_stmt_(Js * c __attribute__((unused)), Arena *dest __attribute__((unu
 }
 
 void switch_clauses_(Js * c __attribute__((unused)), int disc __attribute__((unused)), int li __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_50 __attribute__((unused));
+    void * __loop_result_68 __attribute__((unused));
     int jnext __attribute__((unused)) = -1;
     int jfall __attribute__((unused)) = -1;
     int dflt __attribute__((unused)) = -1;
@@ -6875,7 +7747,7 @@ void switch_clauses_(Js * c __attribute__((unused)), int disc __attribute__((unu
         int fall __attribute__((unused)) = switch_case_body_(c, k, jfall, dest);
         if ((k < 0)) {
         (void)(switch_end_(c, li, jnext, jfall, dflt));
-        __loop_result_50 = NULL;
+        __loop_result_68 = NULL;
         break;
         } else {
         int __recur_tmp_0 = k;
@@ -6955,11 +7827,11 @@ void switch_end_(Js * c __attribute__((unused)), int li __attribute__((unused)),
 }
 
 void case_statements_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_51 __attribute__((unused));
+    void * __loop_result_69 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((at_kw_(c, w_case()) || (at_kw_(c, w_default()) || (at_op_(c, p_rbrace()) || at_eof_(c))))) {
-        __loop_result_51 = NULL;
+        __loop_result_69 = NULL;
         break;
         } else {
         (void)(parse_statement_(c, dest));
@@ -7086,16 +7958,16 @@ void set_prog_(FnCg * fc __attribute__((unused))) {
 }
 
 void program_items_(Js * c __attribute__((unused)), Arena *dest __attribute__((unused))) {
-    void * __loop_result_52 __attribute__((unused));
+    void * __loop_result_70 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (at_eof_(c)) {
-        __loop_result_52 = NULL;
+        __loop_result_70 = NULL;
         break;
         } else {
         if (at_closer_(c)) {
         (void)(fail_(c, "SyntaxError: unexpected token"));
-        __loop_result_52 = NULL;
+        __loop_result_70 = NULL;
         break;
         } else {
         (void)(parse_statement_(c, dest));
@@ -7235,9 +8107,21 @@ char * str_val(Js * m __attribute__((unused)), double x __attribute__((unused)))
     return str_of(m, f64_to_i32(x));
 }
 
+int take_id_(Vec * v1 __attribute__((unused))) {
+    int n __attribute__((unused)) = vec_len(v1);
+    if ((n == 0)) {
+    return -1;
+    } else {
+    int x __attribute__((unused)) = vec_i32(v1, (n - 1));
+    (void)(vec_truncate_(v1, (n - 1)));
+    return x;
+    }
+}
+
 double new_str_(Js * m __attribute__((unused)), char * s __attribute__((unused))) {
-    int id __attribute__((unused)) = vec_len(&((m)->strs));
-    (void)(vec_push_(&((m)->strs), s));
+    int f __attribute__((unused)) = take_id_(&((m)->gfs));
+    int id __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->strs)) : f);
+    (void)(((f < 0) ? vec_push_(&((m)->strs), s) : vec_set_at_(&((m)->strs), f, s)));
     return to_f64(id);
 }
 
@@ -7328,10 +8212,20 @@ JsObj * obj_at(Js * m __attribute__((unused)), int id __attribute__((unused))) {
 }
 
 int new_obj_id_(Js * m __attribute__((unused)), int kind __attribute__((unused)), Arena *a __attribute__((unused))) {
-    int id __attribute__((unused)) = vec_len(&((m)->objs));
+    int f __attribute__((unused)) = take_id_(&((m)->gfo));
+    int id __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->objs)) : f);
     (void)(charge_(m, 256));
     (void)(vec_push_(&((m)->objs), JsObj_box(a, JsObj_new(kind, ((kind == t_arr()) ? (m)->parr : (m)->pobj), -1, vec_new(a), vec_new(a), vec_new(a)))));
+    if ((f < 0)) {
+    (void)(NULL);
+    } else {
+    (void)(last_to_(&((m)->objs), f));
+    }
     return id;
+}
+
+void last_to_(Vec * v1 __attribute__((unused)), int i __attribute__((unused))) {
+    { v1->items[i] = v1->items[v1->count - 1]; v1->count--; }
 }
 
 void new_obj_(Js * m __attribute__((unused)), int kind __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -7399,15 +8293,15 @@ int fn_proto(Js * m __attribute__((unused)), int h __attribute__((unused))) {
 
 int find_key(JsObj * o __attribute__((unused)), char * key __attribute__((unused))) {
     int n __attribute__((unused)) = vec_len(&((o)->keys));
-    int __loop_result_53 __attribute__((unused));
+    int __loop_result_71 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_53 = -1;
+        __loop_result_71 = -1;
         break;
         } else {
         if (str_eq_(name_at(&((o)->keys), i), key)) {
-        __loop_result_53 = i;
+        __loop_result_71 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -7416,7 +8310,7 @@ int find_key(JsObj * o __attribute__((unused)), char * key __attribute__((unused
         }
         }
     }
-    return __loop_result_53;
+    return __loop_result_71;
 }
 
 int key_count(Js * m __attribute__((unused)), int id __attribute__((unused))) {
@@ -7441,16 +8335,16 @@ int find_in_(Js * m __attribute__((unused)), int id __attribute__((unused)), cha
 }
 
 int find_in_protos_(Js * m __attribute__((unused)), int first __attribute__((unused)), char * key __attribute__((unused))) {
-    int __loop_result_54 __attribute__((unused));
+    int __loop_result_72 __attribute__((unused));
     int p __attribute__((unused)) = first;
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((p < 0) || (n > 200))) {
-        __loop_result_54 = 0;
+        __loop_result_72 = 0;
         break;
         } else {
         if (find_in_(m, p, key)) {
-        __loop_result_54 = 1;
+        __loop_result_72 = 1;
         break;
         } else {
         int __recur_tmp_0 = proto_at(m, p);
@@ -7461,7 +8355,7 @@ int find_in_protos_(Js * m __attribute__((unused)), int first __attribute__((unu
         }
         }
     }
-    return __loop_result_54;
+    return __loop_result_72;
 }
 
 int prop_tag(Js * m __attribute__((unused)), int id __attribute__((unused)), int i __attribute__((unused))) {
@@ -7510,11 +8404,11 @@ void del_own_(Js * m __attribute__((unused)), int id __attribute__((unused)), ch
 }
 
 void del_at_(JsObj * o __attribute__((unused)), int at __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_55 __attribute__((unused));
+    void * __loop_result_73 __attribute__((unused));
     int i __attribute__((unused)) = at;
     while (1) {
         if (((i + 1) >= n)) {
-        __loop_result_55 = NULL;
+        __loop_result_73 = NULL;
         break;
         } else {
         (void)(vec_set_at_(&((o)->keys), i, name_at(&((o)->keys), (i + 1))));
@@ -7543,12 +8437,12 @@ int index_of_key(char * k __attribute__((unused))) {
     if (((n == 0) || ((n > 9) || ((n > 1) && (char_at(k, 0) == 48))))) {
     return -1;
     } else {
-    int __loop_result_56 __attribute__((unused));
+    int __loop_result_74 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int v __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_56 = v;
+        __loop_result_74 = v;
         break;
         } else {
         if (js_digit_(char_at(k, i))) {
@@ -7558,12 +8452,12 @@ int index_of_key(char * k __attribute__((unused))) {
         v = __recur_tmp_1;
         continue;
         } else {
-        __loop_result_56 = -1;
+        __loop_result_74 = -1;
         break;
         }
         }
     }
-    return __loop_result_56;
+    return __loop_result_74;
     }
 }
 
@@ -7722,11 +8616,11 @@ void resize_array_(Js * m __attribute__((unused)), int id __attribute__((unused)
 
 void grow_array_(Js * m __attribute__((unused)), int id __attribute__((unused)), int n __attribute__((unused))) {
     if (budget_room_(m, ((n > 100000000) ? 2000000000 : (n * 16)))) {
-    void * __loop_result_57 __attribute__((unused));
+    void * __loop_result_75 __attribute__((unused));
     int i __attribute__((unused)) = arr_len(m, id);
     while (1) {
         if (((i >= n) || ((m)->halt > 0))) {
-        __loop_result_57 = NULL;
+        __loop_result_75 = NULL;
         break;
         } else {
         (void)(arr_push_(m, id, t_undef(), 0.0));
@@ -7909,11 +8803,11 @@ void proxy_keys_(Js * m __attribute__((unused)), int id __attribute__((unused)),
 }
 
 void indices_into_(Js * m __attribute__((unused)), int n __attribute__((unused)), int rid __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_58 __attribute__((unused));
+    void * __loop_result_76 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= n) || ((m)->halt > 0))) {
-        __loop_result_58 = NULL;
+        __loop_result_76 = NULL;
         break;
         } else {
         (void)(arr_push_(m, rid, t_str(), new_str_(m, i32_to_string(i, a))));
@@ -7925,11 +8819,11 @@ void indices_into_(Js * m __attribute__((unused)), int n __attribute__((unused))
 }
 
 void names_into_(Js * m __attribute__((unused)), int id __attribute__((unused)), int rid __attribute__((unused)), int inherited __attribute__((unused))) {
-    void * __loop_result_59 __attribute__((unused));
+    void * __loop_result_77 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= key_count(m, id)) || ((m)->halt > 0))) {
-        __loop_result_59 = NULL;
+        __loop_result_77 = NULL;
         break;
         } else {
         (void)(name_into_(m, name_at(&((obj_at(m, id))->keys), i), rid, inherited));
@@ -7949,15 +8843,15 @@ void own_names_into_(Js * m __attribute__((unused)), int id __attribute__((unuse
 }
 
 int index_names_(Js * m __attribute__((unused)), int id __attribute__((unused))) {
-    int __loop_result_60 __attribute__((unused));
+    int __loop_result_78 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= key_count(m, id))) {
-        __loop_result_60 = 0;
+        __loop_result_78 = 0;
         break;
         } else {
         if ((index_of_key(name_at(&((obj_at(m, id))->keys), i)) >= 0)) {
-        __loop_result_60 = 1;
+        __loop_result_78 = 1;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -7966,15 +8860,15 @@ int index_names_(Js * m __attribute__((unused)), int id __attribute__((unused)))
         }
         }
     }
-    return __loop_result_60;
+    return __loop_result_78;
 }
 
 void split_names_into_(Js * m __attribute__((unused)), int id __attribute__((unused)), int rid __attribute__((unused)), int nums __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_61 __attribute__((unused));
+    void * __loop_result_79 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= key_count(m, id))) {
-        __loop_result_61 = NULL;
+        __loop_result_79 = NULL;
         break;
         } else {
     if ((index_of_key(name_at(&((obj_at(m, id))->keys), i)) >= 0)) {
@@ -7988,11 +8882,11 @@ void split_names_into_(Js * m __attribute__((unused)), int id __attribute__((unu
         }
     }
     (void)(sort_runs_(m, nums, arr_copy_(m, nums, a), arr_len(m, nums), t_num(), 0.0, a));
-    void * __loop_result_62 __attribute__((unused));
+    void * __loop_result_80 __attribute__((unused));
     int j __attribute__((unused)) = 0;
     while (1) {
         if (((j >= arr_len(m, nums)) || ((m)->halt > 0))) {
-        __loop_result_62 = NULL;
+        __loop_result_80 = NULL;
         break;
         } else {
         (void)(arr_push_(m, rid, t_str(), new_str_(m, fmt_num(arr_val(m, nums, j), a))));
@@ -8001,11 +8895,11 @@ void split_names_into_(Js * m __attribute__((unused)), int id __attribute__((unu
         continue;
         }
     }
-    void * __loop_result_63 __attribute__((unused));
+    void * __loop_result_81 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if (((k >= key_count(m, id)) || ((m)->halt > 0))) {
-        __loop_result_63 = NULL;
+        __loop_result_81 = NULL;
         break;
         } else {
     if ((index_of_key(name_at(&((obj_at(m, id))->keys), k)) < 0)) {
@@ -8035,12 +8929,12 @@ void name_into_(Js * m __attribute__((unused)), char * k __attribute__((unused))
 }
 
 void inherited_into_(Js * m __attribute__((unused)), int first __attribute__((unused)), int rid __attribute__((unused))) {
-    void * __loop_result_64 __attribute__((unused));
+    void * __loop_result_82 __attribute__((unused));
     int p __attribute__((unused)) = first;
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((p < 0) || ((n > 100) || (ext_at(m, p) == -2)))) {
-        __loop_result_64 = NULL;
+        __loop_result_82 = NULL;
         break;
         } else {
         (void)(names_into_(m, p, rid, 1));
@@ -8122,11 +9016,11 @@ char * arr_join(Js * m __attribute__((unused)), int id __attribute__((unused)), 
     if (((m)->nest > nest_cap())) {
     (void)(rt_fail_(m, "RangeError: Maximum call stack size exceeded"));
     } else {
-    void * __loop_result_65 __attribute__((unused));
+    void * __loop_result_83 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= arr_len(m, id)) || (((m)->halt > 0) || ((m)->exc > 0)))) {
-        __loop_result_65 = NULL;
+        __loop_result_83 = NULL;
         break;
         } else {
     if ((i > 0)) {
@@ -8299,16 +9193,16 @@ void finish_cmp_instof_(Js * m __attribute__((unused)), int r __attribute__((unu
 }
 
 int in_chain_(Js * m __attribute__((unused)), int first __attribute__((unused)), int want __attribute__((unused))) {
-    int __loop_result_66 __attribute__((unused));
+    int __loop_result_84 __attribute__((unused));
     int p __attribute__((unused)) = first;
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((p < 0) || (n > 200))) {
-        __loop_result_66 = 0;
+        __loop_result_84 = 0;
         break;
         } else {
         if ((p == want)) {
-        __loop_result_66 = 1;
+        __loop_result_84 = 1;
         break;
         } else {
         int __recur_tmp_0 = proto_at(m, p);
@@ -8319,7 +9213,7 @@ int in_chain_(Js * m __attribute__((unused)), int first __attribute__((unused)),
         }
         }
     }
-    return __loop_result_66;
+    return __loop_result_84;
 }
 
 void op_in_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -8375,11 +9269,11 @@ void not_callable_(Js * m __attribute__((unused)), int nm __attribute__((unused)
 }
 
 void fn_prep_locals_(Js * m __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused)), int base __attribute__((unused))) {
-    void * __loop_result_67 __attribute__((unused));
+    void * __loop_result_85 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if ((i >= to)) {
-        __loop_result_67 = NULL;
+        __loop_result_85 = NULL;
         break;
         } else {
         (void)(put_slot_(m, (base + i), t_undef(), 0.0));
@@ -8439,11 +9333,11 @@ void enter_fn_(Js * m __attribute__((unused)), int cid __attribute__((unused)), 
 
 int args_array_(Js * m __attribute__((unused)), int first __attribute__((unused)), int from __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
     int rid __attribute__((unused)) = new_obj_id_(m, t_arr(), a);
-    void * __loop_result_68 __attribute__((unused));
+    void * __loop_result_86 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if ((i >= argc)) {
-        __loop_result_68 = NULL;
+        __loop_result_86 = NULL;
         break;
         } else {
         (void)(arr_push_(m, rid, tag_at(m, (first + i)), val_at(m, (first + i))));
@@ -8456,11 +9350,11 @@ int args_array_(Js * m __attribute__((unused)), int first __attribute__((unused)
 }
 
 int push_elems_(Js * m __attribute__((unused)), int id __attribute__((unused)), int from __attribute__((unused))) {
-    int __loop_result_69 __attribute__((unused));
+    int __loop_result_87 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if (((i >= arr_len(m, id)) || ((m)->exc > 0))) {
-        __loop_result_69 = (i - from);
+        __loop_result_87 = (i - from);
         break;
         } else {
         (void)(push_(m, arr_tag(m, id, i), arr_val(m, id, i)));
@@ -8469,7 +9363,7 @@ int push_elems_(Js * m __attribute__((unused)), int id __attribute__((unused)), 
         continue;
         }
     }
-    return __loop_result_69;
+    return __loop_result_87;
 }
 
 void call_bound_(Js * m __attribute__((unused)), int rec __attribute__((unused)), int at __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -8526,16 +9420,16 @@ void new_with_proto_(Js * m __attribute__((unused)), int at __attribute__((unuse
 }
 
 int open_cell(Js * m __attribute__((unused)), int abs __attribute__((unused))) {
-    int __loop_result_70 __attribute__((unused));
+    int __loop_result_88 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (m)->nopen)) {
-        __loop_result_70 = -1;
+        __loop_result_88 = -1;
         break;
         } else {
         int uid __attribute__((unused)) = vec_i32(&((m)->openup), i);
         if ((vec_i32(&((m)->upslot), uid) == abs)) {
-        __loop_result_70 = uid;
+        __loop_result_88 = uid;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -8544,7 +9438,7 @@ int open_cell(Js * m __attribute__((unused)), int abs __attribute__((unused))) {
         }
         }
     }
-    return __loop_result_70;
+    return __loop_result_88;
 }
 
 void open_again_(Js * m __attribute__((unused)), int uid __attribute__((unused)), int abs __attribute__((unused))) {
@@ -8554,11 +9448,16 @@ void open_again_(Js * m __attribute__((unused)), int uid __attribute__((unused))
 }
 
 int new_upvalue_(Js * m __attribute__((unused)), int abs __attribute__((unused))) {
-    int uid __attribute__((unused)) = vec_len(&((m)->upslot));
+    int f __attribute__((unused)) = take_id_(&((m)->gfu));
+    int uid __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->upslot)) : f);
     (void)(charge_(m, 48));
+    if ((f < 0)) {
     (void)(vec_push_(&((m)->upslot), vec_box_i32(&((m)->upslot), abs)));
     (void)(vec_push_(&((m)->uptag), vec_box_i32(&((m)->uptag), 0)));
     (void)(vec_push_(&((m)->upval), vec_box_f64(&((m)->upval), 0.0)));
+    } else {
+    (void)(NULL);
+    }
     (void)(open_again_(m, uid, abs));
     return uid;
 }
@@ -8579,13 +9478,13 @@ void close_one_(Js * m __attribute__((unused)), int uid __attribute__((unused)),
 }
 
 void close_upvalues_(Js * m __attribute__((unused)), int from __attribute__((unused))) {
-    void * __loop_result_71 __attribute__((unused));
+    void * __loop_result_89 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int w __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (m)->nopen)) {
         (void)(((m)->nopen = w));
-        __loop_result_71 = NULL;
+        __loop_result_89 = NULL;
         break;
         } else {
         int uid __attribute__((unused)) = vec_i32(&((m)->openup), i);
@@ -8643,11 +9542,11 @@ void capture_next_(Js * m __attribute__((unused))) {
 }
 
 void capture_ups_(Js * m __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_72 __attribute__((unused));
+    void * __loop_result_90 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= n)) {
-        __loop_result_72 = NULL;
+        __loop_result_90 = NULL;
         break;
         } else {
         (void)(capture_next_(m));
@@ -8667,12 +9566,14 @@ int home_of_new(Js * m __attribute__((unused)), int fid __attribute__((unused)))
 }
 
 int new_closure_id_(Js * m __attribute__((unused)), int fid __attribute__((unused))) {
-    int cid __attribute__((unused)) = vec_len(&((m)->clfid));
+    int f __attribute__((unused)) = take_id_(&((m)->gff));
+    int cid __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->clfid)) : f);
     int home __attribute__((unused)) = home_of_new(m, fid);
-    (void)(vec_push_(&((m)->clfid), vec_box_i32(&((m)->clfid), fid)));
-    (void)(vec_push_(&((m)->clstart), vec_box_i32(&((m)->clstart), vec_len(&((m)->clups)))));
-    (void)(vec_push_(&((m)->clobj), vec_box_i32(&((m)->clobj), -1)));
-    (void)(vec_push_(&((m)->clhome), vec_box_i32(&((m)->clhome), home)));
+    (void)(put_i32_(&((m)->clfid), cid, fid));
+    (void)(put_i32_(&((m)->clstart), cid, vec_len(&((m)->clups))));
+    (void)(put_i32_(&((m)->clobj), cid, -1));
+    (void)(put_i32_(&((m)->clhome), cid, home));
+    (void)(put_i32_(&((m)->cllen), cid, 0));
     return cid;
 }
 
@@ -8681,12 +9582,13 @@ void op_mkfn_(Js * m __attribute__((unused))) {
     int n __attribute__((unused)) = fetch_(m);
     int cid __attribute__((unused)) = new_closure_id_(m, fid);
     (void)(charge_(m, (64 + (n * 16))));
+    (void)(vec_set_at_(&((m)->cllen), cid, vec_box_i32(&((m)->cllen), n)));
     (void)(capture_ups_(m, n));
     (void)(push_(m, t_fn(), to_f64(cid)));
 }
 
 void pop_handlers_(Js * m __attribute__((unused)), int frame_cd __attribute__((unused))) {
-    void * __loop_result_73 __attribute__((unused));
+    void * __loop_result_91 __attribute__((unused));
     int h __attribute__((unused)) = (m)->hn;
     while (1) {
         if (((h > 0) && (vec_i32(&((m)->hcd), (h - 1)) >= frame_cd))) {
@@ -8695,7 +9597,7 @@ void pop_handlers_(Js * m __attribute__((unused)), int frame_cd __attribute__((u
         continue;
         } else {
         (void)(((m)->hn = h));
-        __loop_result_73 = NULL;
+        __loop_result_91 = NULL;
         break;
         }
     }
@@ -8830,11 +9732,11 @@ void resume_at_handler_(Js * m __attribute__((unused)), int h __attribute__((unu
 }
 
 void dead_coroutines_(Js * m __attribute__((unused)), int cd __attribute__((unused))) {
-    void * __loop_result_74 __attribute__((unused));
+    void * __loop_result_92 __attribute__((unused));
     int i __attribute__((unused)) = cd;
     while (1) {
         if ((i >= (m)->cd)) {
-        __loop_result_74 = NULL;
+        __loop_result_92 = NULL;
         break;
         } else {
     if ((vec_i32(&((m)->fco), i) >= 0)) {
@@ -8867,11 +9769,11 @@ int pcall_(Js * m __attribute__((unused)), int argc __attribute__((unused)), Are
 }
 
 void run_to_(Js * m __attribute__((unused)), int target __attribute__((unused)), int h __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_75 __attribute__((unused));
+    void * __loop_result_93 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((m)->halt > 0)) {
-        __loop_result_75 = NULL;
+        __loop_result_93 = NULL;
         break;
         } else {
         if (((m)->exc > 0)) {
@@ -8881,10 +9783,15 @@ void run_to_(Js * m __attribute__((unused)), int target __attribute__((unused)),
         continue;
         } else {
         if ((((m)->cd <= target) || ((m)->hn <= h))) {
-        __loop_result_75 = NULL;
+        __loop_result_93 = NULL;
         break;
         } else {
         (void)(step_(m, a));
+    if ((((m)->gcdue == 2) && ((m)->nest == 1))) {
+    (void)(js_collect_(m, a, 0));
+    } else {
+    (void)(NULL);
+    }
         int __recur_tmp_0 = 0;
         n = __recur_tmp_0;
         continue;
@@ -8973,12 +9880,18 @@ void call_co_(Js * m __attribute__((unused)), int cid __attribute__((unused)), i
 }
 
 void start_co_(Js * m __attribute__((unused)), int cid __attribute__((unused)), int fid __attribute__((unused)), int argc __attribute__((unused)), int proto __attribute__((unused)), Arena *a __attribute__((unused))) {
-    int ci __attribute__((unused)) = vec_len(&((m)->cos));
+    int f __attribute__((unused)) = take_id_(&((m)->gfc));
+    int ci __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->cos)) : f);
     (void)(pop_to_(m, 1));
     (void)(enter_fn_(m, cid, fid, argc, a));
     if (((m)->exc == 0)) {
     (void)(charge_(m, 512));
     (void)(vec_push_(&((m)->cos), Co_box(a, Co_new(0, cid, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a)))));
+    if ((f < 0)) {
+    (void)(NULL);
+    } else {
+    (void)(last_to_(&((m)->cos), f));
+    }
     (void)(suspend_(m, ci));
     (void)(co_set_state_(m, ci, 0));
     (void)(push_co_(m, ci, obj_with_proto_(m, proto, a)));
@@ -9013,11 +9926,11 @@ void suspend_(Js * m __attribute__((unused)), int ci __attribute__((unused))) {
     (void)(vec_truncate_(&((o)->crel), 0));
     (void)(vec_truncate_(&((o)->chs), 0));
     (void)(charge_(m, (((m)->sp - fp) * 16)));
-    void * __loop_result_76 __attribute__((unused));
+    void * __loop_result_94 __attribute__((unused));
     int i __attribute__((unused)) = (fp - 1);
     while (1) {
         if ((i >= (m)->sp)) {
-        __loop_result_76 = NULL;
+        __loop_result_94 = NULL;
         break;
         } else {
         (void)(vec_push_(&((o)->cst), vec_box_i32(&((o)->cst), tag_at(m, i))));
@@ -9033,11 +9946,11 @@ void suspend_(Js * m __attribute__((unused)), int ci __attribute__((unused))) {
 }
 
 void save_captured_(Js * m __attribute__((unused)), Co * o __attribute__((unused)), int fp __attribute__((unused))) {
-    void * __loop_result_77 __attribute__((unused));
+    void * __loop_result_95 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (m)->nopen)) {
-        __loop_result_77 = NULL;
+        __loop_result_95 = NULL;
         break;
         } else {
         (void)(save_if_mine_(m, o, vec_i32(&((m)->openup), i), fp));
@@ -9059,11 +9972,11 @@ void save_if_mine_(Js * m __attribute__((unused)), Co * o __attribute__((unused)
 }
 
 void save_handlers_(Js * m __attribute__((unused)), Co * o __attribute__((unused)), int fp __attribute__((unused))) {
-    void * __loop_result_78 __attribute__((unused));
+    void * __loop_result_96 __attribute__((unused));
     int h __attribute__((unused)) = 0;
     while (1) {
         if ((h >= (m)->hn)) {
-        __loop_result_78 = NULL;
+        __loop_result_96 = NULL;
         break;
         } else {
     if ((vec_i32(&((m)->hcd), h) == (m)->cd)) {
@@ -9138,11 +10051,11 @@ int resume_(Js * m __attribute__((unused)), int ci __attribute__((unused)), int 
 void restore_co_(Js * m __attribute__((unused)), Co * o __attribute__((unused)), int ci __attribute__((unused)), int cd __attribute__((unused))) {
     int fp __attribute__((unused)) = ((m)->sp + 2);
     (void)(push_(m, t_fn(), to_f64((o)->cclo)));
-    void * __loop_result_79 __attribute__((unused));
+    void * __loop_result_97 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= vec_len(&((o)->cst)))) {
-        __loop_result_79 = NULL;
+        __loop_result_97 = NULL;
         break;
         } else {
         (void)(push_(m, vec_i32(&((o)->cst), i), (*((double *)(vec_get(&((o)->csv), i))))));
@@ -9161,11 +10074,11 @@ void restore_co_(Js * m __attribute__((unused)), Co * o __attribute__((unused)),
     (void)(((m)->fp = fp));
     (void)(((m)->pc = (o)->cpc));
     (void)(((o)->cstate = 2));
-    void * __loop_result_80 __attribute__((unused));
+    void * __loop_result_98 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= vec_len(&((o)->cups)))) {
-        __loop_result_80 = NULL;
+        __loop_result_98 = NULL;
         break;
         } else {
         (void)(reopen_(m, vec_i32(&((o)->cups), k), (fp + vec_i32(&((o)->crel), k))));
@@ -9174,11 +10087,11 @@ void restore_co_(Js * m __attribute__((unused)), Co * o __attribute__((unused)),
         continue;
         }
     }
-    void * __loop_result_81 __attribute__((unused));
+    void * __loop_result_99 __attribute__((unused));
     int q __attribute__((unused)) = 0;
     while (1) {
         if (((q >= vec_len(&((o)->chs))) || ((m)->hn >= (try_cap() - 1)))) {
-        __loop_result_81 = NULL;
+        __loop_result_99 = NULL;
         break;
         } else {
         (void)(push_handler_(m, vec_i32(&((o)->chs), q), (fp + vec_i32(&((o)->chs), (q + 1)))));
@@ -9265,6 +10178,7 @@ void op_initctor_(Js * m __attribute__((unused))) {
     int f __attribute__((unused)) = f64_to_i32(top_val(m));
     (void)(vec_set_at_(&((m)->clfid), cid, vec_box_i32(&((m)->clfid), fid_of(m, f))));
     (void)(vec_set_at_(&((m)->clstart), cid, vec_box_i32(&((m)->clstart), vec_i32(&((m)->clstart), f))));
+    (void)(vec_set_at_(&((m)->cllen), cid, vec_box_i32(&((m)->cllen), vec_i32(&((m)->cllen), f))));
     (void)(pop_to_(m, 1));
 }
 
@@ -9314,11 +10228,11 @@ void op_fields_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))
 }
 
 void run_fields_(Js * m __attribute__((unused)), int id __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_82 __attribute__((unused));
+    void * __loop_result_100 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= arr_len(m, id))) {
-        __loop_result_82 = NULL;
+        __loop_result_100 = NULL;
         break;
         } else {
         if (run_field_(m, arr_val(m, id, i), t, x, a)) {
@@ -9326,7 +10240,7 @@ void run_fields_(Js * m __attribute__((unused)), int id __attribute__((unused)),
         i = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_82 = NULL;
+        __loop_result_100 = NULL;
         break;
         }
         }
@@ -9430,11 +10344,11 @@ int iter_cap(void) {
 }
 
 void co_to_array_(Js * m __attribute__((unused)), int ci __attribute__((unused)), int rid __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_83 __attribute__((unused));
+    void * __loop_result_101 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((n >= iter_cap()) || (co_state(m, ci) >= 2))) {
-        __loop_result_83 = NULL;
+        __loop_result_101 = NULL;
         break;
         } else {
         if (resume_(m, ci, 0, t_undef(), 0.0, a)) {
@@ -9448,7 +10362,7 @@ void co_to_array_(Js * m __attribute__((unused)), int ci __attribute__((unused))
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_83 = NULL;
+        __loop_result_101 = NULL;
         break;
         }
         }
@@ -9460,11 +10374,11 @@ void co_to_array_(Js * m __attribute__((unused)), int ci __attribute__((unused))
 void drain_(Js * m __attribute__((unused)), int rid __attribute__((unused)), Arena *a __attribute__((unused))) {
     int t __attribute__((unused)) = top_tag(m);
     double x __attribute__((unused)) = top_val(m);
-    void * __loop_result_84 __attribute__((unused));
+    void * __loop_result_102 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((n >= iter_cap())) {
-        __loop_result_84 = NULL;
+        __loop_result_102 = NULL;
         break;
         } else {
         if (drain_step_(m, rid, t, x, a)) {
@@ -9472,7 +10386,7 @@ void drain_(Js * m __attribute__((unused)), int rid __attribute__((unused)), Are
         n = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_84 = NULL;
+        __loop_result_102 = NULL;
         break;
         }
         }
@@ -9514,11 +10428,11 @@ int drain_value_(Js * m __attribute__((unused)), int rid __attribute__((unused))
 }
 
 void chars_into_(Js * m __attribute__((unused)), int rid __attribute__((unused)), char * s __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_85 __attribute__((unused));
+    void * __loop_result_103 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= length(s)) || ((m)->halt > 0))) {
-        __loop_result_85 = NULL;
+        __loop_result_103 = NULL;
         break;
         } else {
         (void)(arr_push_(m, rid, t_str(), new_str_(m, substring(s, i, (i + utf8_len(s, i)), a))));
@@ -9531,7 +10445,7 @@ void chars_into_(Js * m __attribute__((unused)), int rid __attribute__((unused))
 
 int utf8_len(char * s __attribute__((unused)), int i __attribute__((unused))) {
     int n __attribute__((unused)) = length(s);
-    int __loop_result_86 __attribute__((unused));
+    int __loop_result_104 __attribute__((unused));
     int j __attribute__((unused)) = (i + 1);
     while (1) {
         if (((j < n) && ((char_at(s, j) & 192) == 128))) {
@@ -9539,11 +10453,11 @@ int utf8_len(char * s __attribute__((unused)), int i __attribute__((unused))) {
         j = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_86 = (j - i);
+        __loop_result_104 = (j - i);
         break;
         }
     }
-    return __loop_result_86;
+    return __loop_result_104;
 }
 
 void op_spread_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -9568,11 +10482,11 @@ void copy_props_(Js * m __attribute__((unused)), int id __attribute__((unused)),
     } else {
     (void)(NULL);
     }
-    void * __loop_result_87 __attribute__((unused));
+    void * __loop_result_105 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= arr_len(m, rid)) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_87 = NULL;
+        __loop_result_105 = NULL;
         break;
         } else {
     if (((except < 0) || (arr_index_of(m, except, t_str(), arr_val(m, rid, i)) < 0))) {
@@ -9610,11 +10524,11 @@ void op_objrest_(Js * m __attribute__((unused)), Arena *a __attribute__((unused)
 }
 
 void keys_to_strings_(Js * m __attribute__((unused)), int id __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_88 __attribute__((unused));
+    void * __loop_result_106 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= arr_len(m, id))) {
-        __loop_result_88 = NULL;
+        __loop_result_106 = NULL;
         break;
         } else {
         (void)(arr_set_(m, id, i, t_str(), new_str_(m, elem_string(m, arr_tag(m, id, i), arr_val(m, id, i), a))));
@@ -9812,11 +10726,11 @@ int utf8_at(char * s __attribute__((unused)), int i __attribute__((unused))) {
 
 void rx_insert_(Rx * r __attribute__((unused)), int at __attribute__((unused)), int k __attribute__((unused))) {
     int n __attribute__((unused)) = rx_len(r);
-    void * __loop_result_89 __attribute__((unused));
+    void * __loop_result_107 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= k)) {
-        __loop_result_89 = NULL;
+        __loop_result_107 = NULL;
         break;
         } else {
         (void)(rx_emit_(r, 0));
@@ -9825,11 +10739,11 @@ void rx_insert_(Rx * r __attribute__((unused)), int at __attribute__((unused)), 
         continue;
         }
     }
-    void * __loop_result_90 __attribute__((unused));
+    void * __loop_result_108 __attribute__((unused));
     int j __attribute__((unused)) = (n - 1);
     while (1) {
         if (((j < at) || ((r)->xbad == 1))) {
-        __loop_result_90 = NULL;
+        __loop_result_108 = NULL;
         break;
         } else {
         (void)(vec_set_at_(&((r)->xcode), (j + k), vec_box_i32(&((r)->xcode), rx_code(r, j))));
@@ -9875,11 +10789,11 @@ void rx_alt_rest_(Rx * r __attribute__((unused)), int s __attribute__((unused)),
 }
 
 void rx_seq_(Rx * r __attribute__((unused)), int depth __attribute__((unused))) {
-    void * __loop_result_91 __attribute__((unused));
+    void * __loop_result_109 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((!(rx_more_(r))) || ((rx_peek(r, 0) == 124) || (rx_peek(r, 0) == 41)))) {
-        __loop_result_91 = NULL;
+        __loop_result_109 = NULL;
         break;
         } else {
         (void)(rx_term_(r, rx_len(r), depth));
@@ -9916,7 +10830,7 @@ void rx_quant_(Rx * r __attribute__((unused)), int s __attribute__((unused))) {
 }
 
 int rx_number_(Rx * r __attribute__((unused))) {
-    int __loop_result_92 __attribute__((unused));
+    int __loop_result_110 __attribute__((unused));
     int v __attribute__((unused)) = 0;
     while (1) {
         if (js_digit_(rx_peek(r, 0))) {
@@ -9926,11 +10840,11 @@ int rx_number_(Rx * r __attribute__((unused))) {
         v = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_92 = v;
+        __loop_result_110 = v;
         break;
         }
     }
-    return __loop_result_92;
+    return __loop_result_110;
 }
 
 void rx_counted_(Rx * r __attribute__((unused)), int s __attribute__((unused))) {
@@ -9961,11 +10875,11 @@ void rx_counted_end_(Rx * r __attribute__((unused)), int s __attribute__((unused
 void rx_repeat_(Rx * r __attribute__((unused)), int s __attribute__((unused)), int lo __attribute__((unused)), int hi __attribute__((unused))) {
     int lazy __attribute__((unused)) = rx_accept_(r, 63);
     int e __attribute__((unused)) = rx_len(r);
-    void * __loop_result_93 __attribute__((unused));
+    void * __loop_result_111 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= lo) || ((r)->xbad == 1))) {
-        __loop_result_93 = NULL;
+        __loop_result_111 = NULL;
         break;
         } else {
         (void)(rx_copy_(r, s, e));
@@ -9979,11 +10893,11 @@ void rx_repeat_(Rx * r __attribute__((unused)), int s __attribute__((unused)), i
 }
 
 void rx_optionals_(Rx * r __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused)), int lazy __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_94 __attribute__((unused));
+    void * __loop_result_112 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if (((k >= n) || ((r)->xbad == 1))) {
-        __loop_result_94 = NULL;
+        __loop_result_112 = NULL;
         break;
         } else {
         (void)(rx_optional_(r, s, e, lazy, rx_len(r)));
@@ -9995,11 +10909,11 @@ void rx_optionals_(Rx * r __attribute__((unused)), int s __attribute__((unused))
 }
 
 void rx_copy_(Rx * r __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
-    void * __loop_result_95 __attribute__((unused));
+    void * __loop_result_113 __attribute__((unused));
     int i __attribute__((unused)) = s;
     while (1) {
         if (((i >= e) || ((r)->xbad == 1))) {
-        __loop_result_95 = NULL;
+        __loop_result_113 = NULL;
         break;
         } else {
         (void)(rx_emit_(r, rx_code(r, i)));
@@ -10029,11 +10943,11 @@ void rx_optional_(Rx * r __attribute__((unused)), int s __attribute__((unused)),
 
 void rx_remove_(Rx * r __attribute__((unused)), int at __attribute__((unused)), int k __attribute__((unused))) {
     int n __attribute__((unused)) = rx_len(r);
-    void * __loop_result_96 __attribute__((unused));
+    void * __loop_result_114 __attribute__((unused));
     int i __attribute__((unused)) = (at + k);
     while (1) {
         if ((i >= n)) {
-        __loop_result_96 = NULL;
+        __loop_result_114 = NULL;
         break;
         } else {
         (void)(vec_set_at_(&((r)->xcode), (i - k), vec_box_i32(&((r)->xcode), rx_code(r, i))));
@@ -10105,11 +11019,11 @@ void rx_close_(Rx * r __attribute__((unused))) {
 
 void rx_name_(Rx * r __attribute__((unused)), int g __attribute__((unused))) {
     int s __attribute__((unused)) = (r)->xpos;
-    void * __loop_result_97 __attribute__((unused));
+    void * __loop_result_115 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((!(rx_more_(r))) || (rx_peek(r, 0) == 62))) {
-        __loop_result_97 = NULL;
+        __loop_result_115 = NULL;
         break;
         } else {
         (void)(rx_skip_(r, 1));
@@ -10211,11 +11125,11 @@ void rx_class_letter_(Rx * r __attribute__((unused)), int ch __attribute__((unus
 
 void rx_skip_braces_(Rx * r __attribute__((unused))) {
     if ((rx_peek(r, 0) == 123)) {
-    void * __loop_result_98 __attribute__((unused));
+    void * __loop_result_116 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((!(rx_more_(r))) || rx_accept_(r, 125))) {
-        __loop_result_98 = NULL;
+        __loop_result_116 = NULL;
         break;
         } else {
         (void)(rx_skip_(r, 1));
@@ -10279,11 +11193,11 @@ void rx_letter_set_(Rx * r __attribute__((unused)), int ch __attribute__((unused
 }
 
 void rx_named_back_(Rx * r __attribute__((unused)), int s __attribute__((unused))) {
-    void * __loop_result_99 __attribute__((unused));
+    void * __loop_result_117 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((!(rx_more_(r))) || (rx_peek(r, 0) == 62))) {
-        __loop_result_99 = NULL;
+        __loop_result_117 = NULL;
         break;
         } else {
         (void)(rx_skip_(r, 1));
@@ -10297,15 +11211,15 @@ void rx_named_back_(Rx * r __attribute__((unused)), int s __attribute__((unused)
 }
 
 int rx_group_named(Rx * r __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
-    int __loop_result_100 __attribute__((unused));
+    int __loop_result_118 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= vec_len(&((r)->xnames)))) {
-        __loop_result_100 = 0;
+        __loop_result_118 = 0;
         break;
         } else {
         if (ranges_eq_((r)->xsrc, s, e, vec_i32(&((r)->xnames), (i + 1)), vec_i32(&((r)->xnames), (i + 2)))) {
-        __loop_result_100 = vec_i32(&((r)->xnames), i);
+        __loop_result_118 = vec_i32(&((r)->xnames), i);
         break;
         } else {
         int __recur_tmp_0 = (i + 3);
@@ -10314,16 +11228,16 @@ int rx_group_named(Rx * r __attribute__((unused)), int s __attribute__((unused))
         }
         }
     }
-    return __loop_result_100;
+    return __loop_result_118;
 }
 
 int ranges_eq_(char * s __attribute__((unused)), int a1 __attribute__((unused)), int e1 __attribute__((unused)), int a2 __attribute__((unused)), int e2 __attribute__((unused))) {
     if (((e1 - a1) == (e2 - a2))) {
-    int __loop_result_101 __attribute__((unused));
+    int __loop_result_119 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= (e1 - a1))) {
-        __loop_result_101 = 1;
+        __loop_result_119 = 1;
         break;
         } else {
         if ((char_at(s, (a1 + k)) == char_at(s, (a2 + k)))) {
@@ -10331,12 +11245,12 @@ int ranges_eq_(char * s __attribute__((unused)), int a1 __attribute__((unused)),
         k = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_101 = 0;
+        __loop_result_119 = 0;
         break;
         }
         }
     }
-    return __loop_result_101;
+    return __loop_result_119;
     } else {
     return 0;
     }
@@ -10351,12 +11265,12 @@ int rx_escaped_char_(Rx * r __attribute__((unused))) {
 }
 
 int rx_hex_(Rx * r __attribute__((unused)), int n __attribute__((unused))) {
-    int __loop_result_102 __attribute__((unused));
+    int __loop_result_120 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int v __attribute__((unused)) = 0;
     while (1) {
         if (((i >= n) || (digit_value(rx_peek(r, 0)) > 15))) {
-        __loop_result_102 = v;
+        __loop_result_120 = v;
         break;
         } else {
         int d __attribute__((unused)) = digit_value(rx_peek(r, 0));
@@ -10368,7 +11282,7 @@ int rx_hex_(Rx * r __attribute__((unused)), int n __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_102;
+    return __loop_result_120;
 }
 
 int rx_hex_braces_(Rx * r __attribute__((unused))) {
@@ -10396,16 +11310,16 @@ void rx_class_(Rx * r __attribute__((unused))) {
 }
 
 void rx_class_items_(Rx * r __attribute__((unused)), int at __attribute__((unused))) {
-    void * __loop_result_103 __attribute__((unused));
+    void * __loop_result_121 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((!(rx_more_(r)))) {
         (void)(rx_fail_(r));
-        __loop_result_103 = NULL;
+        __loop_result_121 = NULL;
         break;
         } else {
         if (rx_accept_(r, 93)) {
-        __loop_result_103 = NULL;
+        __loop_result_121 = NULL;
         break;
         } else {
         (void)(rx_class_item_(r));
@@ -10453,9 +11367,15 @@ void rx_class_range_(Rx * r __attribute__((unused)), int lo __attribute__((unuse
 }
 
 int rx_compile_(Js * m __attribute__((unused)), char * src __attribute__((unused)), char * flags __attribute__((unused)), Arena *a __attribute__((unused))) {
-    int id __attribute__((unused)) = vec_len(&((m)->rxs));
+    int f __attribute__((unused)) = take_id_(&((m)->gfr));
+    int id __attribute__((unused)) = ((f < 0) ? vec_len(&((m)->rxs)) : f);
     (void)(charge_(m, (512 + (length(src) * 16))));
     (void)(vec_push_(&((m)->rxs), Rx_box(a, Rx_new(src, 0, 0, 0, 0, ((str_index_of(flags, "i", 0) >= 0) ? 1 : 0), ((str_index_of(flags, "m", 0) >= 0) ? 1 : 0), ((str_index_of(flags, "s", 0) >= 0) ? 1 : 0), vec_new(a), vec_new(a), vec_new(a)))));
+    if ((f < 0)) {
+    (void)(NULL);
+    } else {
+    (void)(last_to_(&((m)->rxs), f));
+    }
     (void)(rx_program_(rx_at(m, id)));
     if (((rx_at(m, id))->xbad == 1)) {
     (void)(rt_fail_(m, concat(concat("SyntaxError: Invalid regular expression: /", src, a), "/", a)));
@@ -10492,15 +11412,15 @@ int rx_in_set_(Rx * r __attribute__((unused)), int at __attribute__((unused)), i
 }
 
 int rx_in_ranges_(Rx * r __attribute__((unused)), int at __attribute__((unused)), int n __attribute__((unused)), int c __attribute__((unused))) {
-    int __loop_result_104 __attribute__((unused));
+    int __loop_result_122 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_104 = 0;
+        __loop_result_122 = 0;
         break;
         } else {
         if (((c >= vec_i32(&((r)->xsets), (at + (i * 2)))) && (c <= vec_i32(&((r)->xsets), (at + ((i * 2) + 1)))))) {
-        __loop_result_104 = 1;
+        __loop_result_122 = 1;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -10509,7 +11429,7 @@ int rx_in_ranges_(Rx * r __attribute__((unused)), int at __attribute__((unused))
         }
         }
     }
-    return __loop_result_104;
+    return __loop_result_122;
 }
 
 int word_char_(char * s __attribute__((unused)), int i __attribute__((unused))) {
@@ -10542,12 +11462,12 @@ void cap_set_(Js * m __attribute__((unused)), int slot __attribute__((unused)), 
 }
 
 int bt_pop_(Js * m __attribute__((unused)), int base __attribute__((unused))) {
-    int __loop_result_105 __attribute__((unused));
+    int __loop_result_123 __attribute__((unused));
     int n __attribute__((unused)) = (m)->rbn;
     while (1) {
         if ((n <= base)) {
         (void)(((m)->rbn = base));
-        __loop_result_105 = -1;
+        __loop_result_123 = -1;
         break;
         } else {
         int x __attribute__((unused)) = vec_i32(&((m)->rbt), (n - 2));
@@ -10555,7 +11475,7 @@ int bt_pop_(Js * m __attribute__((unused)), int base __attribute__((unused))) {
         if ((x >= 0)) {
         (void)(((m)->rbn = (n - 2)));
         (void)(((m)->rpc = x));
-        __loop_result_105 = y;
+        __loop_result_123 = y;
         break;
         } else {
         (void)(vec_set_at_(&((m)->rcap), (-1 - x), vec_box_i32(&((m)->rcap), y)));
@@ -10565,22 +11485,22 @@ int bt_pop_(Js * m __attribute__((unused)), int base __attribute__((unused))) {
         }
         }
     }
-    return __loop_result_105;
+    return __loop_result_123;
 }
 
 int rx_run_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char * s __attribute__((unused)), int pc0 __attribute__((unused)), int p0 __attribute__((unused)), int depth __attribute__((unused))) {
     int base __attribute__((unused)) = (m)->rbn;
     int n __attribute__((unused)) = length(s);
-    int __loop_result_106 __attribute__((unused));
+    int __loop_result_124 __attribute__((unused));
     int pc __attribute__((unused)) = pc0;
     int p __attribute__((unused)) = p0;
     while (1) {
         if ((((m)->exc > 0) || ((m)->steps >= (m)->limit))) {
-        __loop_result_106 = -1;
+        __loop_result_124 = -1;
         break;
         } else {
         if ((rx_code(r, pc) == x_end())) {
-        __loop_result_106 = p;
+        __loop_result_124 = p;
         break;
         } else {
         int np __attribute__((unused)) = rx_step_(m, r, s, n, pc, p, depth);
@@ -10593,7 +11513,7 @@ int rx_run_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char
         } else {
         int bp __attribute__((unused)) = bt_pop_(m, base);
         if ((bp < 0)) {
-        __loop_result_106 = -1;
+        __loop_result_124 = -1;
         break;
         } else {
         int __recur_tmp_0 = (m)->rpc;
@@ -10606,7 +11526,7 @@ int rx_run_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char
         }
         }
     }
-    return __loop_result_106;
+    return __loop_result_124;
 }
 
 int rx_step_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char * s __attribute__((unused)), int n __attribute__((unused)), int pc __attribute__((unused)), int p __attribute__((unused)), int depth __attribute__((unused))) {
@@ -10714,15 +11634,15 @@ int rx_look_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), cha
 }
 
 int rx_behind_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char * s __attribute__((unused)), int pc __attribute__((unused)), int p __attribute__((unused)), int depth __attribute__((unused))) {
-    int __loop_result_107 __attribute__((unused));
+    int __loop_result_125 __attribute__((unused));
     int k __attribute__((unused)) = p;
     while (1) {
         if ((k < 0)) {
-        __loop_result_107 = 0;
+        __loop_result_125 = 0;
         break;
         } else {
         if ((rx_run_(m, r, s, pc, k, depth) == p)) {
-        __loop_result_107 = 1;
+        __loop_result_125 = 1;
         break;
         } else {
         int __recur_tmp_0 = (k - 1);
@@ -10731,17 +11651,17 @@ int rx_behind_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), c
         }
         }
     }
-    return __loop_result_107;
+    return __loop_result_125;
 }
 
 void rx_commit_(Js * m __attribute__((unused)), int mark __attribute__((unused))) {
-    void * __loop_result_108 __attribute__((unused));
+    void * __loop_result_126 __attribute__((unused));
     int i __attribute__((unused)) = mark;
     int w __attribute__((unused)) = mark;
     while (1) {
         if ((i >= (m)->rbn)) {
         (void)(((m)->rbn = w));
-        __loop_result_108 = NULL;
+        __loop_result_126 = NULL;
         break;
         } else {
         if ((vec_i32(&((m)->rbt), i) < 0)) {
@@ -10764,19 +11684,19 @@ void rx_commit_(Js * m __attribute__((unused)), int mark __attribute__((unused))
 }
 
 int rx_search_(Js * m __attribute__((unused)), int id __attribute__((unused)), char * s __attribute__((unused)), int from __attribute__((unused)), int sticky __attribute__((unused))) {
-    int __loop_result_109 __attribute__((unused));
+    int __loop_result_127 __attribute__((unused));
     int p __attribute__((unused)) = from;
     while (1) {
         if (((p > length(s)) || (((m)->exc > 0) || ((m)->steps >= (m)->limit)))) {
-        __loop_result_109 = 0;
+        __loop_result_127 = 0;
         break;
         } else {
         if (rx_match_at_(m, rx_at(m, id), s, p)) {
-        __loop_result_109 = 1;
+        __loop_result_127 = 1;
         break;
         } else {
         if (sticky) {
-        __loop_result_109 = 0;
+        __loop_result_127 = 0;
         break;
         } else {
         int __recur_tmp_0 = ((p >= length(s)) ? (p + 1) : (p + utf8_len(s, p)));
@@ -10786,15 +11706,15 @@ int rx_search_(Js * m __attribute__((unused)), int id __attribute__((unused)), c
         }
         }
     }
-    return __loop_result_109;
+    return __loop_result_127;
 }
 
 int rx_match_at_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), char * s __attribute__((unused)), int p __attribute__((unused))) {
-    void * __loop_result_110 __attribute__((unused));
+    void * __loop_result_128 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= ((((r)->xcaps + 1) * 2) + (r)->xregs))) {
-        __loop_result_110 = NULL;
+        __loop_result_128 = NULL;
         break;
         } else {
         (void)(put_i32_(&((m)->rcap), i, -1));
@@ -10821,11 +11741,11 @@ int rx_result_(Js * m __attribute__((unused)), int id __attribute__((unused)), c
     int rid __attribute__((unused)) = new_obj_id_(m, t_arr(), a);
     Rx *r __attribute__((unused)) = rx_at(m, id);
     int h __attribute__((unused)) = own_holder_(m, t_arr(), to_f64(rid), a);
-    void * __loop_result_111 __attribute__((unused));
+    void * __loop_result_129 __attribute__((unused));
     int g __attribute__((unused)) = 0;
     while (1) {
         if ((g > (r)->xcaps)) {
-        __loop_result_111 = NULL;
+        __loop_result_129 = NULL;
         break;
         } else {
         (void)(rx_push_group_(m, rid, s, cap_at(m, (g * 2)), cap_at(m, ((g * 2) + 1)), a));
@@ -10853,11 +11773,11 @@ void rx_push_group_(Js * m __attribute__((unused)), int rid __attribute__((unuse
 }
 
 void rx_groups_(Js * m __attribute__((unused)), Rx * r __attribute__((unused)), int h __attribute__((unused)), int rid __attribute__((unused)), int gid __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_112 __attribute__((unused));
+    void * __loop_result_130 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= vec_len(&((r)->xnames)))) {
-        __loop_result_112 = NULL;
+        __loop_result_130 = NULL;
         break;
         } else {
         (void)(rx_group_prop_(m, r, rid, gid, vec_i32(&((r)->xnames), i), substring((r)->xsrc, vec_i32(&((r)->xnames), (i + 1)), vec_i32(&((r)->xnames), (i + 2)), a)));
@@ -11443,16 +12363,16 @@ void inspect_array_(Js * m __attribute__((unused)), int id __attribute__((unused
     (void)(sb_add_(m, "[]", a));
     } else {
     (void)(sb_add_(m, "[ ", a));
-    void * __loop_result_113 __attribute__((unused));
+    void * __loop_result_131 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= arr_len(m, id)) || ((m)->halt > 0))) {
-        __loop_result_113 = NULL;
+        __loop_result_131 = NULL;
         break;
         } else {
         if ((i >= 100)) {
         (void)(sb_add_(m, ", ...", a));
-        __loop_result_113 = NULL;
+        __loop_result_131 = NULL;
         break;
         } else {
     if ((i > 0)) {
@@ -11477,12 +12397,12 @@ void inspect_array_(Js * m __attribute__((unused)), int id __attribute__((unused
 }
 
 void inspect_extra_(Js * m __attribute__((unused)), int id __attribute__((unused)), int k0 __attribute__((unused)), int depth __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_114 __attribute__((unused));
+    void * __loop_result_132 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int k __attribute__((unused)) = k0;
     while (1) {
         if ((i >= key_count(m, id))) {
-        __loop_result_114 = NULL;
+        __loop_result_132 = NULL;
         break;
         } else {
         if (hidden_key_(name_at(&((obj_at(m, id))->keys), i))) {
@@ -11508,11 +12428,11 @@ int ident_like_(char * s __attribute__((unused))) {
     if (((n == 0) || js_digit_(char_at(s, 0)))) {
     return 0;
     } else {
-    int __loop_result_115 __attribute__((unused));
+    int __loop_result_133 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_115 = 1;
+        __loop_result_133 = 1;
         break;
         } else {
         if (is_idch_(char_at(s, i))) {
@@ -11520,12 +12440,12 @@ int ident_like_(char * s __attribute__((unused))) {
         i = __recur_tmp_0;
         continue;
         } else {
-        __loop_result_115 = 0;
+        __loop_result_133 = 0;
         break;
         }
         }
     }
-    return __loop_result_115;
+    return __loop_result_133;
     }
 }
 
@@ -11549,7 +12469,7 @@ int inspect_props_(Js * m __attribute__((unused)), int id __attribute__((unused)
     } else {
     (void)(NULL);
     }
-    int __loop_result_116 __attribute__((unused));
+    int __loop_result_134 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int k __attribute__((unused)) = 0;
     while (1) {
@@ -11559,7 +12479,7 @@ int inspect_props_(Js * m __attribute__((unused)), int id __attribute__((unused)
     } else {
     (void)(NULL);
     }
-        __loop_result_116 = k;
+        __loop_result_134 = k;
         break;
         } else {
         if (hidden_key_(name_at(&((obj_at(m, id))->keys), i))) {
@@ -11582,7 +12502,7 @@ int inspect_props_(Js * m __attribute__((unused)), int id __attribute__((unused)
         }
         }
     }
-    return __loop_result_116;
+    return __loop_result_134;
 }
 
 void inspect_prop_(Js * m __attribute__((unused)), int id __attribute__((unused)), int i __attribute__((unused)), int k __attribute__((unused)), int depth __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -11611,11 +12531,11 @@ char * log_inspect(Js * m __attribute__((unused)), int mark __attribute__((unuse
 }
 
 void log_args_(Js * m __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_117 __attribute__((unused));
+    void * __loop_result_135 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= argc)) {
-        __loop_result_117 = NULL;
+        __loop_result_135 = NULL;
         break;
         } else {
     if ((i > 0)) {
@@ -11676,11 +12596,11 @@ char * builtin_name(Js * m __attribute__((unused)), int id __attribute__((unused
 }
 
 int last_part(char * paths __attribute__((unused)), int s __attribute__((unused)), int e __attribute__((unused))) {
-    int __loop_result_118 __attribute__((unused));
+    int __loop_result_136 __attribute__((unused));
     int j __attribute__((unused)) = e;
     while (1) {
         if (((j <= s) || (char_at(paths, (j - 1)) == 46))) {
-        __loop_result_118 = j;
+        __loop_result_136 = j;
         break;
         } else {
         int __recur_tmp_0 = (j - 1);
@@ -11688,15 +12608,15 @@ int last_part(char * paths __attribute__((unused)), int s __attribute__((unused)
         continue;
         }
     }
-    return __loop_result_118;
+    return __loop_result_136;
 }
 
 int word_end(char * s __attribute__((unused)), int i __attribute__((unused))) {
-    int __loop_result_119 __attribute__((unused));
+    int __loop_result_137 __attribute__((unused));
     int j __attribute__((unused)) = i;
     while (1) {
         if (((j >= length(s)) || (char_at(s, j) == 32))) {
-        __loop_result_119 = j;
+        __loop_result_137 = j;
         break;
         } else {
         int __recur_tmp_0 = (j + 1);
@@ -11704,16 +12624,16 @@ int word_end(char * s __attribute__((unused)), int i __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_119;
+    return __loop_result_137;
 }
 
 int nth_word(char * s __attribute__((unused)), int k __attribute__((unused))) {
-    int __loop_result_120 __attribute__((unused));
+    int __loop_result_138 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((n >= k) || (i >= length(s)))) {
-        __loop_result_120 = i;
+        __loop_result_138 = i;
         break;
         } else {
         int __recur_tmp_0 = (word_end(s, i) + 1);
@@ -11723,7 +12643,7 @@ int nth_word(char * s __attribute__((unused)), int k __attribute__((unused))) {
         continue;
         }
     }
-    return __loop_result_120;
+    return __loop_result_138;
 }
 
 void call_builtin_(Js * m __attribute__((unused)), int id __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -11798,12 +12718,12 @@ double random_(Js * m __attribute__((unused))) {
 }
 
 double sum_squares_(Js * m __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
-    double __loop_result_121 __attribute__((unused));
+    double __loop_result_139 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     double s __attribute__((unused)) = 0.0;
     while (1) {
         if ((i >= argc)) {
-        __loop_result_121 = s;
+        __loop_result_139 = s;
         break;
         } else {
         double x __attribute__((unused)) = arg_num(m, first, argc, i, a);
@@ -11814,16 +12734,16 @@ double sum_squares_(Js * m __attribute__((unused)), int first __attribute__((unu
         continue;
         }
     }
-    return __loop_result_121;
+    return __loop_result_139;
 }
 
 double fold_minmax_(Js * m __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), int want_max __attribute__((unused)), Arena *a __attribute__((unused))) {
-    double __loop_result_122 __attribute__((unused));
+    double __loop_result_140 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     double best __attribute__((unused)) = (want_max ? (-1.0 / 0.0) : (1.0 / 0.0));
     while (1) {
         if ((i >= argc)) {
-        __loop_result_122 = best;
+        __loop_result_140 = best;
         break;
         } else {
         double x __attribute__((unused)) = arg_num(m, first, argc, i, a);
@@ -11834,7 +12754,7 @@ double fold_minmax_(Js * m __attribute__((unused)), int first __attribute__((unu
         continue;
         }
     }
-    return __loop_result_122;
+    return __loop_result_140;
 }
 
 void convert_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
@@ -11860,7 +12780,7 @@ int digit_value(int ch __attribute__((unused))) {
 }
 
 double parse_digits(char * s __attribute__((unused)), int k __attribute__((unused)), int n __attribute__((unused)), double base __attribute__((unused)), int neg __attribute__((unused))) {
-    double __loop_result_123 __attribute__((unused));
+    double __loop_result_141 __attribute__((unused));
     int p __attribute__((unused)) = k;
     double acc __attribute__((unused)) = 0.0;
     int any __attribute__((unused)) = 0;
@@ -11876,19 +12796,19 @@ double parse_digits(char * s __attribute__((unused)), int k __attribute__((unuse
         } else {
         if (any) {
         if (neg) {
-        __loop_result_123 = (0.0 - acc);
+        __loop_result_141 = (0.0 - acc);
         break;
         } else {
-        __loop_result_123 = acc;
+        __loop_result_141 = acc;
         break;
         }
         } else {
-        __loop_result_123 = (0.0 / 0.0);
+        __loop_result_141 = (0.0 / 0.0);
         break;
         }
         }
     }
-    return __loop_result_123;
+    return __loop_result_141;
 }
 
 double parse_float_val(char * s __attribute__((unused))) {
@@ -11933,13 +12853,13 @@ void from_codes_(Js * m __attribute__((unused)), int first __attribute__((unused
 }
 
 void put_codes_(Js * m __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), char * out __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_124 __attribute__((unused));
+    void * __loop_result_142 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int j __attribute__((unused)) = 0;
     while (1) {
         if ((i >= argc)) {
         (void)(end_code_(out, j));
-        __loop_result_124 = NULL;
+        __loop_result_142 = NULL;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -11970,11 +12890,11 @@ void array_ctor_(Js * m __attribute__((unused)), int first __attribute__((unused
 
 void function_ctor_(Js * m __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
     int mark __attribute__((unused)) = (m)->sbn;
-    void * __loop_result_125 __attribute__((unused));
+    void * __loop_result_143 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (argc - 1))) {
-        __loop_result_125 = NULL;
+        __loop_result_143 = NULL;
         break;
         } else {
     if ((i > 0)) {
@@ -12070,11 +12990,11 @@ double pop_number_(Js * m __attribute__((unused)), Arena *a __attribute__((unuse
 }
 
 void like_elems_(Js * m __attribute__((unused)), int rid __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused)), int n __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_126 __attribute__((unused));
+    void * __loop_result_144 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= n) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_126 = NULL;
+        __loop_result_144 = NULL;
         break;
         } else {
         (void)(push_idx_(m, t, x, t_num(), to_f64(i), a));
@@ -12153,11 +13073,11 @@ void array_fn_(Js * m __attribute__((unused)), int id __attribute__((unused)), i
 }
 
 void args_into_(Js * m __attribute__((unused)), int r __attribute__((unused)), int first __attribute__((unused)), int from __attribute__((unused)), int argc __attribute__((unused))) {
-    void * __loop_result_127 __attribute__((unused));
+    void * __loop_result_145 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if ((i >= argc)) {
-        __loop_result_127 = NULL;
+        __loop_result_145 = NULL;
         break;
         } else {
         (void)(arr_push_(m, r, tag_at(m, (first + i)), val_at(m, (first + i))));
@@ -12181,11 +13101,11 @@ void array_pop_(Js * m __attribute__((unused)), int r __attribute__((unused)), i
 
 void move_elems_(Js * m __attribute__((unused)), int r __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused)), int n __attribute__((unused))) {
     if ((to < from)) {
-    void * __loop_result_128 __attribute__((unused));
+    void * __loop_result_146 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if ((i >= n)) {
-        __loop_result_128 = NULL;
+        __loop_result_146 = NULL;
         break;
         } else {
         (void)(arr_set_(m, r, (i - (from - to)), arr_tag(m, r, i), arr_val(m, r, i)));
@@ -12195,11 +13115,11 @@ void move_elems_(Js * m __attribute__((unused)), int r __attribute__((unused)), 
         }
     }
     } else {
-    void * __loop_result_129 __attribute__((unused));
+    void * __loop_result_147 __attribute__((unused));
     int j __attribute__((unused)) = (n - 1);
     while (1) {
         if ((j < from)) {
-        __loop_result_129 = NULL;
+        __loop_result_147 = NULL;
         break;
         } else {
         (void)(arr_set_(m, r, (j + (to - from)), arr_tag(m, r, j), arr_val(m, r, j)));
@@ -12239,11 +13159,11 @@ void open_gap_(Js * m __attribute__((unused)), int r __attribute__((unused)), in
 }
 
 void fill_gap_(Js * m __attribute__((unused)), int r __attribute__((unused)), int at __attribute__((unused)), int first __attribute__((unused)), int k __attribute__((unused))) {
-    void * __loop_result_130 __attribute__((unused));
+    void * __loop_result_148 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= k) || ((at + i) >= arr_len(m, r)))) {
-        __loop_result_130 = NULL;
+        __loop_result_148 = NULL;
         break;
         } else {
         (void)(arr_set_(m, r, (at + i), tag_at(m, (first + i)), val_at(m, (first + i))));
@@ -12282,11 +13202,11 @@ void array_splice_(Js * m __attribute__((unused)), int r __attribute__((unused))
 }
 
 void arr_slice_into_(Js * m __attribute__((unused)), int id __attribute__((unused)), int rid __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused))) {
-    void * __loop_result_131 __attribute__((unused));
+    void * __loop_result_149 __attribute__((unused));
     int i __attribute__((unused)) = from;
     while (1) {
         if (((i >= to) || ((m)->halt > 0))) {
-        __loop_result_131 = NULL;
+        __loop_result_149 = NULL;
         break;
         } else {
         (void)(arr_push_(m, rid, arr_tag(m, id, i), arr_val(m, id, i)));
@@ -12304,11 +13224,11 @@ void array_slice_(Js * m __attribute__((unused)), int r __attribute__((unused)),
 
 void array_concat_(Js * m __attribute__((unused)), int r __attribute__((unused)), int n __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), int rid __attribute__((unused))) {
     (void)(arr_slice_into_(m, r, rid, 0, n));
-    void * __loop_result_132 __attribute__((unused));
+    void * __loop_result_150 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= argc)) {
-        __loop_result_132 = NULL;
+        __loop_result_150 = NULL;
         break;
         } else {
         (void)(concat_arg_(m, rid, tag_at(m, (first + i)), val_at(m, (first + i))));
@@ -12329,15 +13249,15 @@ void concat_arg_(Js * m __attribute__((unused)), int rid __attribute__((unused))
 }
 
 int arr_index_of(Js * m __attribute__((unused)), int id __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused))) {
-    int __loop_result_133 __attribute__((unused));
+    int __loop_result_151 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= arr_len(m, id))) {
-        __loop_result_133 = -1;
+        __loop_result_151 = -1;
         break;
         } else {
         if (strict_eq_(m, arr_tag(m, id, i), arr_val(m, id, i), t, x)) {
-        __loop_result_133 = i;
+        __loop_result_151 = i;
         break;
         } else {
         int __recur_tmp_0 = (i + 1);
@@ -12346,15 +13266,15 @@ int arr_index_of(Js * m __attribute__((unused)), int id __attribute__((unused)),
         }
         }
     }
-    return __loop_result_133;
+    return __loop_result_151;
 }
 
 void arr_reverse_(Js * m __attribute__((unused)), int id __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_134 __attribute__((unused));
+    void * __loop_result_152 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= (n / 2))) {
-        __loop_result_134 = NULL;
+        __loop_result_152 = NULL;
         break;
         } else {
         (void)(arr_swap_(m, id, i, ((n - 1) - i)));
@@ -12373,16 +13293,16 @@ void arr_swap_(Js * m __attribute__((unused)), int id __attribute__((unused)), i
 }
 
 void array_each_(Js * m __attribute__((unused)), int id __attribute__((unused)), int r __attribute__((unused)), int first __attribute__((unused)), int argc __attribute__((unused)), int rid __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_135 __attribute__((unused));
+    void * __loop_result_153 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= arr_len(m, r))) {
         (void)(each_end_(m, id, argc, rid));
-        __loop_result_135 = NULL;
+        __loop_result_153 = NULL;
         break;
         } else {
         if ((!(cb_elem_(m, tag_at(m, first), val_at(m, first), r, i, a)))) {
-        __loop_result_135 = NULL;
+        __loop_result_153 = NULL;
         break;
         } else {
         if ((id == b_map())) {
@@ -12416,16 +13336,16 @@ void array_each_(Js * m __attribute__((unused)), int id __attribute__((unused)),
         if ((id == b_find())) {
         (void)(push_elem_(m, r, i));
         (void)(finish_top_(m, argc));
-        __loop_result_135 = NULL;
+        __loop_result_153 = NULL;
         break;
         } else {
         if ((id == b_findindex())) {
         (void)(finish_num_(m, argc, to_f64(i)));
-        __loop_result_135 = NULL;
+        __loop_result_153 = NULL;
         break;
         } else {
         (void)(finish_bool_(m, argc, (id == b_some())));
-        __loop_result_135 = NULL;
+        __loop_result_153 = NULL;
         break;
         }
         }
@@ -12453,14 +13373,14 @@ void array_reduce_(Js * m __attribute__((unused)), int r __attribute__((unused))
     if (((argc < 2) && (n == 0))) {
     (void)(rt_fail_(m, "TypeError: Reduce of empty array with no initial value"));
     } else {
-    void * __loop_result_136 __attribute__((unused));
+    void * __loop_result_154 __attribute__((unused));
     int i __attribute__((unused)) = ((argc < 2) ? 1 : 0);
     int t __attribute__((unused)) = ((argc < 2) ? arr_tag(m, r, 0) : tag_at(m, (first + 1)));
     double x __attribute__((unused)) = ((argc < 2) ? arr_val(m, r, 0) : val_at(m, (first + 1)));
     while (1) {
         if ((i >= arr_len(m, r))) {
         (void)(finish_call_(m, argc, t, x));
-        __loop_result_136 = NULL;
+        __loop_result_154 = NULL;
         break;
         } else {
         if (reduce_step_(m, tag_at(m, first), val_at(m, first), t, x, r, i, a)) {
@@ -12475,7 +13395,7 @@ void array_reduce_(Js * m __attribute__((unused)), int r __attribute__((unused))
         x = __recur_tmp_2;
         continue;
         } else {
-        __loop_result_136 = NULL;
+        __loop_result_154 = NULL;
         break;
         }
         }
@@ -12511,11 +13431,11 @@ void array_sort_(Js * m __attribute__((unused)), int r __attribute__((unused)), 
 }
 
 void sort_runs_(Js * m __attribute__((unused)), int r __attribute__((unused)), int tmp __attribute__((unused)), int n __attribute__((unused)), int ft __attribute__((unused)), double fx __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_137 __attribute__((unused));
+    void * __loop_result_155 __attribute__((unused));
     int w __attribute__((unused)) = 1;
     while (1) {
         if (((w >= n) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_137 = NULL;
+        __loop_result_155 = NULL;
         break;
         } else {
         (void)(merge_pass_(m, r, tmp, n, w, ft, fx, a));
@@ -12528,11 +13448,11 @@ void sort_runs_(Js * m __attribute__((unused)), int r __attribute__((unused)), i
 }
 
 void merge_pass_(Js * m __attribute__((unused)), int r __attribute__((unused)), int tmp __attribute__((unused)), int n __attribute__((unused)), int w __attribute__((unused)), int ft __attribute__((unused)), double fx __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_138 __attribute__((unused));
+    void * __loop_result_156 __attribute__((unused));
     int s __attribute__((unused)) = 0;
     while (1) {
         if (((s >= n) || ((m)->exc > 0))) {
-        __loop_result_138 = NULL;
+        __loop_result_156 = NULL;
         break;
         } else {
         (void)(merge_runs_(m, r, tmp, s, clamp_idx((s + w), n), clamp_idx((s + (w * 2)), n), ft, fx, a));
@@ -12544,11 +13464,11 @@ void merge_pass_(Js * m __attribute__((unused)), int r __attribute__((unused)), 
 }
 
 void copy_elems_(Js * m __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused)), int n __attribute__((unused))) {
-    void * __loop_result_139 __attribute__((unused));
+    void * __loop_result_157 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= n) || ((i >= arr_len(m, to)) || (i >= arr_len(m, from))))) {
-        __loop_result_139 = NULL;
+        __loop_result_157 = NULL;
         break;
         } else {
         (void)(arr_set_(m, to, i, arr_tag(m, from, i), arr_val(m, from, i)));
@@ -12560,18 +13480,18 @@ void copy_elems_(Js * m __attribute__((unused)), int from __attribute__((unused)
 }
 
 void merge_runs_(Js * m __attribute__((unused)), int r __attribute__((unused)), int tmp __attribute__((unused)), int s __attribute__((unused)), int mid __attribute__((unused)), int e __attribute__((unused)), int ft __attribute__((unused)), double fx __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_140 __attribute__((unused));
+    void * __loop_result_158 __attribute__((unused));
     int i __attribute__((unused)) = s;
     int j __attribute__((unused)) = mid;
     int k __attribute__((unused)) = s;
     while (1) {
         if (((k >= e) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_140 = NULL;
+        __loop_result_158 = NULL;
         break;
         } else {
         if ((arr_len(m, r) < e)) {
         (void)(rt_fail_(m, "TypeError: the array changed while it was being sorted"));
-        __loop_result_140 = NULL;
+        __loop_result_158 = NULL;
         break;
         } else {
         if (((i < mid) && ((j >= e) || (!(sort_less_(m, ft, fx, r, j, i, a)))))) {
@@ -12594,7 +13514,7 @@ void merge_runs_(Js * m __attribute__((unused)), int r __attribute__((unused)), 
         k = __recur_tmp_2;
         continue;
         } else {
-        __loop_result_140 = NULL;
+        __loop_result_158 = NULL;
         break;
         }
         }
@@ -12687,15 +13607,15 @@ void string_cut_(Js * m __attribute__((unused)), char * s __attribute__((unused)
 }
 
 int str_last_index(char * s __attribute__((unused)), char * needle __attribute__((unused)), int from __attribute__((unused))) {
-    int __loop_result_141 __attribute__((unused));
+    int __loop_result_159 __attribute__((unused));
     int i __attribute__((unused)) = clamp_idx(from, (length(s) - length(needle)));
     while (1) {
         if (((i < 0) || (length(needle) > length(s)))) {
-        __loop_result_141 = -1;
+        __loop_result_159 = -1;
         break;
         } else {
         if (match_at_(s, needle, i, length(needle))) {
-        __loop_result_141 = i;
+        __loop_result_159 = i;
         break;
         } else {
         int __recur_tmp_0 = (i - 1);
@@ -12704,7 +13624,7 @@ int str_last_index(char * s __attribute__((unused)), char * needle __attribute__
         }
         }
     }
-    return __loop_result_141;
+    return __loop_result_159;
 }
 
 int starts_at_(char * s __attribute__((unused)), char * needle __attribute__((unused)), int at __attribute__((unused))) {
@@ -12731,11 +13651,11 @@ void string_repeat_(Js * m __attribute__((unused)), char * s __attribute__((unus
 }
 
 void sb_repeat_(Js * m __attribute__((unused)), char * s __attribute__((unused)), int k __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_142 __attribute__((unused));
+    void * __loop_result_160 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= k) || ((m)->halt > 0))) {
-        __loop_result_142 = NULL;
+        __loop_result_160 = NULL;
         break;
         } else {
         (void)(sb_add_(m, s, a));
@@ -12793,13 +13713,13 @@ void split_into_(Js * m __attribute__((unused)), int rid __attribute__((unused))
     if ((length(sep) == 0)) {
     (void)(chars_into_(m, rid, s, a));
     } else {
-    void * __loop_result_143 __attribute__((unused));
+    void * __loop_result_161 __attribute__((unused));
     int from __attribute__((unused)) = 0;
     while (1) {
         int hit __attribute__((unused)) = (((m)->halt > 0) ? -1 : str_index_of(s, sep, from));
         if ((hit < 0)) {
         (void)(split_piece_(m, rid, s, from, length(s), a));
-        __loop_result_143 = NULL;
+        __loop_result_161 = NULL;
         break;
         } else {
         (void)(split_piece_(m, rid, s, from, hit, a));
@@ -12829,11 +13749,11 @@ void fn_call_(Js * m __attribute__((unused)), int first __attribute__((unused)),
     } else {
     (void)(NULL);
     }
-    void * __loop_result_144 __attribute__((unused));
+    void * __loop_result_162 __attribute__((unused));
     int i __attribute__((unused)) = (first - 1);
     while (1) {
         if ((i >= (m)->sp)) {
-        __loop_result_144 = NULL;
+        __loop_result_162 = NULL;
         break;
         } else {
         (void)(put_slot_(m, (i - 1), tag_at(m, i), val_at(m, i)));
@@ -13050,11 +13970,11 @@ void json_newline_(Js * m __attribute__((unused)), char * ind __attribute__((unu
 
 void json_array_(Js * m __attribute__((unused)), int id __attribute__((unused)), char * ind __attribute__((unused)), int depth __attribute__((unused)), int rt __attribute__((unused)), double rx __attribute__((unused)), Arena *a __attribute__((unused))) {
     (void)(sb_add_(m, "[", a));
-    void * __loop_result_145 __attribute__((unused));
+    void * __loop_result_163 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if (((i >= arr_len(m, id)) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_145 = NULL;
+        __loop_result_163 = NULL;
         break;
         } else {
     if ((i > 0)) {
@@ -13084,17 +14004,17 @@ void json_array_(Js * m __attribute__((unused)), int id __attribute__((unused)),
 void json_object_(Js * m __attribute__((unused)), int t __attribute__((unused)), double x __attribute__((unused)), char * ind __attribute__((unused)), int depth __attribute__((unused)), int rt __attribute__((unused)), double rx __attribute__((unused)), int rid __attribute__((unused)), Arena *a __attribute__((unused))) {
     (void)(((rt == t_arr()) ? arr_slice_into_(m, f64_to_i32(rx), rid, 0, arr_len(m, f64_to_i32(rx))) : keys_into_(m, t, x, rid, 0, a)));
     (void)(sb_add_(m, "{", a));
-    void * __loop_result_146 __attribute__((unused));
+    void * __loop_result_164 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int n __attribute__((unused)) = 0;
     while (1) {
         if (((i >= arr_len(m, rid)) || (((m)->exc > 0) || ((m)->halt > 0)))) {
         if ((n > 0)) {
         (void)(json_newline_(m, ind, depth, a));
-        __loop_result_146 = NULL;
+        __loop_result_164 = NULL;
         break;
         } else {
-        __loop_result_146 = NULL;
+        __loop_result_164 = NULL;
         break;
         }
         } else {
@@ -13241,11 +14161,11 @@ void json_read_array_(Js * m __attribute__((unused)), char * s __attribute__((un
     } else {
     (void)(NULL);
     }
-    void * __loop_result_147 __attribute__((unused));
+    void * __loop_result_165 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((((m)->jend == 1) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_147 = NULL;
+        __loop_result_165 = NULL;
         break;
         } else {
         (void)(json_read_(m, s, n, (depth + 1), a));
@@ -13291,11 +14211,11 @@ void json_read_object_(Js * m __attribute__((unused)), char * s __attribute__((u
     } else {
     (void)(NULL);
     }
-    void * __loop_result_148 __attribute__((unused));
+    void * __loop_result_166 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((((m)->jend == 1) || (((m)->exc > 0) || ((m)->halt > 0)))) {
-        __loop_result_148 = NULL;
+        __loop_result_166 = NULL;
         break;
         } else {
         (void)(json_read_member_(m, s, n, depth, id, a));
@@ -14118,6 +15038,11 @@ void step_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
     } else {
     (void)(NULL);
     }
+    if ((((m)->nest == 1) && gc_time_(m, a))) {
+    (void)(((m)->gcdue = 2));
+    } else {
+    (void)(NULL);
+    }
     if (too_big_(a, (m)->cap)) {
     (void)(out_of_memory_(m));
     } else {
@@ -14138,7 +15063,7 @@ int too_big_(Arena *a __attribute__((unused)), int cap __attribute__((unused))) 
 }
 
 Js js_new(int limit __attribute__((unused)), int budget __attribute__((unused)), int cap __attribute__((unused)), Arena *a __attribute__((unused))) {
-    return Js_new("", 0, 0, 0, 0, 0, 0, 0.0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), 0, -1, 0, 0, vec_new(a), vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, "", vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0.0, 0, -1, -1, -1, vec_new(a), vec_new(a), 0, 0, 0, 0, 0, (char *)arena_alloc(a, (256) + 1), 0, 256, 0, 88172645463325252.0, -1.0, -1, 0, 0, 0, 0, 0, 0, 0, limit, budget, (cap + arena_bytes(a)), (char *)arena_alloc(a, (out_cap()) + 1), 0, out_cap());
+    return Js_new("", 0, 0, 0, 0, 0, 0, 0.0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), 0, -1, 0, 0, vec_new(a), vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, 0, vec_new(a), vec_new(a), 0, "", vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, budget, 0, 0, 0, 0, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), -1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, vec_new(a), vec_new(a), vec_new(a), vec_new(a), vec_new(a), 0, 0, 0, 0.0, 0, -1, -1, -1, vec_new(a), vec_new(a), 0, 0, 0, 0, 0, (char *)arena_alloc(a, (256) + 1), 0, 256, 0, 88172645463325252.0, -1.0, -1, 0, 0, 0, 0, 0, 0, 0, limit, budget, (cap + arena_bytes(a)), (char *)arena_alloc(a, (out_cap()) + 1), 0, out_cap());
 }
 
 int arena_bytes(Arena *a __attribute__((unused))) {
@@ -14151,11 +15076,11 @@ void reset_out_(Js * m __attribute__((unused))) {
 
 void fill_i32_(Vec * v __attribute__((unused)), int n __attribute__((unused)), int x __attribute__((unused))) {
     (void)(vec_reserve(v, n));
-    void * __loop_result_149 __attribute__((unused));
+    void * __loop_result_167 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_149 = NULL;
+        __loop_result_167 = NULL;
         break;
         } else {
         (void)(vec_push_(v, vec_box_i32(v, x)));
@@ -14168,11 +15093,11 @@ void fill_i32_(Vec * v __attribute__((unused)), int n __attribute__((unused)), i
 
 void fill_f64_(Vec * v __attribute__((unused)), int n __attribute__((unused))) {
     (void)(vec_reserve(v, n));
-    void * __loop_result_150 __attribute__((unused));
+    void * __loop_result_168 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= n)) {
-        __loop_result_150 = NULL;
+        __loop_result_168 = NULL;
         break;
         } else {
         (void)(vec_push_(v, vec_box_f64(v, 0.0)));
@@ -14230,11 +15155,11 @@ void set_global_(Js * m __attribute__((unused)), char * name __attribute__((unus
 }
 
 void grow_globals_(Js * m __attribute__((unused))) {
-    void * __loop_result_151 __attribute__((unused));
+    void * __loop_result_169 __attribute__((unused));
     int i __attribute__((unused)) = vec_len(&((m)->gtags));
     while (1) {
         if ((i >= vec_len(&((m)->gnames)))) {
-        __loop_result_151 = NULL;
+        __loop_result_169 = NULL;
         break;
         } else {
         (void)(vec_push_(&((m)->gtags), vec_box_i32(&((m)->gtags), t_uninit())));
@@ -14247,12 +15172,12 @@ void grow_globals_(Js * m __attribute__((unused))) {
 }
 
 void install_all_(Js * m __attribute__((unused)), char * paths __attribute__((unused)), int id0 __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_152 __attribute__((unused));
+    void * __loop_result_170 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     int id __attribute__((unused)) = id0;
     while (1) {
         if ((i >= length(paths))) {
-        __loop_result_152 = NULL;
+        __loop_result_170 = NULL;
         break;
         } else {
         (void)(install_(m, id, substring(paths, i, word_end(paths, i), a), a));
@@ -14454,19 +15379,20 @@ int js_run_(Js * m __attribute__((unused)), char * src __attribute__((unused)), 
 }
 
 int js_after_(Js * m __attribute__((unused)), int ok __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_153 __attribute__((unused));
+    void * __loop_result_171 __attribute__((unused));
     int n __attribute__((unused)) = 0;
     while (1) {
         if ((js_dead_(m) || (((m)->jobs < 0) || (n > 100000)))) {
-        __loop_result_153 = NULL;
+        __loop_result_171 = NULL;
         break;
         } else {
         if (((m)->jobat >= arr_len(m, (m)->jobs))) {
         (void)(set_array_len_(obj_at(m, (m)->jobs), 0));
         (void)(((m)->jobat = 0));
-        __loop_result_153 = NULL;
+        __loop_result_171 = NULL;
         break;
         } else {
+        (void)(js_tidy_(m, a));
         (void)(run_job_(m, (m)->jobs, (m)->jobat, a));
         int __recur_tmp_0 = (n + 1);
         n = __recur_tmp_0;
@@ -14498,15 +15424,29 @@ int js_begin_call_(Js * m __attribute__((unused)), int i __attribute__((unused))
 }
 
 int js_call_(Js * m __attribute__((unused)), int argc __attribute__((unused)), Arena *a __attribute__((unused))) {
-    return js_after_(m, run_task_(m, argc, a), a);
+    int ok __attribute__((unused)) = run_task_(m, argc, a);
+    if ((((m)->jobs < 0) || (arr_len(m, (m)->jobs) == 0))) {
+    return ok;
+    } else {
+    (void)(keep_value_(m, 15, top_tag(m), top_val(m)));
+    (void)(js_after_(m, ok, a));
+    if (js_dead_(m)) {
+    (void)(NULL);
+    } else {
+    (void)(task_begin_(m));
+    (void)(push_(m, vec_i32(&((m)->ktag), 15), (*((double *)(vec_get(&((m)->kval), 15))))));
+    }
+    (void)(keep_value_(m, 15, 0, 0.0));
+    return ok;
+    }
 }
 
 void js_prelude_(Js * m __attribute__((unused)), Arena *a __attribute__((unused))) {
-    void * __loop_result_154 __attribute__((unused));
+    void * __loop_result_172 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= prelude_count())) {
-        __loop_result_154 = NULL;
+        __loop_result_172 = NULL;
         break;
         } else {
         (void)(prelude_piece_(m, prelude_part(i), prelude_ends_(i), a));
@@ -14515,11 +15455,11 @@ void js_prelude_(Js * m __attribute__((unused)), Arena *a __attribute__((unused)
         continue;
         }
     }
-    void * __loop_result_155 __attribute__((unused));
+    void * __loop_result_173 __attribute__((unused));
     int k __attribute__((unused)) = 0;
     while (1) {
         if ((k >= host_prelude_count())) {
-        __loop_result_155 = NULL;
+        __loop_result_173 = NULL;
         break;
         } else {
         (void)(prelude_piece_(m, host_prelude_part(k), host_prelude_ends_(k), a));

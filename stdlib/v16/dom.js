@@ -3,8 +3,7 @@
 // The embedder calls the functions kept under 1 (events), 2 (timers), 3 (a fetch is done), 4 (page life).
 
 //// nodes
-#nodes = {};
-#wrap = n => n < 0 ? null : #nodes[n] || (#nodes[n] = #make(n));
+#wrap = n => n < 0 ? null : #dwrap(n) || #dkeep(n, #make(n));
 #wraps = a => #list(a.map(#wrap));
 #list = a => { a.item = i => a[i] ?? null; a.namedItem = k => a.find(e => e.id === k || e.getAttribute('name') === k) ?? null; return a; };
 #num = x => x === null || x === undefined ? -1 : x['#n'] === undefined ? #oops('parameter is not of type Node') : x['#n'];
@@ -71,7 +70,7 @@ CharacterData = class CharacterData extends Node {
   get nextElementSibling() { return #wrap(#dlink(this['#n'], 5)); } get previousElementSibling() { return #wrap(#dlink(this['#n'], 6)); }
 };
 Text = class Text extends CharacterData {
-  constructor(s) { super(typeof s === 'number' && #making ? s : #dnew(3, s === undefined ? '' : String(s))); #nodes[this['#n']] = this; }
+  constructor(s) { super(typeof s === 'number' && #making ? s : #dnew(3, s === undefined ? '' : String(s))); #dkeep(this['#n'], this); }
   splitText(i) { const t = document.createTextNode(this.data.slice(i)); this.data = this.data.slice(0, i); this.after(t); return t; }
   get wholeText() { return this.data; }
 };
@@ -104,7 +103,7 @@ CSS = { escape: #cssesc, supports: () => false };
 // copy methods and accessors
 #mix = (to, from) => { for (const k of Object.keys(from)) { const d = #desc(from, k); if (d) #def(to, k, d[0], d[1]); else to[k] = from[k]; } return to; };
 #mix(CharacterData.prototype, #childish); #mix(DocumentType.prototype, #childish);
-DocumentFragment = class DocumentFragment extends Node { constructor(n) { super(#making ? n : #dnew(11, '')); #nodes[this['#n']] = this; } };
+DocumentFragment = class DocumentFragment extends Node { constructor(n) { super(#making ? n : #dnew(11, '')); #dkeep(this['#n'], this); } };
 #mix(DocumentFragment.prototype, #parentish);
 
 //// class lists, styles, data attributes

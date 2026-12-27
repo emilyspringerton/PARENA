@@ -3,9 +3,12 @@
 
 (module v16/page)
 (import string)
-(export page-url page-go! page-control page-set-control! page-metric page-set-metric! page-fetch!)
+(export page-move! page-url page-go! page-control page-set-control! page-metric page-set-metric! page-fetch!)
 
 (defn page-url [(a : Arena @ Region)] : String @ Region "https://example.test/dir/page.html?q=1#frag")
+
+;; garbage is being collected: what is kept in the page's arena has to move
+(defn page-move! [(to : Arena @ Region)] : Unit unit)
 
 (defn page-note! [(what : String @ Region) (s : String @ Region) (n : I32)] : Unit
   #target

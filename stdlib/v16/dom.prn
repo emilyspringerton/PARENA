@@ -7,7 +7,8 @@
 ;;     parsing a fragment, finding by selector;
 ;;   - selectors, with the usual pseudo-classes.
 ;; What only the browser knows (the address, what is typed in a field, how to go somewhere) comes from a module of the
-;; interface v16/page: page-url, page-go!, page-control, page-set-control!, page-metric, page-fetch!.
+;; interface v16/page: page-url, page-go!, page-control, page-set-control!, page-metric, page-set-metric!, page-fetch!, and
+;; page-move!, which moves what the browser itself keeps in the page's arena when garbage is collected (v16/gc.prn).
 ;;
 ;; TEXT IS KEPT AS IT WAS WRITTEN: attribute values and text stay in their HTML form (`&amp;`), are decoded when a script
 ;; reads them and encoded when it writes them. So a page that is only looked at is written back byte for byte. The text
@@ -36,6 +37,9 @@
   (dopen : (Vec I32) @ Region)   ;; 1 while the parser is inside it (its end tag has not come)
   (dpos : (Vec I32) @ Region)    ;; where its `<` is in the page source as dom-html! or the parser last saw it, -1 nowhere
   (dend : (Vec I32) @ Region)    ;; ... and where it ends (behind the end tag)
+  (dwrap : (Vec I32) @ Region)   ;; the JavaScript object that stands for it (its number in the engine), -1 none yet
+  (dfree : (Vec I32) @ Region)   ;; numbers of nodes that are gone
+  (dmark : String @ Region)      ;; which nodes the collection under way has reached
   (names : (Vec String) @ Region)
   (texts : (Vec String) @ Region)
   (aname : (Vec I32) @ Region)
@@ -68,6 +72,7 @@
 (defn dom-new! [(a : Arena @ Region)] : Unit
   (let [d {:dkind (vec/new a) :dname (vec/new a) :dtext (vec/new a) :dpar (vec/new a) :dfst (vec/new a) :dlst (vec/new a)
            :dnxt (vec/new a) :dprv (vec/new a) :dattr (vec/new a) :dopen (vec/new a) :dpos (vec/new a) :dend (vec/new a)
+           :dwrap (vec/new a) :dfree (vec/new a) :dmark ""
            :names (vec/new a) :texts (vec/new a) :aname (vec/new a) :avalue (vec/new a) :anext (vec/new a)
            :ostk (vec/new a) :otop 0 :obase 0 :frag 0 :dhtml -1 :dhead -1 :dbody -1 :dscript -1 :dirty 0 :scope 0 :written "" :qs 0 :ql 0 :qc 0}]
     (do
@@ -100,23 +105,29 @@
     (do (vec/push! &mut (get-field d :texts) s) k)))
 
 (defn new-node! [(d : &mut Dom) (kind : I32) (name : String @ Region) (text : String @ Region)] : I32
-  (let [id (vec/len &(get-field d :dkind))
+  (let [f (take-id! &mut (get-field d :dfree))
+        id (if (< f 0) (vec/len &(get-field d :dkind)) f)
         nm (name-id! d name)
         tx (if (= kind 1) -1 (add-text! d text))]
     (do
-      (vec/push! &mut (get-field d :dkind) kind)
-      (vec/push! &mut (get-field d :dname) nm)
-      (vec/push! &mut (get-field d :dtext) tx)
-      (vec/push! &mut (get-field d :dpar) -1)
-      (vec/push! &mut (get-field d :dfst) -1)
-      (vec/push! &mut (get-field d :dlst) -1)
-      (vec/push! &mut (get-field d :dnxt) -1)
-      (vec/push! &mut (get-field d :dprv) -1)
-      (vec/push! &mut (get-field d :dattr) -1)
-      (vec/push! &mut (get-field d :dopen) 0)
-      (vec/push! &mut (get-field d :dpos) -1)
-      (vec/push! &mut (get-field d :dend) -1)
+      (put-node! d id kind nm tx)
       id)))
+
+(defn put-node! [(d : &mut Dom) (id : I32) (kind : I32) (nm : I32) (tx : I32)] : Unit
+  (do
+    (put-i32! &mut (get-field d :dkind) id kind)
+    (put-i32! &mut (get-field d :dname) id nm)
+    (put-i32! &mut (get-field d :dtext) id tx)
+    (put-i32! &mut (get-field d :dpar) id -1)
+    (put-i32! &mut (get-field d :dfst) id -1)
+    (put-i32! &mut (get-field d :dlst) id -1)
+    (put-i32! &mut (get-field d :dnxt) id -1)
+    (put-i32! &mut (get-field d :dprv) id -1)
+    (put-i32! &mut (get-field d :dattr) id -1)
+    (put-i32! &mut (get-field d :dopen) id 0)
+    (put-i32! &mut (get-field d :dpos) id -1)
+    (put-i32! &mut (get-field d :dend) id -1)
+    (put-i32! &mut (get-field d :dwrap) id -1)))
 
 (defn node? [(d : &Dom) (n : I32)] : Bool
   (and (>= n 0) (< n (vec/len &(get-field d :dkind)))))
@@ -1133,7 +1144,7 @@
 ;; the functions v16/dom.js calls; a node is its number
 ;; ------------------------------------------------------------------------------------------------
 (defn host-paths [] : String @ Region
-  "#now #tz #dlink #dkind #dname #dtext #dsettext #dattr #dsetattr #ddelattr #dattrs #dnew #dinsert #dremove #dhtml #dparse #dclone #dquery #dmatches #dcontent #dspecial #dcontrol #dsetcontrol #purl #pgo #pmetric #psetmetric #pfetch #dwrite #dsetcontent #run #dplace")
+  "#now #tz #dlink #dkind #dname #dtext #dsettext #dattr #dsetattr #ddelattr #dattrs #dnew #dinsert #dremove #dhtml #dparse #dclone #dquery #dmatches #dcontent #dspecial #dcontrol #dsetcontrol #purl #pgo #pmetric #psetmetric #pfetch #dwrite #dsetcontent #run #dplace #dwrap #dkeep")
 
 (defn clock-ms [] : F64
   #target
@@ -1152,10 +1163,150 @@
       ((= f 11) (finish-num! m argc (to-f64 (make-node! d n (arg-str m first argc 1 a) a))))
       ((= f 15) (finish-num! m argc (to-f64 (parse-fragment! d (arg-str m first argc 0 a) a))))
       ((= f 20) (finish-num! m argc (to-f64 (if (= n 0) (get-field d :dhtml) (if (= n 1) (get-field d :dhead) (get-field d :dbody))))))
+      ((>= f 32) (wrap-call! m d f n first argc))
       ((and (>= f 23) (not (or (= f 29) (= f 31)))) (page-call! m d f n first argc a))
       ((not (node? d n)) (rt-fail! m "TypeError: parameter is not of type 'Node'"))
       ((< f 11) (node-call! m d f n first argc a))
       (true (tree-call! m d f n first argc a)))))
+
+;; #dwrap(n): the object that stands for node n, or undefined; #dkeep(n, object): from now on it is this one
+(defn wrap-call! [(m : &mut Js) (d : &mut Dom) (f : I32) (n : I32) (first : I32) (argc : I32)] : Unit
+  (if (= f 32)
+    (let [w (if (node? d n) (vec-i32 &(get-field d :dwrap) n) -1)]
+      (if (< w 0) (finish-undef! m argc) (finish-call! m argc (t-obj) (to-f64 w))))
+    (let [t (arg-tag m first argc 1)
+          x (arg-val m first argc 1)]
+      (do
+        (if (and (node? d n) (= t (t-obj))) (put! &mut (get-field d :dwrap) n (f64-to-i32 x)) unit)
+        (finish-call! m argc t x)))))
+
+;; ------------------------------------------------------------------------------------------------
+;; collecting garbage (see v16/gc.prn). A node lives while it hangs in the document, while the parser is inside it, or
+;; while a script holds on to any node of its tree; its object lives as long as it does (listeners and all).
+;; ------------------------------------------------------------------------------------------------
+(defn host-gc-roots! [(m : &mut Js) (g : &mut Gc) (all : Bool) (sc : Arena @ Region)] : Unit
+  (let [d (dm)]
+    (do
+      (set! (get-field d :dmark) (gc-marks (vec/len &(get-field d :dkind)) sc))
+      (if all
+        (do
+          (host-gc-node! m g 0)
+          (host-gc-node! m g (get-field d :dscript))
+          (loop [k 0]
+            (if (>= k (get-field d :otop)) unit (do (host-gc-node! m g (vec-i32 &(get-field d :ostk) k)) (recur (+ k 1))))))
+        (loop [n 0]
+          (if (>= n (vec/len &(get-field d :dwrap))) unit (do (gc-object! m g (vec-i32 &(get-field d :dwrap) n)) (recur (+ n 1)))))))))
+
+(defn top-of [(d : &Dom) (n : I32)] : I32
+  (loop [p n] (if (< (par-of d p) 0) p (recur (par-of d p)))))
+
+(defn host-gc-node! [(m : &mut Js) (g : &mut Gc) (n : I32)] : Unit
+  (let [d (dm)]
+    (if (or (not (node? d n)) (= (gc-byte (get-field d :dmark) n) 1)) unit (mark-tree! m g d (top-of d n)))))
+
+(defn mark-tree! [(m : &mut Js) (g : &mut Gc) (d : &mut Dom) (top : I32)] : Unit
+  (loop [n top]
+    (if (< n 0)
+      unit
+      (do
+        (gc-set-byte! (get-field d :dmark) n)
+        (gc-object! m g (vec-i32 &(get-field d :dwrap) n))
+        (recur (next-node d n top))))))
+
+(defn host-gc-move! [(m : &mut Js) (to : Arena @ Region) (home : Arena @ Region) (all : Bool)] : Unit
+  (let [d (dm)
+        n (if all (gc-last (get-field d :dmark) (vec/len &(get-field d :dkind))) (vec/len &(get-field d :dkind)))]
+    (do
+      (if all (gc-free! &mut (get-field d :dfree) (get-field d :dmark) n to home) (gc-whole! &mut (get-field d :dfree) to home))
+      (set! (get-field d :dhtml) (still-there d (get-field d :dhtml) all))
+      (set! (get-field d :dhead) (still-there d (get-field d :dhead) all))
+      (set! (get-field d :dbody) (still-there d (get-field d :dbody) all))
+      (move-attrs! d n all (vec/new to) (vec/new to) (vec/new to) to home)
+      (move-texts! d n all (vec/new to) to home)
+      (move-nodes! d n to home)
+      (gc-strings! &mut (get-field d :names) to home)
+      (gc-whole! &mut (get-field d :ostk) to home)
+      (set! (get-field d :written) (gc-str (get-field d :written) to))
+      (set! (get-field d :dmark) "")
+      (page-move! to)
+      unit)))
+
+(defn still-there [(d : &Dom) (n : I32) (all : Bool)] : I32
+  (if (or (< n 0) (not (node-lives? d n all))) -1 n))
+
+(defn move-nodes! [(d : &mut Dom) (n : I32) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (gc-vec! &mut (get-field d :dkind) n to home)
+    (gc-vec! &mut (get-field d :dname) n to home)
+    (gc-vec! &mut (get-field d :dtext) n to home)
+    (gc-vec! &mut (get-field d :dpar) n to home)
+    (gc-vec! &mut (get-field d :dfst) n to home)
+    (gc-vec! &mut (get-field d :dlst) n to home)
+    (gc-vec! &mut (get-field d :dnxt) n to home)
+    (gc-vec! &mut (get-field d :dprv) n to home)
+    (gc-vec! &mut (get-field d :dattr) n to home)
+    (gc-vec! &mut (get-field d :dopen) n to home)
+    (gc-vec! &mut (get-field d :dpos) n to home)
+    (gc-vec! &mut (get-field d :dend) n to home)
+    (gc-vec! &mut (get-field d :dwrap) n to home)))
+
+(defn node-lives? [(d : &Dom) (n : I32) (all : Bool)] : Bool
+  (if (> (kind-of d n) 0) (or (not all) (= (gc-byte (get-field d :dmark) n) 1)) false))
+
+;; the texts of the nodes that live, numbered anew; a node that is gone becomes kind 0
+(defn move-texts! [(d : &mut Dom) (n : I32) (all : Bool) (list : (Vec String) @ Region) (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do
+          (if (node-lives? d i all)
+            (if (>= (vec-i32 &(get-field d :dtext) i) 0) (move-text! d i &mut list to) unit)
+            (put-node! d i 0 0 -1))
+          (recur (+ i 1)))))
+    (set! (get-field d :texts) list)
+    (gc-vecs! &mut (get-field d :texts) (vec/len &(get-field d :texts)) to home)))
+
+(defn move-text! [(d : &mut Dom) (i : I32) (list : &mut (Vec String)) (to : Arena @ Region)] : Unit
+  (let [s (gc-str (text-of d i) to)]
+    (do
+      (put! &mut (get-field d :dtext) i (vec/len list))
+      (vec/push! list s)
+      unit)))
+
+(defn move-attrs! [(d : &mut Dom) (n : I32) (all : Bool) (names : (Vec I32) @ Region) (values : (Vec String) @ Region) (nexts : (Vec I32) @ Region)
+                   (to : Arena @ Region) (home : Arena @ Region)] : Unit
+  (do
+    (loop [i 0]
+      (if (>= i n)
+        unit
+        (do
+          (if (and (node-lives? d i all) (>= (vec-i32 &(get-field d :dattr) i) 0))
+            (put! &mut (get-field d :dattr) i (move-chain! d (vec-i32 &(get-field d :dattr) i) &mut names &mut values &mut nexts to)) unit)
+          (recur (+ i 1)))))
+    (set! (get-field d :aname) names)
+    (set! (get-field d :avalue) values)
+    (set! (get-field d :anext) nexts)
+    (gc-whole! &mut (get-field d :aname) to home)
+    (gc-vecs! &mut (get-field d :avalue) (vec/len &(get-field d :avalue)) to home)
+    (gc-whole! &mut (get-field d :anext) to home)))
+
+;; one element's attributes; where they begin now
+(defn move-chain! [(d : &Dom) (from : I32) (names : &mut (Vec I32)) (values : &mut (Vec String)) (nexts : &mut (Vec I32)) (to : Arena @ Region)] : I32
+  (let [first (vec/len names)]
+    (do
+      (loop [k from]
+        (if (< k 0)
+          unit
+          (let [s (gc-str (attr-text d k) to)
+                after (vec-i32 &(get-field d :anext) k)
+                nm (vec-i32 &(get-field d :aname) k)]
+            (do
+              (vec/push! names nm)
+              (vec/push! values s)
+              (vec/push! nexts (if (< after 0) -1 (+ (vec/len nexts) 1)))
+              (recur after)))))
+      first)))
 
 (defn make-node! [(d : &mut Dom) (kind : I32) (s : String @ Region) (a : Arena @ Region)] : I32
   (if (= kind 1) (new-node! d 1 s "") (new-node! d kind (if (= kind 3) "#text" (if (= kind 8) "#comment" "#document-fragment")) (html-encode s false a))))

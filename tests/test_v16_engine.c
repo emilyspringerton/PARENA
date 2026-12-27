@@ -31,6 +31,20 @@ static char *slurp(const char *path, size_t *len) {
     return buf;
 }
 
+/* a context like a page's: it lives in an arena of its own and has its garbage collected (1 when it is time, 2 always) */
+static Js *collecting(Arena *a, int steps, int how) {
+    Js boot = js_new(100000000, 6 << 20, 8 << 20, a);
+    Js *m;
+    js_keep_put(0, &boot, sizeof boot, a);
+    m = (Js *)*js_keep_slot(0);
+    js_boot_(m, a);
+    js_prelude_(m, a);
+    js_collects_(m, a);
+    m->gcon = how;
+    m->limit = steps;
+    return m;
+}
+
 static int run_case(const char *dir, const char *name) {
     char jspath[512], outpath[512];
     char *src, *want;
@@ -45,6 +59,17 @@ static int run_case(const char *dir, const char *name) {
     arena_init(&a);
     got = v16_eval_bounded(src, 20000000, 4 * 1024 * 1024, &a);
     ok = strcmp(got, want) == 0;
+    if (ok) {
+        /* once more, collecting garbage at every chance: nothing a script can see may change */
+        Js *m;
+        arena_free_all(&a);
+        arena_init(&a);
+        m = collecting(&a, 20000000, 2);
+        js_run_(m, substring(src, 0, (int)strlen(src), &a), &a);
+        got = m->obuf;
+        ok = strcmp(got, want) == 0;
+        if (!ok) printf("(only when collecting garbage, %d times) ", m->gcn);
+    }
     if (ok) printf("PASS: %s\n", name);
     else printf("FAIL: %s\n--- want ---\n%s--- got ---\n%s------------\n", name, want, got);
     arena_free_all(&a);
@@ -88,6 +113,29 @@ int main(int argc, char **argv) {
         assert(strcmp(eval_with("console.log('again')", 1000, 1 << 20, &a), "again\n") == 0);
         arena_free_all(&a);
         printf("PASS: limits (steps, arena budget, call depth) and run isolation\n");
+    }
+    /* much more garbage than the budget, and something that must survive it; then more than fits stays more than fits */
+    {
+        Arena a;
+        Js *m;
+        const char *churn =
+            "const keep = { a: [1, 'two', { three: 3 }], f: (n => () => ++n)(40), re: /b+/g };"
+            "function make(n) { const o = { n, s: 'x'.repeat(200) + n, l: [n, n + 1] }; return o; }"
+            "let sum = 0; for (let i = 0; i < 100000; i++) { const o = make(i); sum += o.l[1] + o.s.length; }"
+            "console.log(sum, keep.a, keep.f(), keep.f(), 'abbbc'.replace(keep.re, '-'));";
+        arena_init(&a);
+        m = collecting(&a, 100000000, 1);
+        js_run_(m, substring((char *)churn, 0, (int)strlen(churn), &a), &a);
+        if (strcmp(m->obuf, "5020538890 [ 1, 'two', { three: 3 } ] 41 42 a-c\n") != 0 || m->gcn < 3) {
+            printf("FAIL: churn (%d collections): %s\n", m->gcn, m->obuf);
+            failed++;
+        } else printf("PASS: garbage is collected (%d times, arena %d KB)\n", m->gcn, js_arena_bytes(&a) / 1024);
+        reset_out_(m);
+        churn = "const all = []; for (;;) all.push('y'.repeat(100) + all.length);";
+        js_run_(m, substring((char *)churn, 0, (int)strlen(churn), &a), &a);
+        assert(strstr(m->obuf, "out of memory") && js_dead_(m));
+        arena_free_all(&a);
+        printf("PASS: what is reachable still has a limit\n");
     }
     if (failed) { printf("%d of %d cases FAILED\n", failed, total); return 1; }
     printf("ALL %d corpus cases + limits PASS\n", total);
