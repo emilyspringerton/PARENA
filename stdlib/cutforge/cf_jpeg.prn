@@ -1,0 +1,349 @@
+;; stdlib/cutforge/cf_jpeg.prn -- CUTFORGE: JPEG, both ways. A photo on the timeline, and every frame of a motion JPEG video.
+;;
+;; Decoder: 8-bit baseline and extended sequential, 1 or 3 components, 4:4:4 / 4:2:2 / 4:4:0 / 4:2:0, restart markers, and the
+;; standard Huffman tables when the file has none (many motion JPEG cameras leave them out). A big photo is averaged down by 2, 4 or
+;; 8 as its blocks are written, so 48 megapixels fit in a 16 MB slot. It writes planes, not RGB: the blit turns them into colour once,
+;; at the size it needs. NOT read: progressive, 12-bit, arithmetic coding, CMYK -- jpg-decode says so (0) and draws nothing.
+;; Encoder: baseline 4:2:0, the standard tables, quality 1-100.
+;; The IDCT is the integer one of stb_image (public domain), the forward one AAN as in jo_jpeg (public domain), written out in PARENA.
+
+(defn jw [(k : I32)] : I32 (load32 (+ (jpg-base) (+ 49152 (shl k 2)))))
+(defn jw! [(k : I32) (v : I32)] : Unit (store32! (+ (jpg-base) (+ 49152 (shl k 2))) v))
+;; 0 read position | 1 end | 2 bit buffer | 3 bits in it | 4 w | 5 h | 6 components | 7 restart interval | 8 hit a marker
+;; 9 h max | 10 v max | 11 shrink shift | 12 end-of-block run
+(defn jt [(t : I32)] : I32 (+ (jpg-base) (* t 8192)))                 ; Huffman tables: DC 0, DC 1, AC 0, AC 1
+(defn jq [(t : I32)] : I32 (+ (jpg-base) (+ 36864 (* t 256))))        ; quantisation, in zigzag order
+(defn jc [(c : I32) (k : I32)] : I32 (load32 (+ (jpg-base) (+ 40960 (+ (* c 64) (* k 4))))))
+(defn jc! [(c : I32) (k : I32) (v : I32)] : Unit (store32! (+ (jpg-base) (+ 40960 (+ (* c 64) (* k 4)))) v))
+;; component: 0 id | 1 h | 2 v | 3 quant table | 4 DC table | 5 AC table | 6 DC predictor | 7 plane | 8 stride
+(defn jblk [] : I32 (+ (jpg-base) 45056))
+(defn jtmp [] : I32 (+ (jpg-base) 45568))
+(defn jzz [] : I32 (+ (jpg-base) 46080))                              ; zigzag index -> place in the block, 80 entries
+
+(defn hex1 [(c : I32)] : I32 (if (>= c 97) (- c 87) (- c 48)))
+(defn unhex! [(d : I32) (s : String)] : Unit
+  (dotimes [i (/ (slen s) 2)] (store8! (+ d i) (+ (* 16 (hex1 (ch s (* 2 i)))) (hex1 (ch s (+ 1 (* 2 i))))))))
+;; the standard tables of the JPEG specification, annex K: 16 counts, then the symbols
+(defn std-huff [(t : I32)] : String
+  (case t
+    0 "00010501010101010100000000000000000102030405060708090a0b"
+    1 "00030101010101010101010000000000000102030405060708090a0b"
+    2 "0002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9fa"
+    "0002010204040304070504040001027700010203110405213106124151076171132232810814"))
+(defn std-huff-3b [] : String
+  "4291a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9fa")
+
+;; from 16 counts and symbols at `src`: a 9-bit quick look-up (length << 8 | symbol), and the canonical limits for longer codes
+(defn huff-build! [(t : I32) (src : I32)] : Unit
+  (let [base (jt t) code 0 k 0]
+    (fill! base 0 2304)
+    (dotimes [l0 16]
+      (let [l (+ l0 1) n (load8 (+ src l0))]
+        (store32! (+ base (+ 2128 (* 4 l))) (- k code))
+        (dotimes [i n]
+          (let [sym (load8 (+ src (+ 16 k)))]
+            (when (< k 256) (store8! (+ base (+ 2304 k)) sym))
+            (when (<= l 9)
+              (let [first (shl code (- 9 l))]
+                (dotimes [j (shl 1 (- 9 l))]
+                  (when (< (+ first j) 512) (store32! (+ base (* 4 (+ first j))) (bit-or (shl l 8) sym))))))
+            (inc! code) (inc! k)))
+        (store32! (+ base (+ 2048 (* 4 l))) (shl code (- 16 l)))
+        (set! code (* code 2))))
+    (store32! (+ base (+ 2048 68)) 2147483647)))
+(defn huff-std! [] : Unit
+  (dotimes [t 4]
+    (unhex! (tmp-base) (std-huff t))
+    (when (= t 3) (unhex! (+ (tmp-base) (/ (slen (std-huff 3)) 2)) (std-huff-3b)))
+    (huff-build! t (tmp-base))))
+(defn jpg-init! [] : Unit
+  (let [x 0 y 0 up 1]
+    ;; walk the diagonals
+    (dotimes [i 64]
+      (store8! (+ (jzz) i) (+ x (* 8 y)))
+      (if (= up 1)
+        (cond (= x 7) (do (inc! y) (set! up 0)) (= y 0) (do (inc! x) (set! up 0)) :else (do (inc! x) (dec! y)))
+        (cond (= y 7) (do (inc! x) (set! up 1)) (= x 0) (do (inc! y) (set! up 1)) :else (do (dec! x) (inc! y)))))
+    (dotimes [i 16] (store8! (+ (jzz) (+ 64 i)) 63))))
+
+;; ---- bits --------------------------------------------------------------------------------------------------
+(defn jfill! [] : Unit
+  (let [n (jw 3) b (jw 2) p (jw 0) e (jw 1)]
+    (loop [g 0]
+      (when (<= n 24)
+        (let [v 0]
+          (when (and (= (jw 8) 0) (< p e))
+            (set! v (load8 p)) (inc! p)
+            (when (= v 255)
+              (if (= (load8 p) 0) (inc! p) (do (jw! 8 1) (dec! p) (set! v 0)))))
+          (set! b (bit-or b (shl v (- 24 n)))) (set! n (+ n 8)))
+        (recur (+ g 1))))
+    (jw! 3 n) (jw! 2 b) (jw! 0 p)))
+(defn jdrop! [(n : I32)] : Unit (do (jw! 2 (shl (jw 2) n)) (jw! 3 (- (jw 3) n))))
+(defn jsym [(base : I32)] : I32
+  (do (jfill!)
+    (let [b (jw 2) f (load32 (+ base (* 4 (ushr b 23))))]
+      (if (!= f 0)
+        (do (jdrop! (shr f 8)) (bit-and f 255))
+        (let [c (ushr b 16) l (loop [l 10] (if (or (> l 16) (< c (load32 (+ base (+ 2048 (* 4 l)))))) l (recur (+ l 1))))]
+          (if (> l 16)
+            (do (jdrop! 16) 0)
+            (do (jdrop! l) (load8 (+ base (+ 2304 (bit-and (+ (shr c (- 16 l)) (load32 (+ base (+ 2128 (* 4 l))))) 255)))))))))))
+;; n more bits, as the signed number they stand for
+(defn jext [(n : I32)] : I32
+  (if (= n 0) 0
+    (do (jfill!)
+      (let [v (ushr (jw 2) (- 32 n))]
+        (jdrop! n)
+        (if (< v (shl 1 (- n 1))) (+ v (+ 1 (shl -1 n))) v)))))
+
+;; ---- blocks --------------------------------------------------------------------------------------------------
+(defn idct1! [(s : I32) (ss : I32) (d : I32) (ds : I32) (bias : I32) (sh : I32)] : Unit
+  (let [s0 (load32 s) s1 (load32 (+ s ss)) s2 (load32 (+ s (* 2 ss))) s3 (load32 (+ s (* 3 ss)))
+        s4 (load32 (+ s (* 4 ss))) s5 (load32 (+ s (* 5 ss))) s6 (load32 (+ s (* 6 ss))) s7 (load32 (+ s (* 7 ss)))
+        a (* (+ s2 s6) 2217) t2 (- a (* s6 7567)) t3 (+ a (* s2 3135))
+        t0 (* (+ s0 s4) 4096) t1 (* (- s0 s4) 4096)
+        x0 (+ (+ t0 t3) bias) x3 (+ (- t0 t3) bias) x1 (+ (+ t1 t2) bias) x2 (+ (- t1 t2) bias)
+        p5 (* (+ (+ s7 s3) (+ s5 s1)) 4816)
+        p1 (- p5 (* (+ s7 s1) 3685)) p2 (- p5 (* (+ s5 s3) 10497)) p3 (* (+ s7 s3) -8034) p4 (* (+ s5 s1) -1597)
+        o3 (+ (* s1 6149) (+ p1 p4)) o2 (+ (* s3 12586) (+ p2 p3)) o1 (+ (* s5 8410) (+ p2 p4)) o0 (+ (* s7 1223) (+ p1 p3))]
+    (store32! d (shr (+ x0 o3) sh)) (store32! (+ d (* 7 ds)) (shr (- x0 o3) sh))
+    (store32! (+ d ds) (shr (+ x1 o2) sh)) (store32! (+ d (* 6 ds)) (shr (- x1 o2) sh))
+    (store32! (+ d (* 2 ds)) (shr (+ x2 o1) sh)) (store32! (+ d (* 5 ds)) (shr (- x2 o1) sh))
+    (store32! (+ d (* 3 ds)) (shr (+ x3 o0) sh)) (store32! (+ d (* 4 ds)) (shr (- x3 o0) sh))))
+(defn clamp8 [(v : I32)] : I32 (if (< v 0) 0 (if (> v 255) 255 v)))
+;; the block's pixels to `d`, averaged down by 1 << ds each way
+(defn idct! [(d : I32) (stride : I32) (ds : I32)] : Unit
+  (let [b (jblk) t (jtmp)]
+    (dotimes [i 8] (idct1! (+ b (* 4 i)) 32 (+ t (* 4 i)) 32 512 10))
+    (dotimes [i 8] (idct1! (+ t (* 32 i)) 4 (+ t (* 32 i)) 4 16842752 17))
+    (if (= ds 0)
+      (dotimes [y 8]
+        (let [r (+ t (* 32 y)) o (+ d (* y stride))]
+          (dotimes [x 8] (store8! (+ o x) (clamp8 (load32 (+ r (* 4 x))))))))
+      (let [n (shr 8 ds) k (shl 1 ds)]
+        (dotimes [y n]
+          (dotimes [x n]
+            (let [sum 0]
+              (dotimes [j k] (dotimes [i k] (add! sum (load32 (+ t (* 4 (+ (+ (* x k) i) (* 8 (+ (* y k) j)))))))))
+              (store8! (+ d (+ x (* y stride))) (clamp8 (shr sum (* 2 ds)))))))))))
+(defn jblock! [(c : I32) (d : I32)] : Unit
+  (let [q (jq (jc c 3)) ac (jt (+ 2 (jc c 5))) b (jblk) stride (jc c 8) ds (jw 11) any 0
+        dc (+ (jc c 6) (jext (bit-and (jsym (jt (jc c 4))) 15)))]
+    (jc! c 6 dc)
+    (fill! b 0 256)
+    (store32! b (* dc (load32 q)))
+    (loop [k 1]
+      (when (< k 64)
+        (let [rs (jsym ac) r (shr rs 4) s (bit-and rs 15)]
+          (if (= s 0)
+            (when (= r 15) (recur (+ k 16)))
+            (let [k2 (+ k r) v (jext s) z (load8 (+ (jzz) (bit-and k2 127)))]
+              (when (< k2 64) (store32! (+ b (* 4 z)) (* v (load32 (+ q (* 4 k2))))) (set! any 1))
+              (recur (+ k2 1)))))))
+    (if (= any 1)
+      (idct! d stride ds)
+      (let [v (clamp8 (+ 128 (shr (+ (load32 b) 4) 3)))] (dotimes [y (shr 8 ds)] (fill! (+ d (* y stride)) v (shr 8 ds)))))))
+
+;; ---- the file --------------------------------------------------------------------------------------------------
+(defn jpg-dqt! [(p0 : I32) (e : I32)] : Unit
+  (loop [p p0]
+    (when (< p e)
+      (let [b (load8 p) t (bit-and b 3) wide (shr b 4)]
+        (dotimes [i 64] (store32! (+ (jq t) (* 4 i)) (if (= wide 0) (load8 (+ p (+ 1 i))) (be16 (+ p (+ 1 (* 2 i)))))))
+        (recur (+ p (+ 1 (if (= wide 0) 64 128))))))))
+(defn jpg-dht! [(p0 : I32) (e : I32)] : Unit
+  (loop [p p0]
+    (when (< p e)
+      (let [b (load8 p) n 0]
+        (dotimes [i 16] (add! n (load8 (+ p (+ 1 i)))))
+        (when (<= n 256) (huff-build! (+ (* 2 (bit-and (shr b 4) 1)) (bit-and b 1)) (+ p 1)))
+        (recur (+ p (+ 17 n)))))))
+(defn jpg-restart! [] : Unit
+  (do (jw! 2 0) (jw! 3 0) (jw! 8 0) (dotimes [c 4] (jc! c 6 0))
+      (let [e (jw 1)]
+        (loop [p (jw 0)]
+          (if (>= p (- e 1)) (jw! 0 e)
+            (if (and (= (load8 p) 255) (>= (load8 (+ p 1)) 208) (<= (load8 (+ p 1)) 215)) (jw! 0 (+ p 2)) (recur (+ p 1))))))))
+(defn jpg-scan! [] : Unit
+  (let [n (jw 6) hm (jw 9) vm (jw 10) mx (/ (+ (jw 4) (- (* 8 hm) 1)) (* 8 hm)) my (/ (+ (jw 5) (- (* 8 vm) 1)) (* 8 vm))
+        ri (jw 7) left ri bs (shr 8 (jw 11))]
+    (jw! 2 0) (jw! 3 0) (jw! 8 0)
+    (dotimes [y my]
+      (dotimes [x mx]
+        (when (and (> ri 0) (= left 0)) (jpg-restart!) (set! left ri))
+        (dotimes [c n]
+          (let [h (if (= n 1) 1 (jc c 1)) v (if (= n 1) 1 (jc c 2))]
+            (dotimes [j v]
+              (dotimes [i h]
+                (jblock! c (+ (jc c 7) (+ (* bs (+ (* x h) i)) (* (jc c 8) (* bs (+ (* y v) j))))))))))
+        (dec! left)))))
+;; the frame header: sizes, and where each plane goes in the slot. 0 when it cannot be read
+(defn jpg-frame! [(p : I32) (s : I32)] : I32
+  (let [n (load8 (+ p 5)) h (be16 (+ p 1)) w (be16 (+ p 3)) hm 1 vm 1 ds 0 a (slot-px s)]
+    (if (or (!= (load8 p) 8) (and (!= n 1) (!= n 3)) (= w 0) (= h 0)) 0
+      (do
+        (dotimes [c n]
+          (let [q (+ p (+ 6 (* 3 c)))]
+            (jc! c 0 (load8 q)) (jc! c 1 (clamp-i (shr (load8 (+ q 1)) 4) 1 4)) (jc! c 2 (clamp-i (bit-and (load8 (+ q 1)) 15) 1 4))
+            (jc! c 3 (bit-and (load8 (+ q 2)) 3)) (jc! c 6 0)
+            (set! hm (max-i hm (jc c 1))) (set! vm (max-i vm (jc c 2)))))
+        (when (= n 1) (set! hm 1) (set! vm 1) (jc! 0 1 1) (jc! 0 2 1))
+        (loop [g 0] (when (and (< g 3) (> (shr (max-i w h) ds) 2048)) (inc! ds) (recur (+ g 1))))
+        (jw! 4 w) (jw! 5 h) (jw! 6 n) (jw! 9 hm) (jw! 10 vm) (jw! 11 ds)
+        (let [mx (/ (+ w (- (* 8 hm) 1)) (* 8 hm)) my (/ (+ h (- (* 8 vm) 1)) (* 8 vm)) ok 1]
+          (dotimes [c n]
+            (let [st (* (* mx (jc c 1)) (shr 8 ds)) rows (* (* my (jc c 2)) (shr 8 ds))]
+              (jc! c 7 a) (jc! c 8 st) (set! a (+ a (* st rows)))))
+          (when (or (> (- a (slot-px s)) (slot-size)) (> (shr (max-i w h) ds) 2100)) (set! ok 0))
+          ;; chroma must divide the luma by 1 or 2, and the luma be the big one
+          (when (= n 3) (when (or (!= (jc 0 1) hm) (!= (jc 0 2) vm) (!= (jc 1 1) (jc 2 1)) (!= (jc 1 2) (jc 2 2)) (> hm 2) (> vm 2)) (set! ok 0)))
+          (when (= ok 1)
+            (sl! s 4 1) (sl! s 5 (max-i 1 (shr w ds))) (sl! s 6 (max-i 1 (shr h ds))) (sl! s 7 (jc 0 7)) (sl! s 8 (jc 0 8))
+            (sl! s 14 0) (sl! s 15 0)
+            (if (= n 3)
+              (do (sl! s 9 (jc 1 7)) (sl! s 10 (jc 2 7)) (sl! s 11 (jc 1 8)) (sl! s 12 (if (= hm (jc 1 1)) 0 1)) (sl! s 13 (if (= vm (jc 1 2)) 0 1)))
+              (sl! s 9 0)))
+          ok)))))
+;; `len` bytes at `src` into slot s: 1, or 0 when it is not a JPEG this reads (then jpg-why has the reason)
+(defn jpg-why [] : I32 (jw 13))            ; 0 fine, 1 not a JPEG, 2 progressive, 3 another kind this does not read
+(defn jpg-decode [(src : I32) (len : I32) (s : I32)] : I32
+  (let [e (+ src len) got 0 done 0]
+    (jw! 13 1) (jw! 7 0) (jw! 1 e)
+    (when (and (> len 4) (= (be16 src) 65496))
+      (huff-std!)
+      (loop [p (+ src 2)]
+        (when (and (< p (- e 4)) (= done 0))
+          (if (!= (load8 p) 255) (recur (+ p 1))
+            (let [m (load8 (+ p 1)) n (be16 (+ p 2)) d (+ p 4) next (+ p (+ 2 n))]
+              (cond
+                (= m 255) (recur (+ p 1))
+                (or (= m 1) (= m 0) (and (>= m 208) (<= m 216))) (recur (+ p 2))
+                (= m 217) (set! done 1)
+                (= m 219) (do (jpg-dqt! d next) (recur next))
+                (= m 196) (do (jpg-dht! d next) (recur next))
+                (= m 221) (do (jw! 7 (be16 d)) (recur next))
+                (or (= m 192) (= m 193)) (do (set! got (jpg-frame! d s)) (if (= got 1) (recur next) (do (jw! 13 3) (set! done 1))))
+                (= m 194) (do (jw! 13 2) (set! done 1))
+                (and (>= m 195) (<= m 207)) (do (jw! 13 3) (set! done 1))
+                (= m 218)
+                  (do (set! done 1)
+                      (when (= got 1)
+                        (dotimes [i (load8 d)]
+                          (let [id (load8 (+ d (+ 1 (* 2 i)))) t (load8 (+ d (+ 2 (* 2 i))))]
+                            (dotimes [c (jw 6)] (when (= (jc c 0) id) (jc! c 4 (bit-and (shr t 4) 1)) (jc! c 5 (bit-and t 1))))))
+                        (jw! 0 next) (jpg-scan!) (jw! 13 0)))
+                :else (recur next)))))))
+    (if (= (jw 13) 0) 1 0)))
+
+;; ---- encoder ------------------------------------------------------------------------------------------------------
+;; words 20 bit buffer | 21 bits | 22 write position | 23-25 predictors.  Codes (length << 16 | code) at jpg-base + 65536
+(defn jcode [(t : I32) (s : I32)] : I32 (+ (jpg-base) (+ 65536 (* 4 (+ (* t 256) s)))))
+(defn jfq [(t : I32)] : I32 (+ (jpg-base) (+ 69632 (* t 256))))        ; 1/(quant * AAN scale), F32
+(defn jeb [] : I32 (+ (jpg-base) 70656))                                ; the block, F32
+(defn jpk [] : I32 (+ (jpg-base) 71168))                                ; Y U V of one macroblock: 256 + 64 + 64 F32
+(defn jeq [(t : I32)] : I32 (+ (jpg-base) (+ 73728 (* t 256))))        ; its own quantisation tables: a file being read has others
+(defn std-q [(t : I32)] : String
+  (if (= t 0)
+    "100b0c0e0c0a100e0d0e1211101318281a181616183123251d283a333d3c3933383740485c4e404457453738506d51575f626768673e4d71797064785c656763"
+    "1112121815182f1a1a2f634238426363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363"))
+(defn aan [(i : I32)] : F32
+  (case i 0 (f32 2.828427125) 1 (f32 3.923141122) 2 (f32 3.695518130) 3 (f32 3.325878449) 4 (f32 2.828427125) 5 (f32 2.222280931) 6 (f32 1.530733729) (f32 0.780361288)))
+(defn jout! [(v : I32)] : Unit (do (store8! (jw 22) v) (jw! 22 (+ (jw 22) 1))))
+(defn jout2! [(v : I32)] : Unit (do (jout! (bit-and (shr v 8) 255)) (jout! (bit-and v 255))))
+(defn jbits! [(v : I32) (n : I32)] : Unit
+  (let [b (bit-or (shl (jw 20) n) v) k (+ (jw 21) n)]
+    (loop [g 0]
+      (when (>= k 8)
+        (let [o (bit-and (ushr b (- k 8)) 255)]
+          (jout! o) (when (= o 255) (jout! 0)) (set! k (- k 8)))
+        (recur (+ g 1))))
+    (jw! 20 (bit-and b (- (shl 1 k) 1))) (jw! 21 k)))
+(defn jcode! [(t : I32) (s : I32)] : Unit (let [c (load32 (jcode t s))] (jbits! (bit-and c 65535) (shr c 16))))
+(defn nbits [(v : I32)] : I32 (loop [n 0 a (abs-i v)] (if (= a 0) n (recur (+ n 1) (shr a 1)))))
+(defn jval! [(v : I32) (n : I32)] : Unit (when (> n 0) (jbits! (bit-and (if (< v 0) (- v 1) v) (- (shl 1 n) 1)) n)))
+(defn jenc-init! [(quality : I32)] : Unit
+  (let [q (clamp-i quality 1 100) sc (if (< q 50) (/ 5000 q) (- 200 (* 2 q)))]
+    (dotimes [t 4]
+      (unhex! (tmp-base) (std-huff t))
+      (when (= t 3) (unhex! (+ (tmp-base) (/ (slen (std-huff 3)) 2)) (std-huff-3b)))
+      (let [code 0 k 0]
+        (dotimes [l 16]
+          (dotimes [i (load8 (+ (tmp-base) l))]
+            (store32! (jcode t (load8 (+ (tmp-base) (+ 16 k)))) (bit-or (shl (+ l 1) 16) code)) (inc! code) (inc! k))
+          (set! code (* 2 code)))))
+    (dotimes [t 2]
+      (unhex! (+ (tmp-base) (* 64 t)) (std-q t))
+      (dotimes [i 64]
+        (let [v (clamp-i (/ (+ 50 (* sc (load8 (+ (tmp-base) (+ i (* 64 t)))))) 100) 1 255) z (load8 (+ (jzz) i))]
+          (store32! (+ (jeq t) (* 4 i)) v)
+          (storef32! (+ (jfq t) (* 4 z)) (/ 1.0 (* (f32 v) (* (aan (shr z 3)) (aan (bit-and z 7)))))))))))
+(defn fdct1! [(p : I32) (st : I32)] : Unit
+  (let [a (+ p st) b (+ a st) c (+ b st) d (+ c st) e (+ d st) f (+ e st) g (+ f st)
+        (d0 : F32) (loadf32 p) (d1 : F32) (loadf32 a) (d2 : F32) (loadf32 b) (d3 : F32) (loadf32 c)
+        (d4 : F32) (loadf32 d) (d5 : F32) (loadf32 e) (d6 : F32) (loadf32 f) (d7 : F32) (loadf32 g)
+        (t0 : F32) (+ d0 d7) (t7 : F32) (- d0 d7) (t1 : F32) (+ d1 d6) (t6 : F32) (- d1 d6)
+        (t2 : F32) (+ d2 d5) (t5 : F32) (- d2 d5) (t3 : F32) (+ d3 d4) (t4 : F32) (- d3 d4)
+        (u0 : F32) (+ t0 t3) (u3 : F32) (- t0 t3) (u1 : F32) (+ t1 t2) (u2 : F32) (- t1 t2)
+        (z1 : F32) (* (+ u2 u3) 0.707106781)
+        (v0 : F32) (+ t4 t5) (v1 : F32) (+ t5 t6) (v2 : F32) (+ t6 t7)
+        (z5 : F32) (* (- v0 v2) 0.382683433) (z2 : F32) (+ (* v0 0.541196100) z5) (z4 : F32) (+ (* v2 1.306562965) z5)
+        (z3 : F32) (* v1 0.707106781) (z11 : F32) (+ t7 z3) (z13 : F32) (- t7 z3)]
+    (storef32! p (+ u0 u1)) (storef32! d (- u0 u1)) (storef32! b (+ u3 z1)) (storef32! f (- u3 z1))
+    (storef32! e (+ z13 z2)) (storef32! c (- z13 z2)) (storef32! a (+ z11 z4)) (storef32! g (- z11 z4))))
+;; one 8x8 block of F32 at src (row step in floats): transform, quantise, code
+(defn jenc-block! [(src : I32) (step : I32) (t : I32) (pred : I32)] : Unit
+  (let [b (jeb) q (jfq t) dc 0 run 0]
+    (dotimes [y 8] (copy! (+ b (* 32 y)) (+ src (* y (* 4 step))) 32))
+    (dotimes [i 8] (fdct1! (+ b (* 32 i)) 4))
+    (dotimes [i 8] (fdct1! (+ b (* 4 i)) 32))
+    (dotimes [i 64]
+      (let [(v : F32) (* (loadf32 (+ b (* 4 i))) (loadf32 (+ q (* 4 i))))] (store32! (+ b (* 4 i)) (i32 (if (< v 0.0) (- v 0.5) (+ v 0.5))))))
+    (set! dc (load32 b))
+    (let [d (- dc (jw pred)) n (nbits d)] (jcode! t n) (jval! d n))
+    (jw! pred dc)
+    (loop [k 1]
+      (when (< k 64)
+        (let [v (load32 (+ b (* 4 (load8 (+ (jzz) k)))))]
+          (if (= v 0) (inc! run)
+            (let [n (nbits v)]
+              (loop [g 0] (when (> run 15) (jcode! (+ 2 t) 240) (set! run (- run 16)) (recur (+ g 1))))
+              (jcode! (+ 2 t) (bit-or (shl run 4) n)) (jval! v n) (set! run 0))))
+        (recur (+ k 1))))
+    (when (> run 0) (jcode! (+ 2 t) 0))))
+(defn jenc-huff! [(cls : I32) (t : I32)] : Unit
+  (let [s (std-huff t) n (/ (slen s) 2)]
+    (jout! cls)
+    (dotimes [i n] (jout! (+ (* 16 (hex1 (ch s (* 2 i)))) (hex1 (ch s (+ 1 (* 2 i)))))))
+    (when (= t 3)
+      (let [r (std-huff-3b)] (dotimes [i (/ (slen r) 2)] (jout! (+ (* 16 (hex1 (ch r (* 2 i)))) (hex1 (ch r (+ 1 (* 2 i)))))))))))
+;; the RGBA picture at src as a JPEG at dst; its length (jenc-init! first)
+(defn jpg-encode [(src : I32) (w : I32) (h : I32) (dst : I32)] : I32
+  (let [pk (jpk) uu (+ pk 1024) vv (+ pk 1280)]
+    (jw! 22 dst) (jw! 20 0) (jw! 21 0) (jw! 23 0) (jw! 24 0) (jw! 25 0)
+    (jout2! 65496) (jout2! 65504) (jout2! 16) (jout! 74) (jout! 70) (jout! 73) (jout! 70) (jout! 0) (jout2! 257) (jout! 0) (jout2! 1) (jout2! 1) (jout2! 0)
+    (dotimes [t 2] (jout2! 65499) (jout2! 67) (jout! t) (dotimes [i 64] (jout! (load32 (+ (jeq t) (* 4 i))))))
+    (jout2! 65472) (jout2! 17) (jout! 8) (jout2! h) (jout2! w) (jout! 3)
+    (jout! 1) (jout! 34) (jout! 0) (jout! 2) (jout! 17) (jout! 1) (jout! 3) (jout! 17) (jout! 1)
+    (jout2! 65476) (jout2! 418) (jenc-huff! 0 0) (jenc-huff! 16 2) (jenc-huff! 1 1) (jenc-huff! 17 3)
+    (jout2! 65498) (jout2! 12) (jout! 3) (jout! 1) (jout! 0) (jout! 2) (jout! 17) (jout! 3) (jout! 17) (jout! 0) (jout! 63) (jout! 0)
+    (loop [my 0]
+      (when (< my h)
+        (loop [mx 0]
+          (when (< mx w)
+            (dotimes [i 128] (storef32! (+ uu (* 4 i)) 0.0))
+            (dotimes [y 16]
+              (let [row (+ src (* 4 (* w (min-i (+ my y) (- h 1)))))]
+                (dotimes [x 16]
+                  (let [p (load32 (+ row (* 4 (min-i (+ mx x) (- w 1))))) (r : F32) (f32 (bit-and p 255)) (g : F32) (f32 (bit-and (shr p 8) 255)) (b : F32) (f32 (bit-and (shr p 16) 255))
+                        c (* 4 (+ (shr x 1) (* 8 (shr y 1))))]
+                    (storef32! (+ pk (* 4 (+ x (* 16 y)))) (- (+ (* 0.299 r) (+ (* 0.587 g) (* 0.114 b))) 128.0))
+                    (storef32! (+ uu c) (+ (loadf32 (+ uu c)) (* 0.25 (- (* 0.5 b) (+ (* 0.168736 r) (* 0.331264 g))))))
+                    (storef32! (+ vv c) (+ (loadf32 (+ vv c)) (* 0.25 (- (* 0.5 r) (+ (* 0.418688 g) (* 0.081312 b))))))))))
+            (jenc-block! pk 16 0 23) (jenc-block! (+ pk 32) 16 0 23) (jenc-block! (+ pk 512) 16 0 23) (jenc-block! (+ pk 544) 16 0 23)
+            (jenc-block! uu 8 1 24) (jenc-block! vv 8 1 25)
+            (recur (+ mx 16))))
+        (recur (+ my 16))))
+    (when (> (jw 21) 0) (jbits! 127 7))
+    (jout2! 65497)
+    (- (jw 22) dst)))

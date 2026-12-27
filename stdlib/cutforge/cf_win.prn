@@ -1,0 +1,429 @@
+;; stdlib/cutforge/cf_win.prn -- CUTFORGE on Windows: Media Foundation, the file dialogs and the command line, called from PARENA.
+;;
+;; Media Foundation is part of Windows: it is what reads MP4, MOV, MP3, M4A and WMV here and writes the H.264 + AAC MP4. PARENA has no
+;; H.264 of its own yet; this is the operating system's, not a bundled library. The DLLs are loaded by name when the program starts,
+;; so on a Windows without them (an "N" edition with no Media Feature Pack) CUTFORGE still runs, with motion JPEG AVI, WAV, JPEG and
+;; PNG. COM needs no C: an object is a pointer to a table of functions, so a method is two loads and a call (`vt`). GUIDs and table
+;; positions were read out of the Windows headers, not typed from memory (tests/cutforge/mf_ids.c prints them again).
+;;
+;; G words 900-931 the loaded functions | 932 1 = Media Foundation is up | 940-  the MP4 being written
+;; slot words 22-31 for a reader: coded w, h | shown w, h | crop x, y | turns | matrix | row step | the first time read after going somewhere
+
+(llvm-extern "declare ptr @SDL_LoadObject(ptr)")
+(llvm-extern "declare ptr @SDL_LoadFunction(ptr, ptr)")
+(llvm-extern "declare i32 @CoInitializeEx(ptr, i32)")
+(llvm-extern "declare i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)")
+(llvm-extern "declare i32 @WideCharToMultiByte(i32, i32, ptr, i32, ptr, i32, ptr, ptr)")
+(llvm-extern "declare i32 @GetOpenFileNameW(ptr)")
+(llvm-extern "declare i32 @GetSaveFileNameW(ptr)")
+(llvm-extern "declare ptr @GetActiveWindow()")
+(llvm-extern "declare ptr @GetCommandLineW()")
+(llvm-extern "declare ptr @CommandLineToArgvW(ptr, ptr)")
+(llvm-extern "declare i32 @DeleteFileW(ptr)")
+(defn w-load [(n : String)] : String #target {:llvm (inline-llvm "call ptr @SDL_LoadObject(ptr %n)")})
+(defn w-fn [(l : String) (n : String)] : String #target {:llvm (inline-llvm "call ptr @SDL_LoadFunction(ptr %l, ptr %n)")})
+(defn co-init [] : I32 #target {:llvm (inline-llvm "call i32 @CoInitializeEx(ptr null, i32 2)")})
+(defn w-widen [(s : String) (d : String) (n : I32)] : I32 #target {:llvm (inline-llvm "call i32 @MultiByteToWideChar(i32 65001, i32 0, ptr %s, i32 -1, ptr %d, i32 %n)")})
+(defn w-narrow [(s : String) (d : String) (n : I32)] : I32 #target {:llvm (inline-llvm "call i32 @WideCharToMultiByte(i32 65001, i32 0, ptr %s, i32 -1, ptr %d, i32 %n, ptr null, ptr null)")})
+(defn w-open-dlg [(o : String)] : I32 #target {:llvm (inline-llvm "call i32 @GetOpenFileNameW(ptr %o)")})
+(defn w-save-dlg [(o : String)] : I32 #target {:llvm (inline-llvm "call i32 @GetSaveFileNameW(ptr %o)")})
+(defn w-active [] : String #target {:llvm (inline-llvm "call ptr @GetActiveWindow()")})
+(defn w-cmdline [] : String #target {:llvm (inline-llvm "call ptr @GetCommandLineW()")})
+(defn w-argv [(c : String) (n : String)] : String #target {:llvm (inline-llvm "call ptr @CommandLineToArgvW(ptr %c, ptr %n)")})
+
+;; calls through a function pointer, by the shape of their arguments (p pointer, i 32-bit, l 64-bit)
+(defn f-i [(f : String) (a : I32)] : I32 #target {:llvm (inline-llvm "call i32 %f(i32 %a)")})
+(defn f-ii [(f : String) (a : I32) (b : I32)] : I32 #target {:llvm (inline-llvm "call i32 %f(i32 %a, i32 %b)")})
+(defn f-p [(f : String) (a : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a)")})
+(defn f-pi [(f : String) (a : String) (b : I32)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %b)")})
+(defn f-ip [(f : String) (a : I32) (b : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(i32 %a, ptr %b)")})
+(defn f-pp [(f : String) (a : String) (b : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b)")})
+(defn f-pl [(f : String) (a : String) (b : I64)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i64 %b)")})
+(defn f-ppp [(f : String) (a : String) (b : String) (c : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b, ptr %c)")})
+(defn f-ppi [(f : String) (a : String) (b : String) (c : I32)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b, i32 %c)")})
+(defn f-ppl [(f : String) (a : String) (b : String) (c : I64)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b, i64 %c)")})
+(defn f-pii [(f : String) (a : String) (b : I32) (c : I32)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %b, i32 %c)")})
+(defn f-pip [(f : String) (a : String) (b : I32) (c : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %b, ptr %c)")})
+(defn f-pppp [(f : String) (a : String) (b : String) (c : String) (d : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b, ptr %c, ptr %d)")})
+(defn f-piip [(f : String) (a : String) (b : I32) (c : I32) (d : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %b, i32 %c, ptr %d)")})
+(defn f-pipp [(f : String) (a : String) (b : I32) (c : String) (d : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %b, ptr %c, ptr %d)")})
+(defn f-ppip [(f : String) (a : String) (b : String) (c : String) (d : I32) (e : String)] : I32 #target {:llvm (inline-llvm "call i32 %f(ptr %a, ptr %b, ptr %c, i32 %d, ptr %e)")})
+(defn f-read-sample [(f : String) (a : String) (st : I32) (act : String) (fl : String) (ts : String) (s : String)] : I32
+  #target {:llvm (inline-llvm "call i32 %f(ptr %a, i32 %st, i32 0, ptr %act, ptr %fl, ptr %ts, ptr %s)")})
+
+;; a method of a COM object, and a place for a pointer it hands back
+(defn vt [(o : String) (k : I32)] : String (load-ptr (ptr+ (load-ptr o) (* 8 k))))
+(defn wx [(k : I32)] : I32 (+ (ev-base) (+ 1024 (* 8 k))))             ; out-parameters, 8 bytes each
+(defn wp [(k : I32)] : String (at (wx k)))
+(defn wget [(k : I32)] : String (load-ptr (wp k)))
+(defn wclear! [(k : I32)] : Unit (store64! (wx k) 0))
+(defn com-free! [(o : String)] : Unit (do (when (not (null? o)) (f-p (vt o 2) o)) (nop)))
+(defn wfree! [(k : I32)] : Unit (do (com-free! (wget k)) (wclear! k)))
+
+;; ---- GUIDs, as they lie in memory ------------------------------------------------------------------------------------
+(defn guid-hex [(k : I32)] : String
+  (case k
+    0 "7669647300001000800000aa00389b71"  1 "6175647300001000800000aa00389b71"      ; major types: video, audio
+    2 "4e56313200001000800000aa00389b71"  3 "4832363400001000800000aa00389b71"      ; NV12, H264
+    4 "0100000000001000800000aa00389b71"  5 "1016000000001000800000aa00389b71"      ; PCM, AAC
+    6 "8ea1eb48c9f88746bf110a74c9f96a8f"  7 "9a4ce3f7e8421447b74bcb29d72c35e5"      ; MF_MT_MAJOR_TYPE, SUBTYPE
+    8 "3dc35216b2d61240b83472030849a37d"  9 "e8a259c42c3d444eb132fee5156c7bb0"      ; FRAME_SIZE, FRAME_RATE
+    10 "1e6a37c60a8d2740be456d9a0ad39bb6" 11 "b84b72e276e60648b4b2a8d6efb44ccd"     ; PIXEL_ASPECT_RATIO, INTERLACE_MODE
+    12 "242633200dfb9e4dbd0dcbf6786c102e" 13 "484e4b64021e1645b0ebc01ca9d49ac6"     ; AVG_BITRATE, DEFAULT_STRIDE
+    14 "5d4680c371228c429b83ecea3b4a85c1" 15 "668738d7fe18c648a177ee894867c8c4"     ; VIDEO_ROTATION, MINIMUM_DISPLAY_APERTURE
+    16 "50d4233e752c254da00eb91670d12327" 17 "e58e1bc256b971408daf325edf5cab11"     ; YUV_MATRIX, VIDEO_NOMINAL_RANGE
+    18 "f58be4375e645b4c89deada9e29b696a" 19 "e7eaae5f9002314c9e8ac534f68d9dba"     ; AUDIO_NUM_CHANNELS, SAMPLES_PER_SECOND
+    20 "30e22d32eb9ebd43ab7aff412251541d" 21 "c875ab1aefcf1c45ab95ac034b8e1731"     ; AUDIO_BLOCK_ALIGNMENT, AVG_BYTES_PER_SECOND
+    22 "7fb5def2fa406447aa33ed4f2d1ff669" 23 "330d996c8ebb7a4785980d5d96fcd88a"     ; AUDIO_BITS_PER_SAMPLE, MF_PD_DURATION
+    24 "2cda810f37b57246a8b2a681b17307a3" 25 "d845b808742bfe4a9d53be16d2d5ae4f"     ; ENABLE_ADVANCED_VIDEO_PROCESSING, DISABLE_THROTTLING
+    26 "0ba876ad5c2d0b4eb37564e520137036"                                            ; MF_MT_MPEG2_PROFILE
+    "00000000000000000000000000000000"))
+(defn gid [(k : I32)] : String (at (+ 98304 (* 16 k))))
+(defn guids! [] : Unit (dotimes [k 28] (unhex! (+ 98304 (* 16 k)) (guid-hex k))))
+
+(defn mf-ok? [] : Bool (= (gi 932) 1))
+(defn mf-fn [(k : I32)] : String (gp (+ 900 (* 2 k))))
+;; 0 MFCreateAttributes | 1 MFCreateMediaType | 2 MFCreateSample | 3 MFCreateMemoryBuffer | 4 source reader | 5 sink writer
+(defn win-init! [] : Unit
+  (do
+    (guids!) (co-init)
+    (let [a (w-load "mfplat.dll") b (w-load "mfreadwrite.dll")]
+      (when (and (not (null? a)) (not (null? b)))
+        (gp! 900 (w-fn a "MFCreateAttributes")) (gp! 902 (w-fn a "MFCreateMediaType")) (gp! 904 (w-fn a "MFCreateSample"))
+        (gp! 906 (w-fn a "MFCreateMemoryBuffer")) (gp! 908 (w-fn b "MFCreateSourceReaderFromURL")) (gp! 910 (w-fn b "MFCreateSinkWriterFromURL"))
+        (let [s (w-fn a "MFStartup")]
+          (when (and (not (null? s)) (not (null? (gp 900))) (not (null? (gp 908))) (not (null? (gp 910))))
+            (when (>= (f-ii s 131184 0) 0) (gi! 932 1))))))))
+
+(defn t-guid! [(t : String) (key : I32) (v : I32)] : I32 (f-ppp (vt t 24) t (gid key) (gid v)))
+(defn t-u32! [(t : String) (key : I32) (v : I32)] : I32 (f-ppi (vt t 21) t (gid key) v))
+(defn t-pair! [(t : String) (key : I32) (hi : I32) (lo : I32)] : I32 (f-ppl (vt t 22) t (gid key) (+ (* (i64 hi) 4294967296) (i64 lo))))
+(defn t-u32 [(t : String) (key : I32) (dflt : I32)] : I32
+  (do (wclear! 40) (if (>= (f-ppp (vt t 7) t (gid key) (wp 40)) 0) (load32 (wx 40)) dflt)))
+
+;; ---- a source reader: one stream of a file, decoded ---------------------------------------------------------------------
+;; stream: -4 the first video, -3 the first sound. adv 1: let Windows convert what its decoder hands over (10-bit HEVC).
+;; What was learnt is left at rk: 0 coded w, h | 2 shown w, h | 4 crop x, y | 6 turns | 7 matrix | 8 row step | 9 rate, channels, bits
+(defn rk [(k : I32)] : I32 (load32 (+ (ev-base) (+ 2048 (* 4 k)))))
+(defn rk! [(k : I32) (v : I32)] : Unit (store32! (+ (ev-base) (+ 2048 (* 4 k))) v))
+(defn w-path! [(path : String)] : String (do (w-widen path (at (+ (tmp-base) 32768)) 4000) (at (+ (tmp-base) 32768))))
+(defn rd-type! [(r : String) (stream : I32)] : I32
+  (do
+    (wclear! 6)
+    (if (< (f-pip (vt r 6) r stream (wp 6)) 0) 0
+      (let [t (wget 6)]
+        (if (= stream -4)
+          (do
+            (wclear! 7) (f-ppp (vt t 8) t (gid 8) (wp 7))
+            (rk! 1 (load32 (wx 7))) (rk! 0 (load32 (+ (wx 7) 4))) (rk! 2 (rk 0)) (rk! 3 (rk 1)) (rk! 4 0) (rk! 5 0)
+            (rk! 8 (abs-i (t-u32 t 13 (rk 0)))) (when (< (rk 8) (rk 0)) (rk! 8 (rk 0)))
+            (when (>= (f-ppip (vt t 15) t (gid 15) (wp 8) 16 (wp 10)) 0)
+              (let [x (s16 (+ (wx 8) 2)) y (s16 (+ (wx 8) 6)) w (load32 (+ (wx 8) 8)) h (load32 (+ (wx 8) 12))]
+                (when (and (>= x 0) (>= y 0) (> w 0) (> h 0) (<= (+ x w) (rk 0)) (<= (+ y h) (rk 1)))
+                  (rk! 2 w) (rk! 3 h) (rk! 4 x) (rk! 5 y))))
+            (rk! 7 (case (t-u32 t 16 0) 1 2 2 1 (if (> (rk 3) 576) 2 1))))
+          (do (rk! 9 (t-u32 t 19 48000)) (rk! 10 (t-u32 t 18 2)) (rk! 11 (t-u32 t 22 16))))
+        (wfree! 6)
+        1))))
+(defn rd-open [(path : String) (stream : I32) (adv : I32)] : String
+  (do
+    (wclear! 1) (wclear! 2) (wclear! 3) (wclear! 4)
+    (when (= adv 1) (f-pi (mf-fn 0) (wp 1) 1) (t-u32! (wget 1) 24 1))
+    (let [hr (f-ppp (mf-fn 4) (w-path! path) (wget 1) (wp 2)) r (wget 2) ok 0]
+      (wfree! 1)
+      (when (and (>= hr 0) (not (null? r)))
+        (f-pii (vt r 4) r -2 0)
+        ;; the file's own type says which way up a phone held it
+        (when (>= (f-piip (vt r 5) r stream 0 (wp 3)) 0)
+          (let [nt (wget 3) deg (t-u32 nt 14 0)]
+            (wclear! 7) (f-ppp (vt nt 8) nt (gid 8) (wp 7))
+            (let [nw (load32 (+ (wx 7) 4)) nh (load32 (wx 7))]
+              (wfree! 3)
+              (f-pii (vt r 4) r stream 1)
+              (f-p (mf-fn 1) (wp 4))
+              (let [t (wget 4)]
+                (t-guid! t 6 (if (= stream -4) 0 1)) (t-guid! t 7 (if (= stream -4) 2 4))
+                (when (= stream -3) (t-u32! t 22 16))
+                (when (>= (f-pipp (vt r 7) r stream (null-ptr) t) 0) (set! ok (rd-type! r stream)))
+                (wfree! 4))
+              ;; sideways, unless Windows already turned it
+              (rk! 6 (if (and (= adv 1) (= nw (rk 1)) (!= nw nh)) 0 (bit-and (/ deg 90) 3)))))))
+      (if (= ok 1) r (do (com-free! r) (null-ptr))))))
+(defn rd-video [(path : String)] : String (let [r (rd-open path -4 0)] (if (null? r) (rd-open path -4 1) r)))
+;; go to t (100 ns): the next sample is the one there, or a little before
+(defn rd-seek! [(r : String) (t : I64)] : I32
+  (do (store64! (wx 20) 20) (store64! (wx 21) t) (store64! (wx 22) 0) (f-ppp (vt r 8) r (gid 27) (wp 20))))
+;; the next sample (0 none this time, 1 yes, 2 the end, 3 failed): the sample at wx 12, its time at wx 13, its length at wx 16
+(defn rd-next! [(r : String) (stream : I32)] : I32
+  (do
+    (wclear! 12) (wclear! 13) (wclear! 14) (wclear! 15) (wclear! 16)
+    (let [hr (f-read-sample (vt r 9) r stream (wp 14) (wp 15) (wp 13) (wp 12)) fl (load32 (wx 15)) s (wget 12)]
+      (when (= (bit-and fl 32) 32) (rd-type! r stream))
+      (cond (or (< hr 0) (= (bit-and fl 1) 1)) (do (wfree! 12) 3)
+            (not (null? s)) (do (f-pp (vt s 37) s (wp 16)) 1)
+            (= (bit-and fl 2) 2) 2
+            :else 0))))
+;; the sample's bytes: pointer at wx 18, length at wx 19; `sample-done!` afterwards
+(defn sample-open! [] : I32
+  (do (wclear! 17) (wclear! 18) (wclear! 19)
+      (let [s (wget 12)]
+        (if (< (f-pp (vt s 41) s (wp 17)) 0) 0
+          (let [b (wget 17)] (if (>= (f-pppp (vt b 3) b (wp 18) (null-ptr) (wp 19)) 0) 1 (do (wfree! 17) 0)))))))
+(defn sample-done! [] : Unit (do (let [b (wget 17)] (when (not (null? b)) (f-p (vt b 4) b))) (wfree! 17) (nop)))
+
+;; ---- opening a file ---------------------------------------------------------------------------------------------------------
+(defn win-media-open! [(m : I32)] : I32
+  (if (not (mf-ok?)) 0
+    (let [v (rd-video (m-path m)) got 0 (dur : I64) (i64 0)]
+      (when (not (null? v))
+        (set! got 1)
+        (mw! m 1 1) (mw! m 5 1)
+        (mw! m 3 (if (= (bit-and (rk 6) 1) 1) (rk 3) (rk 2))) (mw! m 4 (if (= (bit-and (rk 6) 1) 1) (rk 2) (rk 3)))
+        (set! dur (rd-duration v)) (mw! m 25 (rd-first v -4)) (com-free! v))
+      (let [a (rd-open (m-path m) -3 0)]
+        (when (not (null? a))
+          (when (= got 0) (mw! m 1 3)) (set! got 1)
+          (mw! m 6 1) (mw! m 12 (rk 9)) (mw! m 13 (rk 10)) (mw! m 14 (rk 11))
+          (when (= dur 0) (set! dur (rd-duration a))) (mw! m 26 (rd-first a -3)) (com-free! a)))
+      (mw! m 2 (i32 (/ (* dur 6) 100000)))
+      (if (and (= got 1) (> (mw m 2) 0)) 1 0))))
+;; when a stream's first sample is (100 ns). A file made with B-frames may begin its clock two or three frames in; that is not a pause,
+;; so up to a tenth of a second is taken off every time. More than that is a real late start and stays
+(defn rd-first [(r : String) (stream : I32)] : I32
+  (let [f 0]
+    (loop [g 0]
+      (when (< g 40)
+        (case (rd-next! r stream)
+          0 (recur (+ g 1))
+          1 (do (when (and (> (load64 (wx 13)) 0) (<= (load64 (wx 13)) 1000000)) (set! f (i32 (load64 (wx 13))))) (wfree! 12))
+          (nop))))
+    f))
+(defn rd-duration [(r : String)] : I64
+  (do (store64! (wx 20) 0) (store64! (wx 21) 0) (store64! (wx 22) 0)
+      (if (>= (f-pipp (vt r 12) r -1 (gid 23) (wp 20)) 0) (load64 (wx 21)) (i64 0))))
+
+;; ---- pictures -----------------------------------------------------------------------------------------------------------------
+(defn hns-of [(t : I32)] : I64 (/ (* (i64 t) 50000) 3))                 ; ticks to 100 ns and back
+(defn ticks-of [(h : I64)] : I32 (i32 (/ (+ (* h 3) 25000) 50000)))
+(defn sl-reader [(s : I32)] : String (gp (+ 1040 (* s 32))))
+(defn win-video-close! [(s : I32)] : Unit
+  (when (!= (sl s 18) 0) (com-free! (sl-reader s)) (gp! (+ 1040 (* s 32)) (null-ptr)) (sl! s 18 0)))
+(defn slot-type! [(s : I32)] : Unit (dotimes [k 9] (sl! s (+ 22 k) (rk k))))
+;; the sample just read becomes the slot's picture
+(defn slot-take! [(s : I32)] : I32
+  (if (= (sample-open!) 0) 0
+    (let [n (load32 (wx 19)) st (sl s 30) luma (/ (* n 2) 3) ok (if (and (> n 0) (<= n (slot-size)) (>= n (* st (sl s 25)))) 1 0)]
+      (when (= ok 1)
+        (copy-in! (slot-px s) (wget 18) n)
+        (sl! s 4 2) (sl! s 5 (sl s 24)) (sl! s 6 (sl s 25)) (sl! s 7 (slot-px s)) (sl! s 8 st)
+        (sl! s 9 (+ (slot-px s) luma)) (sl! s 10 (+ (slot-px s) (+ luma 1))) (sl! s 11 st) (sl! s 12 1) (sl! s 13 1)
+        (sl! s 14 (sl s 29)) (sl! s 15 (sl s 28)) (sl! s 20 (sl s 26)) (sl! s 21 (sl s 27)))
+      (sample-done!)
+      ok)))
+;; read on until the picture shown at t is there
+(defn slot-read-to! [(s : I32) (m : I32) (t : I32)] : I32
+  (let [r (sl-reader s) got 0]
+    (loop [g 0]
+      (when (< g 2000)
+        (let [k (rd-next! r -4)]
+          (case k
+            0 (recur (+ g 1))
+            1 (let [(clock : I64) (- (load64 (wx 13)) (i64 (mw m 25))) ts (ticks-of clock) end (max-i (+ ts 1) (ticks-of (+ clock (if (> (load64 (wx 16)) 0) (load64 (wx 16)) (i64 333333)))))]
+                (slot-type-if-changed! s)
+                (when (= g 0) (sl! s 31 ts))
+                (if (> end t)
+                  (do (when (= (slot-take! s) 1) (set! got 1) (sl! s 0 (+ m 1)) (sl! s 1 (min-i t ts)) (sl! s 2 end)) (wfree! 12))
+                  ;; too early. Keep the last ones: the file may end before t
+                  (do (when (> end (- t 60)) (when (= (slot-take! s) 1) (set! got 1) (sl! s 0 (+ m 1)) (sl! s 1 (min-i t ts)) (sl! s 2 end)))
+                      (wfree! 12) (recur (+ g 1)))))
+            (do (sl! s 19 1) (when (= (sl s 0) (+ m 1)) (sl! s 2 2147483647)) (nop))))))
+    got))
+(defn slot-type-if-changed! [(s : I32)] : Unit (when (= (bit-and (load32 (wx 15)) 32) 32) (dotimes [k 6] (sl! s (+ 22 k) (rk k))) (sl! s 29 (rk 7)) (sl! s 30 (rk 8))))
+(defn win-frame [(m : I32) (t0 : I32)] : I32
+  (let [t (min-i t0 (max-i 0 (- (m-dur m) 1))) near -1 last -1 readers 0]
+    (dotimes [s (slot-count)]
+      (when (= (sl s 18) (+ m 1))
+        (inc! readers)
+        (when (or (< last 0) (< (sl s 3) (sl (max-i 0 last) 3))) (set! last s))
+        (when (and (= (sl s 0) (+ m 1)) (= (sl s 19) 0) (>= t (sl s 1)) (< (- t (sl s 2)) 600)) (set! near s))))
+    (if (>= near 0)
+      (do (slot-read-to! near m t) (if (= (sl near 0) (+ m 1)) near -1))
+      (let [s (if (>= readers 2) last (slot-oldest))]
+        (when (!= (sl s 18) (+ m 1))
+          (win-video-close! s)
+          (sl! s 0 0)
+          (let [r (rd-video (m-path m))]
+            (when (not (null? r)) (gp! (+ 1040 (* s 32)) r) (sl! s 18 (+ m 1)) (slot-type! s) (sl! s 30 (rk 8)))))
+        (if (= (sl s 18) 0) -1
+          (do
+            (sl! s 0 0) (sl! s 19 0)
+            ;; aim 8 ms into the picture, not at its very edge, where a reader may hand back the last of the one before
+            (rd-seek! (sl-reader s) (hns-of (+ t 5)))
+            (sl! s 31 0)
+            ;; nothing from there to the end: the last picture is a little earlier. Or it landed late: go back and read up to it
+            (when (or (= (slot-read-to! s m t) 0) (> (sl s 31) (+ t 12)))
+              (sl! s 0 0) (sl! s 19 0) (rd-seek! (sl-reader s) (hns-of (max-i 0 (- t 900)))) (slot-read-to! s m t))
+            (if (= (sl s 0) (+ m 1)) s -1)))))))
+
+;; ---- sound: 8 readers, each with 262144 stereo frames behind and ahead of where it is -------------------------------------------------
+;; words: 0 media+1 | 1 last used | 2 reader | 4 first frame held | 5 how many | 6 ended | 7 rate | 8 channels | 9 bits
+(defn aw [(a : I32) (k : I32)] : I32 (gi (+ 1400 (+ (* a 16) k))))
+(defn aw! [(a : I32) (k : I32) (v : I32)] : Unit (gi! (+ 1400 (+ (* a 16) k)) v))
+(defn aud-reader [(a : I32)] : String (gp (+ 1402 (* a 16))))
+(defn aud-buf [(a : I32)] : I32 (+ (aud-base) (* a 1048576)))
+(defn aud-cap [] : I32 262144)
+(defn aud-close! [(a : I32)] : Unit (when (!= (aw a 0) 0) (com-free! (aud-reader a)) (aw! a 0 0) (aw! a 1 0)))
+(defn win-audio-forget! [(m : I32)] : Unit (dotimes [a 8] (when (= (aw a 0) (+ m 1)) (aud-close! a))))
+(defn aud-more! [(a : I32) (keep : I32)] : Unit
+  (case (rd-next! (aud-reader a) -3)
+    0 (nop)
+    1 (do
+        (when (= (aw a 5) -1)
+          (aw! a 4 (i32 (/ (+ (* (- (load64 (wx 13)) (i64 (mw (- (aw a 0) 1) 26))) (i64 (aw a 7))) 5000000) 10000000))) (aw! a 5 0))
+        (when (= (sample-open!) 1)
+          (let [fs (max-i 1 (* (aw a 8) (/ (aw a 9) 8))) n (min-i 65536 (/ (load32 (wx 19)) fs)) src (file-base) c2 (if (> (aw a 8) 1) (/ (aw a 9) 8) 0)]
+            (copy-in! src (wget 18) (* n fs))
+            (when (> (+ (aw a 5) n) (aud-cap))
+              (let [drop (clamp-i (- (- keep 4096) (aw a 4)) (- (+ (aw a 5) n) (aud-cap)) (aw a 5))]
+                (copy! (aud-buf a) (+ (aud-buf a) (* 4 drop)) (* 4 (- (aw a 5) drop)))
+                (aw! a 4 (+ (aw a 4) drop)) (aw! a 5 (- (aw a 5) drop))))
+            (dotimes [k n]
+              (let [q (+ src (* k fs)) o (+ (aud-buf a) (* 4 (+ (aw a 5) k)))] (le16! o (raw16 q (aw a 9) 0)) (le16! (+ o 2) (raw16 (+ q c2) (aw a 9) 0))))
+            (aw! a 5 (+ (aw a 5) n)))
+          (sample-done!))
+        (wfree! 12))
+    (aw! a 6 1)))
+(defn win-frames! [(m : I32) (p : I32) (n : I32) (dst : I32)] : Unit
+  (let [a -1 old 0]
+    (fill! dst 0 (* 4 n))
+    (dotimes [i 8]
+      (when (< (aw i 1) (aw old 1)) (set! old i))
+      (when (and (= (aw i 0) (+ m 1)) (>= (aw i 5) 0) (>= p (aw i 4)) (<= p (+ (aw i 4) (+ (aw i 5) (if (= (aw i 6) 1) 2000000000 (aw i 7)))))) (set! a i)))
+    (when (< a 0)
+      (set! a old)
+      (when (!= (aw a 0) (+ m 1))
+        (aud-close! a)
+        (let [r (rd-open (m-path m) -3 0)]
+          (when (not (null? r)) (gp! (+ 1402 (* a 16)) r) (aw! a 0 (+ m 1)) (aw! a 7 (rk 9)) (aw! a 8 (rk 10)) (aw! a 9 (rk 11)))))
+      (when (= (aw a 0) (+ m 1))
+        (aw! a 5 -1) (aw! a 6 0)
+        (rd-seek! (aud-reader a) (/ (* (i64 (max-i 0 p)) 10000000) (i64 (max-i 1 (aw a 7)))))))
+    (when (= (aw a 0) (+ m 1))
+      (gi! 16 (+ 1 (gi 16))) (aw! a 1 (gi 16))
+      (loop [g 0]
+        (when (and (< g 4000) (= (aw a 6) 0) (< (+ (aw a 4) (aw a 5)) (+ p n)))
+          (aud-more! a p) (recur (+ g 1))))
+      (when (and (= (aw a 6) 1) (= (aw a 5) -1)) (aw! a 4 p) (aw! a 5 0))
+      (let [from (max-i p (aw a 4)) to (min-i (+ p n) (+ (aw a 4) (aw a 5)))]
+        (when (> to from) (copy! (+ dst (* 4 (- from p))) (+ (aud-buf a) (* 4 (- from (aw a 4)))) (* 4 (- to from))))))))
+
+;; ---- writing an MP4: H.264 and AAC ----------------------------------------------------------------------------------------------------------
+;; G 940 sink writer | 942 1 = open | 943 w | 944 h | 945 video stream | 946 sound stream | 947 failed
+(defn mp4-ok? [] : Bool (mf-ok?))
+(defn mp4-check! [(hr : I32)] : Unit (when (and (< hr 0) (= (gi 947) 0)) (gi! 947 hr)))
+(defn mp4-type! [(k : I32)] : String (do (wclear! k) (f-p (mf-fn 1) (wp k)) (wget k)))
+(defn mp4-open! [(path : String) (w : I32) (h : I32) (bitrate : I32)] : I32
+  (if (not (mf-ok?)) 0
+    (do
+      (gi! 942 0) (gi! 943 w) (gi! 944 h) (gi! 947 0) (wclear! 30) (wclear! 31)
+      (f-pi (mf-fn 0) (wp 30) 2) (t-u32! (wget 30) 25 1)
+      (mp4-check! (f-pppp (mf-fn 5) (w-path! path) (null-ptr) (wget 30) (wp 31)))
+      (wfree! 30)
+      (let [sw (wget 31)]
+        (if (or (null? sw) (!= (gi 947) 0)) 0
+          (do
+            (gp! 940 sw)
+            (let [o (mp4-type! 32)]
+              (t-guid! o 6 0) (t-guid! o 7 3) (t-u32! o 12 bitrate) (t-u32! o 11 2) (t-u32! o 26 77)
+              (t-pair! o 8 w h) (t-pair! o 9 30 1) (t-pair! o 10 1 1) (t-u32! o 16 1) (t-u32! o 17 2)
+              (mp4-check! (f-ppp (vt sw 3) sw o (at (+ (g-base) 3780)))) (wfree! 32))
+            (let [i (mp4-type! 32)]
+              (t-guid! i 6 0) (t-guid! i 7 2) (t-u32! i 11 2) (t-pair! i 8 w h) (t-pair! i 9 30 1) (t-pair! i 10 1 1) (t-u32! i 13 w) (t-u32! i 16 1) (t-u32! i 17 2)
+              (when (= (gi 947) 0) (mp4-check! (f-pipp (vt sw 4) sw (gi 945) i (null-ptr)))) (wfree! 32))
+            (let [o (mp4-type! 32)]
+              (t-guid! o 6 1) (t-guid! o 7 5) (t-u32! o 19 48000) (t-u32! o 18 2) (t-u32! o 22 16) (t-u32! o 21 24000)
+              (mp4-check! (f-ppp (vt sw 3) sw o (at (+ (g-base) 3784)))) (wfree! 32))
+            (let [i (mp4-type! 32)]
+              (t-guid! i 6 1) (t-guid! i 7 4) (t-u32! i 19 48000) (t-u32! i 18 2) (t-u32! i 22 16) (t-u32! i 20 4) (t-u32! i 21 192000)
+              (when (= (gi 947) 0) (mp4-check! (f-pipp (vt sw 4) sw (gi 946) i (null-ptr)))) (wfree! 32))
+            (when (= (gi 947) 0) (mp4-check! (f-p (vt sw 5) sw)))
+            (if (= (gi 947) 0) (do (gi! 942 1) 1) (do (com-free! sw) (gp! 940 (null-ptr)) 0))))))))
+;; n bytes at `src` into a stream, at time t for d (100 ns)
+(defn mp4-put! [(stream : I32) (src : I32) (n : I32) (t : I64) (d : I64)] : Unit
+  (when (and (= (gi 942) 1) (= (gi 947) 0))
+    (wclear! 32) (wclear! 33) (wclear! 34)
+    (mp4-check! (f-ip (mf-fn 3) n (wp 32)))
+    (mp4-check! (f-p (mf-fn 2) (wp 33)))
+    (when (= (gi 947) 0)
+      (let [b (wget 32) s (wget 33) sw (gp 940)]
+        (f-pppp (vt b 3) b (wp 34) (null-ptr) (null-ptr)) (c-memcpy (wget 34) (at src) (i64 n)) (f-p (vt b 4) b) (f-pi (vt b 6) b n)
+        (f-pp (vt s 42) s b) (f-pl (vt s 36) s t) (f-pl (vt s 38) s d)
+        (mp4-check! (f-pip (vt sw 6) sw stream s))))
+    (wfree! 32) (wfree! 33)))
+(defn mp4-frame! [(n : I32)] : Unit
+  (let [(a : I64) (/ (* (i64 n) 10000000) 30) (b : I64) (/ (* (+ (i64 n) 1) 10000000) 30)]
+    (mp4-put! (gi 945) (nv12-base) (/ (* (* (gi 943) (gi 944)) 3) 2) a (- b a))))
+(defn mp4-sound! [(src : I32) (n : I32) (pos : I32)] : Unit
+  (mp4-put! (gi 946) src (* 4 n) (/ (* (i64 pos) 10000000) 48000) (/ (* (i64 n) 10000000) 48000)))
+;; 1 when the file is whole
+(defn mp4-close! [] : I32
+  (if (= (gi 942) 0) 0
+    (let [sw (gp 940)]
+      (mp4-check! (f-p (vt sw 11) sw))
+      (com-free! sw) (gp! 940 (null-ptr)) (gi! 942 0)
+      (if (= (gi 947) 0) 1 0))))
+(defn mp4-error [] : I32 (gi 947))
+
+;; ---- file dialogs. Paths come back UTF-8, one after another, at dlg-out; the number of them is returned ------------------------------------------
+(defn dlg-buf [] : I32 (+ (file-base) 0))                                 ; 64 KB of UTF-16
+(defn dlg-out [] : I32 (+ (aviidx-base) 1048576))
+(defn dlg-path [(i : I32)] : String (at (+ (dlg-out) (* i 1024))))
+(defn w-str! [(d : I32) (s : String)] : I32                              ; ASCII, '|' for NUL; the bytes used
+  (let [n (slen s)] (dotimes [i n] (le16! (+ d (* 2 i)) (if (= (ch s i) 124) 0 (ch s i)))) (store32! (+ d (* 2 n)) 0) (* 2 (+ n 2))))
+(defn dlg! [(save : I32) (filter : String) (title : String) (ext : String) (name : String)] : I32
+  (let [o (+ (tmp-base) 1024) f (+ (tmp-base) 2048) t (+ (tmp-base) 4096) e (+ (tmp-base) 5120) b (dlg-buf)]
+    (fill! o 0 160) (fill! b 0 65536)
+    (w-str! f filter) (w-str! t title) (w-str! e ext) (w-widen name (at b) 1000)
+    (store32! o 152) (store-ptr! (at (+ o 8)) (w-active)) (store-ptr! (at (+ o 24)) (at f)) (store32! (+ o 44) 1)
+    (store-ptr! (at (+ o 48)) (at b)) (store32! (+ o 56) 32000) (store-ptr! (at (+ o 88)) (at t)) (store-ptr! (at (+ o 104)) (at e))
+    (store32! (+ o 96) (if (= save 1) 526346 (if (= save 2) 530952 530440)))
+    (if (= (if (= save 1) (w-save-dlg (at o)) (w-open-dlg (at o))) 0) 0
+      ;; several files: the folder, then each name; one file: its whole path
+      (let [first (loop [i 0] (if (= (le16 (+ b (* 2 i))) 0) i (recur (+ i 1)))) p (+ b (* 2 (+ first 1))) n 0]
+        (if (= (le16 p) 0) (do (w-narrow (at b) (dlg-path 0) 760) 1)
+          (do
+            (loop [q p]
+              (when (and (!= (le16 q) 0) (< n 60))
+                (w-narrow (at b) (dlg-path n) 700)
+                (let [d (+ (dlg-out) (* n 1024)) k (slen (at d))]
+                  (when (!= (load8 (+ d (- k 1))) 92) (store8! (+ d k) 92) (store8! (+ d (+ k 1)) 0))
+                  (w-narrow (at q) (at (+ d (slen (at d)))) (- 750 (slen (at d)))))
+                (inc! n)
+                (recur (+ q (* 2 (+ 1 (loop [i 0] (if (= (le16 (+ q (* 2 i))) 0) i (recur (+ i 1))))))))))
+            n))))))
+(defn dlg-import [] : I32
+  (dlg! 2 "Media|*.mp4;*.mov;*.m4v;*.avi;*.wmv;*.mkv;*.webm;*.mp3;*.wav;*.m4a;*.aac;*.wma;*.flac;*.jpg;*.jpeg;*.png|All files|*.*|" "Import media" "" ""))
+(defn dlg-open [] : I32 (dlg! 0 "CUTFORGE project|*.cut|" "Open project" "cut" ""))
+(defn dlg-save [(name : String)] : I32 (dlg! 1 "CUTFORGE project|*.cut|" "Save project" "cut" name))
+(defn dlg-export [(name : String)] : I32 (dlg! 1 "MP4 video (H.264, AAC)|*.mp4|AVI video (motion JPEG)|*.avi|" "Export video" "mp4" name))
+(defn dlg-any? [] : Bool (= 1 1))
+
+;; the i-th word of the command line, UTF-8 (at tmp + 8192 + 1024 i), or "" past the end
+(defn arg [(argv : String) (i : I32)] : String
+  (let [n (tmp-base) v (w-argv (w-cmdline) (at n)) d (+ (tmp-base) (+ 8192 (* 1024 (min-i i 15))))]
+    (store8! d 0)
+    (when (< i (load32 n)) (w-narrow (load-ptr (ptr+ v (* 8 i))) (at d) 1000))
+    (at d)))
+;; `cutforge --stamps file ticks`: the times Media Foundation gives the pictures it reads after going there (100 ns, start and length)
+(defn win-stamps! [(path : String) (x : I32)] : Unit
+  (let [r (rd-video path)]
+    (if (null? r) (say "no pictures")
+      (do
+        (say-int "coded w " (rk 0)) (say-int "coded h " (rk 1)) (say-int "shown w " (rk 2)) (say-int "shown h " (rk 3)) (say-int "turns " (rk 6)) (say-int "matrix " (rk 7)) (say-int "step " (rk 8))
+        (when (> x 0) (rd-seek! r (hns-of x)))
+        (loop [g 0 n 0]
+          (when (and (< g 60) (< n 8))
+            (let [k (rd-next! r -4)]
+              (when (= k 1) (sb0) (sb-int (i32 (load64 (wx 13)))) (sb-ch 32) (sb-int (i32 (load64 (wx 16)))) (sb-ch 32) (sb-int (ticks-of (load64 (wx 13)))) (say (sb)) (wfree! 12))
+              (when (< k 2) (recur (+ g 1) (+ n (if (= k 1) 1 0)))))))
+        (com-free! r)))))

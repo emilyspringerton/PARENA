@@ -1071,7 +1071,7 @@ const char *emit_ts(Arena *arena, Node *program, const char **out_error) {
         /* (module ...) / (export ...) / (import ...) / (llvm-extern ...) are metadata for other
            targets; every defn is exported unconditionally in the single generated module */
         if (is_call_named(form, "module") || is_call_named(form, "export") || is_call_named(form, "import") ||
-            is_call_named(form, "llvm-extern") || is_call_named(form, "def") || is_call_named(form, "start")) {
+            is_call_named(form, "llvm-extern") || is_call_named(form, "native-memory") || is_call_named(form, "def") || is_call_named(form, "start")) {
             continue;
         }
         if (is_call_named(form, "defn")) {

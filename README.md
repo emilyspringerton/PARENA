@@ -558,6 +558,35 @@ make test-goldenband     # momentum, energy, work, weight, friction; a network b
 **Honest status:** four legs of three joints only; legs do not collide with one another. Trained and run in simulation, never on a robot. The trainer and
 the robot's data are in GOLDENBAND (`tools/gbdog`, `robots/b2.grobot.json`).
 
+## CUTFORGE — a video editor for Windows, all of it PARENA (2026-12-27)
+
+`stdlib/cutforge/*.prn` is a small non-linear video editor in the shape of iMovie: a media bin, a viewer, and a timeline whose clips close
+up behind every edit. Import, drag in, trim, split, reorder, dissolve, fades, volume, titles, music, undo, projects, export. It is one 320 KB
+program with `main` written in PARENA: **no C file is compiled**. The LLVM emitter's native mode makes the object file, and the program calls
+what it needs by C ABI with `llvm-extern`: SDL2 (window, sound, events, files) and, on Windows, the system's Media Foundation, through COM.
+Every buffer is a fixed range of one block of memory; there is no allocator in it.
+
+```bash
+SDL2_MINGW=.../SDL2-2.30.9/x86_64-w64-mingw32 scripts/build_cutforge.sh windows out/   # cutforge.exe, SDL2.dll, a zip (needs LLVM 18, mingw-w64)
+make cutforge            # the development build, Linux
+make test-cutforge       # drives the editor with a mouse and keys, exports, and has ffmpeg judge the result
+```
+
+* **codecs in PARENA** -- JPEG (baseline, both ways), motion JPEG AVI with PCM (both ways), PNG with a streaming inflate, WAV, and an outline
+  font rasteriser, so a 12 px label and a 200 px title are the same letters.
+* **codecs from Windows** -- MP4, MOV, MP3 and the rest in, H.264 + AAC MP4 out. This is the operating system's Media Foundation, loaded by
+  name at start; without it (Windows "N") the PARENA formats still work. A PARENA H.264 is the open item, not started.
+* **what you see is what is written** -- the viewer and the export ask the same compositor and mixer (`cf_comp.prn`), whose curves are
+  `video/nle.prn`'s, the ones NOCK's editor uses.
+* **compiler work this needed** -- the LLVM backend gained `I64` (`(i64 x)`, `load64`, `store64!`), `(native-memory N)`, and names and line
+  numbers in its call errors.
+* **why it is not in the SHANKPIT engine** -- that engine is a 3D game loop on OpenGL, and an editor needs none of it. CUTFORGE draws into a
+  plain RGBA framebuffer and is fed events, so SHANKPIT could show it on a screen the way it shows PELLEGRINO. Not done.
+
+**Status:** CI (`.github/workflows/cutforge.yml`) builds both programs and runs the suite on Linux and on a real Windows machine. **Limits:** one
+picture track (no picture in picture), the timeline is 30 fps, 720p or 1080p, 64 files a project, no progressive JPEG, no HEVC without Microsoft's
+extension, frames over 4K are refused, AVI stops at 4 GB, not code-signed. Nobody has edited a real film with it yet.
+
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 
 Headless binary analysis: `Lifter.open(path)` (ELF64 / PE32+ / raw x86-64) indexes functions and gives each

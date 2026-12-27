@@ -124,6 +124,9 @@ static const char *resolve_llvm_type(Node *type_sym, const char **out_error) {
         return NULL;
     }
     if (strcmp(type_sym->text, "I32") == 0) return "i32";
+    /* I64 (2026-12-27, CUTFORGE): file offsets, 100 ns media timestamps and the 64-bit arguments of OS calls. Same
+       operators as I32; never mixed with it implicitly -- (i64 x) and (i32 x) say so out loud. */
+    if (strcmp(type_sym->text, "I64") == 0) return "i64";
     if (strcmp(type_sym->text, "F64") == 0) return "double";
     /* F32 (2026-10-16, BRAWLPIT web): single-precision float, so a game engine ported from C
        `float` code (BRAWLPIT's physics.h) computes bit-identically instead of drifting through
@@ -132,7 +135,7 @@ static const char *resolve_llvm_type(Node *type_sym, const char **out_error) {
     if (strcmp(type_sym->text, "Bool") == 0) return "i1";
     if (strcmp(type_sym->text, "String") == 0) return "ptr";
     if (strcmp(type_sym->text, "Unit") == 0) return "void";
-    *out_error = "emit_llvm: unsupported parameter/return type (v0 only understands I32/F32/F64/Bool/String/Unit)";
+    *out_error = "emit_llvm: unsupported parameter/return type (v0 only understands I32/I64/F32/F64/Bool/String/Unit)";
     return NULL;
 }
 
@@ -247,6 +250,7 @@ typedef struct {
     LlvmBuf externs;   /* accumulated `declare ...` lines -- see llvm-extern's own handling below */
     unsigned long intrinsics; /* bitmask of LLVM intrinsics used, declared once in the header */
     int next_cs;       /* next fresh `case` temporary suffix (sugar pass) */
+    int native_mem;    /* bytes of @parena_mem: PARENA_NATIVE_MEM, or what a (native-memory N) form asks for */
     int native;        /* emit_llvm_native: linear memory is @parena_mem, not address 0 (see emit_addr) */
 } LlvmModule;
 
@@ -362,6 +366,14 @@ static const CmpEntry *find_cmp(const char *prn_op) {
         if (strcmp(CMP_TABLE[i].prn_op, prn_op) == 0) return &CMP_TABLE[i];
     }
     return NULL;
+}
+
+/* "<message>: <name>, line <n>" -- in a program of thousands of lines "an unrecognized function" alone is no help. */
+static const char *name_and_line(Arena *arena, const char *msg, const char *name, int line) {
+    size_t n = strlen(msg) + strlen(name) + 40;
+    char *out = arena_alloc(arena, n);
+    snprintf(out, n, "%s: %s, line %d", msg, name, line);
+    return out;
 }
 
 static LlvmVal llvm_val_err(void) {
@@ -797,6 +809,26 @@ static LlvmVal emit_mem_op(Arena *arena, LlvmFn *fn, Node *expr, const char *hea
         }
         return unit_val();
     }
+    if (strcmp(head, "load64") == 0) {
+        if (expr->child_count != 2) { *out_error = "emit_llvm: load64 takes exactly one address"; return llvm_val_err(); }
+        const char *p = emit_addr(arena, fn, expr->children[1], mod, out_error);
+        if (!p) return llvm_val_err();
+        LlvmVal v;
+        v.type = "i64";
+        v.ref = fresh_reg(arena, fn);
+        lb_appendf(&fn->body, "  %s = load i64, ptr %s, align 1\n", v.ref, p);
+        return v;
+    }
+    if (strcmp(head, "store64!") == 0) {
+        if (expr->child_count != 3) { *out_error = "emit_llvm: store64! takes (addr value)"; return llvm_val_err(); }
+        const char *p = emit_addr(arena, fn, expr->children[1], mod, out_error);
+        if (!p) return llvm_val_err();
+        LlvmVal val = emit_llvm_expr(arena, fn, expr->children[2], "i64", mod, out_error);
+        if (!val.ref) return val;
+        if (strcmp(val.type, "i64") != 0) { *out_error = "emit_llvm: store64! value must be I64"; return llvm_val_err(); }
+        lb_appendf(&fn->body, "  store i64 %s, ptr %s, align 1\n", val.ref, p);
+        return unit_val();
+    }
     /* loadf32/loadf64/storef32!/storef64! (2026-10-16, BRAWLPIT web): float fields in linear
        memory. align 1 like the integer ops above -- wasm tolerates unaligned access, and the
        engine keeps its words aligned anyway. */
@@ -859,7 +891,8 @@ static LlvmVal emit_mem_op(Arena *arena, LlvmFn *fn, Node *expr, const char *hea
    import, so the module still has zero imports). A user defn with the same name wins. */
 enum {
     INTR_SQRT_F32 = 1 << 0, INTR_SQRT_F64 = 1 << 1, INTR_FABS_F32 = 1 << 2, INTR_FABS_F64 = 1 << 3,
-    INTR_FLOOR_F32 = 1 << 4, INTR_FLOOR_F64 = 1 << 5, INTR_SAT_F32 = 1 << 6, INTR_SAT_F64 = 1 << 7
+    INTR_FLOOR_F32 = 1 << 4, INTR_FLOOR_F64 = 1 << 5, INTR_SAT_F32 = 1 << 6, INTR_SAT_F64 = 1 << 7,
+    INTR_SAT64_F32 = 1 << 8, INTR_SAT64_F64 = 1 << 9
 };
 
 static const char *intrinsic_decls(unsigned long mask, LlvmBuf *b) {
@@ -871,6 +904,8 @@ static const char *intrinsic_decls(unsigned long mask, LlvmBuf *b) {
     if (mask & INTR_FLOOR_F64) lb_append(b, "declare double @llvm.floor.f64(double)\n");
     if (mask & INTR_SAT_F32) lb_append(b, "declare i32 @llvm.fptosi.sat.i32.f32(float)\n");
     if (mask & INTR_SAT_F64) lb_append(b, "declare i32 @llvm.fptosi.sat.i32.f64(double)\n");
+    if (mask & INTR_SAT64_F32) lb_append(b, "declare i64 @llvm.fptosi.sat.i64.f32(float)\n");
+    if (mask & INTR_SAT64_F64) lb_append(b, "declare i64 @llvm.fptosi.sat.i64.f64(double)\n");
     return b->data;
 }
 
@@ -879,9 +914,10 @@ static LlvmVal emit_numeric_builtin(Arena *arena, LlvmFn *fn, Node *expr, const 
                                     int *handled) {
     *handled = 1;
     int to_f32 = strcmp(head, "f32") == 0, to_f64 = strcmp(head, "f64") == 0, to_i32 = strcmp(head, "i32") == 0;
-    if (to_f32 || to_f64 || to_i32) {
-        if (expr->child_count != 2) { *out_error = "emit_llvm: f32/f64/i32 conversions take exactly one operand"; return llvm_val_err(); }
-        const char *target = to_f32 ? "float" : (to_f64 ? "double" : "i32");
+    int to_i64 = strcmp(head, "i64") == 0;
+    if (to_f32 || to_f64 || to_i32 || to_i64) {
+        if (expr->child_count != 2) { *out_error = "emit_llvm: f32/f64/i32/i64 conversions take exactly one operand"; return llvm_val_err(); }
+        const char *target = to_f32 ? "float" : (to_f64 ? "double" : (to_i64 ? "i64" : "i32"));
         Node *a = expr->children[1];
         if (a->type == NODE_NUMBER) return emit_llvm_expr(arena, fn, a, target, mod, out_error);
         LlvmVal v = emit_llvm_expr(arena, fn, a, NULL, mod, out_error);
@@ -890,7 +926,18 @@ static LlvmVal emit_numeric_builtin(Arena *arena, LlvmFn *fn, Node *expr, const 
         LlvmVal r;
         r.type = target;
         r.ref = fresh_reg(arena, fn);
-        if (strcmp(v.type, "i32") == 0 && !to_i32) {
+        if (strcmp(v.type, "i32") == 0 && to_i64) {
+            lb_appendf(&fn->body, "  %s = sext i32 %s to i64\n", r.ref, v.ref);
+        } else if (strcmp(v.type, "i64") == 0 && to_i32) {
+            lb_appendf(&fn->body, "  %s = trunc i64 %s to i32\n", r.ref, v.ref);
+        } else if (strcmp(v.type, "i64") == 0) {
+            lb_appendf(&fn->body, "  %s = sitofp i64 %s to %s\n", r.ref, v.ref, target);
+        } else if (is_flt(v.type) && to_i64) {
+            int f32 = strcmp(v.type, "float") == 0;
+            mod->intrinsics |= f32 ? INTR_SAT64_F32 : INTR_SAT64_F64;
+            lb_appendf(&fn->body, "  %s = call i64 @llvm.fptosi.sat.i64.%s(%s %s)\n", r.ref,
+                       f32 ? "f32" : "f64", v.type, v.ref);
+        } else if (strcmp(v.type, "i32") == 0 && !to_i32) {
             lb_appendf(&fn->body, "  %s = sitofp i32 %s to %s\n", r.ref, v.ref, target);
         } else if (strcmp(v.type, "i1") == 0 && to_i32) {
             lb_appendf(&fn->body, "  %s = zext i1 %s to i32\n", r.ref, v.ref);
@@ -982,16 +1029,16 @@ static LlvmVal emit_llvm_expr(Arena *arena, LlvmFn *fn, Node *expr, const char *
         } else if (strcmp(expected_type, "float") == 0) {
             v.type = "float";
             v.ref = format_float_literal(arena, expr->text, expr->text_len);
-        } else if (strcmp(expected_type, "i32") == 0) {
+        } else if (strcmp(expected_type, "i32") == 0 || strcmp(expected_type, "i64") == 0) {
             /* Real, honest validation: an i32-typed literal's own source text must not already
                look like a float (a decimal point present) -- LLVM IR has no implicit float ->
                int truncation on a bare constant, so blindly emitting `i32 2.0` would be genuinely
                invalid IR. Caught here rather than handed to llc to fail on. */
             if (strchr(expr->text, '.') != NULL) {
-                *out_error = "emit_llvm: numeric literal looks like a float but I32 was expected";
+                *out_error = "emit_llvm: numeric literal looks like a float but I32 or I64 was expected";
                 return llvm_val_err();
             }
-            v.type = "i32";
+            v.type = strcmp(expected_type, "i64") == 0 ? "i64" : "i32";
             v.ref = arena_strdup(arena, expr->text, expr->text_len);
         } else {
             *out_error = "emit_llvm: numeric literal used where a non-numeric type was expected";
@@ -1207,7 +1254,8 @@ static LlvmVal emit_llvm_expr(Arena *arena, LlvmFn *fn, Node *expr, const char *
         if (!v.ref) return llvm_val_err();
         const char *reg = fresh_reg(arena, fn);
         if (is_flt(v.type)) lb_appendf(&fn->body, "  %s = fneg %s %s\n", reg, v.type, v.ref);
-        else if (strcmp(v.type, "i32") == 0) lb_appendf(&fn->body, "  %s = sub i32 0, %s\n", reg, v.ref);
+        else if (strcmp(v.type, "i32") == 0 || strcmp(v.type, "i64") == 0)
+            lb_appendf(&fn->body, "  %s = sub %s 0, %s\n", reg, v.type, v.ref);
         else { *out_error = "emit_llvm: unary - requires a numeric operand"; return llvm_val_err(); }
         LlvmVal r;
         r.type = v.type;
@@ -1223,7 +1271,7 @@ static LlvmVal emit_llvm_expr(Arena *arena, LlvmFn *fn, Node *expr, const char *
            literal lhs inside an F64 context (`(+ 1.0 knob)` in a `: F64` defn) is read as a
            double -- previously the hint was always "i32", a real bug found by
            stdlib/mixforge/mixer.prn (2026-09-27). */
-        const char *hint = (expected_type && (is_flt(expected_type) ||
+        const char *hint = (expected_type && (is_flt(expected_type) || strcmp(expected_type, "i64") == 0 ||
                                               strcmp(expected_type, "i32") == 0))
                                ? expected_type : "i32";
         LlvmVal lhs, rhs;
@@ -1293,12 +1341,14 @@ static LlvmVal emit_llvm_expr(Arena *arena, LlvmFn *fn, Node *expr, const char *
     const char *mangled_callee = mangle_name(arena, head);
     LlvmFnSig *sig = lookup_fn_sig(mod, mangled_callee);
     if (!sig) {
-        *out_error = "emit_llvm: call to an unrecognized function (v0 has no external FFI/math-primitive table yet)";
+        *out_error = name_and_line(arena, "emit_llvm: call to an unrecognized function (v0 has no external FFI/math-primitive table yet)",
+                                   head, expr->line);
         return llvm_val_err();
     }
     size_t got_args = expr->child_count - 1;
     if (got_args != sig->param_count) {
-        *out_error = "emit_llvm: call has the wrong number of arguments for the callee's own declared signature";
+        *out_error = name_and_line(arena, "emit_llvm: call has the wrong number of arguments for the callee's own declared signature",
+                                   head, expr->line);
         return llvm_val_err();
     }
     LlvmBuf arglist;
@@ -1312,7 +1362,8 @@ static LlvmVal emit_llvm_expr(Arena *arena, LlvmFn *fn, Node *expr, const char *
             return llvm_val_err();
         }
         if (strcmp(arg.type, param_type) != 0) {
-            *out_error = "emit_llvm: call argument's own real type does not match the callee's declared parameter type";
+            *out_error = name_and_line(arena, "emit_llvm: call argument's own real type does not match the callee's declared parameter type",
+                                       head, expr->line);
             lb_free(&arglist);
             return llvm_val_err();
         }
@@ -1596,6 +1647,7 @@ static const char *emit_llvm_mode(Arena *arena, Node *program, int native, const
     lb_init(&mod.externs);
     mod.intrinsics = 0;
     mod.native = native;
+    mod.native_mem = PARENA_NATIVE_MEM;
     mod.next_cs = 0;
 
     /* `out` accumulates only the real function definitions -- the header comment and any real
@@ -1630,6 +1682,21 @@ static const char *emit_llvm_mode(Arena *arena, Node *program, int native, const
             lb_appendf(&mod.externs, "%.*s\n", (int)decl->text_len, decl->text);
             continue;
         }
+        /* (native-memory N) -- how many zeroed bytes @parena_mem has in a native build (default PARENA_NATIVE_MEM, 8 MB; an
+           I32 offset reaches 2 GB). A program that works on video frames needs more than a game does. Wasm memory is
+           wasm-ld's --initial-memory, so there it is a no-op. */
+        if (is_call_named(form, "native-memory")) {
+            long n = form->child_count == 2 && form->children[1]->type == NODE_NUMBER ? strtol(form->children[1]->text, NULL, 10) : 0;
+            if (n < 65536 || n > 2147483647L) {
+                *out_error = "emit_llvm: native-memory takes one number of bytes, 65536 to 2147483647";
+                lb_free(&mod.strings);
+                lb_free(&mod.externs);
+                lb_free(&out);
+                return NULL;
+            }
+            mod.native_mem = (int)n;
+            continue;
+        }
         if (is_call_named(form, "defn")) {
             if (!emit_llvm_defn(arena, &out, form, &mod, out_error)) {
                 lb_free(&mod.strings);
@@ -1640,7 +1707,7 @@ static const char *emit_llvm_mode(Arena *arena, Node *program, int native, const
             continue;
         }
         *out_error = "emit_llvm: unsupported top-level form (v0 only understands defn, module, export, "
-                     "import, llvm-extern)";
+                     "import, llvm-extern, native-memory)";
         lb_free(&mod.strings);
         lb_free(&mod.externs);
         lb_free(&out);
@@ -1658,7 +1725,7 @@ static const char *emit_llvm_mode(Arena *arena, Node *program, int native, const
     lb_append(&final_out, "; Generated by parena build (LLVM target) -- VS0-for-LLVM v0, do not edit by hand.\n\n");
     if (mod.native)
         lb_appendf(&final_out, "; native: linear memory is @parena_mem (emit_addr)\n"
-                               "@parena_mem = global [%d x i8] zeroinitializer, align 16\n\n", PARENA_NATIVE_MEM);
+                               "@parena_mem = global [%d x i8] zeroinitializer, align 16\n\n", mod.native_mem);
     if (mod.externs.len > 0) {
         lb_append(&final_out, mod.externs.data);
         lb_append(&final_out, "\n");

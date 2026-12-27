@@ -786,7 +786,7 @@ const char *emit_lua(Arena *arena, Node *program, const char **out_error) {
         /* module/export/import/llvm-extern are metadata for other targets; a Lua module simply returns every
          * defn it was given, which is what `export` would have said anyway. */
         if (is_call_named(form, "module") || is_call_named(form, "export") || is_call_named(form, "import") ||
-            is_call_named(form, "llvm-extern")) {
+            is_call_named(form, "llvm-extern") || is_call_named(form, "native-memory")) {
             continue;
         }
         if (is_call_named(form, "defn")) {

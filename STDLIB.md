@@ -5470,3 +5470,28 @@ The level surface over the web engine (contract: SHANKPIT `docs/T0_LEVEL_WASM_CO
 -render/-exit/-seed/-key/-pointer/-blur/-fb-addr/-fb-w/-fb-h/-asset-addr/-asset-set/-lost-rows`. Built from
 `stdlib/brawlpit/level.manifest` by `scripts/build_level_wasm.sh <manifest> <out.wasm>`, which any other level can reuse with
 its own manifest. Test: `make test-level-wasm-build`.
+
+## cutforge -- the video editor (2026-12-27)
+
+LLVM native target only (addresses are offsets into `@parena_mem`; outside pointers are `String`). One namespace, built from
+`stdlib/cutforge/MODULES` by `scripts/build_cutforge.sh`. In dependency order:
+
+| file | what is in it |
+|---|---|
+| `cf_sys` | the memory map; pointers (`at`, `ptr+`, `load-ptr`, `store-ptr!`); SDL2 and libc by `llvm-extern`; files; UTF-8; a string builder |
+| `cf_font_data` | generated (`tools/cf_font_gen.py`): Inter Medium and Bold, icons, as outlines |
+| `cf_draw` | rectangles, round corners, `glyph` (signed-area rasteriser + cache), text, into whatever `surface!` named |
+| `cf_jpeg`, `cf_png` | `jpg-decode`, `jpg-encode`, `png-decode`: into and out of a frame slot |
+| `cf_media` | `media-open`, `frame-get` (the picture of a file at a time), `sound-get!` (48 kHz stereo from any rate), `blit` (scale, YUV to RGB, turn), AVI and WAV readers, thumbnails, sound outlines |
+| `cf_win` / `cf_posix` | Media Foundation, the file dialogs, the command line / the same names answering "not here" |
+| `cf_proj` | the project record, every edit, undo, the `.cut` file (plain text, ticks of 1/600 s) |
+| `cf_comp` | `compose!` (the film's picture at a time), `mix!` (its sound) |
+| `cf_export` | `export-start!`, `export-step!`: AVI in PARENA, MP4 by Windows |
+| `cf_ui`, `cf_main` | the window; `main`, events, and the command line: `--render film.cut out.mp4`, `--probe`, `--frame`, `--shot`, `--script` |
+
+Calling COM from PARENA: a method is `(f-pp (vt obj 37) obj arg)`: `vt` loads the function from the object's table, `f-<shape>` calls a pointer
+whose arguments have that shape. Test: `make test-cutforge`; on Windows `tests/cutforge/run.sh ./cutforge.exe`.
+
+LLVM backend additions with it: type `I64` with the same operators as `I32` and no implicit mixing; `(i64 x)`, `(i32 x)`, `(f64 x)` to convert
+(float to I64 saturates); `load64`, `store64!`; top-level `(native-memory N)`, the bytes of `@parena_mem` in a native build (default 8 MB, no-op
+for wasm). Still true, and easy to trip over: `and`/`or` evaluate both sides.

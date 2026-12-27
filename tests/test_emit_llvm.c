@@ -810,6 +810,39 @@ int main(void) {
         arena_free_all(&arena);
     }
 
+    /* I64 and (native-memory N) (CUTFORGE: file offsets, media timestamps, frames that do not fit in 8 MB) */
+    {
+        Arena arena;
+        arena_init(&arena);
+        const char *src =
+            "(native-memory 268435456)"
+            "(defn hns [(ms : I32)] : I64 (* (i64 ms) 10000))"
+            "(defn secs [(t : I64)] : F64 (/ (f64 t) 10000000.0))"
+            "(defn back [(t : I64)] : I32 (i32 (/ (- t) 10000)))"
+            "(defn sat [(x : F64)] : I64 (i64 x))"
+            "(defn later? [(a : I64) (b : I64)] : Bool (and (> a b) (!= a 0)))"
+            "(defn keep [(p : I32) (t : I64)] : I64 (do (store64! p t) (load64 p)))";
+        const char *err = NULL;
+        const char *ir = build_llvm_native(&arena, src, &err);
+        CHECK(ir != NULL, "I64 params, arithmetic, compares, conversions and load64/store64! emit successfully");
+        if (ir) {
+            CHECK(strstr(ir, "@parena_mem = global [268435456 x i8]") != NULL, "(native-memory N) sizes @parena_mem");
+            CHECK(strstr(ir, "sext i32 %ms to i64") != NULL && strstr(ir, "mul i64 %0, 10000") != NULL,
+                  "(i64 x) sign-extends and a literal beside an I64 is one");
+            CHECK(strstr(ir, "sitofp i64 %t to double") != NULL && strstr(ir, "trunc i64") != NULL && strstr(ir, "sub i64 0, %t") != NULL,
+                  "I64 to F64, I64 to I32, unary minus");
+            CHECK(strstr(ir, "declare i64 @llvm.fptosi.sat.i64.f64(double)") != NULL, "F64 to I64 saturates, never traps");
+            CHECK(strstr(ir, "icmp sgt i64 %a, %b") != NULL && strstr(ir, "store i64 %t") != NULL && strstr(ir, "load i64") != NULL,
+                  "I64 compares and memory");
+        } else printf("  error: %s\n", err);
+        CHECK(build_llvm(&arena, src, &err) != NULL, "native-memory is a no-op in a wasm module");
+        CHECK(build_llvm(&arena, "(defn m [(a : I64) (b : I32)] : I64 (+ a b))", &err) == NULL, "I64 + I32 is an error, not a silent widening");
+        CHECK(build_llvm_native(&arena, "(native-memory 12)", &err) == NULL, "native-memory below 64 KB is refused");
+        CHECK(build_llvm(&arena, "(defn m [] : I32 (nope 1))", &err) == NULL && err && strstr(err, "nope, line 1") != NULL,
+              "an unknown call is named, with its line");
+        arena_free_all(&arena);
+    }
+
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

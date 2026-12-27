@@ -1,0 +1,352 @@
+;; stdlib/cutforge/cf_media.prn -- CUTFORGE: what can be put on the timeline, and getting its pictures and sound.
+;;
+;; A MEDIA is a file: a video, a photo or a sound. Two readers stand behind the same calls:
+;;   native  motion JPEG AVI, PCM WAV, JPEG, PNG -- decoded by PARENA, on any system
+;;   system  everything Windows itself can play (MP4, MOV, MP3, M4A, WMV ...), through Media Foundation (cf_win.prn; cf_posix.prn
+;;           answers "no" on other systems)
+;; A decoded picture sits in one of 7 SLOTS; `blit` scales it, turns YUV into RGB and turns a phone's sideways video upright.
+;; Sound is asked for as 48 kHz stereo at a place in the file, whatever the file's own rate.
+;;
+;; media words: 0 used | 1 kind | 2 length in ticks | 3 w | 4 h | 5 has pictures | 6 has sound | 7 0 fine, 1 the file is missing
+;;   8 thumbnails made | 9 peaks made (50 ms each) | 10 file handle (2 words) | 12 sound rate | 13 channels | 14 bits | 15 1 = float
+;;   16 WAV data offset | 17 WAV frames | 18 AVI frame table | 19 frames | 20 AVI sound table | 21 chunks | 22 microseconds a frame
+;;   23 sound frames | 24 system reader | 25, 26 when its pictures and its sound begin (100 ns, system reader) | path at byte 256
+;; kinds: 1 video, 2 photo, 3 sound
+
+(defn media-max [] : I32 64)
+(defn m-base [(m : I32)] : I32 (+ (media-base) (* m 1024)))
+(defn mw [(m : I32) (k : I32)] : I32 (load32 (+ (m-base m) (shl k 2))))
+(defn mw! [(m : I32) (k : I32) (v : I32)] : Unit (store32! (+ (m-base m) (shl k 2)) v))
+(defn m-path [(m : I32)] : String (at (+ (m-base m) 256)))
+(defn m-file [(m : I32)] : String (load-ptr (at (+ (m-base m) 40))))
+(defn m-file! [(m : I32) (p : String)] : Unit (store-ptr! (at (+ (m-base m) 40)) p))
+(defn m-system? [(m : I32)] : Bool (= (mw m 24) 1))
+(defn m-dur [(m : I32)] : I32 (mw m 2))
+
+;; ---- slots ---------------------------------------------------------------------------------------------------
+;; 0 media+1 | 1 from (ticks, or frame number) | 2 until | 3 last used | 4 1 planar YUV, 2 NV12, 3 RGBA | 5 w | 6 h | 7 luma or RGBA
+;; 8 its row step | 9 Cb (0: grey) | 10 Cr | 11 chroma row step | 12,13 chroma shifts | 14 0 full 601, 1 limited 601, 2 limited 709
+;; 15 quarter turns clockwise | 16 system reader (2 words) | 18 its media+1 | 19 it has ended | 20 crop left | 21 crop top
+(defn sl [(s : I32) (k : I32)] : I32 (gi (+ 1024 (+ (* s 32) k))))
+(defn sl! [(s : I32) (k : I32) (v : I32)] : Unit (gi! (+ 1024 (+ (* s 32) k)) v))
+(defn slot-px [(s : I32)] : I32 (+ (slots-base) (* s (slot-size))))
+(defn slot-touch! [(s : I32)] : Unit (do (gi! 14 (+ 1 (gi 14))) (sl! s 3 (gi 14))))
+;; the slot to reuse: one with nothing in it, else the one untouched for longest
+(defn slot-oldest [] : I32
+  (let [best 0] (dotimes [s (slot-count)] (when (< (sl s 3) (sl best 3)) (set! best s))) best))
+(defn slot-find [(m : I32) (t : I32)] : I32
+  (let [r -1] (dotimes [s (slot-count)] (when (and (= (sl s 0) (+ m 1)) (>= t (sl s 1)) (< t (sl s 2))) (set! r s))) r))
+(defn slots-forget! [(m : I32)] : Unit
+  (dotimes [s (slot-count)] (when (= (sl s 0) (+ m 1)) (sl! s 0 0) (sl! s 3 0)) (when (= (sl s 18) (+ m 1)) (win-video-close! s))))
+
+;; ---- scaling and colour -----------------------------------------------------------------------------------------
+;; one axis: for each of n target pixels starting at `from` of a picture drawn `size` long out of `src` source pixels: the two source
+;; places to look at and how much of the second (0..256). Shrinking looks a quarter pixel either side, so it averages; enlarging is
+;; linear. rev reads the source backwards.
+(defn bt [(t : I32)] : I32 (+ (blit-base) (* t 16384)))       ; 0-2 across, 3-5 down
+(defn axis! [(t : I32) (n : I32) (from : I32) (size : I32) (src : I32) (rev : I32)] : Unit
+  (let [(r : F32) (/ (f32 src) (f32 size)) big (if (> r 1.4) 1 0) (q : F32) (* r 0.25) top (- src 1)]
+    (dotimes [i n]
+      (let [(u : F32) (* (+ (f32 (+ from i)) 0.5) r)
+            (lo : F32) (if (= big 1) (- u q) (- u 0.5)) a (i32 (floor lo)) b (if (= big 1) (i32 (floor (+ u q))) (+ a 1))
+            w (if (= big 1) 128 (i32 (* 256.0 (- lo (floor lo))))) aa (clamp-i a 0 top) bb (clamp-i b 0 top) o (* 4 i)]
+        (store32! (+ (bt t) o) (if (= rev 1) (- top aa) aa)) (store32! (+ (bt (+ t 1)) o) (if (= rev 1) (- top bb) bb))
+        (store32! (+ (bt (+ t 2)) o) w)))))
+;; slot s into the current surface at x0,y0 sized w,h (device pixels), inside the clip; alpha 0..256
+(defn blit [(s : I32) (x0 : I32) (y0 : I32) (w : I32) (h : I32) (alpha : I32)] : Unit
+  (let [xa (max-i (gi 5) x0) xb (min-i (gi 7) (+ x0 w)) ya (max-i (gi 6) y0) yb (min-i (gi 8) (+ y0 h)) nx (- xb xa) ny (- yb ya)
+        rot (sl s 15) turned (bit-and rot 1) sw (sl s 5) sh (sl s 6)]
+    (when (and (> nx 0) (> ny 0) (> w 0) (> h 0) (< nx 4096) (< ny 4096))
+      (axis! 0 nx (- xa x0) w (if (= turned 1) sh sw) (if (or (= rot 1) (= rot 2)) 1 0))
+      (axis! 3 ny (- ya y0) h (if (= turned 1) sw sh) (if (or (= rot 2) (= rot 3)) 1 0))
+      (if (= (sl s 4) 3) (blit-rgba s xa ya nx ny alpha turned) (blit-yuv s xa ya nx ny alpha turned)))))
+(defn blit-yuv [(s : I32) (xa : I32) (ya : I32) (nx : I32) (ny : I32) (alpha : I32) (turned : I32)] : Unit
+  (let [yp (+ (sl s 7) (+ (sl s 20) (* (sl s 21) (sl s 8)))) st (sl s 8) grey (if (= (sl s 9) 0) 1 0) cst (sl s 11) cx (sl s 12) cy (sl s 13) nv (if (= (sl s 4) 2) 2 1)
+        cbp (+ (sl s 9) (+ (* nv (shr (sl s 20) cx)) (* (shr (sl s 21) cy) cst))) crp (+ (sl s 10) (+ (* nv (shr (sl s 20) cx)) (* (shr (sl s 21) cy) cst)))
+        kind (sl s 14) ky (if (= kind 0) 256 298) off (if (= kind 0) 0 16)
+        krv (case kind 0 359 1 409 459) kgu (case kind 0 -88 1 -100 -55) kgv (case kind 0 -183 1 -208 -136) kbu (case kind 0 454 1 516 541)
+        xs (if (= turned 1) st 1) ys (if (= turned 1) 1 st) out (surf) ow (surf-w) t0 (bt 0) t1 (bt 1) t2 (bt 2)]
+    ;; the across table becomes byte offsets
+    (dotimes [i nx]
+      (let [o (* 4 i) a (load32 (+ t0 o))]
+        (store32! (+ (blit-base) (+ 98304 o)) (if (= turned 1) (* (shr a cy) cst) (* nv (shr a cx))))
+        (store32! (+ t0 o) (* a xs)) (store32! (+ t1 o) (* (load32 (+ t1 o)) xs))))
+    (dotimes [j ny]
+      (let [a (load32 (+ (bt 3) (* 4 j))) ra (+ yp (* a ys)) rb (+ yp (* (load32 (+ (bt 4) (* 4 j))) ys)) wy (load32 (+ (bt 5) (* 4 j)))
+            co (if (= turned 1) (* nv (shr a cx)) (* (shr a cy) cst)) ub (+ cbp co) vb (+ crp co) row (+ out (* 4 (+ xa (* (+ ya j) ow))))]
+        (loop [i 0]
+          (when (< i nx)
+            (let [o (* 4 i) p (load32 (+ t0 o)) q (load32 (+ t1 o)) wx (load32 (+ t2 o)) c (load32 (+ (+ (blit-base) 98304) o))
+                  y0 (+ (* (load8 (+ ra p)) (- 256 wx)) (* (load8 (+ ra q)) wx)) y1 (+ (* (load8 (+ rb p)) (- 256 wx)) (* (load8 (+ rb q)) wx))
+                  yy (* ky (- (shr (+ (* y0 (- 256 wy)) (* y1 wy)) 16) off))
+                  u (if (= grey 1) 0 (- (load8 (+ ub (if (= grey 1) 0 c))) 128)) v (if (= grey 1) 0 (- (load8 (+ vb (if (= grey 1) 0 c))) 128))
+                  r (clamp8 (shr (+ (+ yy (* krv v)) 128) 8)) g (clamp8 (shr (+ (+ yy (+ (* kgu u) (* kgv v))) 128) 8)) b (clamp8 (shr (+ (+ yy (* kbu u)) 128) 8))
+                  px (bit-or -16777216 r (shl g 8) (shl b 16)) d (+ row o)]
+              (store32! d (if (= alpha 256) px (mix (load32 d) px alpha))))
+            (recur (+ i 1))))))))
+(defn lerp4 [(a : I32) (b : I32) (w : I32)] : I32          ; all four channels, w 0..256
+  (let [k (- 256 w)
+        lo (bit-and (ushr (+ (* (bit-and a 16711935) k) (* (bit-and b 16711935) w)) 8) 16711935)
+        hi (bit-and (+ (* (bit-and (ushr a 8) 16711935) k) (* (bit-and (ushr b 8) 16711935) w)) -16711936)]
+    (bit-or lo hi)))
+(defn blit-rgba [(s : I32) (xa : I32) (ya : I32) (nx : I32) (ny : I32) (alpha : I32) (turned : I32)] : Unit
+  (let [src (sl s 7) st (sl s 8) xs (if (= turned 1) st 4) ys (if (= turned 1) 4 st)]
+    (dotimes [j ny]
+      (let [ra (+ src (* ys (load32 (+ (bt 3) (* 4 j))))) rb (+ src (* ys (load32 (+ (bt 4) (* 4 j))))) wy (load32 (+ (bt 5) (* 4 j)))
+            row (+ (surf) (* 4 (+ xa (* (+ ya j) (surf-w)))))]
+        (loop [i 0]
+          (when (< i nx)
+            (let [o (* 4 i) p (* xs (load32 (+ (bt 0) o))) q (* xs (load32 (+ (bt 1) o))) wx (load32 (+ (bt 2) o))
+                  c (lerp4 (lerp4 (load32 (+ ra p)) (load32 (+ ra q)) wx) (lerp4 (load32 (+ rb p)) (load32 (+ rb q)) wx) wy)
+                  av (ushr c 24) d (+ row o)]
+              (store32! d (mix (load32 d) c (shr (* (+ av (shr av 7)) alpha) 8))))
+            (recur (+ i 1))))))))
+
+;; ---- opening a file ------------------------------------------------------------------------------------------------
+(defn media-find [(path : String)] : I32
+  (let [r -1] (dotimes [m (media-max)] (when (= (mw m 0) 1) (when (str-eq? (m-path m) path) (set! r m)))) r))
+(defn media-free [] : I32 (let [r -1] (dotimes [i (media-max)] (when (= (mw (- 63 i) 0) 0) (set! r (- 63 i)))) r))
+(defn still? [(p : String)] : Bool (or (or (ends? p ".jpg") (ends? p ".jpeg")) (ends? p ".png")))
+;; decode a photo into slot s. A photo is good for every moment
+(defn photo-load! [(m : I32) (s : I32)] : I32
+  (let [n (f-slurp (m-path m)) ok (if (> n 0) (if (= (load8 (file-base)) 137) (png-decode (file-base) n s) (jpg-decode (file-base) n s)) 0)]
+    (win-video-close! s)
+    (sl! s 0 (if (= ok 1) (+ m 1) 0)) (sl! s 1 -2147483648) (sl! s 2 2147483647) (sl! s 20 0) (sl! s 21 0)
+    ok))
+;; the media's number, or: -1 no room, -2 cannot be opened, -3 not a kind it can read, -4 a progressive JPEG
+(defn media-open [(path : String)] : I32
+  (let [was (media-find path)]
+    (if (>= was 0) was
+      (let [m (media-free)]
+        (if (< m 0) -1
+          (do
+            (fill! (m-base m) 0 1024)
+            (str-set! (+ (m-base m) 256) path 760)
+            (let [r (media-load! m)]
+              (when (= r 0) (mw! m 0 1))
+              (if (= r 0) m r))))))))
+(defn media-load! [(m : I32)] : I32
+  (let [path (m-path m) f (f-open path "rb")]
+    (if (null? f) (do (mw! m 7 1) -2)
+      (do
+        (mw! m 7 0)
+        (if (still? path)
+          (let [s (slot-oldest)]
+            (f-close f)
+            (if (= (photo-load! m s) 1)
+              (do (mw! m 1 2) (mw! m 2 2400) (mw! m 3 (sl s 5)) (mw! m 4 (sl s 6)) (mw! m 5 1) 0)
+              (if (= (jpg-why) 2) -4 -3)))
+          (do
+            (f-read f (tmp-base) 16)
+            (m-file! m f)
+            (let [riff (= (be32 (tmp-base)) 1380533830) kind (be32 (+ (tmp-base) 8))
+                  ok (if (and riff (= kind 1463899717)) (wav-open! m) (if (and riff (= kind 1096173856)) (avi-open! m) 0))]
+              (if (= ok 1) 0
+                (do (f-close f) (m-file! m (null-ptr))
+                    (if (= (win-media-open! m) 1) (do (mw! m 24 1) 0) -3))))))))))
+(defn media-close! [(m : I32)] : Unit
+  (do (slots-forget! m)
+      (win-audio-forget! m)
+      (when (not (null? (m-file m))) (f-close (m-file m)))
+      (fill! (m-base m) 0 1024)))
+(defn media-close-all! [] : Unit (do (dotimes [m (media-max)] (when (= (mw m 0) 1) (media-close! m))) (gi! 15 0)))
+
+;; ---- WAV ---------------------------------------------------------------------------------------------------------------
+;; the format block both WAV and AVI carry, at `p`; 1 when it is one of the plain kinds
+(defn wavefmt! [(m : I32) (p : I32)] : I32
+  (let [tag0 (le16 p) tag (if (= tag0 65534) (le16 (+ p 24)) tag0) bits (le16 (+ p 14)) chn (le16 (+ p 2))]
+    (mw! m 12 (load32 (+ p 4))) (mw! m 13 chn) (mw! m 14 bits) (mw! m 15 (if (= tag 3) 1 0))
+    (if (and (or (= tag 1) (and (= tag 3) (= bits 32))) (> chn 0) (<= chn 8) (> (mw m 12) 3999) (< (mw m 12) 400000)
+             (or (= bits 8) (= bits 16) (= bits 24) (= bits 32))) 1 0)))
+(defn snd-frame-size [(m : I32)] : I32 (max-i 1 (* (mw m 13) (/ (mw m 14) 8))))
+(defn wav-open! [(m : I32)] : I32
+  (let [f (m-file m) t (tmp-base) end (f-size f) fmt 0 done 0]
+    (loop [(p : I64) (i64 12)]
+      (when (and (< (+ p 8) end) (= done 0))
+        (f-seek f p) (f-read f t 8)
+        (let [id (be32 t) n (load32 (+ t 4)) (q : I64) (+ p 8)]
+          (cond
+            (= id 1718449184) (do (f-read f t (min-i 64 (max-i 0 n))) (set! fmt (wavefmt! m t)))
+            (= id 1684108385)
+              (when (= fmt 1)
+                (let [(room : I64) (- end q) (len : I64) (if (or (< n 0) (> (i64 n) room)) room (i64 n))]
+                  (mw! m 16 (i32 q)) (mw! m 17 (i32 (/ len (i64 (snd-frame-size m))))) (mw! m 23 (mw m 17)) (set! done 1)))
+            :else (nop))
+          (when (>= n 0) (recur (+ q (i64 (+ n (bit-and n 1)))))))))
+    (when (= done 1)
+      (mw! m 1 3) (mw! m 6 1) (mw! m 2 (muldiv (mw m 17) (tps) (mw m 12))))
+    done))
+
+;; ---- AVI: motion JPEG and PCM ----------------------------------------------------------------------------------------------
+;; tables in POOL (G word 15 = bytes used): a frame is offset, length; a sound chunk is offset, length, first sound frame
+(defn pool-left [] : I32 (- (pool-max) (gi 15)))
+(defn avi-open! [(m : I32)] : I32
+  (let [f (m-file m) t (tmp-base) end (f-size f) vs -1 as -1 streams 0 kind 0 us 33333 (movi : I64) (i64 0) (moviend : I64) (i64 0) (idx : I64) (i64 0) idxn 0 ok 1]
+    ;; the headers: LIST hdrl > avih, LIST strl > strh, strf;  LIST movi;  idx1
+    (loop [(p : I64) (i64 12) g 0]
+      (when (and (< (+ p 12) end) (< g 4000))
+        (f-seek f p) (f-read f t 12)
+        (let [id (be32 t) n (load32 (+ t 4)) ty (be32 (+ t 8)) (body : I64) (+ p 8) (after : I64) (+ body (i64 (+ n (bit-and n 1))))]
+          (cond
+            (and (= id 1279873876) (= ty 1836021353)) (do (set! movi (+ body 4)) (set! moviend (+ body (i64 n))) (recur after (+ g 1)))
+            (and (= id 1279873876) (or (= ty 1751413356) (= ty 1937011308))) (do (when (= ty 1937011308) (inc! streams)) (recur (+ body 4) (+ g 1)))
+            :else
+              (do
+                (cond
+                  (= id 1635150184) (do (f-seek f body) (f-read f t 56) (when (> (load32 t) 0) (set! us (load32 t))) (mw! m 3 (load32 (+ t 32))) (mw! m 4 (load32 (+ t 36))))
+                  (= id 1937011304)
+                    (do (f-seek f body) (f-read f t 56) (set! kind (be32 t))
+                        (when (and (= kind 1986618483) (< vs 0) (> (load32 (+ t 20)) 0) (> (load32 (+ t 24)) 0))
+                          (set! us (i32 (/ (* (i64 1000000) (i64 (load32 (+ t 20)))) (i64 (load32 (+ t 24))))))))
+                  (= id 1937011302)
+                    (do (f-seek f body) (f-read f t 64)
+                        (cond
+                          (and (= kind 1986618483) (< vs 0))
+                            (do (set! vs (- streams 1)) (when (and (!= (be32 (+ t 16)) 1296715847) (!= (be32 (+ t 16)) 1835692135)) (set! ok 0)))   ; MJPG, mjpg
+                          (and (= kind 1635083379) (< as 0)) (when (= (wavefmt! m t) 1) (set! as (- streams 1)))
+                          :else (nop)))
+                  (= id 1768192049) (do (set! idx body) (set! idxn (/ n 16)))
+                  :else (nop))
+                (when (>= n 0) (recur after (+ g 1))))))))
+    (if (or (= ok 0) (< vs 0) (= movi 0) (<= us 0)) 0
+      (let [vtab (+ (pool-base) (gi 15)) nv 0 na 0 snd 0 (base : I64) (- movi 4)]
+        ;; two passes over the index, so that each table is one piece: frames, then sound
+        (dotimes [pass 2]
+          (let [want (if (= pass 0) vs as) tab (+ (pool-base) (gi 15)) used 0 fs (snd-frame-size m)]
+            (when (>= want 0)
+              (when (= pass 1) (mw! m 20 tab))
+              (if (> idxn 0)
+                (loop [i 0]
+                  (when (< i idxn)
+                    (let [k (min-i 65536 (- idxn i))]
+                      (f-seek f (+ idx (* (i64 i) 16))) (f-read f (file-base) (* k 16))
+                      (when (= i 0)
+                        ;; offsets are from 'movi', or from the start of the file: whichever finds the first chunk
+                        (f-seek f (+ (- movi 4) (i64 (load32 (+ (file-base) 8))))) (f-read f t 4)
+                        (when (!= (load32 t) (load32 (file-base))) (set! base (i64 0))))
+                      (dotimes [j k]
+                        (let [e (+ (file-base) (* 16 j)) no (+ (* 10 (- (load8 e) 48)) (- (load8 (+ e 1)) 48)) len (load32 (+ e 12))]
+                          (when (and (= no want) (< (+ used 16) (pool-left)))
+                            (store32! (+ tab used) (i32 (+ base (+ (i64 (load32 (+ e 8))) 8)))) (store32! (+ tab (+ used 4)) len)
+                            (if (= pass 0) (do (set! used (+ used 8)) (inc! nv))
+                              (do (store32! (+ tab (+ used 8)) snd) (set! snd (+ snd (/ len fs))) (set! used (+ used 12)) (inc! na))))))
+                      (recur (+ i k)))))
+                ;; no index (a recording that was cut off): walk the chunks
+                (loop [(p : I64) movi]
+                  (when (and (< (+ p 8) moviend) (< (+ p 8) end))
+                    (f-seek f p) (f-read f t 8)
+                    (let [no (+ (* 10 (- (load8 t) 48)) (- (load8 (+ t 1)) 48)) len (load32 (+ t 4))]
+                      (when (and (= no want) (>= len 0) (< (+ used 16) (pool-left)))
+                        (store32! (+ tab used) (i32 (+ p 8))) (store32! (+ tab (+ used 4)) len)
+                        (if (= pass 0) (do (set! used (+ used 8)) (inc! nv))
+                          (do (store32! (+ tab (+ used 8)) snd) (set! snd (+ snd (/ len fs))) (set! used (+ used 12)) (inc! na))))
+                      (when (>= len 0) (recur (+ p (i64 (+ 8 (+ len (bit-and len 1)))))))))))
+              (gi! 15 (+ (gi 15) used)))))
+        (if (= nv 0) 0
+          (do (mw! m 1 1) (mw! m 5 1) (mw! m 6 (if (> snd 0) 1 0)) (mw! m 18 vtab) (mw! m 19 nv) (mw! m 21 na) (mw! m 22 us) (mw! m 23 snd)
+              (mw! m 2 (i32 (/ (+ (* (* (i64 nv) (i64 us)) (i64 (tps))) (i64 500000)) (i64 1000000)))) 1))))))
+;; a table's offsets are 32 bits read as unsigned: AVI 1.0 files go up to 4 GB
+(defn off64 [(v : I32)] : I64 (if (< v 0) (+ (i64 v) 4294967296) (i64 v)))
+(defn avi-frame-of [(m : I32) (t : I32)] : I32
+  (clamp-i (i32 (/ (+ (* (i64 t) (i64 1000000)) (i64 300)) (* (i64 (tps)) (i64 (mw m 22))))) 0 (- (mw m 19) 1)))
+(defn avi-frame! [(m : I32) (n : I32) (s : I32)] : I32
+  (let [f (m-file m) e (+ (mw m 18) (* 8 n)) len (load32 (+ e 4)) ok 0]
+    (win-video-close! s)
+    (when (and (> len 0) (< len (file-max)))
+      (f-seek f (off64 (load32 e)))
+      (when (= (f-read f (file-base) len) len) (set! ok (jpg-decode (file-base) len s))))
+    ;; an empty frame means "the same again"; so does a broken one
+    (sl! s 0 (+ m 1)) (sl! s 1 n) (sl! s 2 (+ n 1)) (sl! s 20 0) (sl! s 21 0)
+    (when (= ok 0) (sl! s 4 3) (sl! s 5 1) (sl! s 6 1) (sl! s 7 (slot-px s)) (sl! s 8 4) (sl! s 15 0) (store32! (slot-px s) (rgb 0 0 0))
+      (when (> n 0) (when (= len 0) (set! ok (avi-frame! m (- n 1) s)) (sl! s 1 n) (sl! s 2 (+ n 1)))))
+    ok))
+
+;; ---- the picture of media m at t ticks: the slot that has it, or -1 ----------------------------------------------------------
+(defn frame-get [(m : I32) (t : I32)] : I32
+  (if (or (= (mw m 5) 0) (= (mw m 7) 1)) -1
+    (let [native (and (= (mw m 1) 1) (= (mw m 24) 0)) key (if native (avi-frame-of m (max-i 0 t)) t) hit (slot-find m key)
+          s (if (>= hit 0) hit
+              (cond
+                (= (mw m 1) 2) (let [n (slot-oldest)] (if (= (photo-load! m n) 1) n -1))
+                native (let [n (slot-oldest)] (avi-frame! m key n) n)
+                :else (win-frame m (max-i 0 t))))]
+      (when (>= s 0) (slot-touch! s))
+      s)))
+;; upright size
+(defn slot-w [(s : I32)] : I32 (if (= (bit-and (sl s 15) 1) 1) (sl s 6) (sl s 5)))
+(defn slot-h [(s : I32)] : I32 (if (= (bit-and (sl s 15) 1) 1) (sl s 5) (sl s 6)))
+;; into the box x,y,w,h: 0 whole picture with bars, 1 fills the box and is cropped
+(defn blit-box [(s : I32) (x : I32) (y : I32) (w : I32) (h : I32) (fillit : I32) (alpha : I32)] : Unit
+  (let [sw (max-i 1 (slot-w s)) sh (max-i 1 (slot-h s)) byw (muldiv sh w sw) wide (if (= fillit 1) (>= byw h) (<= byw h))
+        pw (if wide w (muldiv sw h sh)) ph (if wide byw h) c5 (gi 5) c6 (gi 6) c7 (gi 7) c8 (gi 8)]
+    (gi! 5 (max-i c5 x)) (gi! 6 (max-i c6 y)) (gi! 7 (min-i c7 (+ x w))) (gi! 8 (min-i c8 (+ y h)))
+    (blit s (+ x (/ (- w pw) 2)) (+ y (/ (- h ph) 2)) (max-i 1 pw) (max-i 1 ph) alpha)
+    (gi! 5 c5) (gi! 6 c6) (gi! 7 c7) (gi! 8 c8)))
+
+;; ---- sound: n stereo frames at 48 kHz, I16, from sound frame `pos` (at 48 kHz) of the file, to dst -----------------------------
+(defn raw16 [(p : I32) (bits : I32) (flt : I32)] : I32
+  (cond (= flt 1) (clamp-i (i32 (* 32767.0 (loadf32 p))) -32768 32767)
+        (= bits 16) (s16 p) (= bits 24) (s16 (+ p 1)) (= bits 32) (s16 (+ p 2)) :else (shl (- (load8 p) 128) 8)))
+;; `n` frames of the file's own rate from frame p on, as stereo I16; what is outside the file is silence
+(defn native-frames! [(m : I32) (p : I32) (n : I32) (dst : I32)] : Unit
+  (let [fs (snd-frame-size m) total (mw m 23) src (+ (file-base) 0) c2 (if (> (mw m 13) 1) (/ (mw m 14) 8) 0) bits (mw m 14) flt (mw m 15)]
+    (fill! dst 0 (* 4 n))
+    (loop [i (max-i 0 (- 0 p))]
+      (when (and (< i n) (< (+ p i) total))
+        (let [at0 (+ p i) got 0]
+          (if (= (mw m 1) 3)
+            (do (set! got (min-i (- n i) (- total at0)))
+                (f-seek (m-file m) (+ (off64 (mw m 16)) (* (i64 at0) (i64 fs)))) (f-read (m-file m) src (* got fs)) (nop))
+            (let [tab (mw m 20)
+                  c (loop [lo 0 hi (- (mw m 21) 1)] (if (>= lo hi) lo (let [mid (/ (+ lo (+ hi 1)) 2)] (if (<= (load32 (+ tab (+ 8 (* 12 mid)))) at0) (recur mid hi) (recur lo (- mid 1))))))
+                  e (+ tab (* 12 c)) in (- at0 (load32 (+ e 8))) have (- (/ (load32 (+ e 4)) fs) in)]
+              (set! got (max-i 0 (min-i (- n i) have)))
+              (when (> got 0) (f-seek (m-file m) (+ (off64 (load32 e)) (* (i64 in) (i64 fs)))) (f-read (m-file m) src (* got fs)))))
+          (dotimes [k got]
+            (let [q (+ src (* k fs)) o (+ dst (* 4 (+ i k)))] (le16! o (raw16 q bits flt)) (le16! (+ o 2) (raw16 (+ q c2) bits flt))))
+          (recur (+ i (max-i 1 got))))))))
+(defn sound-get! [(m : I32) (pos : I32) (n : I32) (dst : I32)] : Unit
+  (if (or (= (mw m 6) 0) (= (mw m 7) 1) (> n 8192)) (fill! dst 0 (* 4 n))
+    (let [rate (mw m 12)]
+      (if (= rate 48000)
+        (if (m-system? m) (win-frames! m pos n dst) (native-frames! m pos n dst))
+        (let [(a : I64) (/ (* (i64 pos) (i64 rate)) (i64 48000)) p0 (i32 a) need (+ 2 (+ 1 (muldiv n rate 48000))) raw (+ (mix-base) 65536)]
+          (if (> need 24000) (fill! dst 0 (* 4 n))
+            (do
+              (if (m-system? m) (win-frames! m p0 need raw) (native-frames! m p0 need raw))
+              (dotimes [i n]
+                (let [(x : I64) (/ (* (* (+ (i64 pos) (i64 i)) (i64 rate)) (i64 256)) (i64 48000)) k (i32 (- (/ x 256) a)) w (bit-and (i32 x) 255) q (+ raw (* 4 k)) o (+ dst (* 4 i))]
+                  (le16! o (shr (+ (* (s16 q) (- 256 w)) (* (s16 (+ q 4)) w)) 8))
+                  (le16! (+ o 2) (shr (+ (* (s16 (+ q 2)) (- 256 w)) (* (s16 (+ q 6)) w)) 8)))))))))))
+
+;; ---- small pictures and sound outlines, made a little at a time while nothing else is going on --------------------------------------
+(defn thumb-w [] : I32 96)
+(defn thumb-h [] : I32 54)
+(defn thumb-count [(m : I32)] : I32 (if (= (mw m 5) 0) 0 (if (= (mw m 1) 2) 1 16)))
+(defn thumb-at [(m : I32) (i : I32)] : I32 (+ (thumbs-base) (* 20736 (+ i (* m 16)))))
+(defn peaks-at [(m : I32)] : I32 (+ (peaks-base) (* m 65536)))
+(defn peaks-count [(m : I32)] : I32 (if (= (mw m 6) 0) 0 (min-i 65535 (/ (m-dur m) 30))))
+(defn thumb-make! [(m : I32) (i : I32)] : Unit
+  (let [o2 (gi 2) o3 (gi 3) o4 (gi 4) o9 (gi 9) c5 (gi 5) c6 (gi 6) c7 (gi 7) c8 (gi 8) s (frame-get m (muldiv (m-dur m) (+ 1 (* 2 i)) 32))]
+    (fill! (thumb-at m i) 0 20736)
+    (surface! (thumb-at m i) (thumb-w) (thumb-h) 100)
+    (dfill 0 0 (thumb-w) (thumb-h) (rgb 0 0 0))
+    (when (>= s 0) (blit-box s 0 0 (thumb-w) (thumb-h) 1 256))
+    (gi! 2 o2) (gi! 3 o3) (gi! 4 o4) (gi! 9 o9) (gi! 5 c5) (gi! 6 c6) (gi! 7 c7) (gi! 8 c8)
+    (mw! m 8 (+ i 1))))
+(defn peak-make! [(m : I32) (i : I32)] : Unit
+  (let [b (+ (mix-base) 196608) top 0]
+    (sound-get! m (* i 2400) 2400 b)
+    (dotimes [k 1200] (set! top (max-i top (abs-i (s16 (+ b (* 8 k)))))))
+    (store8! (+ (peaks-at m) i) (min-i 255 (shr top 7)))
+    (mw! m 9 (+ i 1))))
+;; one small job; 1 when there was one to do
+(defn media-idle! [] : I32
+  (let [r 0]
+    (dotimes [m (media-max)]
+      (when (and (= r 0) (= (mw m 0) 1) (= (mw m 7) 0) (< (mw m 8) (thumb-count m))) (set! r 1) (thumb-make! m (mw m 8))))
+    (dotimes [m (media-max)]
+      (when (and (= r 0) (= (mw m 0) 1) (= (mw m 7) 0) (< (mw m 9) (peaks-count m)))
+        (set! r 1)
+        (dotimes [k 10] (when (< (mw m 9) (peaks-count m)) (peak-make! m (mw m 9))))))
+    r))

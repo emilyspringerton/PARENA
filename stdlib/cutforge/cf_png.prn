@@ -1,0 +1,158 @@
+;; stdlib/cutforge/cf_png.prn -- CUTFORGE: PNG pictures (logos, screenshots, titles made elsewhere), with their transparency.
+;;
+;; Inflate streams: each byte goes into a 64 KB window and straight on to the PNG row it belongs to, so a big picture never needs its
+;; whole raw size in memory. Rows are averaged down by a whole factor when the picture is over 2048 wide or high.
+;; Read: 1, 2, 4, 8 and 16 bits, grey, RGB, palette, with alpha or tRNS on a palette. Not read: interlaced files.
+
+(defn iw [(k : I32)] : I32 (load32 (+ (infl-base) (shl k 2))))
+(defn iw! [(k : I32) (v : I32)] : Unit (store32! (+ (infl-base) (shl k 2)) v))
+;; 0 position | 1 end | 2 bits | 3 count | 4 window position | 5 w | 6 h | 7 depth | 8 colour type | 9 bytes a row | 10 bytes a pixel
+;; 11 row | 12 column in row | 13 filter | 14 shrink | 15 out w | 16 out address | 17 rows summed | 18 chunk end | 19 failed | 20 out row
+(defn ilen [(i : I32)] : I32 (+ (infl-base) (+ 1024 i)))               ; code lengths, 320 bytes
+(defn icnt [(t : I32) (i : I32)] : I32 (+ (infl-base) (+ 2048 (+ (* t 2048) (* 4 i)))))       ; how many codes of each length
+(defn isym [(t : I32) (i : I32)] : I32 (+ (infl-base) (+ 2176 (+ (* t 2048) (* 4 i)))))       ; symbols in code order
+(defn ipal [(i : I32)] : I32 (+ (infl-base) (+ 8192 (* 4 i))))         ; palette, RGBA
+(defn iwin [] : I32 (+ (infl-base) 65536))
+(defn irow [(k : I32)] : I32 (+ (infl-base) (+ 131072 (* k 40960))))    ; this row and the one before, raw: up to 40 KB
+(defn isum [] : I32 (+ (infl-base) 212992))                            ; sums of a shrunk row, 2048 x 4 x I32 (32 KB)
+
+;; the next byte of the zlib stream, which may be cut into any number of IDAT chunks
+(defn ibyte [] : I32
+  (do
+    (loop [g 0]
+      (when (and (>= (iw 0) (iw 18)) (= (iw 19) 0))
+        (let [p (+ (iw 0) 4)]                                            ; past this chunk's CRC
+          (if (and (< (+ p 8) (iw 1)) (= (be32 (+ p 4)) 1229209940))     ; IDAT
+            (do (iw! 0 (+ p 8)) (iw! 18 (min-i (iw 1) (+ (+ p 8) (max-i 0 (be32 p)))))) 
+            (iw! 19 1)))
+        (when (< g 100000) (recur (+ g 1)))))
+    (if (= (iw 19) 1) 0 (let [v (load8 (iw 0))] (iw! 0 (+ (iw 0) 1)) v))))
+(defn ibits [(n : I32)] : I32
+  (do (loop [g 0] (when (< (iw 3) n) (iw! 2 (bit-or (iw 2) (shl (ibyte) (iw 3)))) (iw! 3 (+ (iw 3) 8)) (recur (+ g 1))))
+      (let [v (bit-and (iw 2) (- (shl 1 n) 1))] (iw! 2 (ushr (iw 2) n)) (iw! 3 (- (iw 3) n)) v)))
+;; canonical codes, read a bit at a time (zlib's puff)
+(defn ibuild! [(t : I32) (from : I32) (n : I32)] : Unit
+  (let [o (tmp-base)]
+    (fill! (icnt t 0) 0 64)
+    (dotimes [i n] (let [a (icnt t (load8 (ilen (+ from i))))] (store32! a (+ 1 (load32 a)))))
+    (store32! o 0) (store32! (+ o 4) 0) (store32! (icnt t 0) 0)
+    (dotimes [l 15] (store32! (+ o (* 4 (+ l 1))) (+ (load32 (+ o (* 4 l))) (load32 (icnt t l)))))
+    (dotimes [i n]
+      (let [l (load8 (ilen (+ from i)))]
+        (when (> l 0) (let [a (+ o (* 4 l))] (store32! (isym t (load32 a)) i) (store32! a (+ 1 (load32 a)))))))))
+(defn idecode [(t : I32)] : I32
+  (loop [l 1 code 0 first 0 index 0]
+    (if (> l 15) (do (iw! 19 1) 0)
+      (let [c (bit-or code (ibits 1)) n (load32 (icnt t l))]
+        (if (< (- c n) first) (load32 (isym t (+ index (- c first))))
+          (recur (+ l 1) (shl c 1) (shl (+ first n) 1) (+ index n)))))))
+
+;; ---- PNG rows ------------------------------------------------------------------------------------------------
+(defn paeth [(a : I32) (b : I32) (c : I32)] : I32
+  (let [p (- (+ a b) c) pa (abs-i (- p a)) pb (abs-i (- p b)) pc (abs-i (- p c))]
+    (if (and (<= pa pb) (<= pa pc)) a (if (<= pb pc) b c))))
+(defn png-px [(x : I32)] : I32      ; pixel x of the finished row, RGBA
+  (let [r (irow 0) d (iw 7) t (iw 8) k (if (= d 16) 2 1)]
+    (cond
+      (or (= t 0) (= t 3))
+        (let [v (if (>= d 8) (load8 (+ r (* x k))) (bit-and (shr (load8 (+ r (shr (* x d) 3))) (- (- 8 d) (bit-and (* x d) 7))) (- (shl 1 d) 1)))]
+          (if (= t 3) (load32 (ipal v)) (let [g (if (>= d 8) v (/ (* v 255) (- (shl 1 d) 1)))] (rgb g g g))))
+      (= t 4) (let [p (+ r (* x (* 2 k))) g (load8 p)] (bit-or (bit-and (rgb g g g) 16777215) (shl (load8 (+ p k)) 24)))
+      (= t 2) (let [p (+ r (* x (* 3 k)))] (rgb (load8 p) (load8 (+ p k)) (load8 (+ p (* 2 k)))))
+      :else (let [p (+ r (* x (* 4 k)))] (bit-or (load8 p) (shl (load8 (+ p k)) 8) (shl (load8 (+ p (* 2 k))) 16) (shl (load8 (+ p (* 3 k))) 24))))))
+(defn png-row! [] : Unit
+  (let [w (iw 5) sh (iw 14) ow (iw 15)]
+    (if (= sh 1)
+      (let [o (+ (iw 16) (* 4 (* ow (iw 11))))] (dotimes [x w] (store32! (+ o (* 4 x)) (png-px x))) (iw! 20 (+ (iw 20) 1)))
+      (do
+        (dotimes [x (* ow sh)]
+          (let [c (png-px x) s (+ (isum) (* 16 (/ x sh)))]
+            (dotimes [k 4] (let [a (+ s (* 4 k))] (store32! a (+ (load32 a) (bit-and (ushr c (* 8 k)) 255)))))))
+        (iw! 17 (+ 1 (iw 17)))
+        (when (= (iw 17) sh)
+          (let [o (+ (iw 16) (* 4 (* ow (iw 20)))) n (* sh sh)]
+            (dotimes [i (* 4 ow)] (store8! (+ o i) (/ (load32 (+ (isum) (* 4 i))) n))))
+          (fill! (isum) 0 (* 16 ow)) (iw! 17 0) (iw! 20 (+ (iw 20) 1)))))))
+(defn png-byte! [(v : I32)] : Unit
+  (when (< (iw 11) (iw 6))
+    (let [c (iw 12)]
+      (if (= c 0) (do (iw! 13 v) (iw! 12 1))
+        (let [i (- c 1) bp (iw 10) r (irow 0) up (irow 1)
+              a (if (>= i bp) (load8 (+ r (- i bp))) 0) b (load8 (+ up i)) f (iw 13)]
+          (store8! (+ r i) (+ v (case f 1 a 2 b 3 (shr (+ a b) 1) 4 (paeth a b (if (>= i bp) (load8 (+ up (- i bp))) 0)) 0)))
+          (if (= c (iw 9))
+            (do (png-row!) (copy! up r (iw 9)) (iw! 11 (+ (iw 11) 1)) (iw! 12 0))
+            (iw! 12 (+ c 1))))))))
+(defn iput! [(v : I32)] : Unit
+  (let [p (iw 4)] (store8! (+ (iwin) p) v) (iw! 4 (bit-and (+ p 1) 65535)) (png-byte! v)))
+
+;; ---- blocks ----------------------------------------------------------------------------------------------------
+(defn len-base [(s : I32)] : I32
+  (cond (< s 8) (+ 3 s) (= s 28) 258 :else (let [e (- (shr s 2) 1)] (+ 3 (shl (+ 4 (bit-and s 3)) e)))))
+(defn len-extra [(s : I32)] : I32 (cond (< s 8) 0 (= s 28) 0 :else (- (shr s 2) 1)))
+(defn dist-base [(s : I32)] : I32 (if (< s 4) (+ 1 s) (+ 1 (shl (+ 2 (bit-and s 1)) (- (shr s 1) 1)))))
+(defn dist-extra [(s : I32)] : I32 (if (< s 4) 0 (- (shr s 1) 1)))
+(defn icodes! [] : Unit
+  (loop [g 0]
+    (let [s (idecode 0)]
+      (when (and (!= s 256) (= (iw 19) 0) (< (iw 11) (iw 6)))
+        (if (< s 256) (iput! s)
+          (let [k (- s 257) n (+ (len-base k) (ibits (len-extra k))) ds (idecode 1) d (+ (dist-base ds) (ibits (dist-extra ds)))]
+            (dotimes [i n] (iput! (load8 (+ (iwin) (bit-and (- (iw 4) d) 65535)))))))
+        (recur (+ g 1))))))
+(defn clen-order [(i : I32)] : I32 (case i 0 16 1 17 2 18 3 0 4 8 5 7 6 9 7 6 8 10 9 5 10 11 11 4 12 12 13 3 14 13 15 2 16 14 17 1 15))
+(defn idynamic! [] : Unit
+  (let [nl (+ 257 (ibits 5)) nd (+ 1 (ibits 5)) nc (+ 4 (ibits 4)) prev 0]
+    (fill! (ilen 0) 0 340)
+    (dotimes [i nc] (store8! (ilen (clen-order i)) (ibits 3)))
+    (ibuild! 0 0 19)
+    (fill! (ilen 0) 0 340)
+    (loop [i 0]
+      (when (and (< i (+ nl nd)) (= (iw 19) 0))
+        (let [s (idecode 0)]
+          (if (< s 16) (do (store8! (ilen i) s) (set! prev s) (recur (+ i 1)))
+            (let [n (case s 16 (+ 3 (ibits 2)) 17 (+ 3 (ibits 3)) (+ 11 (ibits 7))) v (if (= s 16) prev 0)]
+              (dotimes [j n] (when (< (+ i j) 330) (store8! (ilen (+ i j)) v)))
+              (set! prev v)
+              (recur (+ i n)))))))
+    (ibuild! 1 nl nd) (ibuild! 0 0 nl)))
+(defn ifixed! [] : Unit
+  (do (dotimes [i 288] (store8! (ilen i) (cond (< i 144) 8 (< i 256) 9 (< i 280) 7 :else 8)))
+      (dotimes [i 30] (store8! (ilen (+ 288 i)) 5))
+      (ibuild! 1 288 30) (ibuild! 0 0 288)))
+(defn inflate-png! [] : Unit
+  (do (ibits 8) (ibits 8)
+    (loop [g 0]
+      (let [last (ibits 1) kind (ibits 2)]
+        (case kind
+          0 (do (iw! 2 0) (iw! 3 0)
+                (let [n (+ (ibyte) (* 256 (ibyte)))] (ibyte) (ibyte) (dotimes [i n] (when (= (iw 19) 0) (iput! (ibyte))))))
+          1 (do (ifixed!) (icodes!))
+          2 (do (idynamic!) (icodes!))
+          (iw! 19 1))
+        (when (and (= last 0) (= (iw 19) 0) (< (iw 11) (iw 6))) (recur (+ g 1)))))))
+
+(defn png-decode [(src : I32) (len : I32) (s : I32)] : I32
+  (if (or (< len 57) (!= (be32 src) -1991225785) (!= (be32 (+ src 12)) 1229472850)) 0
+    (let [h (+ src 16) w (be32 h) hh (be32 (+ h 4)) d (load8 (+ h 8)) t (load8 (+ h 9)) e (+ src len) found 0
+          chan (case t 0 1 2 3 3 1 4 2 6 4 0) bits (* d chan) sh (max-i 1 (/ (+ (max-i w hh) 2047) 2048))]
+      (if (or (= chan 0) (!= (load8 (+ h 12)) 0) (<= w 0) (<= hh 0) (> w 20000) (> hh 20000) (> (/ (+ (* w bits) 7) 8) 40900) (> d 16)) 0
+        (do
+          (fill! (infl-base) 0 128) (fill! (isum) 0 32768) (fill! (irow 1) 0 40960)
+          (iw! 1 e) (iw! 5 w) (iw! 6 hh) (iw! 7 d) (iw! 8 t) (iw! 9 (/ (+ (* w bits) 7) 8)) (iw! 10 (max-i 1 (/ bits 8)))
+          (iw! 14 sh) (iw! 15 (max-i 1 (/ w sh))) (iw! 16 (slot-px s))
+          (dotimes [i 256] (store32! (ipal i) (rgb 0 0 0)))
+          (loop [p (+ src 8)]
+            (when (and (< (+ p 12) e) (= found 0))
+              (let [n (be32 p) k (be32 (+ p 4)) q (+ p 8)]
+                (when (and (>= n 0) (<= (+ q n) e))
+                  (cond
+                    (= k 1347179589) (dotimes [i (min-i 256 (/ n 3))] (store32! (ipal i) (rgb (load8 (+ q (* 3 i))) (load8 (+ q (+ 1 (* 3 i)))) (load8 (+ q (+ 2 (* 3 i)))))))
+                    (= k 1951551059) (when (= t 3) (dotimes [i (min-i 256 n)] (store8! (+ (ipal i) 3) (load8 (+ q i)))))
+                    (= k 1229209940) (do (set! found 1) (iw! 0 q) (iw! 18 (+ q n)))
+                    :else (nop))
+                  (recur (+ q (+ n 4)))))))
+          (if (= found 0) 0
+            (do (inflate-png!)
+                (sl! s 4 3) (sl! s 5 (iw 15)) (sl! s 6 (max-i 1 (/ hh sh))) (sl! s 7 (slot-px s)) (sl! s 8 (* 4 (iw 15))) (sl! s 15 0)
+                (if (> (iw 11) (/ hh 2)) 1 0))))))))

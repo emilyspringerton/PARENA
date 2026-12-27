@@ -1,0 +1,263 @@
+;; stdlib/cutforge/cf_draw.prn -- CUTFORGE: drawing. Rectangles, round corners and text into an RGBA surface.
+;;
+;; The surface is whatever `surface!` last named: the window's framebuffer for the interface, or a video frame for a title, so
+;; both use the same letters. Colours are 0xAABBGGRR, R first in memory. The interface is laid out in logical pixels and scaled
+;; by `ui-scale` percent (a 200% laptop gets twice the pixels, not a stretched picture); video frames are drawn at 100.
+;;
+;; Letters are outlines (cf_font_data.prn). `glyph` fills one with exact area coverage (the signed-area accumulation of
+;; font-rs / stb_truetype v2) and keeps the result, so a letter of a size is rasterised once.
+;;
+;; G words: 1 utf8 length | 2 surface | 3 w | 4 h | 5-8 clip x0 y0 x1 y1 | 9 scale % | 10 glyph bytes used | 11 rasteriser w | 12 h
+;;          13 glyph cache flushes
+
+(defn surf [] : I32 (gi 2))
+(defn surf-w [] : I32 (gi 3))
+(defn surf-h [] : I32 (gi 4))
+(defn clip-all! [] : Unit (do (gi! 5 0) (gi! 6 0) (gi! 7 (surf-w)) (gi! 8 (surf-h))))
+(defn surface! [(a : I32) (w : I32) (h : I32) (scale : I32)] : Unit
+  (do (gi! 2 a) (gi! 3 w) (gi! 4 h) (gi! 9 scale) (clip-all!)))
+(defn sx [(v : I32)] : I32 (let [n (* v (gi 9))] (if (>= n 0) (/ (+ n 50) 100) (- 0 (/ (- 50 n) 100)))))
+(defn unsx [(v : I32)] : I32 (/ (* v 100) (max-i 1 (gi 9))))
+;; clip to a logical rectangle
+(defn clip! [(x : I32) (y : I32) (w : I32) (h : I32)] : Unit
+  (do (gi! 5 (clamp-i (sx x) 0 (surf-w))) (gi! 6 (clamp-i (sx y) 0 (surf-h)))
+      (gi! 7 (clamp-i (sx (+ x w)) 0 (surf-w))) (gi! 8 (clamp-i (sx (+ y h)) 0 (surf-h)))))
+
+;; ---- colour ------------------------------------------------------------------------------------------------
+(defn rgb [(r : I32) (g : I32) (b : I32)] : I32 (bit-or -16777216 r (shl g 8) (shl b 16)))
+(defn col-r [(c : I32)] : I32 (bit-and c 255))
+(defn col-g [(c : I32)] : I32 (bit-and (shr c 8) 255))
+(defn col-b [(c : I32)] : I32 (bit-and (shr c 16) 255))
+;; d + (c - d) * a / 256, all channels at once (a 0..256)
+(defn mix [(d : I32) (c : I32) (a : I32)] : I32
+  (let [drb (bit-and d 16711935) dg (bit-and d 65280)
+        rb (bit-and (+ drb (shr (* (- (bit-and c 16711935) drb) a) 8)) 16711935)
+        g (bit-and (+ dg (shr (* (- (bit-and c 65280) dg) a) 8)) 65280)]
+    (bit-or -16777216 rb g)))
+
+;; ---- device pixels -------------------------------------------------------------------------------------------
+(defn dfill [(x0 : I32) (y0 : I32) (x1 : I32) (y1 : I32) (c : I32)] : Unit
+  (let [xa (max-i x0 (gi 5)) ya (max-i y0 (gi 6)) xb (min-i x1 (gi 7)) yb (min-i y1 (gi 8)) w (surf-w) base (surf)]
+    (loop [y ya]
+      (when (< y yb)
+        (let [row (+ base (* 4 (* y w))) e (+ row (* 4 xb))]
+          (loop [p (+ row (* 4 xa))] (when (< p e) (store32! p c) (recur (+ p 4)))))
+        (recur (+ y 1))))))
+(defn dfill-a [(x0 : I32) (y0 : I32) (x1 : I32) (y1 : I32) (c : I32) (a : I32)] : Unit
+  (let [xa (max-i x0 (gi 5)) ya (max-i y0 (gi 6)) xb (min-i x1 (gi 7)) yb (min-i y1 (gi 8)) w (surf-w) base (surf)]
+    (loop [y ya]
+      (when (< y yb)
+        (let [row (+ base (* 4 (* y w))) e (+ row (* 4 xb))]
+          (loop [p (+ row (* 4 xa))] (when (< p e) (store32! p (mix (load32 p) c a)) (recur (+ p 4)))))
+        (recur (+ y 1))))))
+(defn dot-a [(x : I32) (y : I32) (c : I32) (a : I32)] : Unit
+  (when (and (>= x (gi 5)) (< x (gi 7)) (>= y (gi 6)) (< y (gi 8)))
+    (let [p (+ (surf) (* 4 (+ x (* y (surf-w)))))] (store32! p (mix (load32 p) c a)))))
+
+;; ---- logical shapes --------------------------------------------------------------------------------------------
+(defn fill [(x : I32) (y : I32) (w : I32) (h : I32) (c : I32)] : Unit (dfill (sx x) (sx y) (sx (+ x w)) (sx (+ y h)) c))
+(defn fill-a [(x : I32) (y : I32) (w : I32) (h : I32) (c : I32) (a : I32)] : Unit (dfill-a (sx x) (sx y) (sx (+ x w)) (sx (+ y h)) c a))
+;; a one device pixel (or more, when scaled) line
+(defn hair [] : I32 (max-i 1 (/ (gi 9) 100)))
+(defn hline [(x : I32) (y : I32) (w : I32) (c : I32)] : Unit (dfill (sx x) (sx y) (sx (+ x w)) (+ (sx y) (hair)) c))
+(defn vline [(x : I32) (y : I32) (h : I32) (c : I32)] : Unit (dfill (sx x) (sx y) (+ (sx x) (hair)) (sx (+ y h)) c))
+
+;; how much of the pixel (dx,dy) steps into a corner of radius r is inside it, 0..256
+(defn corner-cover [(dx : I32) (dy : I32) (r : I32)] : I32
+  (let [(fx : F32) (- (f32 r) (+ (f32 dx) 0.5)) (fy : F32) (- (f32 r) (+ (f32 dy) 0.5))
+        (d : F32) (sqrt (+ (* fx fx) (* fy fy)))]
+    (clamp-i (i32 (* 256.0 (+ 0.5 (- (f32 r) d)))) 0 256)))
+(defn rrect-dev [(x0 : I32) (y0 : I32) (x1 : I32) (y1 : I32) (rr : I32) (c : I32) (a : I32)] : Unit
+  (let [r (max-i 0 (min-i rr (min-i (/ (- x1 x0) 2) (/ (- y1 y0) 2))))]
+    (if (= a 256)
+      (do (dfill (+ x0 r) y0 (- x1 r) y1 c) (dfill x0 (+ y0 r) (+ x0 r) (- y1 r) c) (dfill (- x1 r) (+ y0 r) x1 (- y1 r) c))
+      (do (dfill-a (+ x0 r) y0 (- x1 r) y1 c a) (dfill-a x0 (+ y0 r) (+ x0 r) (- y1 r) c a) (dfill-a (- x1 r) (+ y0 r) x1 (- y1 r) c a)))
+    (dotimes [j r]
+      (dotimes [i r]
+        (let [k (shr (* (corner-cover i j r) a) 8)]
+          (when (> k 0)
+            (dot-a (+ x0 i) (+ y0 j) c k) (dot-a (- (- x1 1) i) (+ y0 j) c k)
+            (dot-a (+ x0 i) (- (- y1 1) j) c k) (dot-a (- (- x1 1) i) (- (- y1 1) j) c k)))))))
+(defn rrect-a [(x : I32) (y : I32) (w : I32) (h : I32) (r : I32) (c : I32) (a : I32)] : Unit
+  (rrect-dev (sx x) (sx y) (sx (+ x w)) (sx (+ y h)) (sx r) c a))
+(defn rrect [(x : I32) (y : I32) (w : I32) (h : I32) (r : I32) (c : I32)] : Unit (rrect-a x y w h r c 256))
+(defn disc [(cx : I32) (cy : I32) (r : I32) (c : I32)] : Unit (rrect (- cx r) (- cy r) (* 2 r) (* 2 r) r c))
+;; a frame `t` thick just inside the rectangle, square corners
+(defn frame [(x : I32) (y : I32) (w : I32) (h : I32) (t : I32) (c : I32)] : Unit
+  (do (fill x y w t c) (fill x (- (+ y h) t) w t c) (fill x y t h c) (fill (- (+ x w) t) y t h c)))
+
+;; ---- outlines ---------------------------------------------------------------------------------------------------
+(defn font-num [(p : String) (i : I32)] : I32 (+ (shl (- (ch p i) 48) 6) (- (ch p (+ i 1)) 48)))
+;; one pass over the font: where each glyph's text is
+(defn font-init! [] : Unit
+  (dotimes [pg (font-pages)]
+    (let [p (font-page pg) w (font-page-weight pg) n (slen p)]
+      (loop [i 0]
+        (when (< i n)
+          (let [code (font-num p i) nc (font-num p (+ i 4)) k (+ i 6)]
+            (store-ptr! (at (+ (glyphp-base) (* 8 (+ code (* w 512))))) (ptr+ p i))
+            (dotimes [c nc] (set! k (+ k (+ 2 (* 4 (font-num p k))))))
+            (recur k)))))))
+(defn font-code [(c : I32)] : I32
+  (cond (< c 384) c (and (>= c 8208) (< c 8336)) (+ 384 (- c 8208)) :else 63))
+(defn glyph-src [(w : I32) (code : I32)] : String
+  (let [p (load-ptr (at (+ (glyphp-base) (* 8 (+ (clamp-i code 0 511) (* w 512))))))]
+    (if (null? p) (load-ptr (at (+ (glyphp-base) (* 8 (+ 63 (* w 512)))))) p)))
+
+;; add one edge to the accumulation buffer
+(defn acc! [(i : I32) (v : F32)] : Unit (let [a (+ (ras-base) (* 4 i))] (storef32! a (+ (loadf32 a) v))))
+(defn edge! [(ax : F32) (ay : F32) (bx : F32) (by : F32)] : Unit
+  (when (!= ay by)
+    (let [(dir : F32) (if (< ay by) 1.0 -1.0)
+          (x0 : F32) (if (< ay by) ax bx) (y0 : F32) (if (< ay by) ay by)
+          (x1 : F32) (if (< ay by) bx ax) (y1 : F32) (if (< ay by) by ay)
+          (k : F32) (/ (- x1 x0) (- y1 y0)) (x : F32) x0 w (gi 11) h (gi 12)
+          ya (max-i 0 (i32 y0)) yb (min-i h (i32 (- 0.0 (floor (- 0.0 y1)))))]
+      (loop [y ya]
+        (when (< y yb)
+          (let [ls (* y w)
+                (dy : F32) (- (min-f (f32 (+ y 1)) y1) (max-f (f32 y) y0))
+                (xn : F32) (+ x (* k dy)) (d : F32) (* dy dir)
+                (xl : F32) (max-f 0.0 (min-f x xn)) (xr : F32) (max-f 0.0 (max-f x xn))
+                (xlf : F32) (floor xl) (xrc : F32) (- 0.0 (floor (- 0.0 xr)))
+                a (i32 xlf) b (i32 xrc)]
+            (if (<= b (+ a 1))
+              (let [(m : F32) (- (* 0.5 (+ xl xr)) xlf)] (acc! (+ ls a) (- d (* d m))) (acc! (+ ls (+ a 1)) (* d m)))
+              (let [(s : F32) (/ 1.0 (- xr xl)) (f0 : F32) (- xl xlf) (g0 : F32) (- 1.0 f0) (a0 : F32) (* (* 0.5 s) (* g0 g0))
+                    (f1 : F32) (+ 1.0 (- xr xrc)) (am : F32) (* (* 0.5 s) (* f1 f1))]
+                (acc! (+ ls a) (* d a0))
+                (if (= b (+ a 2))
+                  (acc! (+ ls (+ a 1)) (* d (- (- 1.0 a0) am)))
+                  (let [(a1 : F32) (* s (- 1.5 f0)) (a2 : F32) (+ a1 (* (f32 (- (- b a) 3)) s))]
+                    (acc! (+ ls (+ a 1)) (* d (- a1 a0)))
+                    (loop [i (+ a 2)] (when (< i (- b 1)) (acc! (+ ls i) (* d s)) (recur (+ i 1))))
+                    (acc! (+ ls (- b 1)) (* d (- (- 1.0 a2) am)))))
+                (acc! (+ ls b) (* d am))))
+            (set! x xn))
+          (recur (+ y 1)))))))
+(defn curve! [(x0 : F32) (y0 : F32) (cx : F32) (cy : F32) (x1 : F32) (y1 : F32) (n : I32)] : Unit
+  (let [(px : F32) x0 (py : F32) y0]
+    (dotimes [i n]
+      (let [(t : F32) (/ (f32 (+ i 1)) (f32 n)) (u : F32) (- 1.0 t)
+            (qx : F32) (+ (* (* u u) x0) (+ (* (* 2.0 (* u t)) cx) (* (* t t) x1)))
+            (qy : F32) (+ (* (* u u) y0) (+ (* (* 2.0 (* u t)) cy) (* (* t t) y1)))]
+        (edge! px py qx qy) (set! px qx) (set! py qy)))))
+
+(defn gx [(p : String) (i : I32) (k : F32) (o : F32)] : F32 (+ o (* k (f32 (- (shr (font-num p i) 1) 1000)))))
+(defn gy [(p : String) (i : I32) (k : F32) (o : F32)] : F32 (- o (* k (f32 (- (font-num p (+ i 2)) 1024)))))
+(defn gon [(p : String) (i : I32)] : I32 (bit-and (font-num p i) 1))
+;; a TrueType contour of n points at p[i]: off-curve neighbours have an on-curve point half way between them
+(defn contour! [(p : String) (i : I32) (n : I32) (k : F32) (ox : F32) (oy : F32) (segs : I32)] : Unit
+  (when (> n 1)
+    (let [last (+ i (* 4 (- n 1))) f-on (gon p i) l-on (gon p last)
+          (fx : F32) (gx p i k ox) (fy : F32) (gy p i k oy) (lx : F32) (gx p last k ox) (ly : F32) (gy p last k oy)
+          (sx0 : F32) (if (= f-on 1) fx (if (= l-on 1) lx (* 0.5 (+ fx lx))))
+          (sy0 : F32) (if (= f-on 1) fy (if (= l-on 1) ly (* 0.5 (+ fy ly))))
+          (px : F32) sx0 (py : F32) sy0 (cx : F32) 0.0 (cy : F32) 0.0 have 0]
+      (dotimes [j n]
+        (let [a (+ i (* 4 j)) (x : F32) (gx p a k ox) (y : F32) (gy p a k oy)]
+          (if (= (gon p a) 1)
+            (do (if (= have 1) (curve! px py cx cy x y segs) (edge! px py x y)) (set! have 0) (set! px x) (set! py y))
+            (do (when (= have 1)
+                  (let [(mx : F32) (* 0.5 (+ cx x)) (my : F32) (* 0.5 (+ cy y))]
+                    (curve! px py cx cy mx my segs) (set! px mx) (set! py my)))
+                (set! cx x) (set! cy y) (set! have 1)))))
+      (if (= have 1) (curve! px py cx cy sx0 sy0 segs) (edge! px py sx0 sy0)))))
+
+;; ---- glyph cache: 8192 entries of 32 bytes, then the pictures ------------------------------------------------------
+;; entry: key, picture, w, h, left, top (from the baseline, up), advance in 1/64 px
+(defn gc-slots [] : I32 8192)
+(defn gc-data [] : I32 (+ (gcache-base) 262144))
+(defn gc-room [] : I32 (- 8388608 262144))
+(defn gcache-flush! [] : Unit (do (fill! (gcache-base) 0 262144) (gi! 10 0) (gi! 13 (+ 1 (gi 13)))))
+(defn glyph-make! [(e : I32) (key : I32) (w : I32) (code : I32) (size : I32)] : Unit
+  (let [p (glyph-src w code) (k : F32) (/ (f32 size) 1024.0) nc (font-num p 4)
+        gw (min-i 500 (+ 4 (/ (* size 3) 2))) gh (min-i 520 (+ 4 (/ (* size 3) 2))) left (/ size 5) top (min-i 510 (+ 2 (/ (* size 11) 10)))
+        x0 gw x1 0 y0 gh y1 0 i 6]
+    (gi! 11 gw) (gi! 12 gh)
+    (fill! (ras-base) 0 (* 4 (* (+ gw 2) (+ gh 1))))
+    (dotimes [c nc]
+      (let [n (font-num p i)]
+        (contour! p (+ i 2) n k (f32 left) (f32 top) (clamp-i (+ 2 (/ size 14)) 2 12))
+        (set! i (+ i (+ 2 (* 4 n))))))
+    (when (> (+ (gi 10) (* gw gh)) (gc-room)) (gcache-flush!))
+    (let [out (+ (gc-data) (gi 10)) o out]
+      ;; coverage, and the box that has any
+      (dotimes [y gh]
+        (let [(acc : F32) 0.0 row (+ (ras-base) (* 4 (* y gw)))]
+          (dotimes [x gw]
+            (set! acc (+ acc (loadf32 (+ row (* 4 x)))))
+            (let [v (min-i 255 (i32 (+ 0.5 (* 255.0 (fabs acc)))))]
+              (store8! (+ out (+ x (* y gw))) v)
+              (when (> v 2) (when (< x x0) (set! x0 x)) (when (> x x1) (set! x1 x)) (when (< y y0) (set! y0 y)) (when (> y y1) (set! y1 y)))))))
+      (let [bw (max-i 0 (+ 1 (- x1 x0))) bh (max-i 0 (+ 1 (- y1 y0)))]
+        (dotimes [y bh] (copy! (+ out (* y bw)) (+ out (+ x0 (* (+ y0 y) gw))) bw))
+        (store32! e key) (store32! (+ e 4) o) (store32! (+ e 8) bw) (store32! (+ e 12) bh)
+        (store32! (+ e 16) (- x0 left)) (store32! (+ e 20) (- top y0))
+        (store32! (+ e 24) (/ (* (font-num p 2) (* size 64)) 1024))
+        (gi! 10 (+ (gi 10) (* bw bh)))))))
+;; the cache entry of a letter; made when it is not there
+(defn glyph [(w : I32) (code : I32) (size : I32)] : I32
+  (let [key (bit-or (shl size 11) (shl w 10) (+ code 1)) flushes (gi 13)
+        find (loop [h (bit-and (* key -1640531535) 8191) g 0]
+               (let [e (+ (gcache-base) (* 32 (bit-and (bit-xor h (ushr h 15)) 8191))) k (load32 e)]
+                 (if (or (= k key) (= k 0) (> g 60)) e (recur (+ h 1) (+ g 1)))))]
+    (when (!= (load32 find) key)
+      (glyph-make! find key w code size)
+      ;; the picture did not fit and everything was thrown away: this entry was written into the emptied table, as it should be
+      (when (!= flushes (gi 13)) (store32! find key)))
+    find))
+
+(defn glyph-draw [(e : I32) (x : I32) (base : I32) (c : I32) (alpha : I32)] : Unit
+  (let [w (load32 (+ e 8)) h (load32 (+ e 12)) src (load32 (+ e 4)) x0 (+ x (load32 (+ e 16))) y0 (- base (load32 (+ e 20)))
+        ia (max-i 0 (- (gi 5) x0)) ib (min-i w (- (gi 7) x0)) ja (max-i 0 (- (gi 6) y0)) jb (min-i h (- (gi 8) y0)) sw (surf-w) s (surf)]
+    (loop [j ja]
+      (when (< j jb)
+        (let [row (+ s (* 4 (+ x0 (* (+ y0 j) sw)))) sr (+ src (* j w))]
+          (loop [i ia]
+            (when (< i ib)
+              (let [v (load8 (+ sr i))]
+                (when (> v 0)
+                  (let [p (+ row (* 4 i))] (store32! p (mix (load32 p) c (shr (* (+ v (shr v 7)) alpha) 8))))))
+              (recur (+ i 1)))))
+        (recur (+ j 1))))))
+
+;; ---- text, in device pixels: size is the em, y the baseline ----------------------------------------------------------
+(defn dtext-w [(s : String) (size : I32) (w : I32)] : I32
+  (let [x 0]
+    (loop [i 0]
+      (when (!= (ch s i) 0)
+        (let [c (font-code (utf8 s i)) n (gi 1)] (set! x (+ x (load32 (+ (glyph w c size) 24)))) (recur (+ i n)))))
+    (/ (+ x 32) 64)))
+(defn dtext [(s : String) (x : I32) (base : I32) (size : I32) (w : I32) (c : I32) (alpha : I32)] : I32
+  (let [pen (* x 64)]
+    (loop [i 0]
+      (when (!= (ch s i) 0)
+        (let [code (font-code (utf8 s i)) n (gi 1) e (glyph w code size)]
+          (glyph-draw e (/ (+ pen 32) 64) base c alpha)
+          (set! pen (+ pen (load32 (+ e 24))))
+          (recur (+ i n)))))
+    (/ pen 64)))
+
+;; ---- text, logical: y is the baseline ----------------------------------------------------------------------------------
+(defn text-w [(s : String) (size : I32) (w : I32)] : I32 (unsx (dtext-w s (sx size) w)))
+(defn text [(s : String) (x : I32) (y : I32) (size : I32) (w : I32) (c : I32)] : Unit
+  (do (dtext s (sx x) (sx y) (sx size) w c 256) (nop)))
+(defn text-c [(s : String) (cx : I32) (y : I32) (size : I32) (w : I32) (c : I32)] : Unit
+  (text s (- cx (/ (text-w s size w) 2)) y size w c))
+(defn text-r [(s : String) (rx : I32) (y : I32) (size : I32) (w : I32) (c : I32)] : Unit (text s (- rx (text-w s size w)) y size w c))
+;; no wider than `max`, with "…" when cut
+(defn text-fit [(s : String) (x : I32) (y : I32) (max : I32) (size : I32) (w : I32) (c : I32)] : Unit
+  (if (<= (text-w s size w) max)
+    (text s x y size w c)
+    (let [dots (load32 (+ (glyph w (font-code 8230) (sx size)) 24)) room (- (* 64 (sx max)) dots) pen 0 d (sx size)]
+      (loop [i 0]
+        (let [code (font-code (utf8 s i)) n (gi 1) e (glyph w code d) adv (load32 (+ e 24))]
+          (if (or (= (ch s i) 0) (> (+ pen adv) room))
+            (glyph-draw (glyph w (font-code 8230) d) (+ (sx x) (/ pen 64)) (sx y) c 256)
+            (do (glyph-draw e (+ (sx x) (/ (+ pen 32) 64)) (sx y) c 256)
+                (set! pen (+ pen adv))
+                (recur (+ i n)))))))))
+;; an icon (codes 1-31) in a box of `size` with its top left at x,y
+(defn icon [(code : I32) (x : I32) (y : I32) (size : I32) (c : I32)] : Unit
+  (glyph-draw (glyph 0 code (sx size)) (sx x) (+ (sx y) (sx size)) c 256))

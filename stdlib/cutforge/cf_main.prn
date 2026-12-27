@@ -1,0 +1,195 @@
+;; stdlib/cutforge/cf_main.prn -- CUTFORGE: `main`, the window's events, and the command line.
+;;
+;;   cutforge                              the editor
+;;   cutforge film.cut                     the editor, with a project (or any media files) open
+;;   cutforge --render film.cut out.mp4    write the film and leave; exit code 0 when it is whole
+;;   cutforge --probe file                 what CUTFORGE makes of a media file
+;;   cutforge --stamps file ticks          the times Windows gives the pictures from there on
+;;   cutforge --frame film.cut ticks out.ppm   one picture of the film, 1280x720
+;;   cutforge --shot film.cut|- WxH out.ppm    a picture of the editor's own window, without a window
+;;   cutforge --script film.cut|- file         drive the editor from a text file (tests/cutforge/run.sh has the words)
+
+(defn ppm! [(path : String) (src : I32) (w : I32) (h : I32)] : I32
+  (let [f (f-open path "wb")]
+    (if (null? f) 1
+      (do
+        (sb0) (sb-str "P6 ") (sb-int w) (sb-ch 32) (sb-int h) (sb-str " 255 ") (f-write f (sb-base) (sb-len))
+        (dotimes [y h]
+          (dotimes [x w] (let [k (load32 (+ src (* 4 (+ x (* y w))))) o (+ (out-base) (* 3 x))] (store8! o k) (store8! (+ o 1) (shr k 8)) (store8! (+ o 2) (shr k 16))))
+          (f-write f (out-base) (* 3 w)))
+        (f-close f)))))
+(defn atoi [(s : String)] : I32 (loop [i 0 v 0] (let [k (ch s i)] (if (and (>= k 48) (<= k 57)) (recur (+ i 1) (+ (* v 10) (- k 48))) v))))
+(defn after-x [(s : String)] : String (loop [i 0] (if (or (= (ch s i) 0) (= (ch s i) 120)) (ptr+ s (+ i 1)) (recur (+ i 1)))))
+
+(defn state0! [] : Unit (do (gi! 54 0) (gi! 70 60) (gi! 73 1) (gi! 77 100) (gi! 87 -1) (gi! 48 1280) (gi! 49 800) (gi! 75 1280) (gi! 76 800)))
+(defn thumbs-all! [] : Unit (loop [g 0] (when (and (= (media-idle!) 1) (< g 200000)) (recur (+ g 1)))))
+
+;; ---- without a window ------------------------------------------------------------------------------------------------
+(defn cli-render [(argv : String)] : I32
+  (if (< (project-load! (arg argv 2)) 0) (do (say "not a CUTFORGE project") 2)
+    (do
+      (export-start! (arg argv 3))
+      (loop [g 0] (when (= (gi 30) 1) (export-step!) (recur (+ g 1))))
+      (say-int "frames " (gi 31))
+      (if (= (gi 30) 2) (do (say "done") 0) (do (say-int "failed: " (gi 36)) (say-int "encoder: " (mp4-error)) 1)))))
+(defn cli-probe [(argv : String)] : I32
+  (let [m (media-open (arg argv 2))]
+    (if (< m 0) (do (say-int "cannot read: " m) 1)
+      (do (say-int "kind " (mw m 1)) (say-int "ticks " (mw m 2)) (say-int "width " (mw m 3)) (say-int "height " (mw m 4)) (say-int "pictures " (mw m 5)) (say-int "sound " (mw m 6))
+          (say-int "rate " (mw m 12)) (say-int "system " (mw m 24)) 0))))
+(defn cli-frame [(argv : String)] : I32
+  (if (< (project-load! (arg argv 2)) 0) 2 (do (compose! (atoi (arg argv 3)) (comp-a) 1280 720) (ppm! (arg argv 4) (comp-a) 1280 720))))
+(defn size-from! [(s : String)] : Unit
+  (do (gi! 48 (clamp-i (atoi s) 800 3840)) (gi! 49 (clamp-i (atoi (after-x s)) 500 2160)) (gi! 75 (gi 48)) (gi! 76 (gi 49))))
+(defn cli-open [(argv : String)] : I32 (if (str-eq? (arg argv 2) "-") 0 (project-load! (arg argv 2))))
+(defn cli-shot [(argv : String)] : I32
+  (if (< (cli-open argv) 0) 2 (do (size-from! (arg argv 3)) (thumbs-all!) (zoom-fit!) (ui!) (ui!) (ppm! (arg argv 4) (fb-base) (gi 48) (gi 49)))))
+
+;; the editor driven by a text file: one word and its numbers a line. A test sees what a person would
+(defn sc-line! [(l : String)] : I32
+  (do
+    (gi! 25 (+ (ev-base) 3200)) (str-set! (+ (ev-base) 3200) l 800)
+    (let [w (loop [i 0] (if (or (= (ch l i) 0) (= (ch l i) 32)) i (recur (+ i 1)))) bad 0]
+      (gi! 25 (+ (gi 25) (+ w (if (= (ch l w) 0) 0 1)))) (store8! (+ (+ (ev-base) 3200) w) 0)
+      (let [cmd (at (+ (ev-base) 3200))]
+        (cond
+          (= (ch cmd 0) 0) (nop)
+          (= (ch cmd 0) 35) (nop)
+          (str-eq? cmd "import") (when (< (import-one! (r-rest!)) 0) (say (at (msg-buf))) (set! bad 1))
+          (str-eq? cmd "open") (open-project! (r-rest!))
+          (str-eq? cmd "save") (when (= (project-save! (r-rest!)) 0) (set! bad 1))
+          (str-eq? cmd "press") (do (gi! 60 (r-int!)) (gi! 61 (r-int!)) (gi! 62 1) (gi! 57 1) (gi! 59 0) (ui!))
+          (str-eq? cmd "double") (do (gi! 60 (r-int!)) (gi! 61 (r-int!)) (gi! 62 1) (gi! 57 1) (gi! 59 1) (ui!) (gi! 62 0) (drop!))
+          (str-eq? cmd "move") (do (gi! 60 (r-int!)) (gi! 61 (r-int!)) (when (!= (gi 63) 0) (drag!)) (ui!))
+          (str-eq? cmd "release") (do (gi! 62 0) (when (!= (gi 63) 0) (drop!)) (ui!))
+          (str-eq? cmd "key") (do (key! (r-int!) (= 1 0) (= 1 0)) (ui!))
+          (str-eq? cmd "ctrl") (do (key! (r-int!) (= 1 1) (= 1 0)) (ui!))
+          (str-eq? cmd "type") (title-type! (r-rest!))
+          (str-eq? cmd "goto") (goto! (r-int!))
+          (str-eq? cmd "size") (do (gi! 48 (r-int!)) (gi! 49 (r-int!)) (gi! 77 (max-i 100 (r-int!))) (gi! 75 (unsx-by (gi 48) (gi 77))) (gi! 76 (unsx-by (gi 49) (gi 77))) (gi! 56 0))
+          (str-eq? cmd "thumbs") (thumbs-all!)
+          (str-eq? cmd "fit") (zoom-fit!)
+          (str-eq? cmd "shot") (do (ui!) (ppm! (r-rest!) (fb-base) (gi 48) (gi 49)) (nop))
+          (str-eq? cmd "show")
+            (do (say-int "playhead " (gi 50)) (say-int "film " (film-end)) (say-int "undo " (gi 22))
+                (dotimes [i (n-clips)] (sb0) (sb-str "clip") (dotimes [k 9] (w-int (c i k))) (say (sb)))
+                (dotimes [i (n-sounds)] (sb0) (sb-str "sound") (dotimes [k 9] (w-int (a i k))) (say (sb)))
+                (dotimes [i (n-titles)] (sb0) (sb-str "title") (dotimes [k 5] (w-int (t i k))) (sb-ch 32) (sb-str (t-text i)) (say (sb))))
+          :else (do (say cmd) (set! bad 1))))
+      bad)))
+(defn unsx-by [(v : I32) (s : I32)] : I32 (/ (* v 100) (max-i 1 s)))
+(defn cli-script [(argv : String)] : I32
+  (if (< (cli-open argv) 0) 2
+    (let [n (f-slurp (arg argv 3)) txt (+ (aviidx-base) 4194304) r 0]
+      (if (< n 1) 2
+        (do
+          (copy! txt (file-base) (+ n 1))
+          (loop [p txt]
+            (when (and (!= (load8 p) 0) (= r 0))
+              (let [e (loop [q p] (if (or (= (load8 q) 0) (= (load8 q) 10)) q (recur (+ q 1)))) more (load8 e)]
+                (store8! e 0) (when (> e p) (when (= (load8 (- e 1)) 13) (store8! (- e 1) 0)))
+                (set! r (sc-line! (at p)))
+                (when (= r 1) (say (at p)))
+                (when (!= more 0) (recur (+ e 1))))))
+          r)))))
+
+;; ---- the window --------------------------------------------------------------------------------------------------------
+;; pointers in G: 100 window | 102 renderer | 104 texture | 106 arrow cursor | 108 sideways cursor
+(defn audio-start! [] : Unit
+  (let [w (tmp-base)]
+    (fill! w 0 64)
+    (store32! w 48000) (le16! (+ w 4) 32784) (store8! (+ w 6) 2) (le16! (+ w 8) 1024)       ; S16 little-endian, stereo
+    (gi! 54 (sdl-audio-open (at w) (at (+ w 64))))))
+;; the window's pixels, the scale of the interface, and a texture that fits
+(defn fit-window! [] : Unit
+  (let [o (tmp-base)]
+    (sdl-output-size (gp 102) (at o) (at (+ o 4)))
+    (let [w (clamp-i (load32 o) 640 3840) h (clamp-i (load32 (+ o 4)) 400 2160)]
+      (store32! o 0)
+      (when (dlg-any?) (when (!= (sdl-dpi (max-i 0 (sdl-display-of (gp 100))) (at o)) 0) (store32! o 0)))
+      ;; dots an inch: 96 is 100%. Never so big that the tools stop fitting
+      (let [dpi (i32 (+ 0.5 (loadf32 o))) want (if (> dpi 40) (/ (* dpi 100) 96) 100) s (clamp-i (min-i want (min-i (/ w 10) (/ (* h 100) 620))) 60 300)]
+        (when (or (!= w (gi 48)) (!= h (gi 49)) (null? (gp 104)))
+          (when (not (null? (gp 104))) (sdl-texture-free (gp 104)))
+          (gp! 104 (sdl-texture (gp 102) 376840196 1 w h)))
+        (gi! 48 w) (gi! 49 h) (gi! 77 s) (gi! 75 (/ (* w 100) s)) (gi! 76 (/ (* h 100) s))
+        (scroll! (gi 71)) (gi! 56 0) (redraw!)))))
+(defn mouse! [(x : I32) (y : I32)] : Unit
+  (let [o (tmp-base)]
+    (sdl-window-size (gp 100) (at o) (at (+ o 4)))
+    (gi! 60 (/ (* (muldiv x (gi 48) (max-i 1 (load32 o))) 100) (gi 77))) (gi! 61 (/ (* (muldiv y (gi 49) (max-i 1 (load32 (+ o 4)))) 100) (gi 77))) (redraw!)))
+(defn dropped! [(p : String)] : Unit (if (ends? p ".cut") (do (str-set! (path-buf) "" 8) (open-project! p)) (do (import-one! p) (nop))))
+(defn event! [(e : I32)] : Unit
+  (let [k (load32 e)]
+    (case k
+      256 (leave! 1)
+      512 (case (load8 (+ e 12)) (5 6 18) (fit-window!) (redraw!))
+      1024 (do (mouse! (load32 (+ e 20)) (load32 (+ e 24))) (when (!= (gi 63) 0) (drag!)))
+      1025 (when (= (load8 (+ e 16)) 1)
+             (mouse! (load32 (+ e 20)) (load32 (+ e 24))) (sdl-capture 1)
+             ;; a click outside the title box ends typing; the box takes it back when it is the one clicked
+             (when (= (gi 78) 1) (gi! 78 0))
+             (gi! 62 1) (gi! 57 1) (gi! 59 (if (>= (load8 (+ e 18)) 2) 1 0)) (ui!))
+      1026 (when (= (load8 (+ e 16)) 1) (mouse! (load32 (+ e 20)) (load32 (+ e 24))) (sdl-capture 0) (gi! 62 0) (when (!= (gi 63) 0) (drag!) (drop!)))
+      1027 (let [dx (load32 (+ e 16)) dy (load32 (+ e 20)) ctrl (!= (bit-and (sdl-mods) 192) 0)]
+             (if (>= (gi 61) (tl-y))
+               (if ctrl (zoom! (if (> dy 0) (+ 1 (/ (* (gi 70) 5) 4)) (/ (* (gi 70) 4) 5))) (scroll! (- (gi 71) (* 60 (if (= dx 0) dy (- 0 dx))))))
+               (when (< (gi 60) (bin-w)) (gi! 72 (max-i 0 (- (gi 72) (* 48 dy))))))
+             (redraw!))
+      768 (let [m (le16 (+ e 24))] (key! (load32 (+ e 20)) (!= (bit-and m 192) 0) (!= (bit-and m 3) 0)))
+      771 (do (when (and (= (gi 78) 1) (= (gi 91) 0) (= (gi 20) 3) (not (modal?))) (title-type! (at (+ e 12)))) (gi! 91 0))
+      4096 (let [p (load-ptr (at (+ e 8)))] (when (not (null? p)) (when (not (modal?)) (dropped! p)) (sdl-free p)))
+      (nop))))
+(defn present! [] : Unit
+  (do
+    (gi! 73 0) (ui!)
+    (when (!= (gi 81) (gi 82)) (gi! 82 (gi 81)) (sdl-cursor-set (gp (if (= (gi 81) 1) 108 106))))
+    (sdl-texture-set (gp 104) (at (fb-base)) (* 4 (gi 48)))
+    (sdl-clear (gp 102)) (sdl-copy (gp 102) (gp 104)) (sdl-present (gp 102))))
+(defn run-window [(argv : String)] : I32
+  (do
+    (sdl-main-ready)
+    (sdl-hint "SDL_WINDOWS_DPI_AWARENESS" "permonitorv2") (sdl-hint "SDL_RENDER_SCALE_QUALITY" "0") (sdl-hint "SDL_MOUSE_FOCUS_CLICKTHROUGH" "1")
+    (sdl-hint "SDL_IME_SHOW_UI" "1") (sdl-hint "SDL_VIDEO_ALLOW_SCREENSAVER" "1")
+    (if (< (sdl-init 32) 0) (do (say (sdl-error)) 3)
+      (do
+        (when (>= (sdl-init 16) 0) (audio-start!))
+        ;; resizable, high-DPI; as big as it likes to be, but it opens maximised when the screen is small
+        (gp! 100 (sdl-window "CUTFORGE" 805240832 805240832 1360 840 8224))
+        (gp! 102 (sdl-renderer (gp 100) -1 4))
+        (when (null? (gp 102)) (gp! 102 (sdl-renderer (gp 100) -1 1)))
+        (if (or (null? (gp 100)) (null? (gp 102))) (do (say (sdl-error)) 3)
+          (do
+            (sdl-min-size (gp 100) 1000 620)
+            (gp! 106 (sdl-cursor 0)) (gp! 108 (sdl-cursor 7))
+            (sdl-text-on) (fit-window!)
+            (loop [i 1] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
+            (loop [idle 0]
+              (when (= (gi 74) 0)
+                (let [busy (or (= (gi 51) 1) (= (gi 30) 1) (= idle 1)) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
+                  (when (= ev 1) (event! (ev-base)) (loop [g 0] (when (< g 200) (when (= (sdl-poll (at (ev-base))) 1) (event! (ev-base)) (recur (+ g 1))))))
+                  (play-tick!)
+                  (when (= (gi 30) 1)
+                    (let [t0 (sdl-ticks)] (loop [g 0] (when (and (= (gi 30) 1) (< (- (sdl-ticks) t0) 60)) (export-step!) (recur (+ g 1))))) (redraw!))
+                  ;; a message going away, a caret blinking
+                  (when (= ev 0) (when (or (= (gi 78) 1) (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79)))) (redraw!)))
+                  (when (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79))) (gi! 79 0) (redraw!))
+                  (when (= (gi 73) 1) (present!))
+                  (when (= (gi 51) 1) (sdl-delay 3))
+                  (recur (if (and (= (gi 51) 0) (= (gi 30) 0) (= (gi 62) 0)) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
+            (project-clear!)
+            (sdl-quit)
+            0))))))
+
+(defn main [(argc : I32) (argv : String)] : I32
+  (do
+    (state0!) (font-init!) (jpg-init!) (win-init!)
+    (let [k (arg argv 1)]
+      (cond
+        (str-eq? k "--render") (cli-render argv)
+        (str-eq? k "--probe") (cli-probe argv)
+        (str-eq? k "--frame") (cli-frame argv)
+        (str-eq? k "--shot") (cli-shot argv)
+        (str-eq? k "--stamps") (do (win-stamps! (arg argv 2) (atoi (arg argv 3))) 0)
+        (str-eq? k "--script") (cli-script argv)
+        :else (run-window argv)))))

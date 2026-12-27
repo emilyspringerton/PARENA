@@ -1,0 +1,562 @@
+;; stdlib/cutforge/cf_ui.prn -- CUTFORGE: the window. The media bin, the viewer, the bar that edits what is selected, the timeline.
+;;
+;; Drawn afresh each time something changes, and it is asked about the mouse while it is drawn (a button is one call that paints
+;; itself and says whether it was pressed), so nothing on screen can disagree with what a click does. Everything here draws into the
+;; framebuffer at FB and reads the G words below; it never touches SDL except the clock, the cursor and the sound queue. That is on
+;; purpose: another program (SHANKPIT mounts PELLEGRINO this way) can show it as a picture and feed it events.
+;;
+;; G words: 50 playhead | 51 playing | 52 played from | 53 sound frames queued since | 54 sound device | 55 began at ms | 56 viewer picture is right
+;; 57 pressed now | 58 released now | 59 double click | 60,61 mouse | 62 button down | 63 what is dragged | 64 which | 65 its old value | 66 mouse x then | 67 has moved
+;; 68 the left edge being pulled | 70 pixels a second | 71 scroll | 72 bin scroll | 73 draw again | 74 quit | 75,76 window | 77 scale | 78 typing in the title
+;; 79 message until | 80 modal: 1 unsaved, quit; 2 unsaved, open; 3 unsaved, new | 81 cursor wanted | 82 cursor shown | 83 caret | 84 bin item + 1 | 85 first key replaces | 86 this typing is in undo
+;; 91 the letter of a shortcut is still to come as text, and is not for the title | 87 where a dragged clip would land | 88 viewer w | 89 viewer h | 90 export kind asked
+
+(defn path-buf [] : I32 99328)                                     ; the project's file, 1 KB
+(defn msg-buf [] : I32 100352)
+(defn seq [(n : I32)] : Bool (= (gi 63) n))
+(defn redraw! [] : Unit (gi! 73 1))
+(defn changed! [] : Unit (do (gi! 56 0) (gi! 73 1)))
+(defn tell! [(s : String)] : Unit (do (str-set! (msg-buf) s 400) (gi! 79 (+ (sdl-ticks) 3500)) (redraw!)))
+(defn ww [] : I32 (gi 75))
+(defn wh [] : I32 (gi 76))
+
+;; ---- colours ----------------------------------------------------------------------------------------------------
+(defn k-bg [] : I32 (rgb 21 23 27))
+(defn k-panel [] : I32 (rgb 30 33 38))
+(defn k-raise [] : I32 (rgb 45 49 57))
+(defn k-hover [] : I32 (rgb 60 65 75))
+(defn k-line [] : I32 (rgb 14 15 18))
+(defn k-text [] : I32 (rgb 233 235 239))
+(defn k-dim [] : I32 (rgb 152 159 171))
+(defn k-faint [] : I32 (rgb 96 102 113))
+(defn k-sel [] : I32 (rgb 255 205 72))
+(defn k-go [] : I32 (rgb 45 118 232))
+(defn k-play [] : I32 (rgb 255 92 80))
+(defn k-snd [] : I32 (rgb 38 110 84))
+(defn k-wave [] : I32 (rgb 116 210 168))
+(defn k-ttl [] : I32 (rgb 104 82 176))
+(defn k-bad [] : I32 (rgb 196 64 64))
+
+;; ---- small parts ---------------------------------------------------------------------------------------------------
+(defn over? [(x : I32) (y : I32) (w : I32) (h : I32)] : Bool (and (>= (gi 60) x) (< (gi 60) (+ x w)) (>= (gi 61) y) (< (gi 61) (+ y h))))
+(defn modal? [] : Bool (or (!= (gi 80) 0) (!= (gi 30) 0)))
+(defn hot? [(x : I32) (y : I32) (w : I32) (h : I32)] : Bool (and (over? x y w h) (= (gi 63) 0)))
+;; a button: ic an icon or 0, label may be "", look 0 bare, 1 raised, 2 main, 3 on, 4 danger. True when pressed
+(defn btn [(x : I32) (y : I32) (w : I32) (h : I32) (ic : I32) (label : String) (look : I32) (on : Bool)] : Bool
+  (let [h? (and on (hot? x y w h)) down (and h? (= (gi 62) 1)) lw (if (= (ch label 0) 0) 0 (text-w label 13 0)) iw (if (> ic 0) 16 0) gap (if (and (> lw 0) (> iw 0)) 7 0)
+        cx (+ x (/ (- w (+ lw (+ iw gap))) 2)) col (if on (if (= look 3) (rgb 26 22 8) (k-text)) (k-faint))]
+    (case look
+      0 (when h? (rrect x y w h 6 (if down (k-raise) (k-hover))))
+      1 (rrect x y w h 6 (if h? (k-hover) (k-raise)))
+      2 (rrect x y w h 6 (if on (if h? (rgb 74 142 246) (k-go)) (k-raise)))
+      3 (rrect x y w h 6 (if h? (rgb 255 219 120) (k-sel)))
+      (rrect x y w h 6 (if h? (rgb 222 84 84) (k-bad))))
+    (when (> ic 0) (icon ic cx (+ y (/ (- h 16) 2)) 16 col))
+    (when (> lw 0) (text label (+ cx (+ iw gap)) (+ y (+ (/ h 2) 5)) 13 0 col))
+    (and h? (= (gi 57) 1))))
+(defn btn-w [(ic : I32) (label : String)] : I32 (+ 22 (+ (if (> ic 0) 23 0) (text-w label 13 0))))
+
+;; h:mm:ss:ff of a time, into the string builder
+(defn sb-time [(x : I32)] : Unit
+  (let [s (/ x 600)] (when (>= s 3600) (sb-int (/ s 3600)) (sb-ch 58)) (sb-02 (mod (/ s 60) 60)) (sb-ch 58) (sb-02 (mod s 60)) (sb-ch 58) (sb-02 (/ (mod x 600) 20))))
+(defn sb-secs [(x : I32)] : Unit (do (sb-int (/ x 600)) (sb-ch 46) (sb-int (/ (mod x 600) 60)) (sb-str " s")))
+(defn sb-len-of [(x : I32)] : Unit (let [s (/ (+ x 300) 600)] (sb-int (/ s 60)) (sb-ch 58) (sb-02 (mod s 60))))
+
+;; a thumbnail, through a slot of its own (number 7, which no decoder uses)
+(defn thumb [(m : I32) (i : I32) (x : I32) (y : I32) (w : I32) (h : I32)] : Unit
+  (when (< i (mw m 8))
+    (sl! 7 4 3) (sl! 7 5 (thumb-w)) (sl! 7 6 (thumb-h)) (sl! 7 7 (thumb-at m i)) (sl! 7 8 (* 4 (thumb-w))) (sl! 7 15 0) (sl! 7 20 0) (sl! 7 21 0)
+    (blit 7 (sx x) (sx y) (- (sx (+ x w)) (sx x)) (- (sx (+ y h)) (sx y)) 256)))
+;; the sound of media m from tick `from` to `to`, drawn in x..x+w, standing on y+h
+(defn wave [(m : I32) (from : I32) (to : I32) (x : I32) (y : I32) (w : I32) (h : I32) (col : I32) (vol : I32)] : Unit
+  (let [x0 (sx x) xe (sx (+ x w)) n (- xe x0) yb (sx (+ y h)) hh (- yb (sx y)) have (mw m 9) a (max-i x0 (gi 5)) b (min-i xe (gi 7))]
+    (when (and (> n 0) (= (mw m 6) 1))
+      (loop [px a]
+        (when (< px b)
+          (let [k (/ (+ from (muldiv (- to from) (- px x0) n)) 30)
+                v (if (and (>= k 0) (< k have)) (load8 (+ (peaks-at m) (max-i 0 k))) 0)
+                p (min-i hh (/ (* (* hh v) vol) 25500))]
+            (dfill px (- yb (max-i 1 p)) (+ px 1) yb col))
+          (recur (+ px 1)))))))
+
+;; ---- time and place on the timeline -----------------------------------------------------------------------------------
+(defn tl-h [] : I32 276)
+(defn tl-y [] : I32 (- (wh) (tl-h)))
+(defn y-ruler [] : I32 (+ (tl-y) 44))
+(defn y-title [] : I32 (+ (tl-y) 72))
+(defn y-video [] : I32 (+ (tl-y) 102))
+(defn h-video [] : I32 72)
+(defn y-sound [] : I32 (+ (tl-y) 180))
+(defn h-sound [] : I32 36)
+(defn tl-x [] : I32 14)
+(defn tx [(x : I32)] : I32 (+ (tl-x) (- (muldiv x (gi 70) 600) (gi 71))))
+(defn xt [(x : I32)] : I32 (muldiv (+ (- x (tl-x)) (gi 71)) 600 (gi 70)))
+(defn tl-room [] : I32 (- (ww) (* 2 (tl-x))))
+(defn scroll! [(v : I32)] : Unit (gi! 71 (clamp-i v 0 (max-i 0 (- (+ (muldiv (total-ticks) (gi 70) 600) 60) (tl-room))))))
+(defn zoom! [(pps : I32)] : Unit
+  (let [at0 (if (and (>= (tx (gi 50)) 0) (<= (tx (gi 50)) (ww))) (gi 50) (xt (/ (ww) 2))) was (tx at0)]
+    (gi! 70 (clamp-i pps 3 600)) (scroll! (- (muldiv at0 (gi 70) 600) (- was (tl-x)))) (redraw!)))
+(defn zoom-fit! [] : Unit (do (gi! 71 0) (when (> (total-ticks) 0) (gi! 70 (clamp-i (muldiv (- (tl-room) 60) 600 (total-ticks)) 3 600))) (scroll! 0) (redraw!)))
+
+;; ---- playing ----------------------------------------------------------------------------------------------------------------
+(defn stop! [] : Unit (when (= (gi 51) 1) (gi! 51 0) (when (> (gi 54) 0) (sdl-audio-pause (gi 54) 1) (sdl-audio-clear (gi 54))) (gi! 50 (snap-frame (gi 50))) (changed!)))
+(defn goto! [(x : I32)] : Unit
+  (do (stop!) (gi! 50 (clamp-i (snap-frame x) 0 (max-i 0 (total-ticks)))) (changed!)
+      (let [p (tx (gi 50))] (when (and (= (gi 63) 0) (or (< p 0) (> p (- (ww) 10)))) (scroll! (- (muldiv (gi 50) (gi 70) 600) 100))))))
+(defn play! [] : Unit
+  (if (= (gi 51) 1) (stop!)
+    (when (> (film-end) 0)
+      (when (>= (gi 50) (- (film-end) 20)) (gi! 50 0))
+      (gi! 51 1) (gi! 52 (gi 50)) (gi! 53 0) (gi! 55 (sdl-ticks))
+      (when (> (gi 54) 0) (sdl-audio-clear (gi 54)) (sdl-audio-pause (gi 54) 0))
+      (play-feed!) (changed!))))
+;; keep a third of a second of sound waiting
+(defn play-feed! [] : Unit
+  (when (and (= (gi 51) 1) (> (gi 54) 0))
+    (loop [g 0]
+      (when (and (< (sdl-audio-queued (gi 54)) 64000) (< g 12))
+        (mix! (+ (* 80 (gi 52)) (gi 53)) 1600) (sdl-audio-queue (gi 54) (at (mix-out)) 6400) (gi! 53 (+ (gi 53) 1600))
+        (recur (+ g 1))))))
+;; the sound card is the clock; without one, the computer's
+(defn play-tick! [] : Unit
+  (when (= (gi 51) 1)
+    (play-feed!)
+    (let [heard (if (> (gi 54) 0) (/ (- (gi 53) (/ (sdl-audio-queued (gi 54)) 4)) 80) (muldiv (- (sdl-ticks) (gi 55)) 600 1000)) x (snap-frame (- (+ (gi 52) heard) 10))]
+      (if (>= x (film-end)) (do (stop!) (gi! 50 (film-end)) (changed!))
+        (when (> x (gi 50))
+          (gi! 50 x) (changed!)
+          (when (> (tx x) (- (ww) 60)) (scroll! (- (muldiv x (gi 70) 600) 60))))))))
+
+;; ---- what the buttons do -------------------------------------------------------------------------------------------------------
+(defn import-one! [(path : String)] : I32
+  (let [m (media-open path)]
+    (if (>= m 0) (do (gi! 84 (+ m 1)) (gi! 24 1) (redraw!))
+      (do (sb0) (sb-str "Can't use ") (sb-str (base-name path))
+          (sb-str (case m -1 ": this project already has 64 files" -2 ": the file can't be opened" -4 ": progressive JPEG isn't supported yet, save it as a normal JPEG"
+                    (if (dlg-any?) ": no decoder on this PC reads it" ": this build reads AVI (motion JPEG), WAV, JPEG and PNG")))
+          (tell! (sb))))
+    m))
+(defn import! [] : Unit
+  (let [n (dlg-import)]
+    (when (and (= n 0) (not (dlg-any?))) (tell! "Drop files on the window to import them"))
+    (dotimes [i n] (import-one! (dlg-path i)) (nop))))
+;; a media at the end of its track (or at the playhead, for sound)
+(defn add-media! [(m : I32)] : Unit
+  (do (if (= (mw m 5) 1) (do (clip-add! m (n-clips)) (nop)) (do (sound-add! m (if (= (n-sounds) 0) 0 (gi 50))) (nop)))
+      (scroll! (gi 71)) (changed!)))
+(defn do-split! [] : Unit (do (when (= (split! (gi 50)) 0) (tell! "Nothing to split at the playhead")) (changed!)))
+(defn do-title! [] : Unit
+  (let [i (title-add! (if (>= (gi 50) (film-end)) (max-i 0 (- (film-end) 1800)) (gi 50)))]
+    (when (>= i 0) (gi! 50 (+ (t i 0) (min-i 200 (/ (t i 1) 2)))) (gi! 78 1) (gi! 85 1) (gi! 86 1) (gi! 83 (slen (t-text i)))) (changed!)))
+(defn do-dissolve! [] : Unit
+  (let [i (if (= (gi 20) 1) (gi 21) (clip-at (gi 50)))]
+    (if (<= i 0) (tell! "Pick the second of two clips: the dissolve goes at its start")
+      (do (dissolve-next! i) (when (= (c i 4) 0) (tell! "Dissolve removed")) (changed!)))))
+(defn name-of-project [] : String (if (= (load8 (path-buf)) 0) "Untitled" (base-name (at (path-buf)))))
+(defn do-save! [(ask0 : I32)] : I32
+  (let [ask (if (= (load8 (path-buf)) 0) 1 ask0)
+        go (if (= ask 0) 1 (dlg-save (if (= (load8 (path-buf)) 0) "My film.cut" (at (path-buf)))))]
+    (if (= go 0) 0
+      (do
+        (when (= ask 1) (str-set! (path-buf) (dlg-path 0) 1000))
+        (if (= (project-save! (at (path-buf))) 1) (do (tell! "Saved") 1) (do (tell! "Couldn't save there") 0))))))
+(defn open-project! [(path : String)] : Unit
+  (do (stop!)
+    (let [r (project-load! path)]
+      (if (< r 0) (tell! "That isn't a CUTFORGE project")
+        (do (str-set! (path-buf) (at (+ (aviidx-base) 1900000)) 1000) (gi! 50 0) (zoom-fit!)
+            (when (> r 0) (sb0) (sb-int r) (sb-str (if (= r 1) " file is missing. It is marked red." " files are missing. They are marked red.")) (tell! (sb)))))
+      (changed!))))
+(defn do-open! [] : Unit (when (= (dlg-open) 1) (open-project! (dlg-path 0))))
+(defn do-new! [] : Unit (do (stop!) (project-clear!) (store8! (path-buf) 0) (gi! 50 0) (gi! 71 0) (gi! 84 0) (changed!)))
+;; 1 quit, 2 open, 3 new: at once, or after the question about unsaved work
+(defn leave! [(what : I32)] : Unit
+  (if (= (gi 24) 1) (do (stop!) (gi! 80 what) (redraw!)) (leave-now! what)))
+(defn leave-now! [(what : I32)] : Unit (do (gi! 80 0) (case what 1 (gi! 74 1) 2 (do-open!) (do-new!)) (redraw!)))
+(defn do-export! [] : Unit
+  (if (= (film-end) 0) (tell! "Put something on the timeline first")
+    (do (stop!)
+        (sb0) (sb-str (name-of-project))
+        (when (ends? (sb) ".cut") (gi! 0 (- (sb-len) 4)) (store8! (+ (sb-base) (sb-len)) 0))
+        (when (= (dlg-export (sb)) 1)
+          (str-set! (msg-buf) (dlg-path 0) 1000)
+          (when (and (not (mp4-ok?)) (ends? (at (msg-buf)) ".mp4")) (str-set! (+ (msg-buf) (- (slen (at (msg-buf))) 4)) ".avi" 8))
+          (export-start! (at (msg-buf))) (gi! 79 0))
+        (redraw!))))
+
+;; ---- the bin ---------------------------------------------------------------------------------------------------------------------
+(defn bin-w [] : I32 (clamp-i (/ (* (ww) 36) 100) 300 620))
+(defn draw-bin! [] : Unit
+  (let [x 0 y 48 w (bin-w) h (- (- (tl-y) 48) 1) cols (max-i 2 (/ (- w 20) 150)) cw (/ (- w (+ 12 (* 12 cols))) cols) thh (/ (* cw 9) 16) rowh (+ thh 34) n 0]
+    (fill x y w h (k-panel))
+    (clip! x y w h)
+    (dotimes [m (media-max)]
+      (when (= (mw m 0) 1)
+        (let [cx (+ 12 (* (mod n cols) (+ cw 12))) cy (- (+ y (+ 12 (* (/ n cols) rowh))) (gi 72)) sel (= (gi 84) (+ m 1)) h? (and (hot? cx cy cw (- rowh 6)) (over? x y w h) (not (modal?)))]
+          (inc! n)
+          (rrect (- cx 3) (- cy 3) (+ cw 6) (+ thh 6) 6 (if sel (k-sel) (if h? (k-hover) (k-panel))))
+          (fill cx cy cw thh (rgb 12 13 16))
+          (cond
+            (= (mw m 7) 1) (do (fill cx cy cw thh (rgb 74 30 34)) (text-c "File missing" (+ cx (/ cw 2)) (+ cy (+ 4 (/ thh 2))) 12 0 (rgb 255 190 190)))
+            (= (mw m 5) 1) (thumb m (if (and h? (> (mw m 8) 1)) (clamp-i (/ (* (- (gi 60) cx) (mw m 8)) cw) 0 (- (mw m 8) 1)) (min-i 3 (max-i 0 (- (mw m 8) 1)))) cx cy cw thh)
+            :else (do (fill cx cy cw thh (rgb 26 58 47)) (wave m 0 (m-dur m) cx (+ cy 8) cw (- thh 16) (k-wave) 100)))
+          (when (and (!= (mw m 1) 2) (> (m-dur m) 0))
+            (sb0) (sb-len-of (m-dur m))
+            (let [lw (+ 8 (text-w (sb) 11 0))] (rrect-a (- (+ cx cw) (+ lw 4)) (- (+ cy thh) 20) lw 16 4 (rgb 0 0 0) 170) (text (sb) (- (+ cx cw) lw) (- (+ cy thh) 8) 11 0 (k-text))))
+          (text-fit (base-name (m-path m)) cx (+ cy (+ thh 18)) cw 12 0 (if sel (k-text) (k-dim)))
+          (when h?
+            (let [add (btn (- (+ cx cw) 30) (+ cy 6) 24 24 9 "" 2 (= (mw m 7) 0))]
+              (cond
+                (or add (and (= (gi 57) 1) (= (gi 59) 1) (= (mw m 7) 0))) (do (gi! 84 (+ m 1)) (gi! 63 0) (add-media! m))
+                (= (gi 57) 1) (do (gi! 84 (+ m 1)) (gi! 78 0) (gi! 63 11) (gi! 64 m) (gi! 66 (gi 60)) (gi! 65 (gi 61)) (gi! 67 0) (redraw!))
+                :else (nop)))))))
+    (clip-all!)
+    (gi! 72 (clamp-i (gi 72) 0 (max-i 0 (- (+ 20 (* rowh (/ (+ n (- cols 1)) cols))) h))))
+    (when (= n 0)
+      (let [cy (+ y (/ h 2))]
+        (icon 17 (- (/ w 2) 18) (- cy 66) 36 (k-faint))
+        (text-c "Drop videos, photos and music here" (/ w 2) (- cy 6) 14 0 (k-text))
+        (text-c (if (dlg-any?) "MP4, MOV, AVI, MP3, WAV, JPEG, PNG" "AVI (motion JPEG), WAV, JPEG, PNG") (/ w 2) (+ cy 15) 12 0 (k-dim))
+        (when (and (btn (- (/ w 2) 66) (+ cy 34) 132 32 26 "Import files" 2 (not (modal?))) (not (modal?))) (import!))))))
+
+;; ---- the bar over the viewer: what is selected, and what can be done to it ---------------------------------------------------------------
+(defn vol-slider [(x : I32) (y : I32) (v : I32)] : Unit
+  (let [w 104 k (/ (* v w) 200)]
+    (icon (if (= v 0) 12 11) x (+ y 8) 16 (if (= v 0) (k-play) (k-dim)))
+    (rrect (+ x 26) (+ y 14) w 4 2 (rgb 70 76 88)) (rrect (+ x 26) (+ y 14) (max-i 4 k) 4 2 (k-dim))
+    (disc (+ x (+ 26 k)) (+ y 16) 6 (k-text))
+    (sb0) (sb-int v) (sb-ch 37) (text (sb) (+ x (+ 34 w)) (+ y 21) 12 0 (k-dim))
+    (when (and (= (gi 57) 1) (not (modal?)))
+      (cond
+        (over? x (+ y 4) 22 24) (do (edit!) (vol-set! (if (= v 0) 100 0)) (changed!))
+        (over? (+ x 20) (+ y 4) (+ w 12) 24) (do (edit!) (gi! 63 12) (gi! 66 (+ x 26)) (vol-set! (clamp-i (/ (* (- (gi 60) (+ x 26)) 200) 104) 0 200)) (changed!))
+        :else (nop)))))
+(defn vol-set! [(v : I32)] : Unit
+  (let [s (if (and (> v 94) (< v 106)) 100 v)] (case (gi 20) 1 (c! (gi 21) 3 s) 2 (a! (gi 21) 3 s) (nop))))
+(defn fade-label [(name : String) (v : I32)] : String (do (sb0) (sb-str name) (when (> v 0) (sb-ch 32) (sb-secs v)) (sb)))
+(defn draw-bar! [(x : I32) (y : I32) (w : I32)] : Unit
+  (let [i (gi 21) live (not (modal?)) p (+ x 14)]
+    (case (gi 20)
+      1 (do
+          (text-fit (base-name (m-path (c i 0))) p (+ y 21) (- w 590) 13 1 (k-text))
+          (vol-slider (- (+ x w) 562) y (c i 3))
+          (when (btn (- (+ x w) 374) (+ y 3) 82 26 0 (fade-label "Fade in" (c i 6)) (if (> (c i 6) 0) 3 1) live) (edit!) (c! i 6 (next-fade (c i 6))) (changed!))
+          (when (btn (- (+ x w) 288) (+ y 3) 88 26 0 (fade-label "Fade out" (c i 7)) (if (> (c i 7) 0) 3 1) live) (edit!) (c! i 7 (next-fade (c i 7))) (changed!))
+          (when (btn (- (+ x w) 196) (+ y 3) 88 26 0 (fade-label "Dissolve" (c i 4)) (if (> (c i 4) 0) 3 1) (and live (> i 0))) (do-dissolve!))
+          (when (btn (- (+ x w) 104) (+ y 3) 92 26 23 (if (= (c i 5) 1) "Filled" "Fit") (if (= (c i 5) 1) 3 1) live) (edit!) (c! i 5 (- 1 (c i 5))) (changed!)))
+      2 (do
+          (text-fit (base-name (m-path (a i 0))) p (+ y 21) (- w 400) 13 1 (k-text))
+          (vol-slider (- (+ x w) 370) y (a i 3))
+          (when (btn (- (+ x w) 184) (+ y 3) 82 26 0 (fade-label "Fade in" (a i 6)) (if (> (a i 6) 0) 3 1) live) (edit!) (a! i 6 (next-fade (a i 6))) (changed!))
+          (when (btn (- (+ x w) 98) (+ y 3) 88 26 0 (fade-label "Fade out" (a i 7)) (if (> (a i 7) 0) 3 1) live) (edit!) (a! i 7 (next-fade (a i 7))) (changed!)))
+      3 (let [fw (- w 290) f (= (gi 78) 1) s (t-text i) tw (text-w s 13 0) off (max-i 0 (- tw (- fw 24)))]
+          (rrect p (+ y 2) fw 28 6 (if f (k-sel) (k-hover))) (rrect (+ p 1) (+ y 3) (- fw 2) 26 5 (rgb 16 17 20))
+          (clip! (+ p 6) (+ y 2) (- fw 12) 28)
+          (when (and f (= (gi 85) 1)) (fill-a (+ p 8) (+ y 7) tw 18 (k-go) 150))
+          (text s (- (+ p 9) off) (+ y 21) 13 0 (k-text))
+          (when (and f (= (gi 85) 0))
+            (copy-in! (tmp-base) s (gi 83)) (store8! (+ (tmp-base) (gi 83)) 0)
+            (when (< (mod (sdl-ticks) 1000) 550) (vline (+ (- (+ p 9) off) (text-w (at (tmp-base)) 13 0)) (+ y 8) 16 (k-text))))
+          (clip-all!)
+          (when (and live (= (gi 57) 1) (over? p (+ y 2) fw 28)) (gi! 78 1) (gi! 83 (slen s)) (gi! 85 0) (gi! 86 0) (redraw!))
+          (let [bx (+ p (+ fw 8))]
+            (when (btn bx (+ y 3) 84 26 0 (case (t i 2) 1 "Lower left" 2 "Subtitle" 3 "Card" "Centre") 1 live) (edit!) (t! i 2 (mod (+ 1 (t i 2)) 4)) (changed!))
+            (when (btn (+ bx 88) (+ y 3) 28 26 0 "A-" 1 live) (edit!) (t! i 3 (max-i 40 (- (t i 3) 15))) (changed!))
+            (when (btn (+ bx 120) (+ y 3) 32 26 0 "A+" 1 live) (edit!) (t! i 3 (min-i 300 (+ (t i 3) 15))) (changed!))
+            (let [cx (+ bx 172)]
+              (disc cx (+ y 16) 11 (k-hover)) (disc cx (+ y 16) 9 (title-colour (t i 4)))
+              (when (and live (= (gi 57) 1) (over? (- cx 14) (+ y 2) 28 28)) (edit!) (t! i 4 (mod (+ 1 (t i 4)) 5)) (changed!)))))
+      (do
+        (text (if (= (n-clips) 0) "Drag something from the left down to the timeline" "Select a clip to change it") p (+ y 21) 13 0 (k-dim))
+        (when (btn (- (+ x w) 82) (+ y 3) 70 26 0 (if (= (pj 3) 1) "1080p" "720p") 1 live) (edit!) (pj! 3 (- 1 (pj 3))) (changed!))))))
+
+;; ---- the viewer ---------------------------------------------------------------------------------------------------------------------------
+(defn draw-viewer! [] : Unit
+  (let [x (+ (bin-w) 1) y 48 w (- (ww) x) h (- (tl-y) 49) bx (+ x 14) by (+ y 38) bw (- w 28) bh (- h 88) vw (min-i bw (/ (* bh 16) 9)) vh (/ (* vw 9) 16)
+        vx (+ x (/ (- w vw) 2)) vy (+ by (/ (- bh vh) 2)) dw (min-i 1920 (- (sx (+ vx vw)) (sx vx))) dh (min-i 1080 (- (sx (+ vy vh)) (sx vy))) live (not (modal?))]
+    (fill x y w h (k-bg))
+    (draw-bar! x y w)
+    (when (and (> dw 40) (> dh 20))
+      (when (or (= (gi 56) 0) (!= (gi 88) dw) (!= (gi 89) dh))
+        (when (!= (gi 30) 1)
+          (compose! (min-i (gi 50) (max-i 0 (- (film-end) 20))) (comp-a) dw dh) (gi! 56 1) (gi! 88 dw) (gi! 89 dh))
+        (surface! (fb-base) (gi 48) (gi 49) (gi 77)))
+      (dotimes [j (min-i dh (- (surf-h) (sx vy)))] (copy! (+ (surf) (* 4 (+ (sx vx) (* (+ (sx vy) j) (surf-w))))) (+ (comp-a) (* 4 (* j dw))) (* 4 (min-i dw (- (surf-w) (sx vx)))))))
+    (let [ty (- (+ y h) 42) cx (+ x (/ w 2))]
+      (when (btn (- cx 62) ty 34 32 3 "" 0 live) (goto! 0))
+      (when (btn (- cx 20) (- ty 2) 40 36 (if (= (gi 51) 1) 2 1) "" 1 live) (play!))
+      (when (btn (+ cx 28) ty 34 32 4 "" 0 live) (goto! (film-end)))
+      (sb0) (sb-time (gi 50)) (text (sb) (+ x 16) (+ ty 21) 14 1 (k-text))
+      (sb0) (sb-time (film-end)) (text-r (sb) (- (+ x w) 16) (+ ty 21) 14 0 (k-dim)))
+    (when (< (sdl-ticks) (gi 79))
+      (let [s (at (msg-buf)) mw0 (min-i (- w 40) (+ 28 (text-w s 13 0)))]
+        (rrect-a (- (+ x (/ w 2)) (/ mw0 2)) (- (+ y h) 86) mw0 32 8 (rgb 0 0 0) 215)
+        (text-fit s (+ 14 (- (+ x (/ w 2)) (/ mw0 2))) (- (+ y h) 65) (- mw0 26) 13 0 (k-text))))))
+
+;; ---- the top bar ------------------------------------------------------------------------------------------------------------------------------
+(defn draw-top! [] : Unit
+  (let [live (not (modal?)) w (ww)]
+    (fill 0 0 w 48 (k-panel)) (hline 0 47 w (k-line))
+    (text "CUTFORGE" 16 30 15 1 (k-text))
+    (when (btn 116 9 (btn-w 26 "Import") 30 26 "Import" 1 live) (import!))
+    (when (btn 212 9 34 30 25 "" 0 live) (leave! 3))
+    (when (btn 248 9 34 30 19 "" 0 live) (leave! 2))
+    (when (btn 284 9 34 30 20 "" 0 live) (do-save! 0) (nop))
+    (when (btn 334 9 34 30 7 "" 0 (and live (can-undo?))) (stop!) (undo!) (gi! 78 0) (changed!))
+    (when (btn 370 9 34 30 8 "" 0 (and live (can-redo?))) (stop!) (redo!) (gi! 78 0) (changed!))
+    (sb0) (sb-str (name-of-project)) (when (= (gi 24) 1) (sb-str " •"))
+    (text-fit (sb) (max-i 430 (- (/ w 2) (/ (text-w (sb) 13 0) 2))) 29 (- w 590) 13 0 (k-dim))
+    (when (btn (- w 116) 9 102 30 21 "Export" 2 (and live (> (film-end) 0))) (do-export!))))
+
+;; ---- the timeline ----------------------------------------------------------------------------------------------------------------------------------
+;; begin dragging something: what, which, its value now
+(defn grab! [(what : I32) (i : I32) (v : I32)] : Unit (do (gi! 63 what) (gi! 64 i) (gi! 65 v) (gi! 66 (gi 60)) (gi! 67 0) (gi! 68 0) (gi! 78 0) (stop!) (redraw!)))
+(defn cursor-want! [(k : I32)] : Unit (gi! 81 k))
+;; a press or a hover on a piece x..x+w: the edges trim, the middle moves. kinds: first edge, middle, last edge
+(defn piece! [(x : I32) (y : I32) (w : I32) (h : I32) (sel : I32) (i : I32) (k1 : I32) (k2 : I32) (k3 : I32) (v1 : I32) (v2 : I32) (v3 : I32)] : Unit
+  (when (and (hot? x y w h) (over? 0 (y-ruler) (ww) (tl-h)) (not (modal?)))
+    (let [e (min-i 8 (/ w 4)) mx (- (gi 60) x) edge (if (< mx e) 1 (if (>= mx (- w e)) 3 2))]
+      (when (!= edge 2) (cursor-want! 1))
+      (when (= (gi 57) 1)
+        (select! sel i)
+        (case edge 1 (grab! k1 i v1) 3 (grab! k3 i v3) (grab! k2 i v2))
+        (gi! 57 0)))))
+(defn draw-clip-piece! [(i : I32)] : Unit
+  (let [m (c i 0) push (if (and (seq 2) (>= i (gi 64))) (- (c (gi 64) 1) (gi 65)) 0) x (tx (+ (c i 8) push)) w (- (tx (+ (c-end i) push)) x) y (y-video) h (h-video)
+        sel (sel? 1 i) lifted (and (seq 4) (= (gi 64) i) (= (gi 67) 1))]
+    (when (and (> (+ x w) 0) (< x (ww)))
+      (let [ix (+ x 1) iw (max-i 2 (- w 2)) wy (if (= (mw m 6) 1) 18 0) tw (/ (* (- h wy) 16) 9)]
+        (rrect ix y iw h 5 (if (= (mw m 7) 1) (rgb 92 38 42) (rgb 40 66 92)))
+        (clip! (max-i ix 0) y (- (min-i (+ ix iw) (ww)) (max-i ix 0)) h)
+        ;; pictures along it, those nearest in time
+        (when (= (mw m 5) 1)
+          (loop [px (if (< ix 0) (- ix (* tw (/ ix tw))) ix)]
+            (when (and (< px (+ ix iw)) (< px (ww)))
+              (let [at0 (+ (c i 1) (muldiv (+ (- px ix) (/ tw 2)) (c-len i) (max-i 1 iw)))]
+                (thumb m (if (= (mw m 1) 2) 0 (clamp-i (muldiv at0 16 (max-i 1 (m-dur m))) 0 (max-i 0 (- (mw m 8) 1)))) px y tw (- h wy)))
+              (recur (+ px tw)))))
+        (when (> wy 0) (fill ix (- (+ y h) wy) iw wy (rgb 28 44 62)) (wave m (c i 1) (c i 2) ix (+ (- (+ y h) wy) 2) iw (- wy 3) (rgb 122 170 220) (c i 3)))
+        (when (= (mw m 7) 1) (text "Missing file" (+ ix 8) (+ y 24) 12 0 (rgb 255 200 200)))
+        (when (> (c i 6) 0) (fade-shape! ix y (min-i iw (muldiv (c i 6) (gi 70) 600)) (- h wy) 0))
+        (when (> (c i 7) 0) (let [fw (min-i iw (muldiv (c i 7) (gi 70) 600))] (fade-shape! (- (+ ix iw) fw) y fw (- h wy) 1)))
+        (when lifted (fill-a ix y iw h (k-bg) 150))
+        (clip-all!)
+        (when sel (frame ix y iw h 2 (k-sel))))
+      ;; the dissolve: the piece shared with the clip before
+      (when (> (c i 4) 0)
+        (let [dw (muldiv (c i 4) (gi 70) 600)] (fill-a x y dw h (rgb 255 255 255) 60) (when (> dw 18) (icon 13 (+ x (- (/ dw 2) 8)) (+ y 20) 16 (rgb 255 255 255))) (vline x y h (k-text)) (vline (+ x dw) y h (k-text))))
+      (piece! x y w h 1 i 2 4 3 (c i 1) (c i 8) (c i 2)))))
+(defn fade-shape! [(x : I32) (y : I32) (w : I32) (h : I32) (rev : I32)] : Unit
+  (let [x0 (sx x) n (- (sx (+ x w)) x0) hh (- (sx (+ y h)) (sx y))]
+    (dotimes [k n] (let [cut (/ (* hh (if (= rev 1) k (- n k))) (max-i 1 n))] (dfill-a (+ x0 k) (sx y) (+ x0 (+ k 1)) (+ (sx y) cut) (rgb 0 0 0) 150)))))
+(defn draw-sound-piece! [(i : I32)] : Unit
+  (let [m (a i 0) x (tx (a i 4)) w (- (tx (a-end i)) x) y (+ (y-sound) (* (a i 8) (+ (h-sound) 4))) h (h-sound)]
+    (when (and (> (+ x w) 0) (< x (ww)))
+      (rrect x y (max-i 2 (- w 1)) h 5 (if (= (mw m 7) 1) (rgb 92 38 42) (k-snd)))
+      (clip! (max-i x 0) y (- (min-i (+ x w) (ww)) (max-i x 0)) h)
+      (wave m (a i 1) (a i 2) x (+ y 14) (- w 1) (- h 16) (k-wave) (a i 3))
+      (when (> (a i 6) 0) (fade-shape! x y (min-i w (muldiv (a i 6) (gi 70) 600)) h 0))
+      (when (> (a i 7) 0) (let [fw (min-i w (muldiv (a i 7) (gi 70) 600))] (fade-shape! (- (+ x w) fw) y fw h 1)))
+      (text-fit (base-name (m-path m)) (+ (max-i x 0) 8) (+ y 13) (- w 14) 11 0 (rgb 208 244 226))
+      (clip-all!)
+      (when (sel? 2 i) (frame x y (max-i 2 (- w 1)) h 2 (k-sel)))
+      (piece! x y w h 2 i 6 5 7 (a i 1) (a i 4) (a i 2)))))
+(defn draw-title-piece! [(i : I32)] : Unit
+  (let [x (tx (t i 0)) w (- (tx (t-end i)) x) y (y-title) h 26]
+    (when (and (> (+ x w) 0) (< x (ww)))
+      (rrect x y (max-i 2 (- w 1)) h 5 (k-ttl))
+      (clip! (max-i x 0) y (- (min-i (+ x w) (ww)) (max-i x 0)) h)
+      (when (> w 34) (text-fit (t-text i) (+ (max-i x 0) 8) (+ y 17) (- w 14) 12 0 (rgb 238 232 255)))
+      (clip-all!)
+      (when (sel? 3 i) (frame x y (max-i 2 (- w 1)) h 2 (k-sel)))
+      (when (and (hot? x y w h) (= (gi 57) 1) (= (gi 59) 1) (not (modal?))) (select! 3 i) (gi! 78 1) (gi! 83 (slen (t-text i))) (gi! 85 1) (gi! 86 0) (gi! 57 0) (redraw!))
+      (piece! x y w h 3 i 9 8 10 (t i 0) (t i 0) (t i 1)))))
+(defn ruler-step [] : I32          ; ticks between numbers, so they stay about 90 pixels apart
+  (let [want (muldiv 90 600 (gi 70))] (loop [k 0] (let [v (case k 0 300 1 600 2 1200 3 3000 4 6000 5 9000 6 18000 7 36000 8 72000 9 180000 360000)] (if (or (>= v want) (>= k 10)) v (recur (+ k 1)))))))
+(defn draw-timeline! [] : Unit
+  (let [y (tl-y) w (ww) live (not (modal?)) px (tx (gi 50))]
+    (fill 0 y w (tl-h) (k-panel)) (hline 0 y w (k-line))
+    ;; tools
+    (let [by (+ y 8) p 14 can (> (total-ticks) 0)]
+      (when (btn p by 76 28 5 "Split" 1 (and live can)) (do-split!))
+      (when (btn (+ p 82) by 84 28 6 "Delete" 1 (and live (!= (gi 20) 0))) (delete-selected!) (gi! 78 0) (scroll! (gi 71)) (changed!))
+      (when (btn (+ p 172) by 96 28 13 "Dissolve" 1 (and live (> (n-clips) 1))) (do-dissolve!))
+      (when (btn (+ p 274) by 72 28 10 "Title" 1 (and live can)) (do-title!))
+      (when (btn (- w 208) by 30 28 15 "" 0 live) (zoom! (/ (* (gi 70) 3) 4)))
+      (when (btn (- w 176) by 30 28 14 "" 0 live) (zoom! (+ 1 (/ (* (gi 70) 4) 3))))
+      (when (btn (- w 140) by 126 28 23 "Fit timeline" 1 live) (zoom-fit!)))
+    ;; ruler
+    (let [ry (y-ruler) st (ruler-step)]
+      (fill 0 ry w 22 (k-bg))
+      (loop [x (* st (/ (max-i 0 (xt 0)) st)) g 0]
+        (when (and (< (tx x) w) (< g 400))
+          (vline (tx x) (+ ry 12) 10 (k-faint)) (dotimes [k 4] (vline (tx (+ x (/ (* st (+ k 1)) 5))) (+ ry 17) 5 (rgb 58 62 71)))
+          (sb0) (sb-int (/ x 36000)) (sb-ch 58) (sb-02 (mod (/ x 600) 60)) (when (!= (mod x 600) 0) (sb-str ".5"))
+          (text (sb) (+ (tx x) 4) (+ ry 14) 11 0 (k-dim))
+          (recur (+ x st) (+ g 1)))))
+    ;; lanes
+    (fill 0 (y-video) w (h-video) (rgb 24 26 31)) (fill 0 (y-sound) w (+ 4 (* 2 (h-sound))) (rgb 24 26 31))
+    (when (= (n-titles) 0) (text "Titles" 16 (+ (y-title) 17) 12 0 (rgb 78 83 94)))
+    (when (= (n-clips) 0) (text-c (if (seq 11) "Drop here" "Drag video and photos here") (/ w 2) (+ (y-video) 41) 14 0 (k-faint)))
+    (when (= (n-sounds) 0) (text "Music and sound" 16 (+ (y-sound) 43) 12 0 (rgb 78 83 94)))
+    (gi! 81 0)
+    (dotimes [i (n-titles)] (draw-title-piece! i))
+    (dotimes [i (n-clips)] (draw-clip-piece! i))
+    (dotimes [i (n-sounds)] (draw-sound-piece! i))
+    ;; where a carried clip would go
+    (when (and (or (seq 4) (seq 11)) (>= (gi 87) 0))
+      (let [k (gi 87) x (if (= k 0) (tx 0) (- (tx (c-end (- k 1))) 1))] (fill (- x 1) (- (y-video) 4) 3 (+ 8 (h-video)) (k-sel))))
+    ;; playhead
+    (when (and (>= px -8) (<= px (+ w 8)))
+      (fill (- px 1) (y-ruler) 2 (- (- (wh) 14) (y-ruler)) (k-play)) (rrect (- px 6) (y-ruler) 12 14 4 (k-play)))
+    ;; scroll bar
+    (let [all (+ (muldiv (total-ticks) (gi 70) 600) 60) room (tl-room) sy (- (wh) 12)]
+      (when (> all room)
+        (let [bw (max-i 40 (/ (* room room) all)) bx (+ (tl-x) (muldiv (gi 71) (- room bw) (max-i 1 (- all room))))]
+          (rrect bx sy bw 7 3 (if (or (seq 13) (hot? bx (- sy 2) bw 12)) (k-dim) (rgb 78 84 96)))
+          (when (and live (= (gi 57) 1) (over? bx (- sy 3) bw 14)) (grab! 13 bw (gi 71)) (gi! 57 0)))))
+    ;; anywhere else in the timeline moves the playhead
+    (when (and live (= (gi 57) 1) (over? 0 (y-ruler) w (- (wh) (y-ruler))))
+      (when (> (gi 61) (+ (y-ruler) 22)) (select! 0 0))
+      (goto! (xt (gi 60))) (grab! 1 0 0) (goto! (xt (gi 60))))))
+
+;; ---- dragging ------------------------------------------------------------------------------------------------------------------------------------------
+;; x, pulled to a clip's edge or the playhead within 8 pixels
+(defn snap-to [(x : I32) (skip-sound : I32)] : I32
+  (let [near (muldiv 8 600 (gi 70)) best x d (+ near 1)]
+    (when (< (abs-i (- x (gi 50))) d) (set! d (abs-i (- x (gi 50)))) (set! best (gi 50)))
+    (when (< (abs-i x) d) (set! d (abs-i x)) (set! best 0))
+    (dotimes [i (n-clips)] (let [e (c-end i)] (when (< (abs-i (- x e)) d) (set! d (abs-i (- x e))) (set! best e))))
+    (dotimes [i (n-sounds)] (when (!= i skip-sound) (let [e (a-end i) s (a i 4)] (when (< (abs-i (- x e)) d) (set! d (abs-i (- x e))) (set! best e)) (when (< (abs-i (- x s)) d) (set! d (abs-i (- x s))) (set! best s)))))
+    best))
+;; which gap between clips the mouse is nearest to
+(defn gap-at [(x : I32)] : I32 (let [k 0] (dotimes [i (n-clips)] (when (> x (/ (+ (c i 8) (c-end i)) 2)) (set! k (+ i 1)))) k))
+(defn drag! [] : Unit
+  (let [i (gi 64) v (gi 65) dt (muldiv (- (gi 60) (gi 66)) 600 (gi 70)) mt (xt (gi 60)) k (gi 63)]
+    (when (and (= (gi 67) 0) (>= k 2) (<= k 11) (> (+ (abs-i (- (gi 60) (gi 66))) (if (= k 11) (abs-i (- (gi 61) v)) 0)) 3)) (gi! 67 1) (when (and (!= k 4) (!= k 11)) (edit!)))
+    (when (or (= (gi 67) 1) (= k 1) (>= k 12))
+      (case k
+        1 (goto! (xt (gi 60)))
+        2 (do (raw-trim-in! i (+ v dt)) (gi! 50 (c i 8)) (changed!))
+        3 (do (raw-trim-out! i (- (snap-to (+ (c i 8) (- (+ v dt) (c i 1))) -1) (- (c i 8) (c i 1)))) (gi! 50 (- (c-end i) 20)) (changed!))
+        4 (do (gi! 87 (gap-at mt)) (redraw!))
+        5 (let [s0 (+ v dt) s1 (snap-to s0 i) e1 (- (snap-to (+ s0 (a-len i)) i) (a-len i))] (a! i 4 (max-i 0 (snap-frame (if (!= s1 s0) s1 e1)))) (layout!) (changed!))
+        6 (let [e (a-end i) in (clamp-i (snap-frame (+ v dt)) 0 (- (a i 2) (min-len)))] (when (>= (- e (- (a i 2) in)) 0) (a! i 1 in) (a! i 4 (- e (- (a i 2) in)))) (layout!) (changed!))
+        7 (do (a! i 2 (clamp-i (snap-frame (- (snap-to (+ (a i 4) (- (+ v dt) (a i 1))) i) (- (a i 4) (a i 1)))) (+ (a i 1) (min-len)) (src-end (a i 0) (a i 2)))) (layout!) (changed!))
+        8 (let [s0 (+ v dt) s1 (snap-to s0 -1) e1 (- (snap-to (+ s0 (t i 1)) -1) (t i 1))] (t! i 0 (max-i 0 (snap-frame (if (!= s1 s0) s1 e1)))) (changed!))
+        9 (let [e (t-end i) s (clamp-i (snap-frame (snap-to (+ v dt) -1)) 0 (- e (min-len)))] (t! i 0 s) (t! i 1 (- e s)) (changed!))
+        10 (do (t! i 1 (max-i (min-len) (snap-frame (- (snap-to (+ (t i 0) (+ v dt)) -1) (t i 0))))) (changed!))
+        11 (do (gi! 87 (if (and (over? 0 (y-ruler) (ww) (tl-h)) (= (mw i 5) 1)) (gap-at mt) -1)) (redraw!))
+        12 (do (vol-set! (clamp-i (/ (* (- (gi 60) (gi 66)) 200) 104) 0 200)) (changed!))
+        13 (do (scroll! (+ v (muldiv (- (gi 60) (gi 66)) (- (+ (muldiv (total-ticks) (gi 70) 600) 60) (tl-room)) (max-i 1 (- (tl-room) i))))) (redraw!))
+        (nop)))))
+(defn drop! [] : Unit
+  (let [k (gi 63) i (gi 64) moved (gi 67)]
+    (gi! 63 0)
+    (when (= moved 1)
+      (case k
+        2 (gi! 68 0)
+        4 (when (>= (gi 87) 0) (clip-move! i (gi 87)))
+        11 (when (over? 0 (y-ruler) (ww) (tl-h))
+             (if (= (mw i 5) 1) (do (clip-add! i (gap-at (xt (gi 60)))) (nop)) (do (sound-add! i (snap-to (max-i 0 (xt (- (gi 60) 20))) -1)) (nop))))
+        (nop)))
+    (when (and (= k 4) (= moved 0)) (when (or (< (gi 50) (c i 8)) (>= (gi 50) (c-end i))) (goto! (xt (gi 60)))))
+    (gi! 87 -1) (scroll! (gi 71)) (changed!)))
+
+;; ---- questions and the export, over everything -----------------------------------------------------------------------------------------------------------------
+(defn draw-modal! [] : Unit
+  (when (modal?)
+    (let [w 440 h 176 x (/ (- (ww) w) 2) y (/ (- (wh) h) 2)]
+      (dfill-a 0 0 (surf-w) (surf-h) (rgb 0 0 0) 130)
+      (rrect x y w h 12 (rgb 40 43 50))
+      (if (!= (gi 80) 0)
+        (do
+          (text "Save your changes first?" (+ x 24) (+ y 40) 17 1 (k-text))
+          (text "This project has edits that aren't in its file yet." (+ x 24) (+ y 66) 13 0 (k-dim))
+          (when (btn (+ x 24) (+ y (- h 52)) 100 32 0 "Don't save" 4 (= 1 1)) (leave-now! (gi 80)))
+          (when (btn (+ x (- w 212)) (+ y (- h 52)) 88 32 0 "Cancel" 1 (= 1 1)) (gi! 80 0) (redraw!))
+          (when (btn (+ x (- w 116)) (+ y (- h 52)) 92 32 20 "Save" 2 (= 1 1)) (let [k (gi 80)] (when (= (do-save! 0) 1) (leave-now! k)))))
+        (let [st (gi 30) n (gi 31) all (max-i 1 (gi 32)) p (/ (* n 100) all) ms (- (sdl-ticks) (gi 37))]
+          (text (case st 1 "Exporting" 2 "Your film is ready" 4 "Export cancelled" "The export failed") (+ x 24) (+ y 40) 17 1 (k-text))
+          (text-fit (base-name (at (msg-buf))) (+ x 24) (+ y 64) (- w 48) 13 0 (k-dim))
+          (case st
+            1 (do
+                (rrect (+ x 24) (+ y 82) (- w 48) 8 4 (rgb 24 26 30)) (rrect (+ x 24) (+ y 82) (max-i 8 (/ (* (- w 48) n) all)) 8 4 (k-go))
+                (sb0) (sb-int p) (sb-ch 37) (when (and (> n 20) (> ms 1500)) (sb-str ", about ") (sb-int (+ 1 (/ (muldiv ms (- all n) n) 1000))) (sb-str " seconds left"))
+                (text (sb) (+ x 24) (+ y 112) 13 0 (k-dim))
+                (when (btn (+ x (- w 112)) (+ y (- h 52)) 88 32 0 "Cancel" 1 (= 1 1)) (export-cancel!)))
+            (do
+              (text (case st 2 "" 4 "The part that was written is still in the file."
+                      (case (gi 36) 1 "The file can't be created there." 2 "The disk is full, or it went away." 3 "An AVI file can't be over 4 GB. Export MP4, or 720p." 4 "Windows' video encoder said no. Try AVI." ""))
+                    (+ x 24) (+ y 92) 13 0 (k-dim))
+              (when (btn (+ x (- w 112)) (+ y (- h 52)) 88 32 0 "Done" 2 (= 1 1)) (gi! 30 0) (changed!)))))))))
+
+;; the ghost of what is being carried from the bin
+(defn draw-ghost! [] : Unit
+  (when (and (seq 11) (= (gi 67) 1))
+    (let [m (gi 64) x (- (gi 60) 48) y (- (gi 61) 27)]
+      (rrect (- x 2) (- y 2) 100 58 4 (k-sel)) (fill x y 96 54 (k-snd))
+      (if (= (mw m 5) 1) (thumb m (min-i 3 (max-i 0 (- (mw m 8) 1))) x y 96 54) (wave m 0 (m-dur m) x (+ y 8) 96 38 (k-wave) 100)))))
+
+(defn ui! [] : Unit
+  (do
+    (surface! (fb-base) (gi 48) (gi 49) (gi 77))
+    (dfill 0 (sx 47) (surf-w) (sx (+ (tl-y) 1)) (k-line))
+    (draw-viewer!)
+    (draw-bin!)
+    (draw-timeline!)
+    (draw-top!)
+    (draw-ghost!)
+    (draw-modal!)
+    (gi! 57 0) (gi! 58 0) (gi! 59 0)))
+
+;; ---- keys ---------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn title-ready! [] : Unit (do (when (= (gi 86) 0) (edit!) (gi! 86 1)) (when (= (gi 85) 1) (store8! (+ (t-at (gi 21)) 64) 0) (gi! 83 0) (gi! 85 0))))
+(defn title-type! [(s : String)] : Unit
+  (let [b (+ (t-at (gi 21)) 64) n (slen s)]
+    (title-ready!)
+    (let [have (slen (at b)) k (min-i (gi 83) have)]
+      (when (< (+ have n) 188)
+        (copy! (+ b (+ k n)) (+ b k) (+ 1 (- have k))) (copy-in! (+ b k) s n) (gi! 83 (+ k n)) (changed!)))))
+(defn caret-step [(b : String) (k : I32) (d : I32)] : I32
+  (loop [i (+ k d) g 0] (if (or (<= i 0) (= (ch b (max-i 0 i)) 0) (!= (bit-and (ch b (max-i 0 i)) 192) 128) (> g 4)) (max-i 0 i) (recur (+ i d) (+ g 1)))))
+(defn title-key! [(key : I32)] : Unit
+  (let [b (+ (t-at (gi 21)) 64) k (gi 83) n (slen (at b))]
+    (case key
+      (13 27 1073741912) (do (gi! 78 0) (redraw!))
+      8 (if (= (gi 85) 1) (do (title-ready!) (changed!)) (when (> k 0) (let [p (caret-step (at b) k -1)] (title-ready!) (copy! (+ b p) (+ b k) (+ 1 (- n k))) (gi! 83 p) (changed!))))
+      127 (when (< k n) (let [e (caret-step (at b) k 1)] (title-ready!) (copy! (+ b k) (+ b e) (+ 1 (- n e))) (changed!)))
+      1073741904 (do (gi! 85 0) (gi! 83 (if (> k 0) (caret-step (at b) k -1) 0)) (redraw!))
+      1073741903 (do (gi! 85 0) (gi! 83 (if (< k n) (caret-step (at b) k 1) n)) (redraw!))
+      1073741898 (do (gi! 85 0) (gi! 83 0) (redraw!))
+      1073741901 (do (gi! 85 0) (gi! 83 n) (redraw!))
+      (nop))))
+(defn key! [(key : I32) (ctrl : Bool) (shift : Bool)] : Unit
+  (do (gi! 91 0) (key-do! key ctrl shift)))
+(defn key-do! [(key : I32) (ctrl : Bool) (shift : Bool)] : Unit
+  (cond
+    (modal?) (when (= key 27) (cond (= (gi 30) 1) (export-cancel!) (!= (gi 30) 0) (gi! 30 0) :else (gi! 80 0)) (redraw!))
+    ctrl
+      (case key
+        122 (do (stop!) (if shift (redo!) (undo!)) (gi! 78 0) (changed!))
+        121 (do (stop!) (redo!) (gi! 78 0) (changed!))
+        115 (do (do-save! (if shift 1 0)) (nop)) 111 (leave! 2) 110 (leave! 3) 105 (import!) 101 (do-export!) 98 (do-split!)
+        (nop))
+    (and (= (gi 78) 1) (= (gi 20) 3)) (title-key! key)
+    :else
+      (case key
+        32 (play!) 115 (do-split!) 116 (do (do-title!) (gi! 91 1)) 100 (do-dissolve!)
+        (8 127) (when (!= (gi 20) 0) (delete-selected!) (scroll! (gi 71)) (changed!))
+        1073741904 (goto! (- (gi 50) (if shift 600 20))) 1073741903 (goto! (+ (gi 50) (if shift 600 20)))
+        1073741898 (goto! 0) 1073741901 (goto! (film-end))
+        ;; up and down: from cut to cut
+        1073741906 (let [to 0] (dotimes [i (n-clips)] (when (< (c i 8) (gi 50)) (set! to (c i 8)))) (goto! to))
+        1073741905 (let [to (film-end)] (dotimes [j (n-clips)] (let [i (- (- (n-clips) 1) j)] (when (> (c i 8) (gi 50)) (set! to (c i 8))))) (goto! to))
+        (61 43) (zoom! (+ 1 (/ (* (gi 70) 4) 3))) 45 (zoom! (/ (* (gi 70) 3) 4)) 102 (zoom-fit!)
+        ;; [ and ]: the selected clip, or the one under the playhead, begins or ends here
+        (91 93) (let [i (if (= (gi 20) 1) (gi 21) (clip-at (gi 50)))]
+                  (when (>= i 0)
+                    (when (and (> (gi 50) (c i 8)) (< (gi 50) (c-end i)))
+                      (edit!) (let [s (c i 8)] (if (= key 91) (do (raw-trim-in! i (+ (c i 1) (- (gi 50) s))) (gi! 50 (c i 8))) (raw-trim-out! i (+ (c i 1) (- (gi 50) s))))) (changed!))))
+        27 (do (select! 0 0) (redraw!))
+        (nop))))

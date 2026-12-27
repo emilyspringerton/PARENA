@@ -1,0 +1,247 @@
+;; stdlib/cutforge/cf_proj.prn -- CUTFORGE: the project. What is on the timeline, every edit, undo, and the .cut file.
+;;
+;; The picture track is magnetic, as in iMovie: clips follow one another with no gaps, so a clip has no position of its own, only an
+;; order. `start` is worked out by `layout!`. A dissolve overlaps a clip with the one before it. Music and titles sit at a time of
+;; their own; titles ride along when the pictures before them grow or shrink, music stays put.
+;; Everything is a fixed record in PROJECT (64 KB), so undo is a copy of it: 62 steps, and redo.
+;;
+;; PROJECT words: 0 clips | 1 sounds | 2 titles | 3 1 = 1080p
+;; clip   (64 bytes, from 1024):  0 media | 1 in | 2 out | 3 volume % | 4 dissolve in | 5 1 = fill the frame | 6 fade in | 7 fade out | 8 start
+;; sound  (64 bytes, from 17408): 0 media | 1 in | 2 out | 3 volume % | 4 start | 5 (free) | 6 fade in | 7 fade out | 8 lane
+;; title  (256 bytes, from 25600): 0 start | 1 length | 2 style | 3 size % | 4 colour | text at 64, 190 bytes
+;; G words: 20 what is selected (0 nothing, 1 clip, 2 sound, 3 title) | 21 which | 22 undo place | 23 undo end | 24 unsaved | 25 reading at
+
+(defn pj [(k : I32)] : I32 (load32 (+ (proj-base) (shl k 2))))
+(defn pj! [(k : I32) (v : I32)] : Unit (store32! (+ (proj-base) (shl k 2)) v))
+(defn n-clips [] : I32 (pj 0))
+(defn n-sounds [] : I32 (pj 1))
+(defn n-titles [] : I32 (pj 2))
+(defn max-clips [] : I32 256)
+(defn max-sounds [] : I32 128)
+(defn max-titles [] : I32 64)
+(defn c-at [(i : I32)] : I32 (+ (proj-base) (+ 1024 (* i 64))))
+(defn a-at [(i : I32)] : I32 (+ (proj-base) (+ 17408 (* i 64))))
+(defn t-at [(i : I32)] : I32 (+ (proj-base) (+ 25600 (* i 256))))
+(defn c [(i : I32) (k : I32)] : I32 (load32 (+ (c-at i) (shl k 2))))
+(defn c! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (c-at i) (shl k 2)) v))
+(defn a [(i : I32) (k : I32)] : I32 (load32 (+ (a-at i) (shl k 2))))
+(defn a! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (a-at i) (shl k 2)) v))
+(defn t [(i : I32) (k : I32)] : I32 (load32 (+ (t-at i) (shl k 2))))
+(defn t! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (t-at i) (shl k 2)) v))
+(defn t-text [(i : I32)] : String (at (+ (t-at i) 64)))
+(defn c-len [(i : I32)] : I32 (- (c i 2) (c i 1)))
+(defn c-end [(i : I32)] : I32 (+ (c i 8) (c-len i)))
+(defn a-len [(i : I32)] : I32 (- (a i 2) (a i 1)))
+(defn a-end [(i : I32)] : I32 (+ (a i 4) (a-len i)))
+(defn t-end [(i : I32)] : I32 (+ (t i 0) (t i 1)))
+(defn min-len [] : I32 60)                                       ; nothing gets shorter than a tenth of a second
+
+(defn layout! [] : Unit
+  (do
+    (dotimes [i (n-clips)]
+      (if (= i 0) (do (c! 0 8 0) (c! 0 4 0))
+        (do
+          (c! i 4 (snap-frame (clamp-i (c i 4) 0 (/ (min-i (c-len (- i 1)) (c-len i)) 2))))
+          (c! i 8 (- (c-end (- i 1)) (c i 4))))))
+    ;; two sound lanes: a sound that overlaps one before it in the list goes to the other
+    (dotimes [i (n-sounds)]
+      (let [hit 0]
+        (dotimes [j i] (when (and (= (a j 8) 0) (< (a i 4) (a-end j)) (> (a-end i) (a j 4))) (set! hit 1)))
+        (a! i 8 hit)))))
+(defn video-end [] : I32 (if (= (n-clips) 0) 0 (c-end (- (n-clips) 1))))
+(defn total-ticks [] : I32
+  (let [e (video-end)]
+    (dotimes [i (n-sounds)] (set! e (max-i e (a-end i))))
+    (dotimes [i (n-titles)] (set! e (max-i e (t-end i))))
+    e))
+;; how long the film is: its pictures; with no pictures, whatever there is
+(defn film-end [] : I32 (if (> (video-end) 0) (video-end) (total-ticks)))
+;; the clip shown at time x (in a dissolve, the one coming in), or -1
+(defn clip-at [(x : I32)] : I32
+  (let [r -1] (dotimes [i (n-clips)] (when (and (>= x (c i 8)) (< x (c-end i))) (set! r i))) r))
+
+;; ---- undo -------------------------------------------------------------------------------------------------------
+(defn undo-at [(i : I32)] : I32 (+ (undo-base) (* i (proj-size))))
+(defn edit! [] : Unit                                             ; call before a change
+  (do
+    (when (>= (gi 22) 62) (copy! (undo-base) (undo-at 1) (* 62 (proj-size))) (gi! 22 61))
+    (copy! (undo-at (gi 22)) (proj-base) (proj-size))
+    (gi! 22 (+ 1 (gi 22))) (gi! 23 (gi 22)) (gi! 24 1)))
+(defn edit-drop! [] : Unit (when (> (gi 22) 0) (gi! 22 (- (gi 22) 1)) (gi! 23 (gi 22))))     ; nothing changed after all
+(defn can-undo? [] : Bool (> (gi 22) 0))
+(defn can-redo? [] : Bool (< (gi 22) (gi 23)))
+(defn select! [(kind : I32) (i : I32)] : Unit (do (gi! 20 kind) (gi! 21 i)))
+(defn sel? [(kind : I32) (i : I32)] : Bool (and (= (gi 20) kind) (= (gi 21) i)))
+(defn undo! [] : Unit
+  (when (can-undo?)
+    (when (= (gi 22) (gi 23)) (copy! (undo-at (gi 22)) (proj-base) (proj-size)))
+    (gi! 22 (- (gi 22) 1)) (copy! (proj-base) (undo-at (gi 22)) (proj-size)) (gi! 24 1) (select! 0 0)))
+(defn redo! [] : Unit
+  (when (can-redo?)
+    (gi! 22 (+ 1 (gi 22))) (copy! (proj-base) (undo-at (gi 22)) (proj-size)) (gi! 24 1) (select! 0 0)))
+
+;; ---- edits. Those that begin with raw- change the project and say nothing to undo ---------------------------------------
+;; the pictures from time x on moved by d: titles there go with them
+(defn titles-ride! [(x : I32) (d : I32)] : Unit
+  (dotimes [i (n-titles)] (when (>= (t i 0) x) (t! i 0 (max-i (if (< d 0) (+ x d) 0) (max-i 0 (+ (t i 0) d)))))))
+(defn raw-clip-in! [(at0 : I32) (m : I32) (in : I32) (out : I32)] : I32
+  (if (>= (n-clips) (max-clips)) -1
+    (let [i (clamp-i at0 0 (n-clips)) before (video-end)]
+      (copy! (c-at (+ i 1)) (c-at i) (* 64 (- (n-clips) i)))
+      (fill! (c-at i) 0 64)
+      (c! i 0 m) (c! i 1 in) (c! i 2 out) (c! i 3 100)
+      (pj! 0 (+ 1 (n-clips)))
+      (layout!)
+      (titles-ride! (c i 8) (- (video-end) before))
+      i)))
+(defn clip-add! [(m : I32) (at0 : I32)] : I32
+  (if (= (mw m 5) 0) -1
+    (do (edit!) (let [i (raw-clip-in! at0 m 0 (max-i (min-len) (* 20 (/ (m-dur m) 20))))] (if (< i 0) (edit-drop!) (select! 1 i)) i))))
+(defn sound-add! [(m : I32) (start : I32)] : I32
+  (if (or (= (mw m 6) 0) (>= (n-sounds) (max-sounds))) -1
+    (let [i (n-sounds)]
+      (edit!)
+      (fill! (a-at i) 0 64)
+      (a! i 0 m) (a! i 2 (max-i (min-len) (m-dur m))) (a! i 3 100) (a! i 4 (max-i 0 (snap-frame start)))
+      (pj! 1 (+ i 1)) (layout!) (select! 2 i) i)))
+(defn title-add! [(start : I32)] : I32
+  (if (>= (n-titles) (max-titles)) -1
+    (let [i (n-titles)]
+      (edit!)
+      (fill! (t-at i) 0 256)
+      (t! i 0 (max-i 0 (snap-frame start))) (t! i 1 1800) (t! i 3 100)
+      (str-set! (+ (t-at i) 64) "Title" 190)
+      (pj! 2 (+ i 1)) (select! 3 i) i)))
+(defn delete-selected! [] : Unit
+  (let [i (gi 21)]
+    (case (gi 20)
+      1 (when (< i (n-clips))
+          (edit!)
+          (let [s (c i 8) before (video-end)]
+            (copy! (c-at i) (c-at (+ i 1)) (* 64 (- (- (n-clips) i) 1)))
+            (pj! 0 (- (n-clips) 1)) (layout!)
+            (titles-ride! (+ s (- before (video-end))) (- (video-end) before))))
+      2 (when (< i (n-sounds)) (edit!) (copy! (a-at i) (a-at (+ i 1)) (* 64 (- (- (n-sounds) i) 1))) (pj! 1 (- (n-sounds) 1)) (layout!))
+      3 (when (< i (n-titles)) (edit!) (copy! (t-at i) (t-at (+ i 1)) (* 256 (- (- (n-titles) i) 1))) (pj! 2 (- (n-titles) 1)))
+      (nop))
+    (select! 0 0)))
+;; cut at time x: the selected sound if it is there, else the pictures. 1 when something was cut
+(defn split! [(x0 : I32)] : I32
+  (let [x (snap-frame x0) s (gi 21)]
+    (if (and (= (gi 20) 2) (> (- x (a s 4)) 0) (> (- (a-end s) x) 0))
+      (if (>= (n-sounds) (max-sounds)) 0
+        (let [n (n-sounds) d (- x (a s 4))]
+          (edit!)
+          (copy! (a-at n) (a-at s) 64)
+          (a! s 2 (+ (a s 1) d)) (a! s 7 0) (a! n 1 (+ (a n 1) d)) (a! n 4 x) (a! n 6 0)
+          (pj! 1 (+ n 1)) (layout!) (select! 2 n) 1))
+      (let [i (clip-at x) d (if (< i 0) 0 (- x (c i 8)))]
+        (if (or (< i 0) (< d 20) (< (- (c-end (max-i i 0)) x) 20) (>= (n-clips) (max-clips))) 0
+          (do
+            (edit!)
+            (copy! (c-at (+ i 1)) (c-at i) (* 64 (- (n-clips) i)))
+            (pj! 0 (+ 1 (n-clips)))
+            (c! i 2 (+ (c i 1) d)) (c! i 7 0)
+            (c! (+ i 1) 1 (c i 2)) (c! (+ i 1) 6 0) (c! (+ i 1) 4 0)
+            (layout!) (select! 1 (+ i 1)) 1))))))
+;; clip `from` to place `to` (counted before it is taken out)
+(defn clip-move! [(from : I32) (to : I32)] : Unit
+  (let [dst (if (> to from) (- to 1) to) keep (tmp-base)]
+    (when (!= dst from)
+      (edit!)
+      (copy! keep (c-at from) 64)
+      (copy! (c-at from) (c-at (+ from 1)) (* 64 (- (- (n-clips) from) 1)))
+      (copy! (c-at (+ dst 1)) (c-at dst) (* 64 (- (- (n-clips) 1) dst)))
+      (copy! (c-at dst) keep 64)
+      (layout!) (select! 1 dst))))
+;; how far a clip's source goes: a photo as long as you like
+(defn src-end [(m : I32) (now : I32)] : I32 (if (= (mw m 1) 2) 3600000 (max-i now (m-dur m))))
+;; new in or out points; the caller has said edit!
+(defn raw-trim-in! [(i : I32) (in : I32)] : Unit
+  (let [before (video-end) e (c-end i) v (if (= (mw (c i 0) 1) 2) (clamp-i in (- 0 3600000) (- (c i 2) (min-len))) (clamp-i in 0 (- (c i 2) (min-len))))]
+    (c! i 1 (snap-frame v)) (layout!) (titles-ride! e (- (video-end) before))))
+(defn raw-trim-out! [(i : I32) (out : I32)] : Unit
+  (let [before (video-end) e (c-end i)]
+    (c! i 2 (clamp-i (snap-frame out) (+ (c i 1) (min-len)) (src-end (c i 0) (c i 2)))) (layout!) (titles-ride! e (- (video-end) before))))
+(defn next-fade [(v : I32)] : I32 (cond (< v 300) 300 (< v 600) 600 (< v 1200) 1200 :else 0))
+;; no dissolve, half a second, one second, two; 0 when there is no room for more
+(defn dissolve-next! [(i : I32)] : Unit
+  (when (> i 0)
+    (edit!)
+    (let [was (c i 4) before (video-end) e (c-end i)]
+      (c! i 4 (next-fade was)) (layout!)
+      (when (<= (c i 4) was) (c! i 4 0) (layout!))
+      (titles-ride! e (- (video-end) before)))))
+
+;; ---- the .cut file: plain text, one thing a line, times in ticks (600 a second) ---------------------------------------------------
+(defn w-int [(n : I32)] : Unit (do (sb-ch 32) (sb-int n)))
+(defn w-line! [(f : String)] : Unit (do (sb-ch 10) (f-write f (sb-base) (sb-len)) (sb0)))
+(defn project-save! [(path : String)] : I32
+  (let [f (f-open path "wb")]
+    (if (null? f) 0
+      (do
+        (sb0) (sb-str "CUTFORGE 1") (w-line! f)
+        (sb-str "size") (w-int (if (= (pj 3) 1) 1920 1280)) (w-int (if (= (pj 3) 1) 1080 720)) (w-line! f)
+        (dotimes [m (media-max)] (when (= (mw m 0) 1) (sb-str "media") (w-int m) (sb-ch 32) (sb-str (m-path m)) (w-line! f)))
+        (dotimes [i (n-clips)] (sb-str "clip") (dotimes [k 8] (w-int (c i k))) (w-line! f))
+        (dotimes [i (n-sounds)] (sb-str "sound") (dotimes [k 8] (w-int (a i k))) (w-line! f))
+        (dotimes [i (n-titles)] (sb-str "title") (dotimes [k 5] (w-int (t i k))) (sb-ch 32) (sb-str (t-text i)) (w-line! f))
+        (if (= (f-close f) 0) (do (gi! 24 0) 1) 0)))))
+(defn r-ch [] : I32 (load8 (gi 25)))
+(defn r-skip! [] : Unit (loop [g 0] (when (= (r-ch) 32) (gi! 25 (+ 1 (gi 25))) (recur (+ g 1)))))
+(defn r-int! [] : I32
+  (do (r-skip!)
+    (let [neg (if (= (r-ch) 45) 1 0) v 0]
+      (when (= neg 1) (gi! 25 (+ 1 (gi 25))))
+      (loop [g 0] (when (and (>= (r-ch) 48) (<= (r-ch) 57) (< g 10)) (set! v (+ (* v 10) (- (r-ch) 48))) (gi! 25 (+ 1 (gi 25))) (recur (+ g 1))))
+      (if (= neg 1) (- 0 v) v))))
+;; the rest of the line, NUL-ended where it lies
+(defn r-rest! [] : String
+  (do (when (= (r-ch) 32) (gi! 25 (+ 1 (gi 25))))
+    (let [s (gi 25)]
+      (loop [g 0] (when (and (!= (r-ch) 0) (!= (r-ch) 10) (!= (r-ch) 13)) (gi! 25 (+ 1 (gi 25))) (recur (+ g 1))))
+      (when (!= (r-ch) 0) (store8! (gi 25) 0) (gi! 25 (+ 1 (gi 25))))
+      (at s))))
+(defn project-clear! [] : Unit
+  (do (media-close-all!) (fill! (proj-base) 0 (proj-size)) (gi! 22 0) (gi! 23 0) (gi! 24 0) (select! 0 0)))
+;; the media list of the file keeps its numbers; a file that has gone keeps its place, marked missing. The number missing, or -1
+(defn project-load! [(path : String)] : I32
+  (let [n (f-slurp path) missing 0 txt (aviidx-base)]
+    (if (or (< n 10) (> n 1000000)) -1
+      (do
+        (copy! txt (file-base) (+ n 1))
+        (if (not (starts? (at txt) "CUTFORGE 1")) -1
+          (do
+            ;; path may live in the string builder or in scratch
+            (str-set! (+ txt 1900000) path 1000)
+            (project-clear!)
+            (gi! 25 txt)
+            (loop [g 0]
+              (when (and (!= (r-ch) 0) (< g 2000))
+                (let [l (at (gi 25))]
+                  (cond
+                    (starts? l "size ") (do (gi! 25 (+ (gi 25) 5)) (r-int!) (pj! 3 (if (>= (r-int!) 1080) 1 0)) (r-rest!) (nop))
+                    (starts? l "media ")
+                      (do (gi! 25 (+ (gi 25) 6))
+                        (let [m (clamp-i (r-int!) 0 63) p (r-rest!)]
+                          (fill! (m-base m) 0 1024) (str-set! (+ (m-base m) 256) p 760)
+                          (when (!= (media-load! m) 0)
+                            ;; perhaps the film and its files moved together: look beside the .cut
+                            (let [q (+ txt 1902000) dir (at (+ txt 1900000))]
+                              (str-set! q dir 1000) (str-set! (+ q (- (slen dir) (slen (base-name dir)))) (base-name p) 760)
+                              (str-set! (+ (m-base m) 256) (at q) 760)
+                              (when (!= (media-load! m) 0) (str-set! (+ (m-base m) 256) p 760) (mw! m 7 1) (mw! m 1 1) (mw! m 5 1) (inc! missing))))
+                          (mw! m 0 1)))
+                    (starts? l "clip ")
+                      (do (gi! 25 (+ (gi 25) 5))
+                        (let [i (n-clips)] (when (< i (max-clips)) (dotimes [k 8] (c! i k (r-int!))) (c! i 0 (clamp-i (c i 0) 0 63)) (when (>= (c-len i) 20) (pj! 0 (+ i 1))))) (r-rest!) (nop))
+                    (starts? l "sound ")
+                      (do (gi! 25 (+ (gi 25) 6))
+                        (let [i (n-sounds)] (when (< i (max-sounds)) (dotimes [k 8] (a! i k (r-int!))) (a! i 0 (clamp-i (a i 0) 0 63)) (when (>= (a-len i) 20) (pj! 1 (+ i 1))))) (r-rest!) (nop))
+                    (starts? l "title ")
+                      (do (gi! 25 (+ (gi 25) 6))
+                        (let [i (n-titles)] (when (< i (max-titles)) (dotimes [k 5] (t! i k (r-int!))) (str-set! (+ (t-at i) 64) (r-rest!) 190) (when (> (t i 1) 0) (pj! 2 (+ i 1))))))
+                    :else (do (r-rest!) (nop)))
+                  (recur (+ g 1)))))
+            (layout!) (gi! 24 0)
+            missing))))))

@@ -1,0 +1,86 @@
+name: cutforge
+
+# CUTFORGE, the video editor (stdlib/cutforge). Builds both programs from source, runs the suite on the Linux one, then hands the Windows
+# program to a real Windows machine: MP4 in and out goes through Windows' own Media Foundation, which nothing else can stand in for
+# (Wine's has no H.264 encoder). The Windows zip is kept as an artifact of the run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'stdlib/cutforge/**'
+      - 'stdlib/video/nle.prn'
+      - 'src/emit_llvm.*'
+      - 'src/ast_sugar.h'
+      - 'scripts/build_cutforge.sh'
+      - 'tests/cutforge/**'
+      - 'assets/cutforge/**'
+      - '.github/workflows/cutforge.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  SDL2_VERSION: 2.30.9
+  SDL2_MINGW_SHA256: b188d165dc4a0372042bff3d0c18e9bb90772581e92a7b8b47b521b47714f75c
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM 18, mingw-w64, SDL2, ffmpeg
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libsdl2-dev ffmpeg zip
+          curl -fsSL -o /tmp/sdl2.tgz "https://github.com/libsdl-org/SDL/releases/download/release-${SDL2_VERSION}/SDL2-devel-${SDL2_VERSION}-mingw.tar.gz"
+          echo "${SDL2_MINGW_SHA256}  /tmp/sdl2.tgz" | sha256sum -c -
+          tar xzf /tmp/sdl2.tgz -C /tmp
+      - name: Build
+        run: |
+          scripts/build_cutforge.sh linux build/linux
+          SDL2_MINGW="/tmp/SDL2-${SDL2_VERSION}/x86_64-w64-mingw32" scripts/build_cutforge.sh windows build/windows
+      - name: Test the Linux program
+        run: SDL_VIDEODRIVER=dummy tests/cutforge/run.sh "$PWD/build/linux/cutforge"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutforge-windows
+          path: build/windows/
+          if-no-files-found: error
+
+  windows:
+    needs: build
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cutforge-windows
+          path: dist
+      - name: Media Foundation (a server edition leaves it out) and ffmpeg
+        shell: pwsh
+        run: |
+          $f = Install-WindowsFeature Server-Media-Foundation
+          Write-Host "Media Foundation: $($f.ExitCode), restart $($f.RestartNeeded)"
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress | Out-Null }
+          & "$env:ChocolateyInstall\bin\ffmpeg.exe" -version | Select-Object -First 1
+      - name: Test the Windows program
+        env:
+          NEED_MP4: 1
+        run: tests/cutforge/run.sh "$PWD/dist/cutforge.exe"
+      - name: Open its window
+        if: always()
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\cutforge.exe -PassThru
+          Start-Sleep 8
+          $p.Refresh()
+          if ($p.HasExited) { Write-Host "::error title=CUTFORGE::the window did not stay open, exit code $($p.ExitCode)"; exit 1 }
+          Write-Host "::notice title=CUTFORGE window::open after 8 s, '$($p.MainWindowTitle)', $([int]($p.WorkingSet64/1MB)) MB"
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(8000)) { $p.Kill(); Write-Host "::error title=CUTFORGE::the window did not close when asked"; exit 1 }

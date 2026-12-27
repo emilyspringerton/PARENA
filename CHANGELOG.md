@@ -1,3 +1,7 @@
+## 2026-12-27
+- feat(cutforge): **CUTFORGE, a video editor for Windows, all of it PARENA** (`stdlib/cutforge/`, new; founder: "we need to build video editing software all in PARENA targeting windows to start ... think imovie basic to start"). Media bin, viewer, magnetic timeline, trim, split, reorder, dissolves, fades, volume, titles, music, undo, projects, export. `main` is PARENA and no C is compiled: SDL2 and Windows' Media Foundation (MP4 in and out, through COM) are called with `llvm-extern`. JPEG, motion JPEG AVI, PNG, WAV and an outline font rasteriser are PARENA. `scripts/build_cutforge.sh windows|linux`, `make test-cutforge`, `.github/workflows/cutforge.yml` (tests on a real Windows machine). README has the status and limits.
+- feat(llvm): `I64` (`(i64 x)`, `load64`, `store64!`), `(native-memory N)`, and an unknown or mis-called function is named with its line. `make test-emit-llvm`.
+
 ## 2026-12-26
 - feat(shankpit): `bigo_fleet_rules.prn` (new): nine vessels for BIG_O's water, jet ski to oil tanker: how each floats, steers and is shaped, its deck as a list of parts, where they lie and sail, the wind, The Men's patrol boats and their gun, how a tanker ends. `shankpit/words.prn`: nineteen phrases in 13 languages.
 - feat(shankpit): `bigo_barista_rules.prn` (new): the robot barista of HALF-LIFE COFFEE: where it stands, what it does next, when it waits, what its coffee is worth. `bigo_campus_plans.prn`: its bar in the lobby (letters `J`, `B`). `ui/words.prn`: six lines of it in 13 languages.

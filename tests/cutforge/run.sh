@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# CUTFORGE's tests: tests/cutforge/run.sh <command that runs cutforge ...>
+#   tests/cutforge/run.sh /tmp/cf/cutforge              the Linux build
+#   tests/cutforge/run.sh ./cutforge.exe                on Windows (Git Bash)
+#   tests/cutforge/run.sh wine /tmp/cfw/cutforge.exe    under Wine (its Media Foundation has no H.264 encoder: MP4 export is skipped)
+# Needs ffmpeg and ffprobe, which make the media and judge the pictures and sound; nothing here compares CUTFORGE only with itself.
+#
+# --script words: import P | open P | save P | press X Y | double X Y | move X Y | release | key SDLKEY | ctrl SDLKEY | type TEXT |
+#                 goto TICKS | size W H SCALE | thumbs | fit | shot P.ppm | show
+set -uo pipefail
+[ $# -ge 1 ] || { echo "usage: run.sh <cutforge>" >&2; exit 2; }
+CF=("$@"); HERE="$(cd "$(dirname "$0")" && pwd)"
+D="$(mktemp -d)"; [ -n "${KEEP:-}" ] || trap 'rm -rf "$D"' EXIT; cd "$D"
+pass=0; fail=0
+ok()  { pass=$((pass+1)); echo "ok   $1"; }
+bad() { fail=$((fail+1)); echo "FAIL $1"; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error title=CUTFORGE::$1"; }
+is()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got '$2', wanted '$3'"; fi; }
+cf()  { "${CF[@]}" "$@" 2>/dev/null | tr -d '\r'; return "${PIPESTATUS[0]}"; }
+ff()  { ffmpeg -nostdin -v error -y "$@"; }
+psnr() { ffmpeg -nostdin -v info -i "$1" -i "$2" -lavfi "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]psnr" -f null - 2>&1 | sed -n 's/.*average:\([^ ]*\).*/\1/p' | tail -1 | sed 's/inf/99/'; }
+atleast() { local v; v="$(psnr "$2" "$3")"; if awk -v a="${v:-0}" -v b="$4" 'BEGIN{exit !(a+0>=b+0)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted $4"; fi; }
+field() { sed -n "s/^$1 //p" | head -1; }
+frame() { ff -i "$1" -vf "select=eq(n\,$2)${4:-}" -frames:v 1 "$3"; }
+# loudness of one tone (Hz) in a stretch of a file, dB
+tone() { ffmpeg -nostdin -v info -ss "$2" -t "$3" -i "$1" -vn -af "bandpass=f=$4:width_type=h:w=30,bandpass=f=$4:width_type=h:w=30,volumedetect" -f null - 2>&1 | sed -n 's/.*mean_volume: \([-0-9.]*\) dB.*/\1/p'; }
+loud()  { local v; v="$(tone "$2" "$3" "$4" "$5")"; if awk -v a="${v:--99}" 'BEGIN{exit !(a+0>-40)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted it heard"; fi; }
+quiet() { local v; v="$(tone "$2" "$3" "$4" "$5")"; if awk -v a="${v:-0}" 'BEGIN{exit !(a+0<-45)}'; then ok "$1 ($v dB)"; else bad "$1: ${v:-nothing} dB, wanted silence"; fi; }
+
+echo "== media"
+ff -f lavfi -i "mandelbrot=s=1280x720:r=30:start_scale=2" -f lavfi -i "sine=330:r=48000" -t 6 -c:v mjpeg -q:v 3 -pix_fmt yuvj420p -c:a pcm_s16le "beach day.avi"
+ff -f lavfi -i "testsrc2=s=640x480:r=25:d=5" -f lavfi -i "sine=600:r=44100:d=5" -c:v mjpeg -q:v 3 -pix_fmt yuvj422p -c:a pcm_s16le kids.avi
+ff -f lavfi -i "gradients=s=1200x1600:c0=orange:c1=purple:d=1:r=1" -frames:v 1 -q:v 2 -pix_fmt yuvj420p photo.jpg
+ff -f lavfi -i "testsrc2=s=1280x720:d=1:r=1" -frames:v 1 -pix_fmt rgb24 logo.png
+ff -f lavfi -i "testsrc2=s=1280x720:d=1:r=1" -frames:v 1 -pix_fmt pal8 pal.png
+ff -f lavfi -i "sine=220:r=44100:d=14" -ac 2 music.wav
+
+echo "== reading files"
+is "AVI: length in ticks"  "$(cf --probe 'beach day.avi' | field ticks)" 3600
+is "AVI: 25 fps, 44.1 kHz" "$(cf --probe kids.avi | grep -E '^(ticks|rate)' | tr '\n' ' ')" "ticks 3000 rate 44100 "
+is "WAV: length"           "$(cf --probe music.wav | field ticks)" 8400
+is "JPEG is a photo"       "$(cf --probe photo.jpg | field kind)" 2
+echo "not a film" > junk.mp4; cf --probe junk.mp4 >/dev/null; is "a file it cannot read is refused" "$?" 1
+one() { printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 %s\nclip 0 0 2400 100 0 0 0 0\n' "$1" > one.cut; cf --frame one.cut "$2" one.ppm >/dev/null; }
+one logo.png 0;        ff -i logo.png -pix_fmt rgb24 ref.ppm; atleast "PNG, RGB: every pixel" one.ppm ref.ppm 90
+one pal.png 0;         ff -i pal.png  -pix_fmt rgb24 ref.ppm; atleast "PNG, palette: every pixel" one.ppm ref.ppm 90
+one "beach day.avi" 1100; frame "beach day.avi" 55 ref.ppm; atleast "motion JPEG: the right frame" one.ppm ref.ppm 38
+
+echo "== editing, with the mouse and the keys"
+cat > edit.txt <<'E'
+size 1360 840 100
+import beach day.avi
+import kids.avi
+import photo.jpg
+import music.wav
+thumbs
+press 60 100
+move 200 400
+move 300 690
+release
+press 380 100
+move 400 600
+move 900 690
+release
+press 220 100
+move 400 600
+move 350 690
+release
+fit
+press 60 210
+move 100 500
+move 40 780
+release
+goto 1800
+key 115
+key 8
+ctrl 122
+show
+press 700 690
+release
+press 220 586
+release
+press 220 586
+release
+goto 1500
+press 330 586
+release
+type Hello, Zoë
+key 13
+save a.cut
+E
+cf --script - edit.txt > edit.out
+sed '/^playhead/,/^undo/d' edit.out > edit.got
+cat > edit.want <<'E'
+clip 0 0 3600 100 0 0 0 0 0
+clip 1 0 3000 100 0 0 0 0 3600
+clip 2 0 2400 100 0 0 0 0 6600
+sound 3 0 1800 100 0 0 0 0 0
+sound 3 1800 8400 100 1800 0 0 0 0
+E
+is "drag in, drop between, split a sound, delete, undo" "$(cat edit.got)" "$(cat edit.want)"
+is "a dissolve pulls the clips together, a title is typed" "$(grep -E '^(clip|title)' a.cut | tr '\n' '|')" "clip 0 0 3600 100 0 0 0 0|clip 1 0 3000 100 600 0 0 0|clip 2 0 2400 100 0 0 0 0|title 1500 1800 0 100 0 Hello, Zoë|"
+printf 'save b.cut\n' > s.txt; cf --script a.cut s.txt; is "a project loads and saves the same" "$(cat b.cut)" "$(cat a.cut)"
+# trimming: the first clip's end back by 60 px at 60 px/s = 600 ticks; what follows closes up, and the title rides along. Then undo and redo.
+cat > trim.txt <<'E'
+size 1360 840 100
+press 370 700
+move 340 700
+move 310 700
+release
+show
+ctrl 122
+show
+ctrl 121
+show
+E
+printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 beach day.avi\nclip 0 0 3600 100 0 0 0 0\nclip 0 0 3600 100 0 0 0 0\ntitle 4200 600 0 100 0 x\n' > t.cut
+cf --script t.cut trim.txt | grep -E "^(clip|title)" | cut -d' ' -f1-4 | tr '\n' '|' > trim.got
+is "trim, ripple, undo, redo" "$(cat trim.got)" "clip 0 0 3000|clip 0 0 3600|title 3600 600 0|clip 0 0 3600|clip 0 0 3600|title 4200 600 0|clip 0 0 3000|clip 0 0 3600|title 3600 600 0|"
+printf 'CUTFORGE 1\nmedia 0 gone.avi\nmedia 1 kids.avi\nclip 0 0 600 100 0 0 0 0\nclip 1 0 600 100 0 0 0 0\n' > gone.cut
+printf 'show\n' > s.txt; is "a missing file keeps its place" "$(cf --script gone.cut s.txt | grep -c ^clip)" 2
+echo "rubbish" > r.cut; cf --render r.cut r.avi >/dev/null; is "a file that is not a project is refused" "$?" 2
+cf --shot a.cut 1360x840 ui.ppm; is "the window draws" "$(head -c 15 ui.ppm)" "P6 1360 840 255"
+
+echo "== the film"
+cf --render a.cut film.avi >/dev/null; is "AVI export says it is done" "$?" 0
+ffmpeg -nostdin -v error -i film.avi -f null - 2> err.txt; is "ffmpeg reads all of it without a complaint" "$(cat err.txt)" ""
+is "AVI: size and frames" "$(ffprobe -v error -select_streams v -show_entries stream=width,height,nb_frames -of csv=p=0 film.avi | tr -d '\r')" "1280,720,420"
+frame film.avi 10 x.ppm; frame "beach day.avi" 10 ref.ppm; atleast "a plain frame is the source's" x.ppm ref.ppm 36
+for n in 85 165 250 350; do cf --frame a.cut $((n*20)) v.ppm >/dev/null; frame film.avi $n x.ppm; atleast "frame $n is what the viewer shows" x.ppm v.ppm 29; done
+loud  "clip 1 is heard"            film.avi 0.5 2 330;  quiet "clip 2 is not, yet"   film.avi 0.5 2 600
+loud  "both during the dissolve"   film.avi 5.2 0.6 330; loud  "both during the dissolve (2)" film.avi 5.2 0.6 600
+quiet "clip 1 is gone afterwards"  film.avi 6.5 3 330;  loud  "music under all of it" film.avi 10.5 3 220
+
+echo "== what the system decodes"
+if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p tiny.mp4 && cf --probe tiny.mp4 >/dev/null; then
+  ff -i "beach day.avi" -c:v libx264 -crf 12 -pix_fmt yuv420p -g 60 -c:a aac clip.mp4
+  ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" -f lavfi -i "sine=500:r=44100:d=4" -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac hd.mov
+  ff -i music.wav -b:a 192k song.mp3
+  is "MP4: size, sound"  "$(cf --probe clip.mp4 | grep -E '^(width|height|sound|system)' | tr '\n' ' ')" "width 1280 height 720 sound 1 system 1 "
+  is "MOV: size"         "$(cf --probe hd.mov | grep -E '^(width|height)' | tr '\n' ' ')" "width 1920 height 1080 "
+  is "MP3 is a sound"    "$(cf --probe song.mp3 | field kind)" 3
+  M=",scale=1280:720:flags=area:in_color_matrix=bt709"
+  for n in 0 1 55 105 179; do one clip.mp4 $((n*20)); [ $n -lt 120 ] || { sed -i 's/^clip .*/clip 0 1200 3600 100 0 0 0 0/' one.cut; cf --frame one.cut $((n*20-1200)) one.ppm >/dev/null; }
+    frame clip.mp4 $n ref.ppm "$M"; atleast "MP4, going straight to frame $n" one.ppm ref.ppm 36; done
+  one hd.mov 900; frame hd.mov 45 ref.ppm "$M"; atleast "1080p MOV, frame 45" one.ppm ref.ppm 26
+  printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 clip.mp4\nmedia 1 hd.mov\nmedia 2 song.mp3\nclip 0 600 3000 100 0 0 0 0\nclip 1 300 2000 100 400 0 0 0\nclip 0 0 1000 100 0 0 0 0\nsound 2 0 4000 60 0 0 300 600\n' > mp4.cut
+  cf --render mp4.cut m.avi >/dev/null; is "a film from MP4, MOV and MP3" "$?" 0
+  for n in 10 115 205; do cf --frame mp4.cut $((n*20)) v.ppm >/dev/null; frame m.avi $n x.ppm; atleast "reading on and going straight there agree, frame $n" x.ppm v.ppm 28; done
+  loud "MP4's sound" m.avi 0.5 2 330; loud "MOV's sound" m.avi 4.3 1.3 500; loud "MP3 music" m.avi 0.5 4 220; quiet "and only while they play" m.avi 4.3 1.3 330
+  if cf --render a.cut film.mp4 > mp4.txt; then
+    ok "MP4 export says it is done"
+    is "MP4: H.264 and AAC"  "$(ffprobe -v error -show_entries stream=codec_name -of csv=p=0 film.mp4 | tr -d '\r' | sort | tr '\n' ' ')" "aac h264 "
+    is "MP4: size, frames"   "$(ffprobe -v error -count_frames -select_streams v -show_entries stream=width,height,nb_read_frames -of csv=p=0 film.mp4 | tr -d '\r')" "1280,720,420"
+    for n in 10 85 165 250 400; do frame film.mp4 $n x.ppm ",scale=in_color_matrix=bt709:flags=accurate_rnd"; cf --frame a.cut $((n*20)) v.ppm >/dev/null; atleast "MP4 frame $n is what the viewer shows" x.ppm v.ppm 25; done
+    loud "MP4: clip 1's sound" film.mp4 0.5 2 330; loud "MP4: clip 2's sound" film.mp4 6.5 3 600; quiet "MP4: clip 1 is gone afterwards" film.mp4 6.5 3 330
+    sed 's/^size .*/size 1920 1080/' a.cut > hd.cut; cf --render hd.cut hd.mp4 >/dev/null; is "1080p export" "$(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 hd.mp4 | tr -d '\r')" "1920,1080"
+    is "it opens its own films" "$(cf --probe film.mp4 | field ticks | awk '{print ($1>=8380 && $1<=8440)?"yes":$1}')" yes
+    # a phone held upright: the same picture, lying on its side in the file with a note saying so
+    ff -display_rotation:v:0 -90 -i clip.mp4 -c copy phone.mp4 2>/dev/null
+    is "a phone's upright video is upright" "$(cf --probe phone.mp4 | grep -E '^(width|height)' | tr '\n' ' ')" "width 720 height 1280 "
+    one phone.mp4 600; ff -i phone.mp4 -vf "select=eq(n\,30),scale=-2:720:in_color_matrix=bt709,pad=1280:720:(ow-iw)/2:0" -frames:v 1 ref.ppm; atleast "and the right way up" one.ppm ref.ppm 24
+  else
+    if [ -n "${NEED_MP4:-}" ]; then bad "MP4 export: $(tr '\n' ' ' < mp4.txt)"; else echo "skip MP4 export: no H.264 encoder here ($(tr '\n' ' ' < mp4.txt))"; fi
+  fi
+else
+  if [ -n "${NEED_MP4:-}" ]; then bad "the system does not decode MP4"; else echo "skip MP4: this build has no system decoder"; fi
+fi
+
+echo; echo "$pass passed, $fail failed"
+[ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=CUTFORGE on ${RUNNER_OS:-?}::$pass passed, $fail failed$([ -s film.mp4 ] && echo ", MP4 written: $(wc -c < film.mp4) bytes")"
+[ "$fail" = 0 ]

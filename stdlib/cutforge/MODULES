@@ -1,0 +1,14 @@
+# CUTFORGE's sources, in build order. PLATFORM is cf_win.prn for Windows and cf_posix.prn elsewhere (scripts/build_cutforge.sh).
+stdlib/cutforge/cf_sys.prn
+stdlib/cutforge/cf_font_data.prn
+stdlib/cutforge/cf_draw.prn
+stdlib/cutforge/cf_jpeg.prn
+stdlib/cutforge/cf_png.prn
+stdlib/cutforge/cf_media.prn
+PLATFORM
+stdlib/video/nle.prn
+stdlib/cutforge/cf_proj.prn
+stdlib/cutforge/cf_comp.prn
+stdlib/cutforge/cf_export.prn
+stdlib/cutforge/cf_ui.prn
+stdlib/cutforge/cf_main.prn

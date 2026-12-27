@@ -1,0 +1,94 @@
+;; stdlib/cutforge/cf_comp.prn -- CUTFORGE: what the film looks and sounds like at one moment. The viewer and the export both ask here,
+;; so what is seen is what is written. The curves are stdlib/video/nle.prn's, the ones NOCK's video editor uses.
+
+(defn secs [(x : I32)] : F64 (/ (f64 x) 600.0))
+;; 0..256, for a fade of a clip `len` long at `x` into it
+(defn fade256 [(x : I32) (len : I32) (fi : I32) (fo : I32)] : I32
+  (if (= (+ fi fo) 0) 256 (clamp-i (i32 (* 256.0 (fade-envelope (secs x) (secs len) (secs fi) (secs fo)))) 0 256)))
+
+(defn draw-clip! [(i : I32) (x : I32) (dst : I32) (w : I32) (h : I32)] : Unit
+  (let [m (c i 0) local (clamp-i (- x (c i 8)) 0 (- (c-len i) 1)) s (frame-get m (+ (c i 1) local)) k (fade256 local (c-len i) (c i 6) (c i 7))]
+    (surface! dst w h 100)
+    (dfill 0 0 w h (rgb 0 0 0))
+    (when (>= s 0) (blit-box s 0 0 w h (c i 5) 256))
+    (when (= (mw m 7) 1) (dfill 0 0 w h (rgb 70 24 28)))
+    (when (< k 256) (dfill-a 0 0 w h (rgb 0 0 0) (- 256 k)))))
+
+;; ---- titles -------------------------------------------------------------------------------------------------------
+;; styles: 0 centre, 1 lower third, 2 subtitle, 3 card (dims the picture)
+(defn title-colour [(k : I32)] : I32 (case k 1 (rgb 255 214 92) 2 (rgb 126 214 255) 3 (rgb 255 138 128) 4 (rgb 20 22 26) (rgb 255 255 255)))
+;; the text from s[from] that fits in `room`: where it ends (at a space if there is one)
+(defn wrap-at [(s : String) (from : I32) (room : I32) (size : I32) (wt : I32)] : I32
+  (let [pen 0 brk -1]
+    (loop [i from]
+      (let [k (utf8 s i) n (gi 1)]
+        (if (= (ch s i) 0) i
+          (do (when (= k 32) (set! brk i))
+              (set! pen (+ pen (load32 (+ (glyph wt (font-code k) size) 24))))
+              (if (> pen (* 64 room)) (if (> brk from) brk (max-i i (+ from n))) (recur (+ i n)))))))))
+(defn draw-title! [(i : I32) (x : I32) (w : I32) (h : I32)] : Unit
+  (let [st (t i 2) s (t-text i) wt (if (= st 2) 0 1) size (clamp-i (/ (* (* h (t i 3)) (case st 1 6 2 5 3 11 10)) 10000) 6 330) room (/ (* w 86) 100)
+        lh (/ (* size 120) 100) in (- x (t i 0)) f (min-i 180 (/ (t i 1) 3))
+        al (clamp-i (min-i (/ (* 256 (+ in 20)) f) (/ (* 256 (- (t-end i) x)) f)) 0 256) col (title-colour (t i 4)) lines 0 buf (+ (tmp-base) 40000)]
+    ;; how many lines
+    (loop [p 0] (when (and (!= (ch s p) 0) (< lines 8)) (inc! lines) (let [e (wrap-at s p room size wt)] (recur (if (= (ch s e) 32) (+ e 1) e)))))
+    (when (> lines 0)
+      (when (= st 3) (dfill-a 0 0 w h (rgb 8 10 14) (/ (* al 150) 256)))
+      (let [th (* lines lh) top (case st 1 (- (/ (* h 88) 100) th) 2 (- (/ (* h 95) 100) th) (/ (- h th) 2)) p 0 left (/ (* w 7) 100) d (max-i 1 (/ size 22)) shade (if (= (t i 4) 4) (rgb 255 255 255) (rgb 0 0 0))]
+        (when (= st 1) (dfill-a left (+ top (/ size 6)) (+ left (max-i 2 (/ size 9))) (+ top (+ th (/ size 12))) col al))
+        (dotimes [l lines]
+          (let [e (wrap-at s p room size wt) y (+ top (+ (* l lh) size))]
+            (copy-in! buf (ptr+ s p) (- e p)) (store8! (+ buf (- e p)) 0)
+            (let [tx (if (= st 1) (+ left (/ size 2)) (/ (- w (dtext-w (at buf) size wt)) 2))]
+              (dtext (at buf) (+ tx d) (+ y d) size wt shade (/ (* al 110) 256))
+              (dtext (at buf) tx y size wt col al))
+            (set! p (if (= (ch s e) 32) (+ e 1) e))))))))
+
+;; the whole picture at time x, w by h, into dst
+(defn compose! [(x : I32) (dst : I32) (w : I32) (h : I32)] : Unit
+  (let [i (clip-at x)]
+    (if (< i 0) (do (surface! dst w h 100) (dfill 0 0 w h (rgb 0 0 0)))
+      (let [d (c i 4) in (- x (c i 8))]
+        (if (and (> d 0) (< in d))
+          (let [k (/ (* 256 (+ in 10)) d)]
+            (draw-clip! (- i 1) x dst w h)
+            (draw-clip! i x (comp-b) w h)
+            (dotimes [p (* w h)] (let [q (+ dst (* 4 p))] (store32! q (mix (load32 q) (load32 (+ (comp-b) (* 4 p))) k)))))
+          (draw-clip! i x dst w h))))
+    (surface! dst w h 100)
+    (dotimes [k (n-titles)] (when (and (>= x (t k 0)) (< x (t-end k))) (draw-title! k x w h)))))
+
+;; ---- sound: 48 kHz stereo I16, a tick is 80 frames ------------------------------------------------------------------------
+(defn mix-acc [] : I32 (mix-base))
+(defn mix-src [] : I32 (+ (mix-base) 32768))
+(defn mix-out [] : I32 (+ (mix-base) 49152))
+;; add n frames of media m from its frame `src`, into the mix at `off`, for a clip `len` long that is `at0` in; all in frames
+(defn mix-one! [(m : I32) (src : I32) (n : I32) (off : I32) (at0 : I32) (len : I32) (vol : I32) (fi : I32) (fo : I32) (xin : I32) (xout : I32)] : Unit
+  (when (and (> n 0) (> vol 0) (= (mw m 6) 1))
+    (sound-get! m src n (mix-src))
+    (loop [k 0]
+      (when (< k n)
+        (let [p (/ (+ at0 k) 80) l (/ len 80) e (min-i n (+ k 80))
+              (g1 : F64) (* (/ (f64 vol) 100.0) (fade-envelope (secs p) (secs l) (secs fi) (secs fo)))
+              (g2 : F64) (if (and (> xin 0) (< p xin)) (xfade-in-gain (secs p) (secs xin)) 1.0)
+              (g3 : F64) (if (and (> xout 0) (> p (- l xout))) (xfade-out-gain (secs (- p (- l xout))) (secs xout)) 1.0)
+              g (i32 (* 4096.0 (* g1 (* g2 g3))))]
+          (loop [j k]
+            (when (< j e)
+              (let [q (+ (mix-src) (* 4 j)) o (+ (mix-acc) (* 8 (+ off j)))]
+                (store32! o (+ (load32 o) (shr (* (s16 q) g) 12))) (store32! (+ o 4) (+ (load32 (+ o 4)) (shr (* (s16 (+ q 2)) g) 12))))
+              (recur (+ j 1))))
+          (recur e))))))
+;; n frames (up to 4000) of the film from frame `pos`, to mix-out
+(defn mix! [(pos : I32) (n : I32)] : Unit
+  (let [end (+ pos n)]
+    (fill! (mix-acc) 0 (* 8 n))
+    (dotimes [i (n-clips)]
+      (let [s (* 80 (c i 8)) e (* 80 (c-end i)) from (max-i pos s) to (min-i end e)]
+        (when (< from to)
+          (mix-one! (c i 0) (+ (* 80 (c i 1)) (- from s)) (- to from) (- from pos) (- from s) (- e s) (c i 3) (c i 6) (c i 7) (c i 4)
+                    (if (< (+ i 1) (n-clips)) (c (+ i 1) 4) 0)))))
+    (dotimes [i (n-sounds)]
+      (let [s (* 80 (a i 4)) e (* 80 (a-end i)) from (max-i pos s) to (min-i end e)]
+        (when (< from to) (mix-one! (a i 0) (+ (* 80 (a i 1)) (- from s)) (- to from) (- from pos) (- from s) (- e s) (a i 3) (a i 6) (a i 7) 0 0))))
+    (dotimes [k (* 2 n)] (le16! (+ (mix-out) (* 2 k)) (clamp-i (load32 (+ (mix-acc) (* 4 k))) -32768 32767)))))
