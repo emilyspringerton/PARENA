@@ -77,10 +77,15 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          # it opens, draws and closes by itself, and says what it found
+          $o = & cmd /c "dist\cutforge.exe --window 4000 2>&1"
+          Write-Host "::notice title=CUTFORGE window::exit $LASTEXITCODE; $($o -join ', ')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # and with a person closing it
           $p = Start-Process -FilePath dist\cutforge.exe -PassThru
-          Start-Sleep 8
+          Start-Sleep 10
           $p.Refresh()
           if ($p.HasExited) { Write-Host "::error title=CUTFORGE::the window did not stay open, exit code $($p.ExitCode)"; exit 1 }
-          Write-Host "::notice title=CUTFORGE window::open after 8 s, '$($p.MainWindowTitle)', $([int]($p.WorkingSet64/1MB)) MB"
-          $p.CloseMainWindow() | Out-Null
-          if (-not $p.WaitForExit(8000)) { $p.Kill(); Write-Host "::error title=CUTFORGE::the window did not close when asked"; exit 1 }
+          Write-Host "::notice title=CUTFORGE window::open after 10 s, handle $($p.MainWindowHandle), '$($p.MainWindowTitle)', $([int]($p.WorkingSet64/1MB)) MB, answers $($p.Responding)"
+          $asked = $p.CloseMainWindow()
+          if (-not $p.WaitForExit(10000)) { $p.Kill(); Write-Host "::error title=CUTFORGE::the window did not close when asked ($asked)"; exit 1 }

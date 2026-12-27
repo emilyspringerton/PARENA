@@ -135,7 +135,7 @@ quiet "clip 1 is gone afterwards"  film.avi 6.5 3 330;  loud  "music under all o
 
 echo "== what the system decodes"
 if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p tiny.mp4 && cf --probe tiny.mp4 >/dev/null; then
-  ff -i "beach day.avi" -c:v libx264 -crf 12 -pix_fmt yuv420p -g 60 -c:a aac clip.mp4
+  ff -i "beach day.avi" -vf "scale=out_color_matrix=bt709:out_range=tv" -colorspace bt709 -color_range tv -c:v libx264 -crf 12 -pix_fmt yuv420p -g 60 -c:a aac clip.mp4
   ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=4" -f lavfi -i "sine=500:r=44100:d=4" -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac hd.mov
   ff -i music.wav -b:a 192k song.mp3
   is "MP4: size, sound"  "$(cf --probe clip.mp4 | grep -E '^(width|height|sound|system)' | tr '\n' ' ')" "width 1280 height 720 sound 1 system 1 "
@@ -145,7 +145,7 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   for n in 0 1 55 105 179; do one clip.mp4 $((n*20)); [ $n -lt 120 ] || { sed -i 's/^clip .*/clip 0 1200 3600 100 0 0 0 0/' one.cut; cf --frame one.cut $((n*20-1200)) one.ppm >/dev/null; }
     frame clip.mp4 $n ref.ppm "$M"; was=$fail; atleast "MP4, going straight to frame $n" one.ppm ref.ppm 36
     [ $was = $fail ] || bad "  it looks like frame $(nearest one.ppm clip.mp4 $n "$M")"; done
-  [ $fail = 0 ] || for x in 0 1100; do bad "stamps from $x: $(cf --stamps clip.mp4 $x | tr '\n' ',')"; done
+  [ $fail = 0 ] || for x in 0 1100; do echo "::notice title=stamps from $x::$(cf --stamps clip.mp4 $x | tr '\n' ',') pts $(ffprobe -v error -select_streams v -show_entries packet=pts_time,dts_time -of csv=p=0 clip.mp4 | tr -d '\r' | head -4 | tr '\n' ' ')"; done
   one hd.mov 900; frame hd.mov 45 ref.ppm "$M"; was=$fail; atleast "1080p MOV, frame 45" one.ppm ref.ppm 26; [ $was = $fail ] || bad "  it looks like frame $(nearest one.ppm hd.mov 45 "$M")"
   printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 clip.mp4\nmedia 1 hd.mov\nmedia 2 song.mp3\nclip 0 600 3000 100 0 0 0 0\nclip 1 300 2000 100 400 0 0 0\nclip 0 0 1000 100 0 0 0 0\nsound 2 0 4000 60 0 0 300 600\n' > mp4.cut
   cf --render mp4.cut m.avi >/dev/null; is "a film from MP4, MOV and MP3" "$?" 0

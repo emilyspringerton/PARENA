@@ -4,6 +4,7 @@
 ;;   cutforge film.cut                     the editor, with a project (or any media files) open
 ;;   cutforge --render film.cut out.mp4    write the film and leave; exit code 0 when it is whole
 ;;   cutforge --probe file                 what CUTFORGE makes of a media file
+;;   cutforge --window ms                  open the window for so long, say what it found, close
 ;;   cutforge --stamps file ticks          the times Windows gives the pictures from there on
 ;;   cutforge --frame film.cut ticks out.ppm   one picture of the film, 1280x720
 ;;   cutforge --shot film.cut|- WxH out.ppm    a picture of the editor's own window, without a window
@@ -94,7 +95,7 @@
           r)))))
 
 ;; ---- the window --------------------------------------------------------------------------------------------------------
-;; pointers in G: 100 window | 102 renderer | 104 texture | 106 arrow cursor | 108 sideways cursor
+;; G 92 when a --window run ends | 93 times drawn.  Pointers in G: 100 window | 102 renderer | 104 texture | 106 arrow cursor | 108 sideways cursor
 (defn audio-start! [] : Unit
   (let [w (tmp-base)]
     (fill! w 0 64)
@@ -142,7 +143,7 @@
       (nop))))
 (defn present! [] : Unit
   (do
-    (gi! 73 0) (ui!)
+    (gi! 73 0) (gi! 93 (+ 1 (gi 93))) (ui!)
     (when (!= (gi 81) (gi 82)) (gi! 82 (gi 81)) (sdl-cursor-set (gp (if (= (gi 81) 1) 108 106))))
     (sdl-texture-set (gp 104) (at (fb-base)) (* 4 (gi 48)))
     (sdl-clear (gp 102)) (sdl-copy (gp 102) (gp 104)) (sdl-present (gp 102))))
@@ -163,7 +164,10 @@
             (sdl-min-size (gp 100) 1000 620)
             (gp! 106 (sdl-cursor 0)) (gp! 108 (sdl-cursor 7))
             (sdl-text-on) (fit-window!)
-            (loop [i 1] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
+            (when (str-eq? (arg argv 1) "--window")
+              (gi! 92 (+ (sdl-ticks) (max-i 1 (atoi (arg argv 2)))))
+              (say-int "window w " (gi 48)) (say-int "window h " (gi 49)) (say-int "scale " (gi 77)) (say-int "sound device " (gi 54)))
+            (loop [i (if (= (gi 92) 0) 1 16)] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
             (loop [idle 0]
               (when (= (gi 74) 0)
                 (let [busy (or (= (gi 51) 1) (= (gi 30) 1) (= idle 1)) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
@@ -175,6 +179,7 @@
                   (when (= ev 0) (when (or (= (gi 78) 1) (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79)))) (redraw!)))
                   (when (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79))) (gi! 79 0) (redraw!))
                   (when (= (gi 73) 1) (present!))
+                  (when (!= (gi 92) 0) (redraw!) (when (> (sdl-ticks) (gi 92)) (say-int "drawn " (gi 93)) (gi! 74 1)))
                   (when (= (gi 51) 1) (sdl-delay 3))
                   (recur (if (and (= (gi 51) 0) (= (gi 30) 0) (= (gi 62) 0)) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
             (project-clear!)
