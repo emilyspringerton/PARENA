@@ -1,0 +1,48 @@
+;; stdlib/collection/dagr.prn -- Dagr, the UTC clock: what a moment is called in UTC. Named for Day, who rides
+;; round the sky once in 24 hours. Founder, 2026-12-27: "I need a UTC clock for my World of Warcraft plugins."
+;;
+;; A moment is seconds since 1970-01-01 00:00 UTC, what the client's time() gives, so nothing here knows or asks
+;; what time zone the player is in. Any addon can use it through RefluxCore.modules["collection/dagr"]:
+;;   dagrClock(t)  "16:58:40"     dagrDate(t)  "2026-12-27"     dagrStamp(t)  "2026-12-27 16:58:40 UTC"
+;;   dagrParts(t)  {year, month, day, hour, minute, second}
+;; Good from 1970 to January 2038, where I32 seconds end.
+
+(module collection/dagr)
+(export dagr-parts dagr-clock dagr-date dagr-stamp dagr-init)
+
+(defn dagr-init [(db : Any)] : Any
+  (do (if (lua/nil? (lua/get db "size")) (lua/set! db "size" 2) 0)
+      (lua/set! db "v" 1)
+      db))
+
+(defn dagr-rem [(a : I32) (b : I32)] : I32 (- a (* (/ a b) b)))
+
+;; Days since 1970 -> {year, month, day}: 400-year eras that start on March 1, so a leap day is an era's or a
+;; year's last day and needs no case of its own.
+(defn dagr-civil [(days : I32) (h : I32) (mi : I32) (s : I32)] : Any
+  (let [z (+ days 719468)
+        era (/ z 146097)
+        doe (- z (* era 146097))
+        yoe (/ (- (+ (- doe (/ doe 1460)) (/ doe 36524)) (/ doe 146096)) 365)
+        doy (- doe (- (+ (* 365 yoe) (/ yoe 4)) (/ yoe 100)))
+        mp (/ (+ (* 5 doy) 2) 153)
+        d (+ (- doy (/ (+ (* 153 mp) 2) 5)) 1)
+        m (if (< mp 10) (+ mp 3) (- mp 9))
+        y (+ (+ yoe (* era 400)) (if (<= m 2) 1 0))]
+    (lua/array y m d h mi s)))
+
+(defn dagr-parts [(t : I32)] : Any
+  (let [at (if (< t 0) 0 t)
+        sod (dagr-rem at 86400)]
+    (dagr-civil (/ at 86400) (/ sod 3600) (/ (dagr-rem sod 3600) 60) (dagr-rem sod 60))))
+
+(defn dagr-clock [(t : I32)] : Any
+  (let [p (dagr-parts t)]
+    (lua/call-fn (lua/global "string.format") "%02d:%02d:%02d" (lua/get p 4) (lua/get p 5) (lua/get p 6))))
+
+(defn dagr-date [(t : I32)] : Any
+  (let [p (dagr-parts t)]
+    (lua/call-fn (lua/global "string.format") "%04d-%02d-%02d" (lua/get p 1) (lua/get p 2) (lua/get p 3))))
+
+(defn dagr-stamp [(t : I32)] : Any
+  (lua/call-fn (lua/global "string.format") "%s %s UTC" (dagr-date t) (dagr-clock t)))

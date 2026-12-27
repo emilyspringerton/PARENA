@@ -1481,6 +1481,8 @@ test-reflux-wow: .parena-bootstrap runtime/wow/reflux_host.lua tests/reflux_wow/
 	@# The four fun addons in the same package -- Hrungnir (70), Ratatoskr Roll (65), Völva (72), Saga of Fools
 	@# (73) -- played across sessions and a week, their REFLUX rows journalled, and the 12-locale string check.
 	$(LUA51) tests/reflux_wow/fun_test.lua $(REFLUX_WOW_OUT)/client
+	@# Dagr (/utc): the UTC clock against os.date over 68 years, and its frame.
+	$(LUA51) tests/reflux_wow/dagr_test.lua $(REFLUX_WOW_OUT)/client
 	@# MacroSync: /ascend against a stubbed macro list and spellbook (paladin set), and every haiku 5-7-5.
 	$(LUA51) tests/reflux_wow/macrosync_test.lua $(REFLUX_WOW_OUT)/client
 	@# The Collection hub (/collection): its registry against the package, the window, Open, and older clients.

@@ -10,6 +10,7 @@
 #   AddOns/RatatoskrRoll      Ratatoskr Roll, the critter census and Critter of the Week (spec addon 65)  -- /census
 #   AddOns/Volva              Völva, a fortune at every login, sometimes from your own stats (spec addon 72)  -- /fortune
 #   AddOns/SagaOfFools        Saga of Fools, joke achievements (spec addon 73)  -- /saga
+#   AddOns/Dagr               Dagr, a UTC clock on the screen, to the second  -- /utc
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -26,6 +27,7 @@
 #   RATATOSKR_ADDON / RATATOSKR_VAR  critter census folder / its global     (RatatoskrRoll / RatatoskrRollDB)
 #   VOLVA_ADDON / VOLVA_VAR          fortune folder / its global            (Volva / VolvaDB)
 #   SAGA_ADDON / SAGA_VAR            joke achievements folder / its global  (SagaOfFools / SagaOfFoolsDB)
+#   DAGR_ADDON / DAGR_VAR            UTC clock folder / its global          (Dagr / DagrDB)
 #   COLLECTION_HUB_ADDON / _VAR      settings and status window / its global (CollectionHub / CollectionHubDB)
 #   PARENA_BIN                       compiler driver                       (./.parena-bootstrap)
 #   WOW_ADDONS_DIR                   install target for --install
@@ -51,6 +53,8 @@ V_ADDON="${VOLVA_ADDON:-Volva}"
 V_VAR="${VOLVA_VAR:-VolvaDB}"
 S_ADDON="${SAGA_ADDON:-SagaOfFools}"
 S_VAR="${SAGA_VAR:-SagaOfFoolsDB}"
+D_ADDON="${DAGR_ADDON:-Dagr}"
+D_VAR="${DAGR_VAR:-DagrDB}"
 HUB_ADDON="${COLLECTION_HUB_ADDON:-CollectionHub}"
 HUB_VAR="${COLLECTION_HUB_VAR:-CollectionHubDB}"
 
@@ -63,7 +67,7 @@ fi
 case "$WOW_INTERFACE" in *[!0-9]*) die "WOW_INTERFACE must be digits, got '$WOW_INTERFACE'" ;; esac
 for v in "$J_KEEP" "$J_POLL"; do case "$v" in ''|*[!0-9]*|0) die "journal KEEP/POLL must be positive integers" ;; esac; done
 for n in "$J_ADDON" "$J_VAR" "$F_ADDON" "$F_VAR" "$H_ADDON" "$H_VAR" "$R_ADDON" "$R_VAR" "$V_ADDON" "$V_VAR" "$S_ADDON" "$S_VAR" \
-         "$HUB_ADDON" "$HUB_VAR"; do
+         "$D_ADDON" "$D_VAR" "$HUB_ADDON" "$HUB_VAR"; do
   case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
   case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
 done
@@ -179,6 +183,8 @@ fun "$V_ADDON" "$V_VAR" volva volva.prn volva.lua volva.lua "Völva" \
   "A fortune every time you log in, sometimes read from your own stats. /fortune" SavedVariablesPerCharacter
 fun "$S_ADDON" "$S_VAR" saga saga.prn saga_of_fools.lua saga.lua "Saga of Fools" \
   "Joke achievements nobody asked for. /saga" SavedVariablesPerCharacter
+fun "$D_ADDON" "$D_VAR" dagr dagr.prn dagr.lua dagr.lua "Dagr, the UTC clock" \
+  "The time in UTC on your screen, to the second. /utc" SavedVariables
 
 # The Total Character Board (spec addon 1): the progression record the CSV export reads. /board
 B_ADDON="${BOARD_ADDON:-CharacterBoard}"
@@ -350,6 +356,7 @@ IN GAME
   /census            Ratatoskr Roll: this week's most loved critters (target one, then /love, /pet or /wave)
   /fortune          Völva: today's fortune again (a new one opens at every login)
   /saga              Saga of Fools: joke achievements, earned and still to come
+  /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
   /ascend            MacroSync: load your class's macros (paladin, priest, mage, shaman, druid); /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
@@ -364,7 +371,7 @@ AFTER PLAYING (log out first: the client writes SavedVariables on logout and /re
 EOF
 echo "$VERSION" > "$OUT/VERSION"
 
-echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON,$GAMES_BUILT, reader"
+echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON, $D_ADDON,$GAMES_BUILT, reader"
 
 for a in "$@"; do
   case "$a" in
