@@ -459,7 +459,7 @@
 (defn start-tag! [(d : &mut Dom) (s : String @ Region) (i : I32) (n : I32) (e : I32) (name : String @ Region) (final : Bool) (a : Arena @ Region)] : I32
   (let [close (if (raw-tag? name) (raw-end s (+ e 1) n name) 0)]
     (cond
-      ((and (>= close n) (not final)) -1)
+      ((and (not final) (and (raw-tag? name) (>= (tag-end s close n) n))) -1)
       ((and (= (get-field d :frag) 0) (in-list? name " html head body ")) (do (page-tag! d s i e name a) (+ e 1)))
       (true
         (do

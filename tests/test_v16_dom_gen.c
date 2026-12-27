@@ -3074,7 +3074,7 @@ void end_element_(Dom * d __attribute__((unused)), char * name __attribute__((un
 
 int start_tag_(Dom * d __attribute__((unused)), char * s __attribute__((unused)), int i __attribute__((unused)), int n __attribute__((unused)), int e __attribute__((unused)), char * name __attribute__((unused)), int final __attribute__((unused)), Arena *a __attribute__((unused))) {
     int close __attribute__((unused)) = (raw_tag_(name) ? raw_end(s, (e + 1), n, name) : 0);
-    if (((close >= n) && (!(final)))) {
+    if (((!(final)) && (raw_tag_(name) && (tag_end(s, close, n) >= n)))) {
     return -1;
     } else {
     if ((((d)->frag == 0) && in_list_(name, " html head body "))) {
