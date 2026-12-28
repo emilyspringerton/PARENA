@@ -9,7 +9,7 @@ Build all of it: `WOW_INTERFACE=16001 COLLECTION_CLIENT_OUT=<dir> bash scripts/w
 | Ursa Minor (`/ursa bag`) | the way to the Cozy Sleeping Bag, for Ursa | installed; stops checked against quest data, not walked |
 | Wow Baby (`/wowbaby`) | auction house scanner, one Sync button | works in the real game: two full scans saved 2026-12-28 (07:29 and 07:57 UTC, Horde, about 7,400 items and 290,000 lots each), read into URD with no line refused. See bug 3 |
 | Nidhogg (`/junk`) | a press drops one grey stack, never a weapon; sells them all at a vendor | installed 2026-12-27; no report from the real game yet |
-| MacroSync (`/ascend`), Dagr (`/utc`) | macros by class, with a healer set; a UTC clock | installed; the healer set's spell names are not checked in the game |
+| MacroSync (`/ascend`), Dagr (`/utc`) | macros by class, with a healer set, a level 1 attack macro first for casters; a UTC clock | installed; the healer set's spell names are not checked in the game |
 | Fafnir's Bed, Andvari's Map, Character Ledger and Board | bags and gear across characters, a map, the character list | in use. See bug 2 |
 
 ## Known bugs

@@ -206,6 +206,38 @@ s = session(dr)
 s.ascend("healer")
 eq(find(dr.char, "DruCaster").body, "/cancelform", "a macro with no spell choice is written as is")
 
+-- ===== a caster's level 1 macro: swing and cast at the mouse's enemy, else the target, else a friend's target; first in the set
+local HIT = "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n"
+local CHAIN = "[@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] "
+for _, case in ipairs({ { "DRUID", "DruWrath", "Wrath", true }, { "PRIEST", "PriSmite", "Smite", true }, { "MAGE", "MagFireball", "Fireball" },
+                        { "SHAMAN", "ShaBolt", "Lightning Bolt", true }, { "WARLOCK", "LokBolt", "Shadow Bolt" } }) do
+    local cw = world(case[1], { case[3] })
+    s = session(cw); s.ascend()
+    eq(cw.char[1].name, case[2], case[1] .. ": the level 1 macro gets the first slot")
+    local body = cw.char[1].body
+    eq(body:sub(1, #HIT), HIT, case[2] .. ": starts attacking what the mouse is on, else the target")
+    has(body, CHAIN .. case[3], case[2] .. ": and casts " .. case[3] .. " at the same one")
+    if case[4] then
+        s.ascend("healer")
+        eq(find(cw.char, case[2]).body, HIT .. "/cast " .. CHAIN .. case[3], case[2] .. ": the healer set's does too")
+    end
+end
+
+-- a friendly spell with a mouseover goes on to the friendly target and then to yourself, on every modifier (raising the dead aside)
+for _, class in ipairs({ "PRIEST", "MAGE", "SHAMAN", "DRUID", "WARLOCK" }) do
+    for role = 0, 1 do
+        for _, m in ipairs(s.env.RefluxCore.modules["collection/macros"].macroSetFor(class, role)) do
+            for line in (m[2] .. "\n"):gmatch("/cast ([^\n]*)") do
+                for part in (line .. ";"):gmatch("([^;]*);") do
+                    if part:find("@mouseover,help", 1, true) and not part:find("help,dead", 1, true) then
+                        eq(part:find("%[[^%]]*@mouseover,help.-%]%[[^@%]]*help[^@%]]*%]%[[^%]]*@player%]") ~= nil, true, m[1] .. ": mouse, target, yourself in " .. part)
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- ===== warrior, rogue, hunter: the class-specific conditionals survive resolution ==========================
 local wa = world("WARRIOR", { "Bloodthirst", "Heroic Strike", "Charge", "Battle Stance" })
 s = session(wa); s.ascend()
