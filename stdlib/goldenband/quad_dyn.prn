@@ -31,7 +31,10 @@
 (module goldenband/quad-dyn)
 (import tensor/f32)
 (import goldenband/servo)
-(export gbq-model-floats gbq-state-floats gbq-work-floats gbq-step! gbq-frames! gbq-energy)
+(export gbq-model-floats gbq-state-floats gbq-work-floats gbq-step! gbq-frames! gbq-energy
+        ;; and for tree-dyn, which has the same links on the same ground
+        gb-whole gb-real gb-cos gb-sin gb-sqrt gbq-rd gbq-wr! gbq-add! gbq-wr3! gbq-dot3 gbq-dot6 gbq-turned gbq-turn-col! gbq-joint-axes! gbq-joint-motion!
+        gbq-trunk-frame! gbq-link-inertia! gbq-apply-inertia! gbq-link-bias! gbq-foot-down! gbq-body-down! gbq-chol! gbq-forward! gbq-backward! gbq-trunk-move!)
 
 (defn gbq-model-floats [] : I32 704)
 (defn gbq-state-floats [] : I32 128)

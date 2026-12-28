@@ -1,0 +1,196 @@
+;; stdlib/goldenband/tree_dyn.prn -- the dynamics of any robot that is a tree: a free body with up to twenty joints on it, each on the trunk or
+;; on a link before it, each about its parent's x, y or z axis; four places that grip the ground, wherever they sit.
+;;
+;; Founder real-time, 2026-12-26: "I want to do the same treatment, but for the velociraptors." quad-dyn is four legs of three joints and says so in every
+;; loop; a raptor has two legs of six and a tail. The physics of a link, the ground and the trunk's own step are quad-dyn's, called as they stand. What is
+;; new is the way through the tree: articulated bodies (Featherstone, "Rigid Body Dynamics Algorithms", 2008, ch. 7) written, like quad-dyn, about one point
+;; in world axes, so a link's inertia is added to its parent's without a transform. From the leaves in, each joint is taken out of its parent's inertia;
+;; one 6x6 solve for the trunk; then from the trunk out, each joint's acceleration. Exact for the model; the cost grows with the number of joints.
+;;
+;; MODEL  0..9 trunk as quad-dyn | 10 how many joints | 400+8*k: gripping place k (0..3): centre (3), radius, link (0 trunk, j+1)
+;;        432..442 the world, 448+8i: a point of the body that can touch the ground, both as quad-dyn
+;;        704+32j: joint j as quad-dyn's (axis 0 x, 1 y, 2 z), and +28 the link it hangs on (0 trunk, i+1; always < j+1)
+;; STATE  0..12 trunk, 61..66 push and twist, 72+8k grips, 104+4k ground under them, 120..125 as quad-dyn | 128+j angles | 148+j joint speeds |
+;;        168+j motor torques given | 188+j targets
+;; WORK   0..63 the trunk's record, 832..1065 solver, as quad-dyn | 1088+64*(l-1): link l's record as quad-dyn's, and +46..51 U = inertia * axis |
+;;        +52 1/D | +53 u/D | +54..59 its acceleration | 2368+36*(l-1): link l's articulated inertia, 6x6 (the trunk's is at 832)
+(module goldenband/tree-dyn)
+(import tensor/f32)
+(import goldenband/servo)
+(import goldenband/quad-dyn)
+(export gbt-model-floats gbt-state-floats gbt-work-floats gbt-most-joints gbt-rec gbt-step! gbt-frames! gbt-energy)
+
+(defn gbt-model-floats [] : I32 1344)
+(defn gbt-state-floats [] : I32 208)
+(defn gbt-work-floats [] : I32 3088)
+(defn gbt-most-joints [] : I32 20)
+
+(defn gbt-rec [(l : I32)] : I32 (if (= l 0) 0 (+ 1024 (* l 64))))
+(defn gbt-art [(l : I32)] : I32 (if (= l 0) 832 (+ 2332 (* l 36))))
+(defn gbt-joint [(j : I32)] : I32 (+ 704 (* j 32)))
+(defn gbt-parent [(m : Bytes) (j : I32)] : I32 (gb-whole (gbq-rd m (+ (gbt-joint j) 28))))
+(defn gbt-count [(m : Bytes)] : I32 (gb-whole (gbq-rd m 10)))
+
+;; ---- frames ----
+(defn gbt-axes! [(w : Bytes) (l : I32) (p : I32) (axis : I32) (c : F64) (sn : F64)] : Unit
+  (if (= axis 2)
+    (do (gbq-turn-col! w l p c (+ p 3) sn)
+        (gbq-turn-col! w (+ l 3) p (- 0.0 sn) (+ p 3) c)
+        (gbq-turn-col! w (+ l 6) (+ p 6) 1.0 p 0.0))
+    (gbq-joint-axes! w l p (= axis 0) c sn)))
+
+(defn gbt-joint-frame! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32)] : Unit
+  (let [l (gbt-rec (+ j 1)) p (gbt-rec (gbt-parent m j)) g (gbt-joint j) axis (gb-whole (gbq-rd m (+ g 3)))
+        q (gbq-rd s (+ 128 j)) ox (gbq-rd m g) oy (gbq-rd m (+ g 1)) oz (gbq-rd m (+ g 2)) col (+ p (* 3 axis))]
+    (do
+      (gbq-wr3! w (+ l 9) (+ (gbq-rd w (+ p 9)) (gbq-turned w p 0 ox oy oz)) (+ (gbq-rd w (+ p 10)) (gbq-turned w p 1 ox oy oz))
+                      (+ (gbq-rd w (+ p 11)) (gbq-turned w p 2 ox oy oz)))
+      (gbt-axes! w l p axis (gb-cos q) (gb-sin q))
+      (gbq-joint-motion! w l p (gbq-rd w col) (gbq-rd w (+ col 1)) (gbq-rd w (+ col 2)) (gbq-rd s (+ 148 j))))))
+
+(defn gbt-joint-frames! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32)] : I32
+  (loop [j 0] (if (>= j n) 0 (do (gbt-joint-frame! m s w j) (recur (+ j 1))))))
+;; where everything is, for drawing and for the policy's eyes
+(defn gbt-frames! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
+  (do (gbq-trunk-frame! s w) (gbt-joint-frames! m s w (gbt-count m))))
+
+;; ---- each link's own inertia and the wrench it needs to keep doing what it does; its articulated inertia starts as its own ----
+(defn gbt-own-matrix! [(w : Bytes) (l : I32) (a : I32)] : Unit
+  (let [mass (gbq-rd w (+ l 24)) hx (gbq-rd w (+ l 25)) hy (gbq-rd w (+ l 26)) hz (gbq-rd w (+ l 27))
+        xx (gbq-rd w (+ l 28)) yy (gbq-rd w (+ l 29)) zz (gbq-rd w (+ l 30)) xy (gbq-rd w (+ l 31)) xz (gbq-rd w (+ l 32)) yz (gbq-rd w (+ l 33))]
+    (do
+      (gbq-wr3! w a xx xy xz) (gbq-wr3! w (+ a 3) 0.0 (- 0.0 hz) hy)
+      (gbq-wr3! w (+ a 6) xy yy yz) (gbq-wr3! w (+ a 9) hz 0.0 (- 0.0 hx))
+      (gbq-wr3! w (+ a 12) xz yz zz) (gbq-wr3! w (+ a 15) (- 0.0 hy) hx 0.0)
+      (gbq-wr3! w (+ a 18) 0.0 hz (- 0.0 hy)) (gbq-wr3! w (+ a 21) mass 0.0 0.0)
+      (gbq-wr3! w (+ a 24) (- 0.0 hz) 0.0 hx) (gbq-wr3! w (+ a 27) 0.0 mass 0.0)
+      (gbq-wr3! w (+ a 30) hy (- 0.0 hx) 0.0) (gbq-wr3! w (+ a 33) 0.0 0.0 mass))))
+(defn gbt-link! [(m : Bytes) (w : Bytes) (l : I32)] : Unit
+  (do
+    (gbq-link-inertia! m w (gbt-rec l) (if (= l 0) 0 (+ (gbt-joint (- l 1)) 4)))
+    (gbq-link-bias! w (gbt-rec l))
+    (gbt-own-matrix! w (gbt-rec l) (gbt-art l))))
+(defn gbt-links! [(m : Bytes) (w : Bytes) (n : I32)] : I32
+  (loop [l 0] (if (> l n) 0 (do (gbt-link! m w l) (recur (+ l 1))))))
+
+;; ---- the ground: quad-dyn's contact, wherever the place sits ----
+(defn gbt-foot! [(m : Bytes) (s : Bytes) (w : Bytes) (k : I32)] : Unit
+  (let [f (+ 400 (* k 8)) l (gbt-rec (gb-whole (gbq-rd m (+ f 4)))) g (+ 72 (* k 8)) e (+ 104 (* k 4))
+        nx (gbq-rd s e) ny (gbq-rd s (+ e 1)) nz (gbq-rd s (+ e 2)) r (gbq-rd m (+ f 3))
+        x (gbq-rd m f) y (gbq-rd m (+ f 1)) z (gbq-rd m (+ f 2))
+        cx (- (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (* r nx))
+        cy (- (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (* r ny))
+        cz (- (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z)) (* r nz))
+        deep (- (gbq-rd s (+ e 3)) (gbq-dot3 (+ (gbq-rd s 0) cx) (+ (gbq-rd s 1) cy) (+ (gbq-rd s 2) cz) nx ny nz))]
+    (if (> deep 0.0)
+      (gbq-foot-down! m s w l g nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442)))
+      (do (gbq-wr! s (+ g 3) 0.0) (gbq-wr! s (+ g 4) 0.0)))))
+(defn gbt-feet! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
+  (loop [k 0] (if (>= k 4) 0 (do (gbt-foot! m s w k) (recur (+ k 1))))))
+
+(defn gbt-body-point! [(m : Bytes) (s : Bytes) (w : Bytes) (i : I32)] : Unit
+  (let [f (+ 448 (* i 8)) l (gbt-rec (gb-whole (gbq-rd m f)))
+        nx (gbq-rd s 120) ny (gbq-rd s 121) nz (gbq-rd s 122) r (gbq-rd m (+ f 4))
+        x (gbq-rd m (+ f 1)) y (gbq-rd m (+ f 2)) z (gbq-rd m (+ f 3))
+        cx (- (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (* r nx))
+        cy (- (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (* r ny))
+        cz (- (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z)) (* r nz))
+        deep (- (gbq-rd s 123) (gbq-dot3 (+ (gbq-rd s 0) cx) (+ (gbq-rd s 1) cy) (+ (gbq-rd s 2) cz) nx ny nz))]
+    (when (> deep 0.0) (gbq-body-down! m s w l nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442))))))
+(defn gbt-body-points! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32)] : I32
+  (loop [i 0] (if (>= i n) 0 (do (gbt-body-point! m s w i) (recur (+ i 1))))))
+
+;; ---- the joints: quad-dyn's servo step, on this state's layout ----
+(defn gbt-wanted [(s : Bytes) (m : Bytes) (g : I32) (j : I32)] : F64
+  (gb-servo-pd (gbq-rd m (+ g 25)) (gbq-rd m (+ g 26)) (gbq-rd s (+ 188 j)) (gbq-rd s (+ 128 j)) (gbq-rd s (+ 148 j))))
+(defn gbt-cap [(m : Bytes) (g : I32) (v : F64) (wanted : F64)] : F64
+  (gb-servo-cap (gbq-rd m (+ g 18)) (gbq-rd m (+ g 19)) (gbq-rd m (+ g 20)) (gbq-rd m (+ g 21)) v wanted))
+(defn gbt-friction [(m : Bytes) (g : I32) (v : F64)] : F64
+  (+ (gbq-rd m (+ g 17)) (gb-servo-friction-coeff (gbq-rd m (+ g 22)) (gbq-rd m (+ g 23)) (gbq-rd m (+ g 24)) v)))
+(defn gbt-implicit [(m : Bytes) (g : I32) (q : F64) (v : F64) (h : F64) (cap : F64) (wanted : F64)] : F64
+  (+ (gbq-rd m (+ g 16))
+     (+ (gb-servo-implicit-inertia wanted cap (gbq-rd m (+ g 25)) (gbq-rd m (+ g 26)) h)
+        (+ (* h (gbt-friction m g v)) (gb-servo-stop-inertia (gbq-rd m (+ g 14)) (gbq-rd m (+ g 15)) q (gbq-rd m 438) (gbq-rd m 439) h)))))
+(defn gbt-drag [(m : Bytes) (g : I32) (q : F64) (v : F64) (h : F64)] : F64
+  (- (gb-servo-stop-torque (gbq-rd m (+ g 14)) (gbq-rd m (+ g 15)) q v (gbq-rd m 438) (gbq-rd m 439) h) (* v (gbt-friction m g v))))
+
+;; ---- from the leaves in ----
+(defn gbt-axis-inertia! [(w : Bytes) (l : I32) (a : I32)] : I32
+  (loop [i 0] (if (>= i 6) 0 (do (gbq-wr! w (+ l (+ 46 i)) (gbq-dot6 w (+ a (* 6 i)) (+ l 40))) (recur (+ i 1))))))
+;; the parent's row i takes the link's, less what the joint gives way
+(defn gbt-hand-over! [(w : Bytes) (l : I32) (a : I32) (p : I32) (k : F64)] : I32
+  (loop [i 0]
+    (if (>= i 6) 0
+      (do (f32-axpy! w (+ p (* 6 i)) w (+ a (* 6 i)) 1.0 6)
+          (f32-axpy! w (+ p (* 6 i)) w (+ l 46) (- 0.0 (* k (gbq-rd w (+ l (+ 46 i))))) 6)
+          (recur (+ i 1))))))
+(defn gbt-take-out! [(w : Bytes) (l : I32) (a : I32) (pl : I32) (pa : I32) (inertia : F64) (torque : F64)] : Unit
+  (do
+    (gbt-axis-inertia! w l a)
+    (let [k (/ 1.0 (+ inertia (gbq-dot6 w (+ l 40) (+ l 46)))) u (* k (- torque (gbq-dot6 w (+ l 40) (+ l 34))))]
+      (do
+        (gbq-wr! w (+ l 52) k)
+        (gbq-wr! w (+ l 53) u)
+        (gbt-hand-over! w l a pa k)
+        (f32-axpy! w (+ pl 34) w (+ l 34) 1.0 6)
+        (f32-axpy! w (+ pl 34) w (+ l 46) u 6)))))
+(defn gbt-joint-in! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32) (h : F64)] : Unit
+  (let [g (gbt-joint j) q (gbq-rd s (+ 128 j)) v (gbq-rd s (+ 148 j)) wanted (gbt-wanted s m g j) cap (gbt-cap m g v wanted) p (gbt-parent m j)]
+    (do
+      (gbq-wr! s (+ 168 j) (gb-servo-clip wanted cap))
+      (gbt-take-out! w (gbt-rec (+ j 1)) (gbt-art (+ j 1)) (gbt-rec p) (gbt-art p)
+                     (gbt-implicit m g q v h cap wanted) (+ (gb-servo-drive wanted cap (gbq-rd m (+ g 25)) v h) (gbt-drag m g q v h))))))
+(defn gbt-joints-in! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32) (h : F64)] : I32
+  (loop [j (- n 1)] (if (< j 0) 0 (do (gbt-joint-in! m s w j h) (recur (- j 1))))))
+
+(defn gbt-trunk-solve! [(s : Bytes) (w : Bytes)] : Unit
+  (do
+    (gbq-wr3! w 868 (- (gbq-rd s 64) (gbq-rd w 34)) (- (gbq-rd s 65) (gbq-rd w 35)) (- (gbq-rd s 66) (gbq-rd w 36)))
+    (gbq-wr3! w 871 (- (gbq-rd s 61) (gbq-rd w 37)) (- (gbq-rd s 62) (gbq-rd w 38)) (- (gbq-rd s 63) (gbq-rd w 39)))
+    (gbq-chol! w) (gbq-forward! w) (gbq-backward! w)
+    (f32-copy! w 54 w 1010 6)))
+
+;; ---- and from the trunk out ----
+(defn gbt-joint-out! [(m : Bytes) (s : Bytes) (w : Bytes) (j : I32) (h : F64)] : Unit
+  (let [l (gbt-rec (+ j 1)) p (gbt-rec (gbt-parent m j)) acc (- (gbq-rd w (+ l 53)) (* (gbq-rd w (+ l 52)) (gbq-dot6 w (+ l 46) (+ p 54)))) v (+ (gbq-rd s (+ 148 j)) (* h acc))]
+    (do
+      (f32-copy! w (+ l 54) w (+ p 54) 6)
+      (f32-axpy! w (+ l 54) w (+ l 40) acc 6)
+      (gbq-wr! s (+ 148 j) v)
+      (gbq-wr! s (+ 128 j) (+ (gbq-rd s (+ 128 j)) (* h v)))
+      (gbq-add! s 125 (gb-fabs (* v (gbq-rd s (+ 168 j))))))))
+(defn gbt-joints-out! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32) (h : F64)] : I32
+  (loop [j 0] (if (>= j n) 0 (do (gbt-joint-out! m s w j h) (recur (+ j 1))))))
+
+(defn gbt-substep! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32) (h : F64)] : Unit
+  (do
+    (gbt-frames! m s w)
+    (gbt-links! m w n)
+    (gbt-feet! m s w)
+    (gbt-body-points! m s w (gb-whole (gbq-rd m 440)))
+    (gbt-joints-in! m s w n h)
+    (gbt-trunk-solve! s w)
+    (gbt-joints-out! m s w n h)
+    (gbq-trunk-move! m s w h)))
+(defn gbt-substeps! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64) (n : I32)] : I32
+  (loop [i 0] (if (>= i n) 0 (do (gbt-substep! m s w (gbt-count m) h) (recur (+ i 1))))))
+
+;; n steps of h seconds with the targets and pushes in the state. Load on the body points and motor power come out as means.
+(defn gbt-step! [(m : Bytes) (s : Bytes) (w : Bytes) (h : F64) (n : I32)] : I32
+  (do
+    (gbq-wr! s 124 0.0) (gbq-wr! s 125 0.0)
+    (gbt-substeps! m s w h n)
+    (f32-scale! s 124 2 (/ 1.0 (gb-real (if (< n 1) 1 n))))
+    0))
+
+;; kinetic + height energy of the links (not the rotors), for the tests. Call after gbt-frames!.
+(defn gbt-link-energy [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32)] : F64
+  (let [r (gbt-rec l)]
+    (do
+      (gbq-link-inertia! m w r (if (= l 0) 0 (+ (gbt-joint (- l 1)) 4)))
+      (gbq-apply-inertia! w (+ r 24) (+ r 12) 1060)
+      (+ (* 0.5 (gbq-dot6 w (+ r 12) 1060))
+         (* (gbq-rd m 432) (+ (gbq-rd w (+ r 27)) (* (gbq-rd w (+ r 24)) (gbq-rd s 2))))))))
+(defn gbt-energy [(m : Bytes) (s : Bytes) (w : Bytes)] : F64
+  (let [n (gbt-count m)]
+    (loop [l 0 acc 0.0] (if (> l n) acc (recur (+ l 1) (+ acc (gbt-link-energy m s w l)))))))

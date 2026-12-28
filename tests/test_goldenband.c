@@ -1,4 +1,4 @@
-/* tests/test_goldenband.c -- stdlib/goldenband/{servo,quad_dyn,policy,quad_gait}.prn. The dynamics are checked against things that do not
+/* tests/test_goldenband.c -- stdlib/goldenband/{servo,quad_dyn,tree_dyn,policy,quad_gait}.prn. The dynamics are checked against things that do not
  * depend on how they are computed: momentum and energy in free flight, power in = energy gained with motors on, a rotor's
  * share of the energy, weight on the ground, friction's limit. The servo law is checked against the shape of its curve. */
 #include "parena_runtime.h"
@@ -76,7 +76,74 @@ static void tumble(void) {
     for (int j = 0; j < 12; j++) { S[13 + j] = (float)rnd(); S[25 + j] = (float)(5 * rnd()); }
 }
 
+/* ---- any tree (tree_dyn.prn) ---- */
+static float TM[1344], TS[208], TW[3088];
+#define TBM B(TM, 1344)
+#define TBS B(TS, 208)
+#define TBW B(TW, 3088)
+static int trec(int l) { return l ? 1024 + 64 * l : 0; }
+/* the four-legged robot of model() and its state, told as a tree */
+static void as_tree(void) {
+    memset(TM, 0, sizeof TM); memset(TS, 0, sizeof TS); memcpy(TM, M, 40); memcpy(TM + 432, M + 432, (704 - 432) * 4); TM[10] = 12;
+    for (int j = 0; j < 12; j++) { memcpy(TM + 704 + 32 * j, M + 16 + 32 * j, 128); TM[704 + 32 * j + 28] = (float)(j % 3 ? j : 0); }
+    for (int k = 0; k < 4; k++) { memcpy(TM + 400 + 8 * k, M + 400 + 8 * k, 16); TM[404 + 8 * k] = (float)(3 * k + 3); }
+    memcpy(TS, S, 13 * 4); memcpy(TS + 61, S + 61, (128 - 61) * 4);
+    for (int j = 0; j < 12; j++) { TS[128 + j] = S[13 + j]; TS[148 + j] = S[25 + j]; TS[188 + j] = S[49 + j]; }
+}
+/* a made-up tree: n joints about any axis, on anything before them */
+static void any_tree(int n, double rotor) {
+    memset(TM, 0, sizeof TM); memset(TS, 0, sizeof TS); model(0); memcpy(TM, M, 40); memcpy(TM + 432, M + 432, 44); TM[10] = (float)n; TM[440] = 0;
+    for (int j = 0; j < n; j++) {
+        float *g = TM + 704 + 32 * j; memcpy(g, M + 16 + 32 * (j % 12), 128); g[3] = (float)((j * 5 + 2) % 3); g[16] = (float)rotor; g[28] = (float)(int)((rnd() * .5 + .5) * j);
+        for (int i = 0; i < 3; i++) g[i] = (float)(.25 * rnd());
+    }
+    for (int k = 0; k < 4; k++) { TM[404 + 8 * k] = (float)(n - k); TS[104 + 4 * k + 2] = 1.f; TS[104 + 4 * k + 3] = -1e6f; }
+    TS[6] = 1.f; TS[2] = 1.f; TS[122] = 1.f; TS[123] = -1e6f;
+    for (int i = 0; i < 3; i++) { TS[7 + i] = (float)(2 * rnd()); TS[10 + i] = (float)(2 * rnd()); }
+    for (int j = 0; j < n; j++) { TS[128 + j] = (float)rnd(); TS[148 + j] = (float)(3 * rnd()); }
+}
+static double tenergy(int n) { gbt_frames_(TBM, TBS, TBW); double e = gbt_energy(TBM, TBS, TBW); for (int j = 0; j < n; j++) e += .5 * TM[704 + 32 * j + 16] * TS[148 + j] * TS[148 + j]; return e; }
+static void tmomentum(int n, double *p) {
+    gbt_frames_(TBM, TBS, TBW); gbt_energy(TBM, TBS, TBW); memset(p, 0, 6 * sizeof *p);
+    for (int l = 0; l <= n; l++) {
+        const float *r = TW + trec(l), *I = r + 24, *o = r + 12, *v = r + 15;
+        double f[3] = {I[0] * v[0] - (I[2] * o[2] - I[3] * o[1]), I[0] * v[1] - (I[3] * o[0] - I[1] * o[2]), I[0] * v[2] - (I[1] * o[1] - I[2] * o[0])};
+        double q[3] = {I[4] * o[0] + I[7] * o[1] + I[8] * o[2] + (I[2] * v[2] - I[3] * v[1]), I[7] * o[0] + I[5] * o[1] + I[9] * o[2] + (I[3] * v[0] - I[1] * v[2]), I[8] * o[0] + I[9] * o[1] + I[6] * o[2] + (I[1] * v[1] - I[2] * v[0])};
+        for (int i = 0; i < 3; i++) p[i] += f[i];
+        p[3] += q[0] + TS[1] * f[2] - TS[2] * f[1]; p[4] += q[1] + TS[2] * f[0] - TS[0] * f[2]; p[5] += q[2] + TS[0] * f[1] - TS[1] * f[0];
+    }
+}
+static void trees(void) {
+    OK(gbt_model_floats() == 1344 && gbt_state_floats() == 208 && gbt_work_floats() == 3088, "buffer sizes");
+    /* the dog both ways: legs taken out whole, and joint by joint. In the air, and on the ground with its motors on */
+    for (int t = 0; t < 8; t++) {
+        g_r = 900u + 77u * (unsigned)t; model(t & 1 ? .08 : 0); rest(t & 2 ? .55 : 3); ground(0); tumble(); double most = 0;
+        for (int j = 0; j < 12; j++) { M[16 + 32 * j + 25] = 60.f; M[16 + 32 * j + 26] = 3.f; S[49 + j] = (float)rnd(); M[16 + 32 * j + 14] = -.9f; M[16 + 32 * j + 15] = .8f; } S[62] = 40; S[65] = 6;
+        M[440] = 1; M[448] = 0; M[451] = -.1f; M[452] = .1f;
+        as_tree(); gbq_step_(BM, BS, BW, .002, 60); gbt_step_(TBM, TBS, TBW, .002, 60);
+        for (int i = 0; i < 13; i++) most = fmax(most, fabs(S[i] - TS[i]));
+        for (int j = 0; j < 12; j++) most = fmax(most, fmax(fabs(S[13 + j] - TS[128 + j]), .1 * fabs(S[25 + j] - TS[148 + j])));
+        for (int k = 0; k < 4; k++) most = fmax(most, 1e-3 * fabs(S[76 + 8 * k] - TS[76 + 8 * k]));
+        OK(most < 2e-3, "the dog told as a tree, trial %d: %.6f apart after 60 steps", t, most);
+    }
+    /* any tree: momentum and energy in free flight, power in = energy gained */
+    for (int t = 0; t < 10; t++) {
+        int n = 2 + 2 * t; double drift[2], p0[6], p1[6], size;
+        for (int half = 0; half < 2; half++) {
+            g_r = 31u + 17u * (unsigned)t; any_tree(n, t & 1 ? .05 : .004); TM[432] = 0; size = 0; tmomentum(n, p0); double e0 = tenergy(n); int k = half ? 1600 : 800;
+            gbt_step_(TBM, TBS, TBW, .1 / k, k); tmomentum(n, p1); drift[half] = fabs(tenergy(n) - e0) / e0;
+            for (int i = 0; i < 6; i++) size += fabs(p0[i]);
+            for (int i = 0; i < 6; i++) OK(fabs(p1[i] - p0[i]) < .01 * size, "%d joints, momentum %d: %.4f -> %.4f", n, i, p0[i], p1[i]);
+        }
+        OK(drift[0] < .05 && drift[1] < .62 * drift[0] + 2e-3, "%d joints: drift %.5f, half the step %.5f", n, drift[0], drift[1]);
+        g_r = 31u + 17u * (unsigned)t; any_tree(n, .05); TM[432] = 0; for (int j = 0; j < n; j++) { TM[704 + 32 * j + 25] = 25.f; TS[188 + j] = (float)rnd(); } double work = 0, e0 = tenergy(n);
+        for (int i = 0; i < 2000; i++) { float before[20]; memcpy(before, TS + 148, sizeof before); gbt_step_(TBM, TBS, TBW, .00005, 1); for (int j = 0; j < n; j++) work += .00005 * TS[168 + j] * .5 * (before[j] + TS[148 + j]); }
+        double e1 = tenergy(n); OK(fabs(e1 - e0 - work) < .03 * (fabs(work) + e0), "%d joints, power balance: energy %.3f, work %.3f", n, e1 - e0, work);
+    }
+}
+
 int main(void) {
+    trees();
     OK(gbq_model_floats() == 704 && gbq_state_floats() == 128 && gbq_work_floats() == 1088, "buffer sizes");
 
     /* the servo's curve: 164 N m up to 12.6 rad/s, nothing at 23, 200 when braking */

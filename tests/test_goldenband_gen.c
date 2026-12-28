@@ -103,6 +103,44 @@ int gbq_substeps_(Bytes, Bytes, Bytes, double, int);
 int gbq_step_(Bytes, Bytes, Bytes, double, int);
 double gbq_link_energy(Bytes, Bytes, Bytes, int);
 double gbq_energy(Bytes, Bytes, Bytes);
+int gbt_model_floats();
+int gbt_state_floats();
+int gbt_work_floats();
+int gbt_most_joints();
+int gbt_rec(int);
+int gbt_art(int);
+int gbt_joint(int);
+int gbt_parent(Bytes, int);
+int gbt_count(Bytes);
+void gbt_axes_(Bytes, int, int, int, double, double);
+void gbt_joint_frame_(Bytes, Bytes, Bytes, int);
+int gbt_joint_frames_(Bytes, Bytes, Bytes, int);
+int gbt_frames_(Bytes, Bytes, Bytes);
+void gbt_own_matrix_(Bytes, int, int);
+void gbt_link_(Bytes, Bytes, int);
+int gbt_links_(Bytes, Bytes, int);
+void gbt_foot_(Bytes, Bytes, Bytes, int);
+int gbt_feet_(Bytes, Bytes, Bytes);
+void gbt_body_point_(Bytes, Bytes, Bytes, int);
+int gbt_body_points_(Bytes, Bytes, Bytes, int);
+double gbt_wanted(Bytes, Bytes, int, int);
+double gbt_cap(Bytes, int, double, double);
+double gbt_friction(Bytes, int, double);
+double gbt_implicit(Bytes, int, double, double, double, double, double);
+double gbt_drag(Bytes, int, double, double, double);
+int gbt_axis_inertia_(Bytes, int, int);
+int gbt_hand_over_(Bytes, int, int, int, double);
+void gbt_take_out_(Bytes, int, int, int, int, double, double);
+void gbt_joint_in_(Bytes, Bytes, Bytes, int, double);
+int gbt_joints_in_(Bytes, Bytes, Bytes, int, double);
+void gbt_trunk_solve_(Bytes, Bytes);
+void gbt_joint_out_(Bytes, Bytes, Bytes, int, double);
+int gbt_joints_out_(Bytes, Bytes, Bytes, int, double);
+void gbt_substep_(Bytes, Bytes, Bytes, int, double);
+int gbt_substeps_(Bytes, Bytes, Bytes, double, int);
+int gbt_step_(Bytes, Bytes, Bytes, double, int);
+double gbt_link_energy(Bytes, Bytes, Bytes, int);
+double gbt_energy(Bytes, Bytes, Bytes);
 double gbp_squash(double);
 int gbp_layer_floats(int, int);
 double gbp_neuron(Bytes, int, int, Bytes, int, int);
@@ -1094,6 +1132,417 @@ double gbq_energy(Bytes m __attribute__((unused)), Bytes s __attribute__((unused
     return __loop_result_14;
 }
 
+int gbt_model_floats(void) {
+    return 1344;
+}
+
+int gbt_state_floats(void) {
+    return 208;
+}
+
+int gbt_work_floats(void) {
+    return 3088;
+}
+
+int gbt_most_joints(void) {
+    return 20;
+}
+
+int gbt_rec(int l __attribute__((unused))) {
+    if ((l == 0)) {
+    return 0;
+    } else {
+    return (1024 + (l * 64));
+    }
+}
+
+int gbt_art(int l __attribute__((unused))) {
+    if ((l == 0)) {
+    return 832;
+    } else {
+    return (2332 + (l * 36));
+    }
+}
+
+int gbt_joint(int j __attribute__((unused))) {
+    return (704 + (j * 32));
+}
+
+int gbt_parent(Bytes m __attribute__((unused)), int j __attribute__((unused))) {
+    return gb_whole(gbq_rd(m, (gbt_joint(j) + 28)));
+}
+
+int gbt_count(Bytes m __attribute__((unused))) {
+    return gb_whole(gbq_rd(m, 10));
+}
+
+void gbt_axes_(Bytes w __attribute__((unused)), int l __attribute__((unused)), int p __attribute__((unused)), int axis __attribute__((unused)), double c __attribute__((unused)), double sn __attribute__((unused))) {
+    if ((axis == 2)) {
+    (void)(gbq_turn_col_(w, l, p, c, (p + 3), sn));
+    (void)(gbq_turn_col_(w, (l + 3), p, (0.0 - sn), (p + 3), c));
+    (void)(gbq_turn_col_(w, (l + 6), (p + 6), 1.0, p, 0.0));
+    } else {
+    (void)(gbq_joint_axes_(w, l, p, (axis == 0), c, sn));
+    }
+}
+
+void gbt_joint_frame_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int j __attribute__((unused))) {
+    int l __attribute__((unused)) = gbt_rec((j + 1));
+    int p __attribute__((unused)) = gbt_rec(gbt_parent(m, j));
+    int g __attribute__((unused)) = gbt_joint(j);
+    int axis __attribute__((unused)) = gb_whole(gbq_rd(m, (g + 3)));
+    double q __attribute__((unused)) = gbq_rd(s, (128 + j));
+    double ox __attribute__((unused)) = gbq_rd(m, g);
+    double oy __attribute__((unused)) = gbq_rd(m, (g + 1));
+    double oz __attribute__((unused)) = gbq_rd(m, (g + 2));
+    int col __attribute__((unused)) = (p + (3 * axis));
+    (void)(gbq_wr3_(w, (l + 9), (gbq_rd(w, (p + 9)) + gbq_turned(w, p, 0, ox, oy, oz)), (gbq_rd(w, (p + 10)) + gbq_turned(w, p, 1, ox, oy, oz)), (gbq_rd(w, (p + 11)) + gbq_turned(w, p, 2, ox, oy, oz))));
+    (void)(gbt_axes_(w, l, p, axis, gb_cos(q), gb_sin(q)));
+    (void)(gbq_joint_motion_(w, l, p, gbq_rd(w, col), gbq_rd(w, (col + 1)), gbq_rd(w, (col + 2)), gbq_rd(s, (148 + j))));
+}
+
+int gbt_joint_frames_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_15 __attribute__((unused));
+    int j __attribute__((unused)) = 0;
+    while (1) {
+        if ((j >= n)) {
+        __loop_result_15 = 0;
+        break;
+        } else {
+        (void)(gbt_joint_frame_(m, s, w, j));
+        int __recur_tmp_0 = (j + 1);
+        j = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_15;
+}
+
+int gbt_frames_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused))) {
+    (void)(gbq_trunk_frame_(s, w));
+    return gbt_joint_frames_(m, s, w, gbt_count(m));
+}
+
+void gbt_own_matrix_(Bytes w __attribute__((unused)), int l __attribute__((unused)), int a __attribute__((unused))) {
+    double mass __attribute__((unused)) = gbq_rd(w, (l + 24));
+    double hx __attribute__((unused)) = gbq_rd(w, (l + 25));
+    double hy __attribute__((unused)) = gbq_rd(w, (l + 26));
+    double hz __attribute__((unused)) = gbq_rd(w, (l + 27));
+    double xx __attribute__((unused)) = gbq_rd(w, (l + 28));
+    double yy __attribute__((unused)) = gbq_rd(w, (l + 29));
+    double zz __attribute__((unused)) = gbq_rd(w, (l + 30));
+    double xy __attribute__((unused)) = gbq_rd(w, (l + 31));
+    double xz __attribute__((unused)) = gbq_rd(w, (l + 32));
+    double yz __attribute__((unused)) = gbq_rd(w, (l + 33));
+    (void)(gbq_wr3_(w, a, xx, xy, xz));
+    (void)(gbq_wr3_(w, (a + 3), 0.0, (0.0 - hz), hy));
+    (void)(gbq_wr3_(w, (a + 6), xy, yy, yz));
+    (void)(gbq_wr3_(w, (a + 9), hz, 0.0, (0.0 - hx)));
+    (void)(gbq_wr3_(w, (a + 12), xz, yz, zz));
+    (void)(gbq_wr3_(w, (a + 15), (0.0 - hy), hx, 0.0));
+    (void)(gbq_wr3_(w, (a + 18), 0.0, hz, (0.0 - hy)));
+    (void)(gbq_wr3_(w, (a + 21), mass, 0.0, 0.0));
+    (void)(gbq_wr3_(w, (a + 24), (0.0 - hz), 0.0, hx));
+    (void)(gbq_wr3_(w, (a + 27), 0.0, mass, 0.0));
+    (void)(gbq_wr3_(w, (a + 30), hy, (0.0 - hx), 0.0));
+    (void)(gbq_wr3_(w, (a + 33), 0.0, 0.0, mass));
+}
+
+void gbt_link_(Bytes m __attribute__((unused)), Bytes w __attribute__((unused)), int l __attribute__((unused))) {
+    (void)(gbq_link_inertia_(m, w, gbt_rec(l), ((l == 0) ? 0 : (gbt_joint((l - 1)) + 4))));
+    (void)(gbq_link_bias_(w, gbt_rec(l)));
+    (void)(gbt_own_matrix_(w, gbt_rec(l), gbt_art(l)));
+}
+
+int gbt_links_(Bytes m __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_16 __attribute__((unused));
+    int l __attribute__((unused)) = 0;
+    while (1) {
+        if ((l > n)) {
+        __loop_result_16 = 0;
+        break;
+        } else {
+        (void)(gbt_link_(m, w, l));
+        int __recur_tmp_0 = (l + 1);
+        l = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_16;
+}
+
+void gbt_foot_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int k __attribute__((unused))) {
+    int f __attribute__((unused)) = (400 + (k * 8));
+    int l __attribute__((unused)) = gbt_rec(gb_whole(gbq_rd(m, (f + 4))));
+    int g __attribute__((unused)) = (72 + (k * 8));
+    int e __attribute__((unused)) = (104 + (k * 4));
+    double nx __attribute__((unused)) = gbq_rd(s, e);
+    double ny __attribute__((unused)) = gbq_rd(s, (e + 1));
+    double nz __attribute__((unused)) = gbq_rd(s, (e + 2));
+    double r __attribute__((unused)) = gbq_rd(m, (f + 3));
+    double x __attribute__((unused)) = gbq_rd(m, f);
+    double y __attribute__((unused)) = gbq_rd(m, (f + 1));
+    double z __attribute__((unused)) = gbq_rd(m, (f + 2));
+    double cx __attribute__((unused)) = ((gbq_rd(w, (l + 9)) + gbq_turned(w, l, 0, x, y, z)) - (r * nx));
+    double cy __attribute__((unused)) = ((gbq_rd(w, (l + 10)) + gbq_turned(w, l, 1, x, y, z)) - (r * ny));
+    double cz __attribute__((unused)) = ((gbq_rd(w, (l + 11)) + gbq_turned(w, l, 2, x, y, z)) - (r * nz));
+    double deep __attribute__((unused)) = (gbq_rd(s, (e + 3)) - gbq_dot3((gbq_rd(s, 0) + cx), (gbq_rd(s, 1) + cy), (gbq_rd(s, 2) + cz), nx, ny, nz));
+    if ((deep > 0.0)) {
+    (void)(gbq_foot_down_(m, s, w, l, g, nx, ny, nz, cx, cy, cz, gb_fmin(deep, gbq_rd(m, 442))));
+    } else {
+    (void)(gbq_wr_(s, (g + 3), 0.0));
+    (void)(gbq_wr_(s, (g + 4), 0.0));
+    }
+}
+
+int gbt_feet_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused))) {
+    int __loop_result_17 __attribute__((unused));
+    int k __attribute__((unused)) = 0;
+    while (1) {
+        if ((k >= 4)) {
+        __loop_result_17 = 0;
+        break;
+        } else {
+        (void)(gbt_foot_(m, s, w, k));
+        int __recur_tmp_0 = (k + 1);
+        k = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_17;
+}
+
+void gbt_body_point_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int i __attribute__((unused))) {
+    int f __attribute__((unused)) = (448 + (i * 8));
+    int l __attribute__((unused)) = gbt_rec(gb_whole(gbq_rd(m, f)));
+    double nx __attribute__((unused)) = gbq_rd(s, 120);
+    double ny __attribute__((unused)) = gbq_rd(s, 121);
+    double nz __attribute__((unused)) = gbq_rd(s, 122);
+    double r __attribute__((unused)) = gbq_rd(m, (f + 4));
+    double x __attribute__((unused)) = gbq_rd(m, (f + 1));
+    double y __attribute__((unused)) = gbq_rd(m, (f + 2));
+    double z __attribute__((unused)) = gbq_rd(m, (f + 3));
+    double cx __attribute__((unused)) = ((gbq_rd(w, (l + 9)) + gbq_turned(w, l, 0, x, y, z)) - (r * nx));
+    double cy __attribute__((unused)) = ((gbq_rd(w, (l + 10)) + gbq_turned(w, l, 1, x, y, z)) - (r * ny));
+    double cz __attribute__((unused)) = ((gbq_rd(w, (l + 11)) + gbq_turned(w, l, 2, x, y, z)) - (r * nz));
+    double deep __attribute__((unused)) = (gbq_rd(s, 123) - gbq_dot3((gbq_rd(s, 0) + cx), (gbq_rd(s, 1) + cy), (gbq_rd(s, 2) + cz), nx, ny, nz));
+    if ((deep > 0.0)) {
+        (void)(gbq_body_down_(m, s, w, l, nx, ny, nz, cx, cy, cz, gb_fmin(deep, gbq_rd(m, 442))));
+    }
+}
+
+int gbt_body_points_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_18 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_18 = 0;
+        break;
+        } else {
+        (void)(gbt_body_point_(m, s, w, i));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_18;
+}
+
+double gbt_wanted(Bytes s __attribute__((unused)), Bytes m __attribute__((unused)), int g __attribute__((unused)), int j __attribute__((unused))) {
+    return gb_servo_pd(gbq_rd(m, (g + 25)), gbq_rd(m, (g + 26)), gbq_rd(s, (188 + j)), gbq_rd(s, (128 + j)), gbq_rd(s, (148 + j)));
+}
+
+double gbt_cap(Bytes m __attribute__((unused)), int g __attribute__((unused)), double v __attribute__((unused)), double wanted __attribute__((unused))) {
+    return gb_servo_cap(gbq_rd(m, (g + 18)), gbq_rd(m, (g + 19)), gbq_rd(m, (g + 20)), gbq_rd(m, (g + 21)), v, wanted);
+}
+
+double gbt_friction(Bytes m __attribute__((unused)), int g __attribute__((unused)), double v __attribute__((unused))) {
+    return (gbq_rd(m, (g + 17)) + gb_servo_friction_coeff(gbq_rd(m, (g + 22)), gbq_rd(m, (g + 23)), gbq_rd(m, (g + 24)), v));
+}
+
+double gbt_implicit(Bytes m __attribute__((unused)), int g __attribute__((unused)), double q __attribute__((unused)), double v __attribute__((unused)), double h __attribute__((unused)), double cap __attribute__((unused)), double wanted __attribute__((unused))) {
+    return (gbq_rd(m, (g + 16)) + (gb_servo_implicit_inertia(wanted, cap, gbq_rd(m, (g + 25)), gbq_rd(m, (g + 26)), h) + ((h * gbt_friction(m, g, v)) + gb_servo_stop_inertia(gbq_rd(m, (g + 14)), gbq_rd(m, (g + 15)), q, gbq_rd(m, 438), gbq_rd(m, 439), h))));
+}
+
+double gbt_drag(Bytes m __attribute__((unused)), int g __attribute__((unused)), double q __attribute__((unused)), double v __attribute__((unused)), double h __attribute__((unused))) {
+    return (gb_servo_stop_torque(gbq_rd(m, (g + 14)), gbq_rd(m, (g + 15)), q, v, gbq_rd(m, 438), gbq_rd(m, 439), h) - (v * gbt_friction(m, g, v)));
+}
+
+int gbt_axis_inertia_(Bytes w __attribute__((unused)), int l __attribute__((unused)), int a __attribute__((unused))) {
+    int __loop_result_19 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= 6)) {
+        __loop_result_19 = 0;
+        break;
+        } else {
+        (void)(gbq_wr_(w, (l + (46 + i)), gbq_dot6(w, (a + (6 * i)), (l + 40))));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_19;
+}
+
+int gbt_hand_over_(Bytes w __attribute__((unused)), int l __attribute__((unused)), int a __attribute__((unused)), int p __attribute__((unused)), double k __attribute__((unused))) {
+    int __loop_result_20 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= 6)) {
+        __loop_result_20 = 0;
+        break;
+        } else {
+        (void)(f32_axpy_(w, (p + (6 * i)), w, (a + (6 * i)), 1.0, 6));
+        (void)(f32_axpy_(w, (p + (6 * i)), w, (l + 46), (0.0 - (k * gbq_rd(w, (l + (46 + i))))), 6));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_20;
+}
+
+void gbt_take_out_(Bytes w __attribute__((unused)), int l __attribute__((unused)), int a __attribute__((unused)), int pl __attribute__((unused)), int pa __attribute__((unused)), double inertia __attribute__((unused)), double torque __attribute__((unused))) {
+    (void)(gbt_axis_inertia_(w, l, a));
+    double k __attribute__((unused)) = (1.0 / (inertia + gbq_dot6(w, (l + 40), (l + 46))));
+    double u __attribute__((unused)) = (k * (torque - gbq_dot6(w, (l + 40), (l + 34))));
+    (void)(gbq_wr_(w, (l + 52), k));
+    (void)(gbq_wr_(w, (l + 53), u));
+    (void)(gbt_hand_over_(w, l, a, pa, k));
+    (void)(f32_axpy_(w, (pl + 34), w, (l + 34), 1.0, 6));
+    (void)(f32_axpy_(w, (pl + 34), w, (l + 46), u, 6));
+}
+
+void gbt_joint_in_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int j __attribute__((unused)), double h __attribute__((unused))) {
+    int g __attribute__((unused)) = gbt_joint(j);
+    double q __attribute__((unused)) = gbq_rd(s, (128 + j));
+    double v __attribute__((unused)) = gbq_rd(s, (148 + j));
+    double wanted __attribute__((unused)) = gbt_wanted(s, m, g, j);
+    double cap __attribute__((unused)) = gbt_cap(m, g, v, wanted);
+    int p __attribute__((unused)) = gbt_parent(m, j);
+    (void)(gbq_wr_(s, (168 + j), gb_servo_clip(wanted, cap)));
+    (void)(gbt_take_out_(w, gbt_rec((j + 1)), gbt_art((j + 1)), gbt_rec(p), gbt_art(p), gbt_implicit(m, g, q, v, h, cap, wanted), (gb_servo_drive(wanted, cap, gbq_rd(m, (g + 25)), v, h) + gbt_drag(m, g, q, v, h))));
+}
+
+int gbt_joints_in_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused)), double h __attribute__((unused))) {
+    int __loop_result_21 __attribute__((unused));
+    int j __attribute__((unused)) = (n - 1);
+    while (1) {
+        if ((j < 0)) {
+        __loop_result_21 = 0;
+        break;
+        } else {
+        (void)(gbt_joint_in_(m, s, w, j, h));
+        int __recur_tmp_0 = (j - 1);
+        j = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_21;
+}
+
+void gbt_trunk_solve_(Bytes s __attribute__((unused)), Bytes w __attribute__((unused))) {
+    (void)(gbq_wr3_(w, 868, (gbq_rd(s, 64) - gbq_rd(w, 34)), (gbq_rd(s, 65) - gbq_rd(w, 35)), (gbq_rd(s, 66) - gbq_rd(w, 36))));
+    (void)(gbq_wr3_(w, 871, (gbq_rd(s, 61) - gbq_rd(w, 37)), (gbq_rd(s, 62) - gbq_rd(w, 38)), (gbq_rd(s, 63) - gbq_rd(w, 39))));
+    (void)(gbq_chol_(w));
+    (void)(gbq_forward_(w));
+    (void)(gbq_backward_(w));
+    (void)(f32_copy_(w, 54, w, 1010, 6));
+}
+
+void gbt_joint_out_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int j __attribute__((unused)), double h __attribute__((unused))) {
+    int l __attribute__((unused)) = gbt_rec((j + 1));
+    int p __attribute__((unused)) = gbt_rec(gbt_parent(m, j));
+    double acc __attribute__((unused)) = (gbq_rd(w, (l + 53)) - (gbq_rd(w, (l + 52)) * gbq_dot6(w, (l + 46), (p + 54))));
+    double v __attribute__((unused)) = (gbq_rd(s, (148 + j)) + (h * acc));
+    (void)(f32_copy_(w, (l + 54), w, (p + 54), 6));
+    (void)(f32_axpy_(w, (l + 54), w, (l + 40), acc, 6));
+    (void)(gbq_wr_(s, (148 + j), v));
+    (void)(gbq_wr_(s, (128 + j), (gbq_rd(s, (128 + j)) + (h * v))));
+    (void)(gbq_add_(s, 125, gb_fabs((v * gbq_rd(s, (168 + j))))));
+}
+
+int gbt_joints_out_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused)), double h __attribute__((unused))) {
+    int __loop_result_22 __attribute__((unused));
+    int j __attribute__((unused)) = 0;
+    while (1) {
+        if ((j >= n)) {
+        __loop_result_22 = 0;
+        break;
+        } else {
+        (void)(gbt_joint_out_(m, s, w, j, h));
+        int __recur_tmp_0 = (j + 1);
+        j = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_22;
+}
+
+void gbt_substep_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int n __attribute__((unused)), double h __attribute__((unused))) {
+    (void)(gbt_frames_(m, s, w));
+    (void)(gbt_links_(m, w, n));
+    (void)(gbt_feet_(m, s, w));
+    (void)(gbt_body_points_(m, s, w, gb_whole(gbq_rd(m, 440))));
+    (void)(gbt_joints_in_(m, s, w, n, h));
+    (void)(gbt_trunk_solve_(s, w));
+    (void)(gbt_joints_out_(m, s, w, n, h));
+    (void)(gbq_trunk_move_(m, s, w, h));
+}
+
+int gbt_substeps_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), double h __attribute__((unused)), int n __attribute__((unused))) {
+    int __loop_result_23 __attribute__((unused));
+    int i __attribute__((unused)) = 0;
+    while (1) {
+        if ((i >= n)) {
+        __loop_result_23 = 0;
+        break;
+        } else {
+        (void)(gbt_substep_(m, s, w, gbt_count(m), h));
+        int __recur_tmp_0 = (i + 1);
+        i = __recur_tmp_0;
+        continue;
+        }
+    }
+    return __loop_result_23;
+}
+
+int gbt_step_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), double h __attribute__((unused)), int n __attribute__((unused))) {
+    (void)(gbq_wr_(s, 124, 0.0));
+    (void)(gbq_wr_(s, 125, 0.0));
+    (void)(gbt_substeps_(m, s, w, h, n));
+    (void)(f32_scale_(s, 124, 2, (1.0 / gb_real(((n < 1) ? 1 : n)))));
+    return 0;
+}
+
+double gbt_link_energy(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int l __attribute__((unused))) {
+    int r __attribute__((unused)) = gbt_rec(l);
+    (void)(gbq_link_inertia_(m, w, r, ((l == 0) ? 0 : (gbt_joint((l - 1)) + 4))));
+    (void)(gbq_apply_inertia_(w, (r + 24), (r + 12), 1060));
+    return ((0.5 * gbq_dot6(w, (r + 12), 1060)) + (gbq_rd(m, 432) * (gbq_rd(w, (r + 27)) + (gbq_rd(w, (r + 24)) * gbq_rd(s, 2)))));
+}
+
+double gbt_energy(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused))) {
+    int n __attribute__((unused)) = gbt_count(m);
+    double __loop_result_24 __attribute__((unused));
+    int l __attribute__((unused)) = 0;
+    double acc __attribute__((unused)) = 0.0;
+    while (1) {
+        if ((l > n)) {
+        __loop_result_24 = acc;
+        break;
+        } else {
+        int __recur_tmp_0 = (l + 1);
+        double __recur_tmp_1 = (acc + gbt_link_energy(m, s, w, l));
+        l = __recur_tmp_0;
+        acc = __recur_tmp_1;
+        continue;
+        }
+    }
+    return __loop_result_24;
+}
+
 double gbp_squash(double x __attribute__((unused))) {
     return (x / (1.0 + ((x < 0.0) ? (0.0 - x) : x)));
 }
@@ -1107,11 +1556,11 @@ double gbp_neuron(Bytes p __attribute__((unused)), int row __attribute__((unused
 }
 
 int gbp_layer_(Bytes p __attribute__((unused)), int po __attribute__((unused)), Bytes x __attribute__((unused)), int xo __attribute__((unused)), int yo __attribute__((unused)), int from __attribute__((unused)), int to __attribute__((unused)), int squash __attribute__((unused))) {
-    int __loop_result_15 __attribute__((unused));
+    int __loop_result_25 __attribute__((unused));
     int i __attribute__((unused)) = 0;
     while (1) {
         if ((i >= to)) {
-        __loop_result_15 = 0;
+        __loop_result_25 = 0;
         break;
         } else {
         double v __attribute__((unused)) = gbp_neuron(p, (po + (i * from)), (po + ((to * from) + i)), x, xo, from);
@@ -1121,7 +1570,7 @@ int gbp_layer_(Bytes p __attribute__((unused)), int po __attribute__((unused)), 
         continue;
         }
     }
-    return __loop_result_15;
+    return __loop_result_25;
 }
 
 int gbp_net_floats(int eyes __attribute__((unused)), int a __attribute__((unused)), int b __attribute__((unused)), int out __attribute__((unused))) {
