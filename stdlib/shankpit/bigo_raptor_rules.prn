@@ -12,7 +12,8 @@
         raptor-peel-u raptor-peel-ms raptor-break-ms raptor-break-u raptor-lone-flees raptor-gone-u
         raptor-dodge-ms raptor-dodge-pct raptor-dodge-cdeg raptor-dodge-us
         raptor-leap-min-u raptor-leap-max-u raptor-leap-ms raptor-leap-bite raptor-bite raptor-bite-cu raptor-tears raptor-grip-ms raptor-grip-pct raptor-other-bite
-        raptor-part-pct raptor-reel-at raptor-reel-ms raptor-cold-pct raptor-dead-ms raptor-call-gap-ms raptor-clip-ms)
+        raptor-part-pct raptor-reel-at raptor-reel-ms raptor-cold-pct raptor-dead-ms raptor-call-gap-ms raptor-clip-ms
+        raptor-roam-first-ms raptor-roam-gap-ms raptor-roam-pack raptor-roam-ms raptor-roam-u raptor-roam-deg raptor-wary-u raptor-notice-u raptor-notice-ms raptor-prey-u raptor-prey-ms raptor-feed-ms raptor-bored-ms)
 
 ;; ---- the body ---------------------------------------------------------------------------------------------------------------------------------------
 ;; the model is 2 m from nose to tail and stands 0.87; a metre of it is this many hundredths of a unit: eleven units long, its head at a Man's chest
@@ -41,7 +42,8 @@
 (defn raptor-cash [] : I32 140)
 
 ;; ---- how it moves -----------------------------------------------------------------------------------------------------------------------------------
-;; you run 42 units a second, 57 flat out. act: 0 stalk, 1 bait, 2 flank and circle, 3 charge, 4 peel off, 5 flee, 6 at the water. left: how far still
+;; you run 42 units a second, 57 flat out. act: 0 stalk, 1 bait, 2 flank and circle, 3 charge, 4 peel off, 5 flee, 6 at the water, 7 about its own business,
+;; 8 after somebody else. left: how far still
 (defn raptor-pace [(act : I32) (left : I32)] : I32
   (case act
     0 (cond ((< left 3) 0) ((< left 14) 9) (true 44))
@@ -50,6 +52,8 @@
     3 67
     4 63
     5 66
+    7 (cond ((< left 4) 0) ((< left 12) 13) ((< left 30) 26) (true 38))
+    8 (if (< left 3) 0 60)
     (if (< left 4) 0 18)))
 (defn raptor-accel [] : I32 115)
 ;; degrees a second at this speed: slow, on the spot; fast, in an arc
@@ -124,3 +128,25 @@
 ;; chilled: everything it does, this fast
 (defn raptor-cold-pct [] : I32 55)
 (defn raptor-dead-ms [] : I32 15000)
+
+;; ---- about the city (STORY, and THE DUCK still up) --------------------------------------------------------------------------------------------------
+;; Founder 2026-12-26: "There should be velociraptors in there, but I've never seen them." They live here: a pack goes its own way through the streets,
+;; across yours, after whoever is slow. You are left alone until you come too near, or hurt one.
+(defn raptor-roam-first-ms [] : I32 25000)
+(defn raptor-roam-gap-ms [] : I32 80000)
+(defn raptor-roam-pack [(n : I32)] : I32 (if (> n 3) 4 3))
+;; about for so long, then somewhere else
+(defn raptor-roam-ms [] : I32 75000)
+;; the k-th place their way leads by: how far from you, and how far off the way you look (to one side, then to the other: across your view)
+(defn raptor-roam-u [(k : I32)] : I32 (case (mod k 5) 0 62 1 48 2 74 3 56 88))
+(defn raptor-roam-deg [(k : I32)] : I32 (case (mod k 4) 0 38 1 24 2 62 100))
+;; how: 0 you stand or walk, 1 you run, 2 you drive. So near, and they stop and look at you; nearer, for so long, and they come
+(defn raptor-notice-u [(how : I32)] : I32 (case how 0 15 1 24 20))
+(defn raptor-wary-u [(how : I32)] : I32 (/ (* (raptor-notice-u how) 9) 5))
+(defn raptor-notice-ms [] : I32 900)
+;; somebody else, so near the one that leads; so long at most; and so long over what is left of him
+(defn raptor-prey-u [] : I32 52)
+(defn raptor-prey-ms [] : I32 11000)
+(defn raptor-feed-ms [] : I32 5200)
+;; and after you no longer than this without a bite
+(defn raptor-bored-ms [] : I32 40000)
