@@ -1,0 +1,32 @@
+;; stdlib/collection/nidhogg.prn -- Nidhogg, who eats what is worthless (founder, 2026-12-27: "I need a button to drop all junk" ... "I need it to actually skip
+;; weapons"). Which things in the bags are junk, and which goes first. What is destroyed is gone, so whatever is not known for sure is left alone.
+;;
+;;   thing   {id, quality, class, locked, quest, loot, price, count, name}   class: the client's number for the kind of item (2 a weapon), nil when it has not said
+;;           locked, quest, loot: 1 or 0; price: what a vendor gives for one, in copper, nil when not known
+;; Nothing here calls WoW. The host is runtime/wow/nidhogg.lua.
+
+(module collection/nidhogg)
+(export nid-verdict nid-worth nid-next nid-tally)
+
+(defn nid-len [(t : Any)] : I32 (lua/call-fn (lua/global "table.getn") t))
+(defn nid-is [(v : Any) (k : I32)] : Bool (if (lua/nil? v) false (= v k)))
+;; 1 junk.  0 not junk.  2 grey, but a weapon: kept.  3 grey, but something about it is not known or in the way: kept
+(defn nid-verdict [(t : Any)] : I32
+  (if (not (nid-is (lua/get t "quality") 0)) 0
+    (if (nid-is (lua/get t "class") 2) 2
+      (if (or (lua/nil? (lua/get t "class")) (or (lua/nil? (lua/get t "id")) (or (not (nid-is (lua/get t "locked") 0)) (or (not (nid-is (lua/get t "quest") 0)) (not (nid-is (lua/get t "loot") 0)))))) 3
+        1))))
+;; what a vendor would give for the lot
+(defn nid-worth [(t : Any)] : I32 (if (or (lua/nil? (lua/get t "price")) (lua/nil? (lua/get t "count"))) 0 (* (lua/get t "price") (lua/get t "count"))))
+;; the cheapest junk among them; the first of equals. 0: none
+(defn nid-next2 [(ts : Any) (i : I32) (best : I32) (worth : I32)] : I32
+  (if (> i (nid-len ts)) best
+    (let [t (lua/aget ts i) w (nid-worth t)]
+      (if (and (= (nid-verdict t) 1) (or (= best 0) (< w worth))) (nid-next2 ts (+ i 1) i w) (nid-next2 ts (+ i 1) best worth)))))
+(defn nid-next [(ts : Any)] : I32 (nid-next2 ts 1 0 0))
+;; {how many stacks of junk, what they are worth, how many grey weapons are kept}
+(defn nid-tally2 [(ts : Any) (i : I32) (n : I32) (w : I32) (kept : I32)] : Any
+  (if (> i (nid-len ts)) (lua/array n w kept)
+    (let [t (lua/aget ts i) v (nid-verdict t)]
+      (nid-tally2 ts (+ i 1) (if (= v 1) (+ n 1) n) (if (= v 1) (+ w (nid-worth t)) w) (if (= v 2) (+ kept 1) kept)))))
+(defn nid-tally [(ts : Any)] : Any (nid-tally2 ts 1 0 0 0))

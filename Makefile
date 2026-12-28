@@ -1494,6 +1494,8 @@ test-reflux-wow: .parena-bootstrap runtime/wow/reflux_host.lua tests/reflux_wow/
 	$(LUA51) tests/reflux_wow/ursa_test.lua $(REFLUX_WOW_OUT)/client
 	@# Ursa Minor (/ursa bag): somebody who follows the arrow to the sleeping bag, from five beginnings, on maps of the real size.
 	$(LUA51) tests/reflux_wow/ursa_minor_test.lua $(REFLUX_WOW_OUT)/client
+	@# Nidhogg (/junk): bags full of everything that must not go, and the client's one-a-press rule.
+	$(LUA51) tests/reflux_wow/nidhogg_test.lua $(REFLUX_WOW_OUT)/client
 	@# Wow Baby (/wowbaby): the auction house scanner at a made-up auction house, then its prices in a real URD database if one is built (make urd).
 	rm -rf $(REFLUX_WOW_OUT)/wowbaby
 	$(LUA51) tests/reflux_wow/wowbaby_test.lua $(REFLUX_WOW_OUT)/client $(REFLUX_WOW_OUT)/wowbaby

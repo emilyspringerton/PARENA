@@ -14,6 +14,7 @@
 #   AddOns/Ursa               Ursa, the leveling guide that works its route out as you go (reads QuestieDB if it is there)  -- /ursa
 #   AddOns/WowBaby            Wow Baby, the auction house scanner: one Sync button that scans, then saves  -- /wowbaby
 #   AddOns/UrsaMinor          Ursa Minor, a plug-in for Ursa: the way to the Cozy Sleeping Bag  -- /ursa bag, /sleepingbag
+#   AddOns/Nidhogg            Nidhogg, one button that drops junk (grey, never a weapon)  -- /junk
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -353,6 +354,22 @@ toc "$um/$UM_ADDON.toc" "Ursa Minor" "Ursa's errand to the Cozy Sleeping Bag: si
   SavedVariables none ursa_minor_rules.lua locale.lua ursa_minor.lua
 sed -i -e "s/^## Dependencies: RefluxCore\$/## Dependencies: RefluxCore, $U_ADDON/" -e '/^## SavedVariables: none$/d' "$um/$UM_ADDON.toc"
 
+# Nidhogg: one button that drops junk, and never a weapon.
+N_ADDON="${NIDHOGG_ADDON:-Nidhogg}"
+N_VAR="${NIDHOGG_VAR:-NidhoggDB}"
+for n in "$N_ADDON" "$N_VAR"; do
+  case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
+  case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
+done
+nh="$OUT/AddOns/$N_ADDON"
+mkdir -p "$nh"
+wrap collection/nidhogg "$nh/nidhogg_rules.lua" stdlib/collection/nidhogg.prn
+cp runtime/wow/locales/nidhogg.lua "$nh/locale.lua"
+glue runtime/wow/nidhogg.lua "$nh/nidhogg.lua" "$N_ADDON" "$N_VAR"
+printf '<Bindings>\n  <Binding name="CLICK %sButton:LeftButton" category="ADDONS"/>\n</Bindings>\n' "$N_ADDON" > "$nh/Bindings.xml"
+toc "$nh/$N_ADDON.toc" "Nidhogg" "One button that drops the junk in your bags, the cheapest first, and sells it at a vendor. Never a weapon. /junk" \
+  SavedVariables "$N_VAR" nidhogg_rules.lua locale.lua nidhogg.lua
+
 # CollectionHub, built LAST: its registry is read back from every addon this package just built -- each one's
 # .toc (title, notes, where it saves) and code (its SLASH_ commands) -- so the window never drifts from the build.
 luastr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -416,6 +433,7 @@ IN GAME
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
   /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-3
+  /junk              Nidhogg: the button that drops junk, one stack a press; at a vendor it sells it. Never a weapon
   /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
   /ursa bag          Ursa Minor: the six hidden quests for the Cozy Sleeping Bag, from level 14; /sleepingbag again, steps
   /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing
