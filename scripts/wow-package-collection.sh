@@ -11,6 +11,7 @@
 #   AddOns/Volva              Völva, a fortune at every login, sometimes from your own stats (spec addon 72)  -- /fortune
 #   AddOns/SagaOfFools        Saga of Fools, joke achievements (spec addon 73)  -- /saga
 #   AddOns/Dagr               Dagr, a UTC clock on the screen, to the second  -- /utc
+#   AddOns/Ursa               Ursa, the leveling guide that works its route out as you go (reads QuestieDB if it is there)  -- /ursa
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -302,6 +303,23 @@ glue runtime/wow/huginn.lua "$hg/huginn.lua" "$HG_ADDON" "$HG_VAR"
 toc "$hg/$HG_ADDON.toc" "Huginn" "Quest arrows for orienteering: turn arrows on and off from a mini quest log, several at once, plus waypoints. /huginn" \
   SavedVariables "$HG_VAR" huginn_rules.lua locale.lua huginn.lua
 
+# Ursa: the leveling guide with no written route. Account-wide: how long each level took, and where quests were handed in, on every character.
+U_ADDON="${URSA_ADDON:-Ursa}"
+U_VAR="${URSA_VAR:-UrsaDB}"
+for n in "$U_ADDON" "$U_VAR"; do
+  case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
+  case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
+done
+ur="$OUT/AddOns/$U_ADDON"
+mkdir -p "$ur"
+wrap collection/ursa "$ur/ursa_rules.lua" stdlib/reflux/reflux.prn stdlib/collection/ursa.prn
+cp runtime/wow/locales/ursa.lua "$ur/locale.lua"
+cp runtime/wow/ursa_sky.lua "$ur/ursa_sky.lua"
+glue runtime/wow/ursa.lua "$ur/ursa.lua" "$U_ADDON" "$U_VAR"
+toc "$ur/$U_ADDON.toc" "Ursa" "A leveling guide that works out your route as you go: an arrow to the next stop and the four after it. /ursa" \
+  SavedVariables "$U_VAR" ursa_rules.lua locale.lua ursa_sky.lua ursa.lua
+sed -i 's/^## Dependencies: RefluxCore$/&\n## OptionalDeps: QuestieDB, Questie/' "$ur/$U_ADDON.toc"
+
 # CollectionHub, built LAST: its registry is read back from every addon this package just built -- each one's
 # .toc (title, notes, where it saves) and code (its SLASH_ commands) -- so the window never drifts from the build.
 luastr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -362,6 +380,7 @@ IN GAME
   /fortune          Völva: today's fortune again (a new one opens at every login)
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
+  /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-3
   /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
@@ -376,7 +395,7 @@ AFTER PLAYING (log out first: the client writes SavedVariables on logout and /re
 EOF
 echo "$VERSION" > "$OUT/VERSION"
 
-echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON, $D_ADDON,$GAMES_BUILT, reader"
+echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON, $D_ADDON,$GAMES_BUILT, $U_ADDON, reader"
 
 for a in "$@"; do
   case "$a" in

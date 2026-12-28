@@ -1,0 +1,200 @@
+;; stdlib/collection/ursa.prn -- Ursa, the leveling guide with no written route (founder, 2026-12-27: "Can we copy what [Polestar] does? A clean
+;; room rewrite? ... We'll call it Ursa"). Nothing here comes from another guide: no code, no route, no step. Ursa works out what to do next, every time,
+;; from where you stand, what is in your log, and what you could pick up. The Great Bear points at the Pole Star.
+;;
+;; The idea: every quest is a list of stops (take it, do it, hand it in), and has a price in seconds and a reward in experience. Going somewhere pays for
+;; everything you can do near there, so a stop is worth
+;;     the experience of the quests that have a stop near it  /  (the way there + all that is left of those quests)
+;; and the best of those is what is next. Then it pretends you did that, and asks again: that is the list under the arrow.
+;;
+;;   where    yards in the world: n north, w west (C_Map.GetWorldPosFromMapPos), c the continent
+;;   quest    {id, xp, level, at, steps = {{kind, n, w, c, work}...}}   kind 1 take, 2 do, 3 hand in, 4 something at a trainer or an inn; work in seconds
+;;   me       {level, n, w, c, room, done = {[quest] = true}, log = {[quest] = true}, race, class}   room: how many more fit in the log
+;; The host (runtime/wow/ursa.lua) reads the client and draws; runtime/wow/ursa_sky.lua turns a quest database into these tables. Nothing here calls WoW.
+;;
+;; REFLUX 3090-3099:
+;;   3090 a stop done   a = quest, b = kind, c = seconds since the stop before it
+;;   3091 a level       a = the new level, b = seconds the last one took, c = experience an hour over it
+
+(module collection/ursa)
+(export ursa-init ursa-xp ursa-kill-xp ursa-work ursa-hard ursa-yards ursa-way ursa-bearing ursa-side ursa-open ursa-spot ursa-left ursa-lefts! ursa-look! ursa-settle! ursa-start! ursa-one! ursa-plan
+        ursa-step! ursa-level! ursa-pace ursa-eta ursa-need)
+
+(defn ursa-len [(t : Any)] : I32 (lua/call-fn (lua/global "table.getn") t))
+(defn ursa-floor [(x : Any)] : I32 (lua/call-fn (lua/global "math.floor") x))
+(defn ursa-has [(t : Any) (k : Any)] : Bool (if (lua/nil? t) false (not (lua/nil? (lua/aget t k)))))
+(defn ursa-or0 [(v : Any)] : I32 (if (lua/nil? v) 0 v))
+
+(defn ursa-init [(db : Any)] : Any
+  (do (if (lua/nil? (lua/get db "chars")) (lua/set! db "chars" (lua/obj)) 0)
+      (if (lua/nil? (lua/get db "places")) (lua/set! db "places" (lua/obj)) 0)
+      (lua/set! db "v" 1)
+      db))
+
+;; ---- what things are worth ------------------------------------------------------------------------------------------------------------------------------
+;; a quest pays in full until you are five levels over it, then less by the level, down to a tenth
+(defn ursa-xp [(mine : I32) (level : I32) (base : I32)] : I32
+  (if (<= level 0) base
+    (let [over (- mine level)]
+      (if (<= over 5) base (if (>= over 10) (/ base 10) (/ (* base (- 10 over)) 5))))))
+;; one creature: 45 and 5 a level at yours; a twentieth more for each level over you, less under, nothing once it is grey
+(defn ursa-grey [(mine : I32)] : I32 (if (< mine 8) 5 (if (< mine 10) 6 (if (< mine 12) 7 (if (< mine 16) 8 (if (< mine 20) 9 (if (< mine 30) 11 (if (< mine 40) 12 (if (< mine 45) 13 15)))))))))
+(defn ursa-kill-xp [(mine : I32) (its : I32)] : I32
+  (let [base (+ 45 (* 5 mine)) d (- its mine)]
+    (if (>= d 0) (+ base (/ (* base (if (> d 4) 4 d)) 20))
+      (let [z (ursa-grey mine)] (if (>= (- 0 d) z) 0 (/ (* base (+ z d)) z))))))
+;; how much longer it takes when it is over your level, in hundredths. 0: leave it, it will kill you
+(defn ursa-hard [(mine : I32) (level : I32)] : I32
+  (let [d (- level mine)] (if (<= level 0) 100 (if (> d 4) 0 (if (= d 4) 270 (if (= d 3) 190 (if (= d 2) 140 (if (= d 1) 115 (if (< d -4) 75 100)))))))))
+;; seconds for what is left of an objective. what: 1 kill, 2 things that drop, 3 things that lie about, 4 go and see
+(defn ursa-work [(what : I32) (left : I32) (hard : I32)] : I32
+  (if (= what 4) 10 (if (= what 3) (+ 5 (* left 15)) (/ (* (* left (if (= what 1) 24 38)) hard) 100))))
+
+;; ---- where things are -----------------------------------------------------------------------------------------------------------------------------------
+(defn ursa-yards [(an : I32) (aw : I32) (bn : I32) (bw : I32)] : I32
+  (let [n (- an bn) w (- aw bw)] (ursa-floor (lua/call-fn (lua/global "math.sqrt") (+ (* n n) (* w w))))))
+;; seconds on foot: seven yards a second, and roads bend. Another continent is a boat and a wait
+(defn ursa-way [(an : I32) (aw : I32) (ac : I32) (bn : I32) (bw : I32) (bc : I32) (mounted : I32)] : I32
+  (if (not (= ac bc)) 1500
+    (/ (* (ursa-yards an aw bn bw) 13) (if (= mounted 1) 112 70))))
+;; degrees counterclockwise from north, as the client has facing
+(defn ursa-bearing [(n : I32) (w : I32) (tn : I32) (tw : I32)] : I32
+  (if (and (= n tn) (= w tw)) 0
+    (let [d (ursa-floor (+ (lua/call-fn (lua/global "math.deg") (lua/call-fn (lua/global "math.atan2") (- tw w) (- tn n))) 360.5))] (- d (* (/ d 360) 360)))))
+(defn ursa-side [(turn : I32)] : I32 (let [k (/ (+ turn 22) 45)] (if (>= k 8) 0 k)))      ; 0 ahead, 1 ahead-left ... 7 ahead-right
+;; the best place among many {n, w, c}: the one nearest {n, w, c}, then the middle of what is around it, so that you stand where they are thick
+(defn ursa-nearest [(pts : Any) (n : I32) (w : I32) (c : I32) (i : I32) (best : I32) (bestd : I32)] : I32
+  (if (> i (ursa-len pts)) best
+    (let [p (lua/aget pts i) d (ursa-way n w c (lua/aget p 1) (lua/aget p 2) (lua/aget p 3) 0)]
+      (if (or (= best 0) (< d bestd)) (ursa-nearest pts n w c (+ i 1) i d) (ursa-nearest pts n w c (+ i 1) best bestd)))))
+(defn ursa-thick [(pts : Any) (at : Any) (i : I32) (n : I32) (w : I32) (k : I32)] : Any
+  (if (> i (ursa-len pts)) (lua/array (/ n k) (/ w k) (lua/aget at 3) k)
+    (let [p (lua/aget pts i)]
+      (if (and (= (lua/aget p 3) (lua/aget at 3)) (<= (ursa-yards (lua/aget p 1) (lua/aget p 2) (lua/aget at 1) (lua/aget at 2)) 70))
+        (ursa-thick pts at (+ i 1) (+ n (lua/aget p 1)) (+ w (lua/aget p 2)) (+ k 1))
+        (ursa-thick pts at (+ i 1) n w k)))))
+(defn ursa-spot [(pts : Any) (n : I32) (w : I32) (c : I32)] : Any
+  (let [i (ursa-nearest pts n w c 1 0 0)] (if (= i 0) (lua/nil) (ursa-thick pts (lua/aget pts i) 1 0 0 0))))
+
+;; ---- may you take it? -----------------------------------------------------------------------------------------------------------------------------------
+;; q: {id, min, max, races, classes, single, group, excl, next, parent, crumb, till, from, by, skill, rep, again}. 0 yes; else why not:
+;; 1 done  2 in the log  3 level  4 race  5 class  6 something else comes first  7 something shut it  8 a trade or a standing  9 again and again
+(defn ursa-bit [(mask : Any) (bit : Any)] : Bool      ; masks go past 32 bits
+  (if (lua/nil? mask) true (if (= mask 0) true
+    (let [x (ursa-floor (/ mask bit)) half (lua/call-fn (lua/global "math.fmod") x 2)] (= half 1)))))
+(defn ursa-any [(ids : Any) (done : Any) (i : I32)] : Bool (if (> i (ursa-len ids)) false (if (ursa-has done (lua/aget ids i)) true (ursa-any ids done (+ i 1)))))
+(defn ursa-all [(ids : Any) (done : Any) (i : I32)] : Bool (if (> i (ursa-len ids)) true (if (ursa-has done (lua/aget ids i)) (ursa-all ids done (+ i 1)) false)))
+(defn ursa-open [(q : Any) (me : Any)] : I32
+  (let [done (lua/get me "done") log (lua/get me "log") id (lua/get q "id") level (lua/get me "level")]
+    (if (ursa-has done id) 1
+    (if (ursa-has log id) 2
+    (if (or (> (ursa-or0 (lua/get q "min")) level) (and (> (ursa-or0 (lua/get q "max")) 0) (< (ursa-or0 (lua/get q "max")) level))) 3
+    (if (not (ursa-bit (lua/get q "races") (lua/get me "race"))) 4
+    (if (not (ursa-bit (lua/get q "classes") (lua/get me "class"))) 5
+    (if (lua/get q "again") 9
+    (if (or (not (lua/nil? (lua/get q "skill"))) (not (lua/nil? (lua/get q "rep")))) 8
+    (if (or (and (not (lua/nil? (lua/get q "single"))) (not (ursa-any (lua/get q "single") done 1)))
+        (or (and (not (lua/nil? (lua/get q "group"))) (not (ursa-all (lua/get q "group") done 1)))
+        (or (and (> (ursa-or0 (lua/get q "parent")) 0) (not (ursa-has log (lua/get q "parent"))))
+            (and (> (ursa-or0 (lua/get q "from")) 0) (and (not (ursa-has done (lua/get q "from"))) (not (ursa-has log (lua/get q "from")))))))) 6
+    (if (or (and (not (lua/nil? (lua/get q "excl"))) (or (ursa-any (lua/get q "excl") done 1) (ursa-any (lua/get q "excl") log 1)))
+        (or (and (> (ursa-or0 (lua/get q "next")) 0) (or (ursa-has done (lua/get q "next")) (ursa-has log (lua/get q "next"))))
+        (or (and (> (ursa-or0 (lua/get q "crumb")) 0) (or (ursa-has done (lua/get q "crumb")) (ursa-has log (lua/get q "crumb"))))
+        (or (and (> (ursa-or0 (lua/get q "till")) 0) (ursa-has done (lua/get q "till")))
+            (and (> (ursa-or0 (lua/get q "by")) 0) (ursa-has log (lua/get q "by"))))))) 7
+      0)))))))))))
+
+;; ---- what next? -------------------------------------------------------------------------------------------------------------------------------------------
+(defn ursa-stop [(q : Any) (at : I32)] : Any (lua/aget (lua/get q "steps") at))
+(defn ursa-legs [(q : Any) (i : I32) (secs : I32) (m : I32)] : I32
+  (if (> i (ursa-len (lua/get q "steps"))) secs
+    (let [a (ursa-stop q (- i 1)) b (ursa-stop q i)]
+      ;; the ways after the first are shared with what else you do over there: half of them
+      (ursa-legs q (+ i 1) (+ secs (+ (lua/get b "work") (/ (ursa-way (lua/get a "n") (lua/get a "w") (lua/get a "c") (lua/get b "n") (lua/get b "w") (lua/get b "c") m) 2))) m))))
+;; seconds left of a quest once you stand at stop `at`
+(defn ursa-left [(q : Any) (at : I32) (mounted : I32)] : I32 (ursa-legs q (+ at 1) (lua/get (ursa-stop q at) "work") mounted))
+
+;; what one stop is worth with all that is near it: experience an hour. `ats` is which stop each quest is at (0: finished, or not to be touched)
+(defn ursa-sum [(qs : Any) (ats : Any) (left : Any) (i : I32) (s : Any) (j : I32) (xp : I32) (secs : I32) (room : I32)] : I32
+  (if (> j (ursa-len qs)) (/ (* xp 3600) (if (< secs 1) 1 secs))
+    (let [at (lua/aget ats j)]
+      (if (or (= at 0) (= i j)) (ursa-sum qs ats left i s (+ j 1) xp secs room)
+        (let [q (lua/aget qs j) t (ursa-stop q at)]
+          (if (and (= (lua/get t "c") (lua/get s "c")) (and (or (> room 0) (not (= (lua/get t "kind") 1)))
+                   (and (<= (ursa-yards (lua/get t "n") (lua/get t "w") (lua/get s "n") (lua/get s "w")) 90) (> (* (lua/get q "xp") secs) (* xp (lua/aget left j))))))
+            (ursa-sum qs ats left i s (+ j 1) (+ xp (lua/get q "xp")) (+ secs (lua/aget left j)) (- room (if (= (lua/get t "kind") 1) 1 0)))
+            (ursa-sum qs ats left i s (+ j 1) xp secs room)))))))
+(defn ursa-lefts! [(qs : Any) (ats : Any) (left : Any) (i : I32) (m : I32)] : Any
+  (if (> i (ursa-len qs)) left
+    (do (lua/aset! left i (if (= (lua/aget ats i) 0) 0 (ursa-left (lua/aget qs i) (lua/aget ats i) m))) (ursa-lefts! qs ats left (+ i 1) m))))
+;; look at the quests from st.at up to (not with) `until`, and keep the best in st = {at, best, rate}: a slice at a time, so that no picture waits
+(defn ursa-look! [(qs : Any) (ats : Any) (left : Any) (me : Any) (st : Any) (keep : I32) (until : I32)] : I32
+  (let [i (lua/get st "at")]
+    (if (or (>= i until) (> i (ursa-len qs))) (lua/get st "best")
+      (do
+        (lua/set! st "at" (+ i 1))
+        (let [at (lua/aget ats i)]
+          (if (= at 0) 0
+            (let [q (lua/aget qs i) s (ursa-stop q at)]
+              (if (and (= (lua/get s "kind") 1) (<= (lua/get me "room") 0)) 0
+                (let [way (ursa-way (lua/get me "n") (lua/get me "w") (lua/get me "c") (lua/get s "n") (lua/get s "w") (lua/get s "c") (ursa-or0 (lua/get me "mounted")))
+                      r (ursa-sum qs ats left i s 1 (lua/get q "xp") (+ way (lua/aget left i)) (lua/get me "room"))
+                      ;; somebody to talk to within a few steps is as good as free; and do not change your mind for a trifle
+                      r2 (if (and (< way 12) (not (= (lua/get s "kind") 2))) (* r 2) r)
+                      r3 (if (= keep (lua/get q "id")) (/ (* r2 6) 5) r2)]
+                  (if (> r3 (lua/get st "rate")) (do (lua/set! st "best" i) (lua/set! st "rate" r3) 0) 0))))))
+        (ursa-look! qs ats left me st keep until)))))
+
+;; before you go there: is there something you would only have to come back for? Of the stops that cost a detour of less than ursa-back tenths of the way
+;; from them to it, and whose quest is not worth twenty times less, the nearest goes first. With ten tenths that comes to: whatever is nearer than it.
+;; Tried on imaginary characters in the real quest database, to level 18 and 20: without this they took 30 to 58 in a hundred longer; 5, 7, 8 and 9 tenths
+;; were no better on the whole.
+(defn ursa-back [] : I32 10)
+(defn ursa-via [(qs : Any) (ats : Any) (left : Any) (me : Any) (s : Any) (direct : I32) (rate : I32) (m : I32) (j : I32) (best : I32) (bestw : I32)] : I32
+  (if (> j (ursa-len qs)) best
+    (let [at (lua/aget ats j)]
+      (if (= at 0) (ursa-via qs ats left me s direct rate m (+ j 1) best bestw)
+        (let [q (lua/aget qs j) t (ursa-stop q at)
+              there (ursa-way (lua/get me "n") (lua/get me "w") (lua/get me "c") (lua/get t "n") (lua/get t "w") (lua/get t "c") m)
+              on (ursa-way (lua/get t "n") (lua/get t "w") (lua/get t "c") (lua/get s "n") (lua/get s "w") (lua/get s "c") m)]
+          (if (and (and (< there bestw) (or (not (= (lua/get t "kind") 1)) (> (lua/get me "room") 0)))
+                   (and (< (* (- (+ there on) direct) 10) (* on (ursa-back))) (> (* (* (lua/get q "xp") 3600) 20) (* rate (+ (lua/aget left j) 1)))))
+            (ursa-via qs ats left me s direct rate m (+ j 1) j there)
+            (ursa-via qs ats left me s direct rate m (+ j 1) best bestw)))))))
+(defn ursa-next2 [(qs : Any) (ats : Any) (left : Any) (me : Any) (i : I32) (m : I32)] : I32
+  (if (= i 0) 0
+    (let [q (lua/aget qs i) s (ursa-stop q (lua/aget ats i)) direct (ursa-way (lua/get me "n") (lua/get me "w") (lua/get me "c") (lua/get s "n") (lua/get s "w") (lua/get s "c") m)]
+      (ursa-via qs ats left me s direct (/ (* (lua/get q "xp") 3600) (+ direct (+ 1 (lua/aget left i)))) m 1 i direct))))
+(defn ursa-start! [(qs : Any) (ats : Any) (i : I32)] : Any (if (> i (ursa-len qs)) ats (do (lua/aset! ats i (lua/get (lua/aget qs i) "at")) (ursa-start! qs ats (+ i 1)))))
+;; the best is known (i): the stop to make now goes on the end of out. What you are like once it is done; nil when there is nothing left to do
+(defn ursa-settle! [(qs : Any) (ats : Any) (left : Any) (me : Any) (best : I32) (out : Any)] : Any
+  (let [i (ursa-next2 qs ats left me best (ursa-or0 (lua/get me "mounted")))]
+    (if (= i 0) (lua/nil)
+      (let [q (lua/aget qs i) at (lua/aget ats i) s (ursa-stop q at) kind (lua/get s "kind")]
+        (do (lua/aset! ats i (if (>= at (ursa-len (lua/get q "steps"))) 0 (+ at 1)))
+            (lua/aset! out (+ (ursa-len out) 1) (lua/obj "q" i "at" at))
+            (lua/obj "level" (lua/get me "level") "n" (lua/get s "n") "w" (lua/get s "w") "c" (lua/get s "c") "mounted" (lua/get me "mounted")
+                     "room" (+ (lua/get me "room") (if (= kind 1) -1 (if (= kind 3) 1 0)))))))))
+;; keep: the quest you were sent to last (0: none)
+(defn ursa-one! [(qs : Any) (ats : Any) (me : Any) (keep : I32) (out : Any)] : Any
+  (let [left (ursa-lefts! qs ats (lua/array) 1 (ursa-or0 (lua/get me "mounted")))]
+    (ursa-settle! qs ats left me (ursa-look! qs ats left me (lua/obj "at" 1 "best" 0 "rate" 0) keep (+ (ursa-len qs) 1)) out)))
+(defn ursa-walk [(qs : Any) (ats : Any) (me : Any) (keep : I32) (k : I32) (out : Any)] : Any
+  (if (<= k 0) out
+    (let [me2 (ursa-one! qs ats me keep out)] (if (lua/nil? me2) out (ursa-walk qs ats me2 0 (- k 1) out)))))
+;; the next k stops: {{q = place in qs, at = which of its stops}...}
+(defn ursa-plan [(qs : Any) (me : Any) (keep : I32) (k : I32)] : Any (ursa-walk qs (ursa-start! qs (lua/array) 1) me keep k (lua/array)))
+
+;; ---- how it is going -------------------------------------------------------------------------------------------------------------------------------------
+(defn ursa-pace [(xp : I32) (secs : I32)] : I32 (if (< secs 60) 0 (/ (* xp 60) (/ secs 60))))      ; experience an hour
+(defn ursa-eta [(need : I32) (pace : I32)] : I32 (if (<= pace 0) -1 (/ (* need 60) pace)))      ; minutes
+;; what the next level asks for, where the client does not say (it does; this is for the simulation): 40 L^2 + 360 L to 28, as the first game had it
+(defn ursa-need [(level : I32)] : I32
+  (let [raw (* (+ (* 8 level) (if (<= level 28) 0 (if (= level 29) 1 (if (= level 30) 3 (if (= level 31) 6 (* 5 (- level 30))))))) (+ 45 (* 5 level)))] (* 100 (/ (+ raw 50) 100))))
+(defn ursa-step! [(me : Any) (quest : I32) (kind : I32) (now : I32)] : I32
+  (let [secs (- now (ursa-or0 (lua/get me "last")))]
+    (do (lua/set! me "steps" (+ (ursa-or0 (lua/get me "steps")) 1)) (reflux-dispatch 3090 quest kind (if (= (ursa-or0 (lua/get me "last")) 0) 0 secs)) (lua/set! me "last" now) secs)))
+(defn ursa-level! [(me : Any) (level : I32) (played : I32) (pace : I32)] : I32
+  (do (if (lua/nil? (lua/get me "levels")) (lua/set! me "levels" (lua/obj)) 0)
+      (let [before (lua/aget (lua/get me "levels") (- level 1)) took (if (lua/nil? before) 0 (- played before))]
+        (do (lua/aset! (lua/get me "levels") level played) (reflux-dispatch 3091 level took pace) took))))

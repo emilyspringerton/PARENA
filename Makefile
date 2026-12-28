@@ -1489,6 +1489,8 @@ test-reflux-wow: .parena-bootstrap runtime/wow/reflux_host.lua tests/reflux_wow/
 	$(LUA51) tests/reflux_wow/hub_test.lua $(REFLUX_WOW_OUT)/client
 	@# Huginn (/huginn): quest arrows, the mini log's toggles, waypoints, other maps, arrival, the refresh budget.
 	$(LUA51) tests/reflux_wow/huginn_test.lua $(REFLUX_WOW_OUT)/client
+	@# Ursa (/ursa): the guide's rules, then a character who does what it says in a made-up country; another one without a database.
+	$(LUA51) tests/reflux_wow/ursa_test.lua $(REFLUX_WOW_OUT)/client
 	@# EcoWar (tabled, test only): captain and players in stubbed clients, all four modes, both carriers, the league and the ratings.
 	$(LUA51) tests/reflux_wow/ecowar_test.lua $(REFLUX_WOW_OUT)/client
 	@# The sixteen party games, each played end to end with a four-player party.
