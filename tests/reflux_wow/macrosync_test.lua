@@ -223,6 +223,17 @@ for _, case in ipairs({ { "DRUID", "DruWrath", "Wrath", true }, { "PRIEST", "Pri
     end
 end
 
+do  -- the shaman's shock is treated like the bolt, in both sets
+    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock" })
+    s = session(sw); s.ascend()
+    local body = find(sw.char, "ShaShock").body
+    eq(body:sub(1, #HIT), HIT, "ShaShock: starts attacking")
+    has(body, "[@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][]Earth Shock", "ShaShock: mouse, target, a friend's target")
+    eq(#body <= 255, true, "ShaShock: fits")
+    s.ascend("healer")
+    eq(find(sw.char, "ShaShock").body, HIT .. "/cast " .. CHAIN .. "Earth Shock", "ShaShock: the healer set's does too")
+end
+
 -- a friendly spell with a mouseover goes on to the friendly target and then to yourself, on every modifier (raising the dead aside)
 for _, class in ipairs({ "PRIEST", "MAGE", "SHAMAN", "DRUID", "WARLOCK" }) do
     for role = 0, 1 do

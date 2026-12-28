@@ -30,9 +30,9 @@
 ;;
 ;; THE LEVEL 1 MACRO of a caster is the first in its levelling set: DruWrath, PriSmite, MagFireball, ShaBolt, LokBolt.
 ;; It starts swinging and casts the spell the class begins with: at the enemy under the mouse, else your target, else your
-;; friend's target; a dead target is let go first, and with none /startattack picks the nearest enemy.
+;; friend's target; a dead target is let go first, and with none /startattack picks the nearest enemy. ShaShock does the same.
 ;; A heal, cure or buff goes to the friend under the mouse, else your friendly target, else yourself, on every modifier.
-;; Three long ones (DruHeal, DruRejuv, ShaHeal) leave out a `nodead` or two on shift and ctrl, to stay under 255 characters.
+;; Four long ones (DruHeal, DruRejuv, ShaHeal, ShaShock) leave out a `nodead` or two on shift and ctrl, to stay under 255 characters.
 
 (module collection/macros)
 (export macro-set macro-heal-set macro-set-for macro-classes)
@@ -114,7 +114,7 @@
 (defn macro-shaman [] : Any
   (lua/array
     (lua/array "ShaBolt" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Chain Lightning|Lightning Bolt}; [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Lightning Bolt}")
-    (lua/array "ShaShock" "#showtooltip\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Frost Shock|Earth Shock}; [mod:ctrl,@mouseover,harm,nodead][mod:ctrl] {Flame Shock|Earth Shock}; [@mouseover,harm,nodead][] {Earth Shock}")
+    (lua/array "ShaShock" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [mod:shift,@mouseover,harm][mod:shift]{Frost Shock|Earth Shock};[mod:ctrl,@mouseover,harm][mod:ctrl]{Flame Shock|Earth Shock};[@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][]{Earth Shock}")
     (lua/array "ShaKick" "#showtooltip\n/stopcasting\n/cast [@mouseover,harm,nodead][] {Wind Shear|Earth Shock}")
     (lua/array "ShaPurge" "#showtooltip\n/cast [mod:shift,harm,nodead] {Purge}; [@mouseover,harm,nodead][] {Purge}")
     (lua/array "ShaHeal" "#showtooltip\n/cast [mod:ctrl,@mouseover,help,nodead][mod:ctrl,help][mod:ctrl,@player]{Chain Heal|Healing Wave};[mod:shift,@mouseover,help,nodead][mod:shift,help][mod:shift,@player]{Healing Wave};[@mouseover,help,nodead][help,nodead][@player]{Healing Surge|Lesser Healing Wave|Healing Wave}")
@@ -294,7 +294,7 @@
     (lua/array "ShaEarthTotem" "#showtooltip\n/cast [mod:shift] {Earthbind Totem}; {Stoneskin Totem|Strength of Earth Totem}")
     (lua/array "ShaShield" "#showtooltip\n/cast [mod:shift] {Water Shield|Lightning Shield}; {Lightning Shield}")
     (lua/array "ShaPurge" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Purge}")
-    (lua/array "ShaShock" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Earth Shock}")
+    (lua/array "ShaShock" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Earth Shock}")
     (lua/array "ShaBolt" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Lightning Bolt}")))
 
 (defn macro-heal-druid [] : Any
