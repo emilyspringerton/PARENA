@@ -1,0 +1,45 @@
+;; shankpit/bigo-cozy-words -- what the neighbours of SNUGPIT say. GF's (cozy/host/cz_words.prn), and what they have to say about the trades since.
+;;
+;; Host: SHANKPIT/packages/simulation/bigo_cozy.c. i: BARNABY the tortoise 0, CLOVER the rabbit 1, PEBBLE the penguin 2, MABEL the bear 3, FIDGET the fox 4.
+(module shankpit/bigo-cozy-words)
+(export snug-first snug-line snug-lines snug-done snug-asks snug-glad snug-kicked snug-hugged snug-built)
+
+(defn snug-first [(i : I32)] : String
+  (case i
+    0 "Ah. A visitor. I'm Barnaby. I'd get up, but I sat down around noon and I've only just got comfortable."
+    1 "Oh! Hello! I'm Clover. That's the garden. The beds are yours if you want them. Plant, water, sleep. The sleeping is the important part."
+    2 "You're very tall. I'm Pebble. I find things. If it's shiny and it's wet, I've probably already named it."
+    3 "Come in, come in, you look like somebody who skipped lunch. I'm Mabel. There's always a pot on, and I buy whatever you've made."
+    "Fidget. Hi. Don't touch that bench. Actually, do touch that bench. I want to see what you make."))
+(defn snug-lines [] : I32 8)
+(defn snug-line [(i : I32) (k : I32)] : String
+  (case i
+    0 (case k 0 "The trick to fishing is not minding." 1 "The moonfish only comes up after dark. So do I, if there's soup." 2 "I raced a rabbit once. We both tell it differently."
+        3 "Sit with me a while. The sea does all the talking." 4 "A better rod won't bring you more fish. It gives you longer to notice them."
+        5 "Something very large lives off the wrecks. It's shy. Go at night." 6 "Eels like the woods' side of the water. I've never asked why." "I've had this hat longer than I've had opinions.")
+    1 (case k 0 "Kick a dandelion and you plant fifty. That's just good gardening." 1 "Strawberries take one night, sunflowers two, pumpkins three. Nothing here ever wilts. It only waits."
+        2 "Barnaby did not win that race. He was already at the finish line because he lives there." 3 "I talk to the pumpkins. They're good listeners. Bit round."
+        4 "Press a sunflower and you've got lamp oil. Say sorry to it first." 5 "Kelp makes the best sailcloth. It's used to being pulled about." 6 "Wild herbs like the wooded islands. So do mushrooms. They're not speaking." "If you see Mabel, tell her the parsley was the wind.")
+    2 (case k 0 "The tide brings new things every night. I get up early so it knows I appreciate it." 1 "Sea glass is just a bottle that calmed down." 2 "There's an X on this island. I didn't dig it up. I'm telling you so you'll ask me about it."
+        3 "I can hold my breath for as long as it takes to count to a fish." 4 "The crater island is all glitter. I went once. I named every single bit." 5 "Shells go on a string. That's jewellery. I'm a jeweller." 6 "Somebody buries things on the islands again every night. It isn't me. It's a little bit me." "This one's Gerald. This one's also Gerald.")
+    3 (case k 0 "Everybody ends up at the fire by evening. I don't ring a bell. They just know." 1 "A soup is a garden that's been told a joke." 2 "Hug a tree on your way past, would you? They don't get out much."
+        3 "Fidget fixed my ladle. It's a very good clock now." 4 "Sell me ten of a thing and I'll pay less for the tenth. I've only got so many shelves." 5 "The city pays more for what's made by hand. They've forgotten how." 6 "If it doesn't come right, you've lost nothing. Put it all back in the bowl and go again." "You can sleep whenever it's dark. The morning will keep.")
+    (case k 0 "The windmill isn't finished. The windmill also isn't started. Put some planks on the pile and see what happens." 1 "I build better when people are getting on. It's not science. I checked." 2 "Take a boat out! They're all fine! Mostly all of them are fine!"
+      3 "The hall roof used to be a boat. The boat used to be a different roof." 4 "Every day's a good day for something. It's written on the bench. I wrote it." 5 "Copper's under your feet here. Iron you'll want the woods for, or the wreck. Gold's out at the crater." 6 "A better pick is a better day. That's the whole of mining." "I had a plan, and then a better plan sat on it.")))
+(defn snug-done [(i : I32) (k : I32)] : String
+  (case i
+    0 (if (= k 0) "That'll do me for today. Come and be quiet with me sometime." "Still thinking about how kind that was. I think slowly, so it'll last.")
+    1 (if (= k 0) "I've got everything I need today. Go on, go lie in the grass." "The garden says thank you. I'm translating.")
+    2 (if (= k 0) "I've put it on the good shelf. The good shelf is a rock." "I'm showing everybody. I've shown everybody. I'll show them again.")
+    3 (if (= k 0) "It's in the pot already. Come back when it smells right." "You've done plenty. Sit down before I make you.")
+    (if (= k 0) "Perfect part. No idea what for yet. Perfect, though." "Can't talk, inventing. That's a lie, I can talk. Hi.")))
+;; how they ask: what it is goes in at the end
+(defn snug-asks [(i : I32)] : String
+  (case i 0 "If you happen past any, no hurry in the world:" 1 "Today I could really use" 2 "I'm collecting. Today it has to be" 3 "The pot wants something. I think it wants" "I need parts! Specifically:"))
+(defn snug-glad [(i : I32)] : String
+  (case i 0 "Well now. That's the nicest thing that's happened since breakfast." 1 "Oh, these are perfect! You're perfect! Here!" 2 "For me? To keep? I'm going to sit down." 3 "Now that is going in the pot this minute. You're a dear." "Yes! That! Exactly that! How did you know? I told you, that's how."))
+(defn snug-kicked [(k : I32)] : String (case k 0 "MAKE A WISH" 1 "OFF THEY GO" 2 "A BEE LOOKS ANNOYED, THEN FORGIVES YOU" 3 "FIFTY NEW DANDELIONS, SOMETIME NEXT SPRING" 4 "YOU GOT ONE UP THE NOSE" "POOF"))
+(defn snug-hugged [(k : I32)] : String
+  (case k 0 "THE TREE IS WARM ON ONE SIDE" 1 "THE LEAVES RUSTLE. THAT'S PROBABLY A YES" 2 "SOMEBODY WAS HERE BEFORE YOU AND LEFT THE BARK SMOOTH" 3 "YOU HEAR IT CREAK. IT'S SETTLING IN" 4 "IT SMELLS OF RAIN FROM A WHILE AGO" "NEITHER OF YOU SAYS ANYTHING. IT'S NICE"))
+(defn snug-built [(p : I32)] : String
+  (case p 0 "FIDGET HAS STRUNG UP LANTERNS" 1 "THERE ARE FLOWERS BY EVERY DOOR, AND BEES" 2 "SOMEBODY HAS HUNG BUNTING. EVERYBODY SAYS IT WASN'T THEM" 3 "THE WINDMILL IS FINISHED. THE WINDMILL HAS STARTED" 4 "THERE'S A POND NOW, WITH LILIES" "FIDGET HAS BUILT A BALLOON. IT MOSTLY STAYS DOWN"))

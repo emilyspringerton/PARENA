@@ -1,0 +1,292 @@
+;; shankpit/bigo-cozy-rules -- SNUGPIT, the cozy mode of BIG_O's city: what there is to gather, to make, to sell and to give away.
+;;
+;; Founder 2026-12-28: "adding COZYPIT or whatever its called to shankpit native" ... "cozy branch is the right thing its just a starting point
+;; and needs to be taken to the next level with like gatherable trade goods and crafting etc you can copy a lot of that from GFD ... but again
+;; make it cohesive with SHANKPIT Arcade". GF's cozy branch (gf/cozy/) is the island, the neighbours, the garden and the good manners;
+;; GoblinFoxDragon is the trades: server/gather/mining.go (loot tables, success by skill, fine ore), server/gather/fishing.go,
+;; server/craft/craft.go + synth.go (skill against difficulty, fine work, the day of the week), data/recipes.json (most of the recipes).
+;;
+;; One thing of GFD's is not here: nothing is ever lost. An attempt that does not come right gives everything back, and you learn from it.
+;; Nobody and nothing can be hurt; nothing wilts, nothing is missed, there is no clock that runs out.
+;;
+;; Host: SHANKPIT/packages/simulation/bigo_cozy.c (the mode), apps/lobby/src/bigo_cozy_draw.c (what it looks like).
+;; SHANKPIT docs2/specs/BIGO_COZY.md is the whole of it. u = units (half a metre), cu = hundredths, skills are 0..1000 in tenths of a level.
+;; Everything is I32 and total: no state, no clock.
+(module shankpit/bigo-cozy-rules)
+(export snug-goods snug-first-made snug-good-name snug-good-price snug-good-ch
+        snug-recipe snug-skills snug-skill-name snug-rank snug-skill-top
+        snug-try-pct snug-fine-pct snug-fine-worth snug-gain snug-may-try snug-day-craft
+        snug-rock snug-rock-hard snug-rock-pct snug-tree-gives snug-node-goes snug-work-ms
+        snug-fish snug-fish-hard snug-bite-ms snug-pull-ms
+        snug-lies snug-crop-good snug-crop-nights snug-crops snug-beds snug-bed-gives
+        snug-sell snug-sells-fall snug-favourite snug-buys snug-buy-good snug-buy-price
+        snug-order-n snug-order-pay snug-order-tries
+        snug-folk snug-folk-name snug-folk-trade snug-want snug-want-n snug-thanks snug-thanks-n
+        snug-projects snug-project-name snug-project-needs snug-project-friends snug-project-gives
+        snug-hug-snug snug-hug-gap-ms snug-kick-snug snug-sit-snug snug-snug-target snug-snug-step
+        snug-wake-hour snug-late-hour snug-evening-min snug-bed-from-hour snug-purse snug-use snug-use-snug snug-craft-min)
+
+;; ---- the goods -------------------------------------------------------------------------------------------------------------------------------
+;; 0..32 are found, caught or grown. 33 and up are made, and good 33 + r is what recipe r makes
+(defn snug-goods [] : I32 84)
+(defn snug-first-made [] : I32 33)
+(defn snug-good-name [(g : I32)] : String
+  (case g
+    0 "SHELL" 1 "DANDELION FLUFF" 2 "DRIFTWOOD" 3 "SEA GLASS" 4 "KELP" 5 "WILD HERBS" 6 "MUSHROOM" 7 "PALM FIBRE" 8 "COCONUT" 9 "PINE LOG" 10 "RESIN" 11 "ASH LOG"
+    12 "CLAY" 13 "SEA SALT" 14 "COPPER ORE" 15 "TIN ORE" 16 "IRON ORE" 17 "SILVER ORE" 18 "GOLD ORE" 19 "SWAMPITE" 20 "TIDE CRYSTAL"
+    21 "BASS" 22 "CRAB" 23 "EEL" 24 "CRIMSON TROUT" 25 "MOONFISH" 26 "GIANT SQUID"
+    27 "STRAWBERRIES" 28 "SUNFLOWER" 29 "PUMPKIN" 30 "HONEY" 31 "FLOUR" 32 "TRINKET"
+    33 "PLANKS" 34 "ASH PLANKS" 35 "COPPER INGOT" 36 "BRASS INGOT" 37 "IRON INGOT" 38 "SILVER INGOT" 39 "GOLD INGOT" 40 "SWAMPITE INGOT"
+    41 "SAILCLOTH" 42 "ROPE" 43 "PITCH" 44 "LAMP OIL" 45 "DOUGH"
+    46 "COPPER PICK" 47 "IRON PICK" 48 "ASH ROD" 49 "BRASS REEL ROD" 50 "WATERING CAN" 51 "FORAGE BASKET"
+    52 "BIRD BOX" 53 "DRIFTWOOD CHAIR" 54 "TOY BOAT" 55 "ROCKING CHAIR" 56 "COPPER KETTLE" 57 "TIN WHISTLE" 58 "BRASS BELL" 59 "SHIP'S LANTERN"
+    60 "PALM HAT" 61 "KNIT BEANIE" 62 "KITE" 63 "HAMMOCK" 64 "CLAY MUG"
+    65 "DANDELION TEA" 66 "HERB SALVE" 67 "SCENTED CANDLE" 68 "FIREWORK"
+    69 "SHELL NECKLACE" 70 "SEA GLASS PENDANT" 71 "SILVER RING" 72 "GOLD LOCKET" 73 "MUSIC BOX"
+    74 "STRAWBERRY JAM" 75 "MUSHROOM SOUP" 76 "BASS TERIYAKI" 77 "CRAB RAMEN" 78 "EEL SKEWERS" 79 "PUMPKIN PIE" 80 "HONEY CAKE" 81 "SQUID FEAST"
+    82 "SWAMPITE CHIME" 83 "TIDE GLOBE" "NOTHING"))
+;; dollars, on an ordinary day. What is made is always worth more than what went into it (the test adds it up)
+(defn snug-good-price [(g : I32)] : I32
+  (case g
+    0 3 1 1 2 2 3 6 4 2 5 3 6 4 7 2 8 4 9 3 10 5 11 4 12 2 13 3 14 4 15 5 16 8 17 14 18 26 19 20 20 12
+    21 6 22 7 23 10 24 18 25 24 26 60 27 6 28 12 29 20 30 8 31 4 32 25
+    33 5 34 7 35 10 36 14 37 20 38 34 39 62 40 50 41 9 42 6 43 10 44 9 45 9
+    46 30 47 70 48 35 49 70 50 40 51 30
+    52 22 53 26 54 40 55 66 56 34 57 18 58 50 59 75 60 14 61 20 62 44 63 54 64 10
+    65 12 66 18 67 30 68 52 69 18 70 34 71 70 72 140 73 180
+    74 28 75 18 76 22 77 36 78 38 79 60 80 40 81 130 82 115 83 96 0))
+;; its colour, 0..255. ch: 0 red 1 green 2 blue
+(defn snug-ch3 [(ch : I32) (r : I32) (g : I32) (b : I32)] : I32 (if (= ch 0) r (if (= ch 1) g b)))
+(defn snug-good-ch [(g : I32) (ch : I32)] : I32
+  (case g
+    0 (snug-ch3 ch 250 206 190) 1 (snug-ch3 ch 250 250 242) 2 (snug-ch3 ch 172 146 114) 3 (snug-ch3 ch 110 214 186) 4 (snug-ch3 ch 78 118 62) 5 (snug-ch3 ch 108 176 84)
+    6 (snug-ch3 ch 206 116 92) 7 (snug-ch3 ch 206 190 128) 8 (snug-ch3 ch 124 88 60) 9 (snug-ch3 ch 156 108 68) 10 (snug-ch3 ch 230 160 60) 11 (snug-ch3 ch 196 172 134)
+    12 (snug-ch3 ch 186 112 82) 13 (snug-ch3 ch 240 240 246) 14 (snug-ch3 ch 214 122 74) 15 (snug-ch3 ch 176 186 194) 16 (snug-ch3 ch 150 104 92) 17 (snug-ch3 ch 214 222 234)
+    18 (snug-ch3 ch 252 208 84) 19 (snug-ch3 ch 92 150 104) 20 (snug-ch3 ch 104 196 240)
+    21 (snug-ch3 ch 120 176 214) 22 (snug-ch3 ch 226 98 66) 23 (snug-ch3 ch 96 108 128) 24 (snug-ch3 ch 224 84 96) 25 (snug-ch3 ch 252 232 150) 26 (snug-ch3 ch 196 132 190)
+    27 (snug-ch3 ch 226 52 62) 28 (snug-ch3 ch 250 200 50) 29 (snug-ch3 ch 240 138 44) 30 (snug-ch3 ch 246 178 52) 31 (snug-ch3 ch 246 238 220) 32 (snug-ch3 ch 250 206 84)
+    33 (snug-ch3 ch 192 142 92) 34 (snug-ch3 ch 214 192 154) 35 (snug-ch3 ch 224 132 82) 36 (snug-ch3 ch 220 186 92) 37 (snug-ch3 ch 146 152 162) 38 (snug-ch3 ch 222 230 240)
+    39 (snug-ch3 ch 255 214 92) 40 (snug-ch3 ch 98 170 122) 41 (snug-ch3 ch 240 232 210) 42 (snug-ch3 ch 202 172 112) 43 (snug-ch3 ch 62 54 52) 44 (snug-ch3 ch 240 210 90) 45 (snug-ch3 ch 240 222 188)
+    46 (snug-ch3 ch 224 132 82) 47 (snug-ch3 ch 146 152 162) 48 (snug-ch3 ch 214 192 154) 49 (snug-ch3 ch 220 186 92) 50 (snug-ch3 ch 224 132 82) 51 (snug-ch3 ch 206 176 116)
+    52 (snug-ch3 ch 110 168 190) 53 (snug-ch3 ch 172 146 114) 54 (snug-ch3 ch 220 84 74) 55 (snug-ch3 ch 176 116 76) 56 (snug-ch3 ch 224 132 82) 57 (snug-ch3 ch 190 200 208) 58 (snug-ch3 ch 230 196 98) 59 (snug-ch3 ch 255 206 110)
+    60 (snug-ch3 ch 232 206 130) 61 (snug-ch3 ch 92 130 168) 62 (snug-ch3 ch 236 104 92) 63 (snug-ch3 ch 126 176 150) 64 (snug-ch3 ch 204 128 94)
+    65 (snug-ch3 ch 238 210 92) 66 (snug-ch3 ch 126 190 126) 67 (snug-ch3 ch 232 170 190) 68 (snug-ch3 ch 240 92 140)
+    69 (snug-ch3 ch 252 222 206) 70 (snug-ch3 ch 120 224 196) 71 (snug-ch3 ch 226 234 244) 72 (snug-ch3 ch 255 220 110) 73 (snug-ch3 ch 170 110 140)
+    74 (snug-ch3 ch 214 44 70) 75 (snug-ch3 ch 196 150 108) 76 (snug-ch3 ch 176 96 56) 77 (snug-ch3 ch 240 170 90) 78 (snug-ch3 ch 160 96 62) 79 (snug-ch3 ch 226 136 60) 80 (snug-ch3 ch 248 204 110) 81 (snug-ch3 ch 210 130 170)
+    82 (snug-ch3 ch 110 190 140) 83 (snug-ch3 ch 130 210 250) 200))
+
+;; ---- the trades --------------------------------------------------------------------------------------------------------------------------------
+;; 0..3 are out of doors, 4..9 are at a bench: 4 to 6 and 8 at the workbench, 7 and 9 over the pot in the hall
+(defn snug-skills [] : I32 10)
+(defn snug-skill-name [(k : I32)] : String
+  (case k 0 "FORAGING" 1 "MINING" 2 "FISHING" 3 "GARDENING" 4 "WOODWORK" 5 "SMITHING" 6 "CLOTHCRAFT" 7 "COOKING" 8 "JEWELLERY" "APOTHECARY"))
+(defn snug-skill-top [] : I32 1000)
+;; GFD's (and FFXI's) names for how good you are: ten levels to each
+(defn snug-rank [(tenths : I32)] : String
+  (case (/ tenths 100) 0 "AMATEUR" 1 "RECRUIT" 2 "INITIATE" 3 "NOVICE" 4 "APPRENTICE" 5 "JOURNEYMAN" 6 "CRAFTSMAN" 7 "ARTISAN" 8 "ADEPT" 9 "VETERAN" "MASTER"))
+
+;; recipe r makes good 33 + r. f: 0 the trade, 1 how hard (levels), 2 how many come of it, then up to three things: 3 which 4 how many, 5 6, 7 8 (which -1: none)
+(defn snug-f [(f : I32) (craft : I32) (hard : I32) (n : I32) (a : I32) (an : I32) (b : I32) (bn : I32) (c : I32) (cn : I32)] : I32
+  (case f 0 craft 1 hard 2 n 3 a 4 an 5 b 6 bn 7 c cn))
+(defn snug-recipe [(r : I32) (f : I32)] : I32
+  (case r
+    0  (snug-f f 4 0 2    9 2   -1 0  -1 0)      ;; PLANKS
+    1  (snug-f f 4 8 2    11 2  -1 0  -1 0)      ;; ASH PLANKS
+    2  (snug-f f 5 1 1    14 2  -1 0  -1 0)      ;; COPPER INGOT
+    3  (snug-f f 5 14 2   14 2  15 2  -1 0)      ;; BRASS INGOT
+    4  (snug-f f 5 22 1   16 2  -1 0  -1 0)      ;; IRON INGOT
+    5  (snug-f f 5 36 1   17 2  -1 0  -1 0)      ;; SILVER INGOT
+    6  (snug-f f 5 48 1   18 2  -1 0  -1 0)      ;; GOLD INGOT
+    7  (snug-f f 5 42 1   19 2  -1 0  -1 0)      ;; SWAMPITE INGOT
+    8  (snug-f f 6 6 1    4 3   -1 0  -1 0)      ;; SAILCLOTH
+    9  (snug-f f 6 0 1    7 2   -1 0  -1 0)      ;; ROPE
+    10 (snug-f f 9 6 1    10 1  2 1   -1 0)      ;; PITCH
+    11 (snug-f f 9 12 2   28 1  -1 0  -1 0)      ;; LAMP OIL
+    12 (snug-f f 7 2 1    31 1  13 1  -1 0)      ;; DOUGH
+    13 (snug-f f 5 6 1    35 2  33 1  -1 0)      ;; COPPER PICK
+    14 (snug-f f 5 28 1   37 2  34 1  42 1)      ;; IRON PICK
+    15 (snug-f f 4 14 1   34 2  42 1  -1 0)      ;; ASH ROD
+    16 (snug-f f 5 32 1   36 2  42 2  34 1)      ;; BRASS REEL ROD
+    17 (snug-f f 5 10 1   35 3  -1 0  -1 0)      ;; WATERING CAN
+    18 (snug-f f 6 8 1    7 4   42 1  -1 0)      ;; FORAGE BASKET
+    19 (snug-f f 4 4 1    33 2  1 2   -1 0)      ;; BIRD BOX
+    20 (snug-f f 4 10 1   2 5   42 1  -1 0)      ;; DRIFTWOOD CHAIR
+    21 (snug-f f 4 18 1   33 2  41 1  43 1)      ;; TOY BOAT
+    22 (snug-f f 4 34 1   34 4  43 1  42 1)      ;; ROCKING CHAIR
+    23 (snug-f f 5 12 1   35 2  -1 0  -1 0)      ;; COPPER KETTLE
+    24 (snug-f f 5 8 1    15 2  -1 0  -1 0)      ;; TIN WHISTLE
+    25 (snug-f f 5 24 1   36 2  42 1  -1 0)      ;; BRASS BELL
+    26 (snug-f f 5 38 1   37 1  3 2   44 1)      ;; SHIP'S LANTERN
+    27 (snug-f f 6 2 1    7 3   -1 0  -1 0)      ;; PALM HAT
+    28 (snug-f f 6 10 1   4 4   1 2   -1 0)      ;; KNIT BEANIE
+    29 (snug-f f 6 20 1   41 2  34 1  42 1)      ;; KITE
+    30 (snug-f f 6 28 1   41 2  42 3  -1 0)      ;; HAMMOCK
+    31 (snug-f f 5 0 1    12 2  -1 0  -1 0)      ;; CLAY MUG
+    32 (snug-f f 9 0 1    1 3   5 1   -1 0)      ;; DANDELION TEA
+    33 (snug-f f 9 8 1    5 2   10 1  -1 0)      ;; HERB SALVE
+    34 (snug-f f 9 20 1   30 2  5 1   -1 0)      ;; SCENTED CANDLE
+    35 (snug-f f 9 34 1   13 2  44 1  20 1)      ;; FIREWORK
+    36 (snug-f f 8 0 1    0 4   -1 0  -1 0)      ;; SHELL NECKLACE
+    37 (snug-f f 8 10 1   3 2   35 1  -1 0)      ;; SEA GLASS PENDANT
+    38 (snug-f f 8 30 1   38 1  20 1  -1 0)      ;; SILVER RING
+    39 (snug-f f 8 46 1   39 1  38 1  -1 0)      ;; GOLD LOCKET
+    40 (snug-f f 8 60 1   34 2  39 1  36 2)      ;; MUSIC BOX
+    41 (snug-f f 7 4 1    27 3  -1 0  -1 0)      ;; STRAWBERRY JAM
+    42 (snug-f f 7 0 1    6 2   5 1   -1 0)      ;; MUSHROOM SOUP
+    43 (snug-f f 7 10 1   21 1  13 1  5 1)       ;; BASS TERIYAKI
+    44 (snug-f f 7 24 1   22 1  45 1  6 1)       ;; CRAB RAMEN
+    45 (snug-f f 7 18 1   23 2  13 1  -1 0)      ;; EEL SKEWERS
+    46 (snug-f f 7 30 1   29 1  45 1  30 1)      ;; PUMPKIN PIE
+    47 (snug-f f 7 16 1   31 2  30 2  -1 0)      ;; HONEY CAKE
+    48 (snug-f f 7 48 1   26 1  8 2   13 2)      ;; SQUID FEAST
+    49 (snug-f f 8 52 1   40 1  42 1  3 2)       ;; SWAMPITE CHIME
+    50 (snug-f f 8 38 1   20 2  3 2   36 1)      ;; TIDE GLOBE
+    -1))
+
+(defn snug-clamp [(lo : I32) (hi : I32) (v : I32)] : I32 (if (< v lo) lo (if (> v hi) hi v)))
+;; you may try what is up to so many levels over your head
+(defn snug-may-try [(tenths : I32) (hard : I32)] : I32 (if (<= (* 10 hard) (+ tenths 120)) 1 0))
+;; how often it comes right. GFD: two in a hundred a level. right_day: this trade's day. An attempt costs nothing, so it starts kinder than GFD's
+(defn snug-try-pct [(tenths : I32) (hard : I32) (right_day : I32)] : I32
+  (snug-clamp 30 100 (+ (+ 70 (/ (* 2 (- tenths (* 10 hard))) 10)) (* 10 right_day))))
+;; and how often it is a FINE one: a point a level once you are past it (GFD's high quality), your day, a friend who knows the trade (hearts),
+;; and how snug you are (0..1000): work goes well when you are comfortable
+(defn snug-fine-pct [(tenths : I32) (hard : I32) (right_day : I32) (hearts : I32) (snug : I32)] : I32
+  (snug-clamp 0 60 (+ (+ (snug-clamp 0 30 (/ (- tenths (* 10 hard)) 10)) (* 8 right_day)) (+ (snug-clamp 0 10 hearts) (/ snug 100)))))
+(defn snug-fine-worth [] : I32 2)
+;; what you learn, in tenths of a level. gap: your level less how hard it was. GFD's steps, three times as quick: there is no hurry, and no grind either
+(defn snug-gain [(gap : I32) (right : I32)] : I32
+  (let [g (if (< gap 0) 15 (if (< gap 10) 10 (if (< gap 25) 4 1)))] (if (= right 1) g (/ (+ g 1) 2))))
+;; every day of the week suits one of the six trades at a bench; Sundays suit nothing, and are for the fire
+(defn snug-day-craft [(day : I32)] : I32 (let [w (- (- day 1) (* 7 (/ (- day 1) 7)))] (if (= w 6) -1 (+ 4 w))))
+
+;; ---- out of doors --------------------------------------------------------------------------------------------------------------------------------
+;; a stone, by whose island it is on (BIGO_ISLE_*): GFD's outcrops. roll 0..99
+(defn snug-rock [(isle : I32) (roll : I32)] : I32
+  (case isle
+    0 (if (< roll 45) 12 (if (< roll 80) 14 20))
+    1 (if (< roll 46) 14 (if (< roll 76) 12 15))
+    2 (if (< roll 34) 16 (if (< roll 56) 15 (if (< roll 82) 12 19)))
+    3 (if (< roll 34) 16 (if (< roll 60) 14 (if (< roll 82) 13 17)))
+    4 (if (< roll 34) 13 (if (< roll 64) 16 (if (< roll 84) 17 20)))
+    5 (if (< roll 44) 16 (if (< roll 70) 15 (if (< roll 90) 17 18)))
+    (if (< roll 28) 18 (if (< roll 56) 20 (if (< roll 80) 17 19)))))
+(defn snug-rock-hard [(g : I32)] : I32 (case g 15 6 16 16 20 24 17 32 19 40 18 48 0))
+;; GFD: 60 and two a level, 5 to 95. A pick is worth levels: 0 what you found on the beach, 1 copper, 2 iron. When it does not come, there is clay
+(defn snug-rock-pct [(tenths : I32) (pick : I32) (hard : I32)] : I32
+  (snug-clamp 5 95 (+ 60 (* 2 (- (+ (/ tenths 10) (* 12 pick)) hard)))))
+;; a tree lets go of something: 2 a pine, 3 a palm, anything else is bare (bigo-kind-tree's numbers). Nobody cuts one down
+(defn snug-tree-gives [(tree : I32) (roll : I32)] : I32
+  (case tree 2 (if (< roll 74) 9 10) 3 (if (< roll 62) 7 8) (if (< roll 78) 11 2)))
+;; how often a day a tree (0) or a stone (1) has something for you, and how long you are at it
+(defn snug-node-goes [(stone : I32)] : I32 (if (= stone 1) 3 2))
+(defn snug-work-ms [(what : I32)] : I32 (case what 0 900 1 1100 2 1500 3 700 1200))      ;; 0 a tree, 1 a stone, 2 a bench, 3 a bed, 4 anything else
+
+;; what bites, by the island you are off (-1 the city's own shore) and whether it is dark. roll 0..99
+(defn snug-fish [(isle : I32) (night : I32) (roll : I32)] : I32
+  (if (= night 1)
+    (cond ((< roll 18) 25) ((< roll 46) 23) ((< roll 66) 22) ((and (>= roll 96) (or (= isle 3) (= isle 6))) 26) (true 21))
+    (case isle
+      2 (cond ((< roll 24) 24) ((< roll 58) 23) (true 21))
+      3 (cond ((< roll 40) 22) ((< roll 62) 23) ((>= roll 95) 26) (true 21))
+      6 (cond ((< roll 26) 24) ((< roll 50) 23) ((>= roll 93) 26) (true 22))
+      (cond ((< roll 50) 21) ((< roll 82) 22) ((< roll 92) 23) ((< roll 96) 24) (true 25)))))
+(defn snug-fish-hard [(g : I32)] : I32 (case g 22 5 23 12 24 24 25 18 26 42 0))
+;; how long before one bites (roll 0..99), and how long it holds on: a better rod (0..2) and a better hand give you longer
+(defn snug-bite-ms [(roll : I32) (rod : I32)] : I32 (/ (* (+ 2200 (* 52 roll)) (- 10 (* 2 rod))) 10))
+(defn snug-pull-ms [(tenths : I32) (rod : I32)] : I32 (+ 1700 (+ tenths (* 350 rod))))
+
+;; what lies about on an island in the morning, by its kind: k 0 dandelions, 1 shells, 2 driftwood, 3 sea glass, 4 kelp, 5 herbs, 6 mushrooms
+(defn snug-lies [(isle : I32) (k : I32)] : I32
+  (case isle
+    0 (case k 0 0 1 14 2 6 3 5 4 6 5 0 0)
+    1 (case k 0 22 1 13 2 7 3 4 4 7 5 7 0)
+    2 (case k 0 4 1 5 2 6 3 2 4 5 5 12 16)
+    3 (case k 0 2 1 8 2 18 3 9 4 8 5 2 0)
+    4 (case k 0 0 1 9 2 5 3 5 4 10 5 3 0)
+    5 (case k 0 8 1 5 2 5 3 3 4 5 5 9 4)
+    (case k 0 0 1 4 2 4 3 12 4 6 5 2 6)))
+
+;; ---- the garden: GF's ---------------------------------------------------------------------------------------------------------------------------------
+(defn snug-beds [] : I32 8)
+(defn snug-crops [] : I32 3)
+(defn snug-crop-good [(k : I32)] : I32 (case k 0 27 1 28 29))
+(defn snug-crop-nights [(k : I32)] : I32 (+ k 1))      ;; that were watered. A dry bed waits
+(defn snug-bed-gives [(tenths : I32) (roll : I32)] : I32 (+ 1 (if (< roll (+ 30 (/ tenths 12))) 1 0)))
+
+;; ---- trade -----------------------------------------------------------------------------------------------------------------------------------------------
+;; two goods are wanted more than usual every day: k 0 something found, 1 something made. roll: any number that is not below 0
+(defn snug-favourite [(k : I32) (roll : I32)] : I32
+  (if (= k 0) (- roll (* 32 (/ roll 32))) (+ 52 (- roll (* 32 (/ roll 32))))))
+;; what one fetches. town: a shop in the city (they have nothing like yours there); sold: how many of it lately; fav: today's; fine: FINE work
+(defn snug-sell [(g : I32) (town : I32) (sold : I32) (fav : I32) (fine : I32)] : I32
+  (let [base (* (snug-good-price g) (if (= fine 1) (snug-fine-worth) 1))
+        most (* base (if (= fav 1) 150 100))
+        far (if (and (= town 1) (>= g 46)) 140 100)
+        fall (- 100 (* 3 (snug-clamp 0 16 sold)))
+        got (/ (* (/ (* (/ most 10) far) 100) fall) 1000)]
+    (if (< got 1) 1 got)))
+;; of what you sold, how much they still have in the morning
+(defn snug-sells-fall [(sold : I32)] : I32 (/ sold 2))
+;; what Mabel has behind the counter. It is never cheaper than what anybody would pay you for it
+(defn snug-buys [] : I32 5)
+(defn snug-buy-good [(k : I32)] : I32 (case k 0 31 1 13 2 5 3 44 41))
+(defn snug-buy-price [(k : I32)] : I32 (* 2 (snug-good-price (snug-buy-good k))))
+;; the board by the jetty: somebody on another island would like something. How many of it, and what the lot pays
+(defn snug-order-tries [] : I32 24)
+(defn snug-order-n [(g : I32) (roll : I32)] : I32 (if (< g 33) (+ 3 (- roll (* 4 (/ roll 4)))) (if (< (snug-good-price g) 40) (+ 1 (- roll (* 3 (/ roll 3)))) 1)))
+(defn snug-order-pay [(g : I32) (n : I32) (balloon : I32)] : I32 (/ (* (+ 6 (/ (* (* (snug-good-price g) n) 17) 10)) (if (= balloon 1) 125 100)) 100))
+(defn snug-purse [] : I32 20)
+
+;; ---- the neighbours: GF's five ---------------------------------------------------------------------------------------------------------------------------------
+(defn snug-folk [] : I32 5)
+(defn snug-folk-name [(i : I32)] : String (case i 0 "BARNABY" 1 "CLOVER" 2 "PEBBLE" 3 "MABEL" "FIDGET"))
+;; whose trade it is: fond of you, they show you how. Which neighbour knows trade k
+(defn snug-folk-trade [(k : I32)] : I32 (case k 0 2 1 4 2 0 3 1 4 4 5 4 6 1 7 3 8 2 3))
+;; what each would like today: something found while you are new here (hearts below 3), after that sometimes something you made
+(defn snug-want [(i : I32) (hearts : I32) (roll : I32)] : I32
+  (let [r (- roll (* 4 (/ roll 4))) made (if (and (>= hearts 3) (= (- roll (* 3 (/ roll 3))) 0)) 1 0)]
+    (if (= made 1)
+      (case i 0 (case r 0 76 1 60 2 65 78) 1 (case r 0 50 1 66 2 62 74) 2 (case r 0 69 1 57 2 54 70) 3 (case r 0 64 1 56 2 45 75) (case r 0 35 1 42 2 58 52))
+      (case i 0 (case r 0 4 1 21 2 2 22) 1 (case r 0 1 1 27 2 5 28) 2 (case r 0 0 1 3 2 0 20) 3 (case r 0 21 1 6 2 5 8) (case r 0 2 1 9 2 14 7)))))
+(defn snug-want-n [(g : I32) (roll : I32)] : I32 (if (>= g 33) 1 (if (>= (snug-good-price g) 10) 1 (+ 1 (- roll (* 3 (/ roll 3)))))))
+;; and what they give you for it
+(defn snug-thanks [(i : I32) (roll : I32)] : I32
+  (let [r (- roll (* 3 (/ roll 3)))]
+    (case i 0 (case r 0 23 1 13 25) 1 (case r 0 29 1 28 30) 2 (case r 0 3 1 32 20) 3 (case r 0 31 1 75 30) (case r 0 35 1 33 15))))
+(defn snug-thanks-n [(g : I32)] : I32 (if (< (snug-good-price g) 8) 3 (if (< (snug-good-price g) 15) 2 1)))
+
+;; ---- what the village would like to have: GF's six, and now they are built of something ------------------------------------------------------------------------------
+(defn snug-projects [] : I32 6)
+(defn snug-project-name [(p : I32)] : String (case p 0 "A STRING OF LANTERNS" 1 "FLOWER BOXES" 2 "BUNTING" 3 "THE WINDMILL" 4 "A POND" 5 "A BALLOON" ""))
+;; f: which 0, how many 1, and so on: three things
+(defn snug-p [(f : I32) (a : I32) (an : I32) (b : I32) (bn : I32) (c : I32) (cn : I32)] : I32 (case f 0 a 1 an 2 b 3 bn 4 c cn))
+(defn snug-project-needs [(p : I32) (f : I32)] : I32
+  (case p 0 (snug-p f 33 4 3 4 42 2) 1 (snug-p f 12 8 33 4 1 6) 2 (snug-p f 41 4 42 4 0 10) 3 (snug-p f 33 12 37 2 41 4) 4 (snug-p f 12 12 43 3 4 6) 5 (snug-p f 41 8 42 8 36 4) 0))
+;; and how fond of you they all are, together, before they start on it
+(defn snug-project-friends [(p : I32)] : I32 (case p 0 2 1 5 2 9 3 14 4 20 28))
+(defn snug-project-gives [(p : I32)] : String
+  (case p 0 "THE EVENINGS ARE SNUGGER" 1 "BEES: HONEY EVERY MORNING" 2 "EVERYBODY IS A LITTLE MORE CHEERFUL" 3 "FLOUR EVERY MORNING" 4 "IT WATERS THE GARDEN FOR YOU" 5 "SEEN FROM TOWN: ORDERS PAY MORE" ""))
+
+;; ---- how snug you are, 0..1000 (gf/cozy/cozy_rules.prn) -------------------------------------------------------------------------------------------------------------------------
+;; a tree's first hug of the day is the best one; the next ones still count
+(defn snug-hug-snug [(today : I32)] : I32 (case today 0 120 1 84 2 60 3 42 4 30 24))
+(defn snug-hug-gap-ms [] : I32 8000)
+(defn snug-kick-snug [] : I32 30)
+(defn snug-sit-snug [] : I32 14)            ;; a second, by the fire
+;; where it settles by itself: what there is in the village (projects), and it is worth more after dark
+(defn snug-snug-target [(built : I32) (night : I32)] : I32 (snug-clamp 0 900 (+ (+ 300 (* 60 built)) (if (and (= night 1) (>= built 1)) 120 0))))
+(defn snug-snug-step [(snug : I32) (target : I32)] : I32 (if (< snug target) (+ snug 1) (if (> snug target) (- snug 1) snug)))
+
+;; ---- the day ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn snug-wake-hour [] : I32 6)
+;; it gets late, and then stays late until you sleep: nothing is missed by staying up
+(defn snug-late-hour [] : I32 2)
+(defn snug-evening-min [] : I32 1110)
+(defn snug-bed-from-hour [] : I32 18)
+
+;; ---- what you can do with a thing yourself, out of the bag: 0 nothing, 1 eat or drink it, 2 light it -----------------------------------------------------------------------------
+(defn snug-use [(g : I32)] : I32 (if (= g 68) 2 (if (or (= g 65) (and (>= g 74) (<= g 81))) 1 (if (or (= g 27) (= g 8)) 1 0))))
+(defn snug-use-snug [(g : I32) (fine : I32)] : I32 (* (+ 20 (* 3 (snug-good-price g))) (if (= fine 1) 2 1)))
+;; making something takes this long, by the clock
+(defn snug-craft-min [(hard : I32)] : I32 (+ 4 (/ hard 6)))
