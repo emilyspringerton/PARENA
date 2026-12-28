@@ -5,28 +5,30 @@
 ;; neither. Every DECISION about turning touches into that input lives here; SHANKPIT/apps/lobby/src/
 ;; android_touch.c is only plumbing (reads SDL finger events, calls these, pushes SDL key/mouse events).
 ;;
-;; Screen is described in permille (0..1000 on each axis) so the rules do not care about the phone's pixels.
-;; Layout, landscape:
-;;   left 40%              the move stick: first finger down there is the stick's centre, drag = walk
-;;   bottom-right circle   FIRE   (centre 880,780 radius 110)
-;;   above it              JUMP   (centre 880,540 radius 90)
-;;   left of FIRE          CROUCH (centre 700,860 radius 80)
-;;   above CROUCH          USE    (centre 720,600 radius 75) = the F key: play the arcade cabinet, pick up, open
-;;   left of USE           GUARD  (centre 585,745 radius 70) = the right mouse button: the katana's guard, a gun's other
-;;                         fire, the rocket launcher's jet
-;;   anywhere else right   LOOK   drag = turn
-;;   a drag that starts on FIRE or GUARD turns you as well: it is how a thumb aims while it fires, and which way it goes
-;;   is the side the katana cuts from or guards
+;; Where a control is and how big is a matter of thumbs, not of screens (founder 2026-12-28, of the tablet: "the controls are like really
+;; jacked up"). So the layout is in thumb units, about one 160th of an inch, counted from the corner the thumb comes from, and every
+;; button is a circle. touch-unit-permille says how many pixels a unit is (upx below), from the screen's density; a big tablet's are a little bigger.
+;; Layout, landscape (right-handed; touch-region-at with swap 1 is its mirror image):
+;;   left 40%              the move stick: where a finger lands there is the stick's centre, drag = walk. The centre comes along when the
+;;                         thumb goes further than the stick does. A second finger there, the stick held, looks
+;;   right thumb at rest   FIRE;  beside it JUMP and CROUCH, over them GUARD, RELOAD and USE
+;;                         USE = the F key: play the arcade cabinet, pick up, open. GUARD = the right mouse button: the katana's guard, a
+;;                         gun's other fire, the rocket launcher's jet
+;;   anywhere else         LOOK   drag = turn
+;;   a drag that starts on FIRE, GUARD, JUMP or CROUCH turns you as well: it is how a thumb aims while it does something, and which way
+;;   it goes is the side the katana cuts from or guards
 ;;   what has a key and is on the screen anyway is that key under a finger, for as long as it is held, unless a button is there: the
 ;;   slots of the action bar, a game's ability icons (the host knows where they are)
 ;;   while a game shows something to choose from, cards or the buttons at its end, a finger is for them and nothing else (touch-card-takes)
 ;; Everything is I32 and total: no state, no allocation. Retune here and `make regen-touch-rules`.
 (module shankpit/touch-rules)
 (export touch-region-none touch-region-move touch-region-look touch-region-fire touch-region-jump
-        touch-region-crouch touch-region-use touch-region-guard touch-region-at touch-region-turns touch-drag-turns touch-slot-wins
+        touch-region-crouch touch-region-use touch-region-guard touch-region-reload touch-unit-permille touch-units-px
+        touch-button-cx touch-button-cy touch-button-r touch-region-at touch-region-turns touch-drag-turns touch-slot-wins
         touch-card-wait-ms touch-card-takes
-        touch-tap-hold-ms touch-back-action touch-back-to-world touch-back-escape touch-stick-axis-permille touch-axis-key-down
-        touch-look-delta-px touch-stick-radius-px
+        touch-tap-hold-ms touch-back-action touch-back-to-world touch-back-escape
+        touch-stick-rest-x touch-stick-rest-y touch-stick-radius-px touch-stick-pull-px touch-stick-permille touch-axis-key-down
+        touch-look-default touch-look-most touch-look-centi
         touch-race-none touch-race-gas touch-race-brake touch-race-handbrake touch-race-reset touch-race-role
         touch-race-steer-permille)
 
@@ -38,45 +40,100 @@
 (defn touch-region-crouch [] : I32 5)
 (defn touch-region-use [] : I32 6)
 (defn touch-region-guard [] : I32 7)
+(defn touch-region-reload [] : I32 8)
 
 (defn touch-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
 
 (defn touch-clamp [(lo : I32) (hi : I32) (x : I32)] : I32
   (if (< x lo) lo (if (> x hi) hi x)))
 
-;; Is (x,y) inside the circle centred (cx,cy) of radius r? Squared distances, permille units, so nothing
-;; overflows an I32 (largest term is 1000*1000).
-(defn touch-in-circle [(x : I32) (y : I32) (cx : I32) (cy : I32) (r : I32)] : Bool
-  (<= (+ (* (- x cx) (- x cx)) (* (- y cy) (- y cy))) (* r r)))
+;; Pixels to a thumb unit, permille. dpi 0: the density is not known, then the short edge is taken for a phone's, 400 units. No screen is
+;; less than 340 units or more than 560 high, whatever it says of itself: on a big tablet the thumb has further to go and more to hit.
+(defn touch-unit-permille [(short_edge_px : I32) (dpi : I32)] : I32
+  (touch-clamp (/ (* short_edge_px 1000) 560) (/ (* short_edge_px 1000) 340)
+    (if (<= dpi 0) (/ (* short_edge_px 1000) 400) (/ (* dpi 1000) 160))))
+(defn touch-units-px [(units : I32) (unit_permille : I32)] : I32 (/ (* units unit_permille) 1000))
 
-;; Which control does a finger that just landed at (x,y) (permille of the screen) belong to? Buttons win over
-;; the stick/look zones so a thumb on FIRE never also steers.
-(defn touch-region-at [(x_permille : I32) (y_permille : I32)] : I32
-  (if (touch-in-circle x_permille y_permille 880 780 110) 3
-    (if (touch-in-circle x_permille y_permille 880 540 90) 4
-      (if (touch-in-circle x_permille y_permille 700 860 80) 5
-        (if (touch-in-circle x_permille y_permille 720 600 75) 6
-          (if (touch-in-circle x_permille y_permille 585 745 70) 7
-            (if (< x_permille 400) 1 2)))))))
+;; ---- the buttons: units in from the thumb's side of the screen, units up from the foot of it, radius ------------------------------
+(defn touch-button-in [(region : I32)] : I32
+  (cond
+    ((= region 3) 70)
+    ((= region 4) 164)
+    ((= region 5) 240)
+    ((= region 6) 274)
+    ((= region 7) 200)
+    ((= region 8) 114)
+    (true 0)))
+(defn touch-button-up [(region : I32)] : I32
+  (cond
+    ((= region 3) 84)
+    ((= region 4) 76)
+    ((= region 5) 68)
+    ((= region 6) 132)
+    ((= region 7) 148)
+    ((= region 8) 160)
+    (true 0)))
+(defn touch-button-units [(region : I32)] : I32
+  (cond
+    ((= region 3) 46)
+    ((= region 4) 34)
+    ((= region 5) 28)
+    ((= region 6) 28)
+    ((= region 7) 30)
+    ((= region 8) 24)
+    (true 0)))
+;; The action bar and the ammunition lie along the foot of the screen, 9.2% of its height: on a tablet that is more units than the
+;; buttons leave there, and they all go up by the rest.
+(defn touch-button-lift [(h : I32) (upx : I32)] : I32
+  (let [over (- (/ (* h 92) 1000) (touch-units-px 38 upx))] (if (> over 0) over 0)))
+(defn touch-button-cx [(region : I32) (w : I32) (upx : I32) (swap : I32)] : I32
+  (if (= swap 1) (touch-units-px (touch-button-in region) upx) (- w (touch-units-px (touch-button-in region) upx))))
+(defn touch-button-cy [(region : I32) (h : I32) (upx : I32)] : I32
+  (- h (+ (touch-units-px (touch-button-up region) upx) (touch-button-lift h upx))))
+(defn touch-button-r [(region : I32) (upx : I32)] : I32 (touch-units-px (touch-button-units region) upx))
 
-;; Which controls turn you when the finger on them drags: LOOK always did; FIRE and GUARD too (JUMP, CROUCH and USE are
-;; taps, a thumb sliding off them should not swing the view).
+;; Is (x,y) on that button? It takes 4 units more than is drawn of it, all round: no two of them share a point.
+(defn touch-on-button [(region : I32) (x : I32) (y : I32) (w : I32) (h : I32) (upx : I32) (swap : I32)] : Bool
+  (let [dx (- x (touch-button-cx region w upx swap))
+        dy (- y (touch-button-cy region h upx))
+        r (touch-units-px (+ (touch-button-units region) 4) upx)]
+    (if (or (> (touch-abs dx) r) (> (touch-abs dy) r)) false
+      (<= (+ (* dx dx) (* dy dy)) (* r r)))))
+
+;; Which control does a finger that just landed at pixel (x,y) of a screen w by h belong to? Buttons win over the stick and the look, so
+;; a thumb on FIRE never also steers. stick_held 1: somebody has the stick, so another finger on its side looks round.
+(defn touch-region-at [(x : I32) (y : I32) (w : I32) (h : I32) (upx : I32) (swap : I32) (stick_held : I32)] : I32
+  (cond
+    ((touch-on-button 3 x y w h upx swap) 3)
+    ((touch-on-button 4 x y w h upx swap) 4)
+    ((touch-on-button 5 x y w h upx swap) 5)
+    ((touch-on-button 6 x y w h upx swap) 6)
+    ((touch-on-button 7 x y w h upx swap) 7)
+    ((touch-on-button 8 x y w h upx swap) 8)
+    ((= stick_held 1) 2)
+    ((= swap 1) (if (>= (* x 10) (* w 6)) 1 2))
+    (true (if (< (* x 10) (* w 4)) 1 2))))
+
+;; Which controls turn you when the finger on them drags: LOOK, and those a thumb stays on while you aim. USE and RELOAD are taps.
 (defn touch-region-turns [(region : I32)] : I32
   (cond
     ((= region 2) 1)
     ((= region 3) 1)
+    ((= region 4) 1)
+    ((= region 5) 1)
     ((= region 7) 1)
     (true 0)))
 
-;; ...but a thumb pressing a button is never quite still: on FIRE and GUARD the first 12 permille of the screen it goes
-;; from where it landed turn nothing. LOOK has no such slack (nothing else is meant there).
-(defn touch-drag-turns [(region : I32) (dx_permille : I32) (dy_permille : I32)] : I32
-  (if (= (touch-region-turns region) 0) 0
-    (if (= region 2) 1
-      (if (> (+ (* dx_permille dx_permille) (* dy_permille dy_permille)) 144) 1 0))))
+;; ...but a thumb pressing a button is never quite still. On FIRE and GUARD it may go 6 units from where it landed before anything turns,
+;; on JUMP and CROUCH 14, because those are mostly pressed and let go of. LOOK has no such slack (nothing else is meant there).
+(defn touch-drag-turns [(region : I32) (moved_px : I32) (upx : I32)] : I32
+  (cond
+    ((= (touch-region-turns region) 0) 0)
+    ((= region 2) 1)
+    ((or (= region 3) (= region 7)) (if (> moved_px (touch-units-px 6 upx)) 1 0))
+    (true (if (> moved_px (touch-units-px 14 upx)) 1 0))))
 
-;; A finger that lands on a slot of the action bar or on an ability icon: theirs, if there is no button there (CROUCH hangs over the
-;; last slot).
+;; A finger that lands on a slot of the action bar or on an ability icon: theirs, if there is no button there.
 (defn touch-slot-wins [(region : I32)] : I32
   (if (<= region 2) 1 0))
 
@@ -100,41 +157,51 @@
 (defn touch-back-action [(level_in_front : Bool)] : I32
   (if level_in_front 1 2))
 
-;; The stick's travel in pixels before it saturates: a fixed physical-ish size, not a fraction of the screen,
-;; so a tablet is not a marathon. The host passes the screen's short edge; this is 14% of it, floored so a
-;; tiny window still has a usable stick.
-(defn touch-stick-radius-px [(short_edge_px : I32)] : I32
-  (if (< (/ (* short_edge_px 14) 100) 48) 48 (/ (* short_edge_px 14) 100)))
+;; ---- the stick ---------------------------------------------------------------------------------------------------------------------
+;; Where it is drawn when nobody has it, and how far a thumb pushes it: 52 units on any screen, so a tablet is not a marathon.
+(defn touch-stick-rest-x [(w : I32) (upx : I32) (swap : I32)] : I32 (if (= swap 1) (- w (touch-units-px 104 upx)) (touch-units-px 104 upx)))
+(defn touch-stick-rest-y [(h : I32) (upx : I32)] : I32 (- h (+ (touch-units-px 108 upx) (touch-button-lift h upx))))
+(defn touch-stick-radius-px [(upx : I32)] : I32 (touch-units-px 52 upx))
 
-;; One stick axis, -1000..1000. offset is the finger's distance from where it first landed; the inner 12% of
-;; travel is dead (a resting thumb must not drift), and the rest is stretched back to the full range so the
-;; response is continuous at the edge of the dead zone.
-(defn touch-stick-axis-permille [(offset_px : I32) (radius_px : I32)] : I32
-  (if (<= radius_px 0) 0
-    (touch-stick-axis-scaled (touch-clamp -1000 1000 (/ (* offset_px 1000) radius_px)))))
+;; A thumb that has gone further than the stick does takes the stick along, so the way back starts at once. offset: one axis of where it
+;; is from the centre, len: how far that is in all. How far the centre moves on that axis.
+(defn touch-stick-pull-px [(offset_px : I32) (len_px : I32) (radius_px : I32)] : I32
+  (let [leash (/ (* radius_px 115) 100)]
+    (if (<= len_px leash) 0 (/ (* offset_px (- len_px leash)) len_px))))
 
-(defn touch-stick-axis-scaled [(raw : I32)] : I32
-  (if (< (touch-abs raw) 120) 0
-    (if (< raw 0)
-      (- 0 (/ (* (- (touch-abs raw) 120) 1000) 880))
-      (/ (* (- raw 120) 1000) 880))))
+;; One axis of the push, -1000..1000, from one axis of the offset, the other one and the length of both. The inner 14% is dead (a
+;; resting thumb must not drift) and 90% is all of it, and that goes for the length, not for each axis: a push goes the way the thumb
+;; does, and slowly if it is a small one. All but straight, 11 degrees, is straight.
+(defn touch-stick-permille [(offset_px : I32) (other_px : I32) (len_px : I32) (radius_px : I32)] : I32
+  (if (or (<= radius_px 0) (<= len_px 0)) 0
+    (if (< (* (touch-abs offset_px) 5) (touch-abs other_px)) 0
+      (touch-clamp -1000 1000 (/ (* offset_px (touch-stick-push (/ (* len_px 1000) radius_px))) len_px)))))
+(defn touch-stick-push [(far : I32)] : I32
+  (if (< far 140) 0 (if (>= far 900) 1000 (/ (* (- far 140) 1000) 760))))
 
-;; The lobby reads WASD as held/not-held, so a stick axis becomes a key: held once the axis passes 35% of
-;; full travel. Returns 1 for held, 0 for not.
+;; On foot the push is walked with as it is. What reads WASD as held or not held (aircraft, menus of keys) gets a key: held once the axis
+;; passes 35% of full travel. Returns 1 for held, 0 for not.
 (defn touch-axis-key-down [(axis_permille : I32) (positive : Bool)] : I32
   (if positive
     (if (>= axis_permille 350) 1 0)
     (if (<= axis_permille -350) 1 0)))
 
-;; A look drag of drag_px pixels becomes this many pixels of mouse motion. sens is permille of 1:1, 1000 =
-;; the finger moves the view exactly as far as it moves on screen. Clamped so one hitched frame cannot spin
-;; the view a full turn.
-(defn touch-look-delta-px [(drag_px : I32) (sens_permille : I32)] : I32
-  (touch-clamp -400 400 (/ (* drag_px sens_permille) 1000)))
+;; ---- the look ----------------------------------------------------------------------------------------------------------------------
+;; How fast is the player's to say, 1 to 10. A drag of 100 units turns 20 + 8 x that many degrees, on every screen the same, and up and
+;; down eight tenths of it. The lobby's mouse turns 0.15 degrees a pixel (less through a scope), so this is what the mouse would have
+;; moved, in hundredths of a pixel: the host keeps what is left over for the next one, or a slow, careful aim would come to nothing.
+(defn touch-look-default [] : I32 5)
+(defn touch-look-most [] : I32 10)
+(defn touch-look-centi [(drag_px : I32) (upx : I32) (speed : I32) (up_down : I32)] : I32
+  (let [d (touch-clamp -2000 2000 drag_px)
+        k (+ 20 (* 8 (touch-clamp 1 (touch-look-most) speed)))
+        c (/ (* (/ (* d 100000) (touch-clamp 100 20000 upx)) k) 15)]
+    (touch-clamp -60000 60000 (if (= up_down 1) (/ (* c 8) 10) c))))
+
 ;; ---- BEDROCK RACERS: the same glass while a race is on ------------------------------------------------------------
 ;; A rally car wants pedals, not a gun. While racing, the buttons change job (founder 2026-12-19: "im tryna play it on
-;; android"): the big FIRE circle is the GAS, CROUCH below it the BRAKE (holding it at a standstill selects reverse, as
-;; the S key does), JUMP above is the HANDBRAKE, USE (F) puts the car back on the track. The stick only steers (its
+;; android"): the big FIRE circle is the GAS, JUMP beside it the BRAKE (holding it at a standstill selects reverse, as
+;; the S key does), CROUCH beside that the HANDBRAKE, USE (F) puts the car back on the track. The stick only steers (its
 ;; up/down still works as gas/brake for one-thumb play). No gear buttons: the gearbox stays automatic on touch, and
 ;; nothing on the glass can switch it to manual by accident (CROUCH used to be Left Ctrl = gear down).
 (defn touch-race-none [] : I32 0)
@@ -145,8 +212,8 @@
 (defn touch-race-role [(region : I32)] : I32
   (cond
     ((= region 3) 1)
-    ((= region 5) 2)
-    ((= region 4) 3)
+    ((= region 4) 2)
+    ((= region 5) 3)
     ((= region 6) 4)
     (true 0)))
 
