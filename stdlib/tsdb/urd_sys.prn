@@ -1,0 +1,186 @@
+;; stdlib/tsdb/urd_sys.prn -- URD, a time series database: the machine underneath. Memory map, files, strings, output.
+;;
+;; Urd is the Norn of what has been. Founder, 2026-12-27: "Let's build a time series database in PARENA as a prerequisite [for the market prices]".
+;; All of it is PARENA, `main` included, through the LLVM backend's native mode (scripts/build_urd.sh): there is no C host. What it needs from
+;; outside is the C library's file calls (urd_posix.prn, urd_win.prn), strtod and snprintf. README.md in this folder is how it works and why.
+;;
+;; No malloc: every table is a fixed range of the module's own memory, untouched (and so not really taken) until used.
+;;   0x0001000  G: global words          0x0D00000  the order pieces are read in, 3 MB
+;;   0x0002000  CRC tables               0x1000000  series names, 16 MB
+;;   0x0010000  OUT: text on its way     0x2000000  CHUNKS: 699,050 of 96 bytes
+;;   0x0020000  a line, a token          0x6000000  HEAD: 65,536 open chunks of 128 points
+;;   0x0030000  a series name            0xE000000  BUCKETS: 262,144 of 96 bytes
+;;   0x0040000  the question             0xF800000  POINTS A: 2,097,152 of 16 bytes
+;;   0x0050000  paths                    0x11800000 POINTS B
+;;   0x0100000  the journal's buffer
+;;   0x0200000  chunks being coded
+;;   0x0300000  a file being read, 1 MB
+;;   0x0400000  SERIES: 65,536 of 64 bytes
+;;   0x0800000  names -> series; 0x0A00000 groups
+;;
+;; I32 is an address in that memory, or a small number; I64 a time (ms since 1970) or a place in a file; String a pointer from outside.
+;; (`and` and `or` evaluate both sides here.)
+
+(module urd)
+(native-memory 327155712)
+
+(defn g-base [] : I32 4096)
+(defn crc-base [] : I32 8192)
+(defn out-base [] : I32 65536)
+(defn out-cap [] : I32 65000)
+(defn line-base [] : I32 131072)
+(defn line-cap [] : I32 65000)
+(defn key-base [] : I32 196608)
+(defn q-base [] : I32 262144)
+(defn path-base [] : I32 327680)
+(defn wbuf [] : I32 1048576)
+(defn wbuf-cap [] : I32 1048576)
+(defn code-a [] : I32 2097152)
+(defn code-b [] : I32 2359296)
+(defn code-r [] : I32 2621440)
+(defn io-base [] : I32 3145728)
+(defn io-cap [] : I32 1048576)
+(defn series-base [] : I32 4194304)
+(defn series-max [] : I32 65536)
+(defn hash-base [] : I32 8388608)
+(defn hash-size [] : I32 262144)
+(defn group-base [] : I32 10485760)
+(defn order-base [] : I32 13631488)
+(defn order-max [] : I32 786432)
+(defn names-base [] : I32 16777216)
+(defn names-cap [] : I32 16777216)
+(defn chunks-base [] : I32 33554432)
+(defn chunks-max [] : I32 699050)
+(defn head-base [] : I32 100663296)
+(defn bucket-base [] : I32 234881024)
+(defn bucket-max [] : I32 262144)
+(defn pts-a [] : I32 260046848)
+(defn pts-b [] : I32 293601280)
+(defn pts-max [] : I32 2097152)
+
+;; ---- global words --------------------------------------------------------------------------------------------------------------------
+(defn gi [(k : I32)] : I32 (load32 (+ (g-base) (shl k 2))))
+(defn gi! [(k : I32) (v : I32)] : Unit (store32! (+ (g-base) (shl k 2)) v))
+(defn gl [(k : I32)] : I64 (load64 (+ (g-base) (shl k 2))))                     ; an I64 takes two words
+(defn gl! [(k : I32) (v : I64)] : Unit (store64! (+ (g-base) (shl k 2)) v))
+(defn nop [] : Unit (do))
+
+;; ---- pointers, and the C library ----------------------------------------------------------------------------------------------------------
+(defn at [(a : I32)] : String #target {:llvm (inline-llvm "getelementptr i8, ptr @parena_mem, i32 %a")})
+(defn ptr+ [(p : String) (n : I32)] : String #target {:llvm (inline-llvm "getelementptr i8, ptr %p, i32 %n")})
+(defn null? [(p : String)] : Bool #target {:llvm (inline-llvm "icmp eq ptr %p, null")})
+(defn load-ptr [(p : String)] : String #target {:llvm (inline-llvm "load ptr, ptr %p, align 1")})
+(defn arg [(argv : String) (i : I32)] : String (if (>= i (gi 0)) "" (load-ptr (ptr+ argv (* 8 i)))))
+(llvm-extern "declare ptr @memcpy(ptr, ptr, i64)")
+(llvm-extern "declare ptr @memmove(ptr, ptr, i64)")
+(llvm-extern "declare ptr @memset(ptr, i32, i64)")
+(llvm-extern "declare i32 @memcmp(ptr, ptr, i64)")
+(llvm-extern "declare double @strtod(ptr, ptr)")
+(llvm-extern "declare void @exit(i32)")
+(defn c-memcpy [(d : String) (s : String) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memcpy(ptr %d, ptr %s, i64 %n)")})
+(defn c-memmove [(d : String) (s : String) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memmove(ptr %d, ptr %s, i64 %n)")})
+(defn c-memset [(d : String) (v : I32) (n : I64)] : String #target {:llvm (inline-llvm "call ptr @memset(ptr %d, i32 %v, i64 %n)")})
+(defn c-memcmp [(a : String) (b : String) (n : I64)] : I32 #target {:llvm (inline-llvm "call i32 @memcmp(ptr %a, ptr %b, i64 %n)")})
+(defn c-strtod [(s : String) (e : String)] : F64 #target {:llvm (inline-llvm "call double @strtod(ptr %s, ptr %e)")})
+(defn c-exit [(code : I32)] : Unit #target {:llvm (inline-llvm "call void @exit(i32 %code)")})
+(defn copy! [(d : I32) (s : I32) (n : I32)] : Unit (do (when (> n 0) (c-memmove (at d) (at s) (i64 n))) (nop)))
+(defn fill! [(d : I32) (v : I32) (n : I32)] : Unit (do (when (> n 0) (c-memset (at d) v (i64 n))) (nop)))
+(defn same? [(a : I32) (b : I32) (n : I32)] : Bool (= (c-memcmp (at a) (at b) (i64 n)) 0))
+
+;; ---- numbers ---------------------------------------------------------------------------------------------------------------------------------
+(defn min-i [(a : I32) (b : I32)] : I32 (if (< a b) a b))
+(defn max-i [(a : I32) (b : I32)] : I32 (if (> a b) a b))
+(defn min-l [(a : I64) (b : I64)] : I64 (if (< a b) a b))
+(defn max-l [(a : I64) (b : I64)] : I64 (if (> a b) a b))
+(defn b2i [(c : Bool)] : I32 (if c 1 0))
+;; rounding down, for times before 1970 too
+(defn div-down [(a : I64) (b : I64)] : I64 (let [q (/ a b)] (if (< (- a (* q b)) 0) (- q 1) q)))
+(defn bits-of [(x : F64)] : I64 #target {:llvm (inline-llvm "bitcast double %x to i64")})
+(defn f64-of [(x : I64)] : F64 #target {:llvm (inline-llvm "bitcast i64 %x to double")})
+(llvm-extern "declare i64 @llvm.ctlz.i64(i64, i1)")
+(llvm-extern "declare i64 @llvm.cttz.i64(i64, i1)")
+(llvm-extern "declare i64 @llvm.bswap.i64(i64)")
+(defn clz64 [(x : I64)] : I64 #target {:llvm (inline-llvm "call i64 @llvm.ctlz.i64(i64 %x, i1 false)")})
+(defn ctz64 [(x : I64)] : I64 #target {:llvm (inline-llvm "call i64 @llvm.cttz.i64(i64 %x, i1 false)")})
+(defn bswap [(x : I64)] : I64 #target {:llvm (inline-llvm "call i64 @llvm.bswap.i64(i64 %x)")})
+(defn finite? [(x : F64)] : Bool (!= (bit-and (ushr (bits-of x) (i64 52)) 2047) 2047))
+(defn load16 [(a : I32)] : I32 (bit-or (load8 a) (shl (load8 (+ a 1)) 8)))
+(defn store16! [(a : I32) (v : I32)] : Unit (do (store8! a v) (store8! (+ a 1) (ushr v 8))))
+
+;; ---- CRC-32 (the one of zip and PNG), eight bytes at a time ------------------------------------------------------------------------------------
+(defn crc-t [(t : I32) (i : I32)] : I32 (load32 (+ (crc-base) (+ (shl t 10) (shl (bit-and i 255) 2)))))
+(defn crc-init! [] : Unit
+  (do
+    (dotimes [i 256]
+      (let [c i] (dotimes [k 8] (set! c (if (= (bit-and c 1) 1) (bit-xor (ushr c 1) -306674912) (ushr c 1)))) (store32! (+ (crc-base) (shl i 2)) c)))
+    (dotimes [t 7] (dotimes [i 256] (let [c (crc-t t i)] (store32! (+ (crc-base) (+ (shl (+ t 1) 10) (shl i 2))) (bit-xor (ushr c 8) (crc-t 0 c))))))))
+;; carry on from c (0 to begin with)
+(defn crc-more [(c0 : I32) (a : I32) (n : I32)] : I32
+  (let [c (bit-xor c0 -1) p a e (+ a n)]
+    (loop [g 0]
+      (when (>= (- e p) 8)
+        (let [x (bit-xor c (load32 p)) y (load32 (+ p 4))]
+          (set! c (bit-xor (bit-xor (bit-xor (crc-t 7 x) (crc-t 6 (ushr x 8))) (bit-xor (crc-t 5 (ushr x 16)) (crc-t 4 (ushr x 24))))
+                           (bit-xor (bit-xor (crc-t 3 y) (crc-t 2 (ushr y 8))) (bit-xor (crc-t 1 (ushr y 16)) (crc-t 0 (ushr y 24))))))
+          (set! p (+ p 8)))
+        (recur 0)))
+    (loop [g 0] (when (< p e) (set! c (bit-xor (ushr c 8) (crc-t 0 (bit-xor c (load8 p))))) (set! p (+ p 1)) (recur 0)))
+    (bit-xor c -1)))
+(defn crc [(a : I32) (n : I32)] : I32 (crc-more 0 a n))
+
+;; ---- strings: NUL-ended ----------------------------------------------------------------------------------------------------------------------------
+(defn ch [(s : String) (i : I32)] : I32 (load8 (ptr+ s i)))
+(defn slen [(s : String)] : I32 (loop [i 0] (if (= (ch s i) 0) i (recur (+ i 1)))))
+(defn str-eq? [(a : String) (b : String)] : Bool
+  (= 1 (loop [i 0] (if (!= (ch a i) (ch b i)) 0 (if (= (ch a i) 0) 1 (recur (+ i 1)))))))
+(defn str-put! [(d : I32) (s : String)] : I32 (let [n (slen s)] (c-memcpy (at d) s (i64 (+ n 1))) (+ d n)))      ; where it ends
+(defn digit? [(c : I32)] : Bool (and (>= c 48) (<= c 57)))
+(defn low [(c : I32)] : I32 (if (and (>= c 65) (<= c 90)) (+ c 32) c))
+
+;; ---- output: gathered, written when full and at the end. G 1 how much is waiting, G 2 where it goes (1 out, 2 errors) ----------------------------------
+;; (to 0: nowhere)
+(defn out-flush! [] : Unit (do (when (and (> (gi 1) 0) (> (gi 2) 0)) (os-write-all (gi 2) (out-base) (gi 1))) (gi! 1 0)))
+(defn out-to! [(fd : I32)] : Unit (when (!= fd (gi 2)) (out-flush!) (gi! 2 fd)))
+(defn o-ch [(c : I32)] : Unit (do (when (>= (gi 1) (out-cap)) (out-flush!)) (store8! (+ (out-base) (gi 1)) c) (gi! 1 (+ (gi 1) 1))))
+(defn o-str [(s : String)] : Unit (dotimes [i (slen s)] (o-ch (ch s i))))
+(defn o-mem [(a : I32) (n : I32)] : Unit (dotimes [i n] (o-ch (load8 (+ a i)))))
+(defn o-long [(n : I64)] : Unit
+  (do (when (< n 0) (o-ch 45))
+      (loop [p (i64 1000000000000000000) on 0]
+        (when (> p 0)
+          (let [d0 (i32 (mod (/ n p) 10)) d (if (< d0 0) (- 0 d0) d0) show (if (or (> d 0) (or (= on 1) (= p 1))) 1 0)]
+            (when (= show 1) (o-ch (+ 48 d)))
+            (recur (/ p 10) show))))))
+(defn o-int [(n : I32)] : Unit (o-long (i64 n)))
+(defn o-pad [(n : I32) (w : I32)] : Unit (do (loop [p (if (= w 4) 1000 (if (= w 3) 100 10))] (when (and (> p 1) (< n p)) (o-ch 48) (recur (/ p 10)))) (o-int n)))
+;; the shortest number that reads back the same
+(defn num-put! [(d : I32) (x : F64)] : I32
+  (if (and (= (f64 (i64 x)) x) (< (fabs x) 1000000000000000.0))
+    (let [n (i64 x) neg (or (< n 0) (= (bits-of x) (shl (i64 1) (i64 63)))) v (if (< n 0) (- (i64 0) n) n) w (loop [k 1 r v] (if (< r 10) k (recur (+ k 1) (/ r 10)))) a (+ d (b2i neg))]
+      (when neg (store8! d 45))
+      (loop [k (- w 1) r v] (when (>= k 0) (store8! (+ a k) (+ 48 (i32 (mod r 10)))) (recur (- k 1) (/ r 10))))
+      (store8! (+ a w) 0) (+ a w))
+    (loop [p 15]
+      (let [n (os-fmt (at d) p x)]
+        (if (>= p 17) (+ d n) (if (= (bits-of (c-strtod (at d) (at (+ (g-base) 4000)))) (bits-of x)) (+ d n) (recur (+ p 1))))))))
+(defn o-num [(x : F64)] : Unit (let [e (num-put! (+ (line-base) 65200) x)] (o-mem (+ (line-base) 65200) (- e (+ (line-base) 65200)))))
+
+;; ---- days and dates (the whole Gregorian calendar, UTC): eras of 400 years that begin in March ---------------------------------------------------------------
+(defn days-of [(y0 : I32) (m : I32) (d : I32)] : I64
+  (let [y (i64 (if (<= m 2) (- y0 1) y0)) era (div-down y (i64 400)) yoe (- y (* era 400)) mp (mod (+ m 9) 12) doy (i64 (- (+ (/ (+ (* 153 mp) 2) 5) d) 1))
+        doe (+ (+ (* yoe 365) (- (/ yoe 4) (/ yoe 100))) doy)]
+    (- (+ (* era 146097) doe) 719468)))
+(defn o-time [(t : I64)] : Unit
+  (let [day (div-down t (i64 86400000)) ms (i32 (- t (* day 86400000))) z (+ day 719468) era (div-down z (i64 146097)) doe (- z (* era 146097))
+        yoe (/ (- (+ (- doe (/ doe 1460)) (/ doe 36524)) (/ doe 146096)) 365) doy (i32 (- doe (- (+ (* 365 yoe) (/ yoe 4)) (/ yoe 100)))) mp (/ (+ (* 5 doy) 2) 153)
+        d (+ (- doy (/ (+ (* 153 mp) 2) 5)) 1) m (if (< mp 10) (+ mp 3) (- mp 9)) y (+ (i32 (+ yoe (* era 400))) (if (<= m 2) 1 0)) s (/ ms 1000)]
+    (o-pad y 4) (o-ch 45) (o-pad m 2) (o-ch 45) (o-pad d 2) (o-ch 84) (o-pad (/ s 3600) 2) (o-ch 58) (o-pad (mod (/ s 60) 60) 2) (o-ch 58) (o-pad (mod s 60) 2)
+    (when (!= (mod ms 1000) 0) (o-ch 46) (o-pad (mod ms 1000) 3)) (o-ch 90)))
+
+;; ---- when it cannot go on: say so on the error stream, let go of the files, and stop. 1: what was asked; 2: the disk, or damage -------------------------------------
+(defn die-begin! [] : Unit (do (out-to! 2) (o-str "urd: ")))
+(defn die-end! [(code : I32)] : Unit (do (o-ch 10) (out-flush!) (c-exit code)))
+(defn die! [(code : I32) (s : String)] : Unit (do (die-begin!) (o-str s) (die-end! code)))
+(defn die2! [(code : I32) (s : String) (t : String)] : Unit (do (die-begin!) (o-str s) (o-str t) (die-end! code)))
+;; for the crash tests: URD_DIE_AT=<place> stops the program dead there, with nothing tidied
+(defn crash-point! [(k : I32)] : Unit (when (= (gi 3) k) (os-kill-self 9)))

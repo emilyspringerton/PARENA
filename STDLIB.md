@@ -5495,3 +5495,18 @@ whose arguments have that shape. Test: `make test-cutforge`; on Windows `tests/c
 LLVM backend additions with it: type `I64` with the same operators as `I32` and no implicit mixing; `(i64 x)`, `(i32 x)`, `(f64 x)` to convert
 (float to I64 saturates); `load64`, `store64!`; top-level `(native-memory N)`, the bytes of `@parena_mem` in a native build (default 8 MB, no-op
 for wasm). Still true, and easy to trip over: `and`/`or` evaluate both sides.
+
+## tsdb -- URD, the time series database (2026-12-27)
+
+LLVM native target only, like cutforge: one namespace, built from `stdlib/tsdb/MODULES` by `scripts/build_urd.sh`; a program, not (yet) something to link in. What it
+does and why it is made so is in `stdlib/tsdb/README.md`. In dependency order, with what is worth taking for something else:
+
+| file | what is in it |
+|---|---|
+| `urd_sys` | the memory map; `crc`, `crc-more` (CRC-32, eight bytes at a time); `clz64`, `ctz64`, `bswap`, `bits-of`, `f64-of`; `num-put!` (the shortest text that reads back as the same F64); `days-of`, `o-time`; buffered output |
+| `urd_posix` / `urd_win` | `os-open-read`, `os-create`, `os-lock`, `os-sync`, `os-rename` (over what is there), `os-sync-dir`, `os-cut`, `os-now` |
+| `urd_code` | `bits!`, `take`; `code!`, `uncode!` (a chunk of points); `put-in-order!` (sort by time, the later written of two counting) |
+| `urd_store` | `open!`, `series!`, `point!`, `commit!`, `flush!`, `merge!`; `pick!` and `run!` (a series in time order) |
+| `urd_query`, `urd_main` | `ask!` (a question), `answer!`; lines in, `main` |
+
+Test: `make test-urd`; on Windows `python tests/tsdb/run.py urd.exe`.

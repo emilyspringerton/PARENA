@@ -1,0 +1,7 @@
+# URD's sources, in build order. PLATFORM is urd_win.prn for Windows and urd_posix.prn elsewhere (scripts/build_urd.sh).
+stdlib/tsdb/urd_sys.prn
+PLATFORM
+stdlib/tsdb/urd_code.prn
+stdlib/tsdb/urd_store.prn
+stdlib/tsdb/urd_query.prn
+stdlib/tsdb/urd_main.prn

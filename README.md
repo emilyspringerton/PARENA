@@ -587,6 +587,27 @@ make test-cutforge       # drives the editor with a mouse and keys, exports, and
 picture track (no picture in picture), the timeline is 30 fps, 720p or 1080p, 64 files a project, no progressive JPEG, no HEVC without Microsoft's
 extension, frames over 4K are refused, AVI stops at 4 GB, not code-signed. Nobody has edited a real film with it yet.
 
+## URD — a time series database, all of it PARENA (2026-12-27)
+
+`stdlib/tsdb/` keeps numbers that change over time (prices, sensors, counters), takes little room for them, and answers questions about them:
+
+```bash
+make urd                 # build/urd/urd, one program of about 100 KB; `make urd-windows` for urd.exe
+echo "price,item=2589,realm=Whitemane value=1250 1798414600" | build/urd/urd write prices
+build/urd/urd query prices "avg(price) where realm=Whitemane every 1h by item"
+build/urd/urd query prices "change(price) from -7d by item top 10"
+make test-urd
+```
+
+A journal with checksums, sorted segments that are never changed, a manifest replaced by renaming, Gorilla coding (delta-of-delta times, XOR values, whole-number
+deltas where those are shorter), statistics of every chunk in the index so that most averages are answered without reading the data. InfluxDB's line protocol in; text,
+CSV or JSON out. Two million made-up hourly prices take 2.6 bytes a point (SQLite: 18.1) and the average of each of 1,000 items 2 ms (SQLite: 79 ms); SQLite is
+quicker for one item. How it works, how that was measured and what was tested: [`stdlib/tsdb/README.md`](stdlib/tsdb/README.md).
+
+**Status:** the suite (a Python model as the judge, the journal cut at every byte, kills at every step and at random, flipped bits) passes on Linux and Windows
+(`.github/workflows/urd.yml`). **Limits:** one user at a time, 65,536 series, no server, no index of tags. A real power cut has not been tested. Nothing uses it yet; it was
+built for WOW BABY, the auction house scanner.
+
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 
 Headless binary analysis: `Lifter.open(path)` (ELF64 / PE32+ / raw x86-64) indexes functions and gives each

@@ -1,0 +1,439 @@
+;; stdlib/tsdb/urd_store.prn -- URD: what is kept, and how it survives being switched off.
+;;
+;; A database is a folder:
+;;   MANIFEST     what counts: the segments, oldest first, and the journal. Only ever replaced whole (written beside, then renamed)
+;;   wal-<n>      the journal: every point since the last segment, as it came. Written and forced to the disk before `write` says it is done
+;;   seg-<n>      a segment: a million points or so, coded, sorted, never changed again; its index is at its end
+;;   cut-<n>      what was cut off a journal that did not add up, if that ever happens
+;;   LOCK         held by whoever is using it. Something is in it once there has been a MANIFEST, so a lost one is not taken for a new database
+;; Points go into the journal and into memory. When there are enough, memory becomes a new segment, a new journal begins, the MANIFEST says so, and the old
+;; journal goes. Whatever is not in the MANIFEST does not exist, so there is no moment at which stopping dead leaves half of anything.
+;; Two points of one series with one time: the later written one counts. That is settled when reading; merging segments settles it for good.
+;;
+;; G 20 series  21 bytes of names  22 chunks  23 blocks of open points used  24 the lock  25 the journal's file  26 its number  27 the next segment's number
+;;   28 segments  29 bytes waiting for the journal  30 where the points record being gathered begins in them (-1 none)  31 series known to this journal
+;;   32-33 the journal's length  34 points since the last segment  36 1 = opened to write  37 1 = do not force to the disk
+;;   40-41 where a segment being written is  42 the CRC of its index  43 its file  44 bytes waiting for it  45 1 = the CRC is counting
+;;   46-47 points in it  500-699 segment numbers  700-899 their files
+
+(defn seg-most [] : I32 200)
+(defn seg-no [(i : I32)] : I32 (gi (+ 500 i)))
+(defn seg-fd [(i : I32)] : I32 (gi (+ 700 i)))
+(defn seg-size [(i : I32)] : I32 (+ (+ (path-base) 32768) (shl i 3)))
+(defn block-pts [] : I32 128)
+(defn block [(b : I32)] : I32 (+ (head-base) (shl b 11)))
+(defn block-next [(b : I32)] : I32 (+ 9437184 (shl b 2)))
+(defn journal-id [(i : I32)] : I32 (+ 9699328 (shl i 2)))            ; the journal's number for a series -> ours
+(defn flush-points [] : I32 1000000)
+
+;; ---- names of files. The folder's path is at path-base ------------------------------------------------------------------------------------------------------------
+(defn path-of [(slot : I32) (name : String) (n : I32)] : String
+  (let [d (+ (path-base) (* 4096 (+ slot 1))) e (str-put! d (at (path-base)))]
+    (store8! e 47)
+    (let [f (str-put! (+ e 1) name)] (when (>= n 0) (num-put! f (f64 n)) (nop)))
+    (at d)))
+
+;; ---- series ----------------------------------------------------------------------------------------------------------------------------------------------------------
+;; 0 name  4 its length  8 hash  12 first block of open points (-1 none)  16 last  20 points in the last  24 first chunk (-1)  28 last  32 chunks
+;; 36 1 + its number in this journal (0: not yet in it)  40 the next of its group  44 its group  48 open points
+(defn se [(s : I32) (k : I32)] : I32 (load32 (+ (series-base) (+ (shl s 6) k))))
+(defn se! [(s : I32) (k : I32) (v : I32)] : Unit (store32! (+ (series-base) (+ (shl s 6) k)) v))
+(defn hash-of [(a : I32) (n : I32)] : I32 (let [h -2128831035] (dotimes [i n] (set! h (* (bit-xor h (load8 (+ a i))) 16777619))) (bit-xor h (ushr h 15))))
+(defn slot-at [(h : I32)] : I32 (+ (hash-base) (shl (bit-and h (- (hash-size) 1)) 2)))
+;; the series called so (n bytes at a), made if there is none
+(defn series! [(a : I32) (n : I32)] : I32
+  (let [h (hash-of a n)]
+    (loop [k h]
+      (let [s (- (load32 (slot-at k)) 1)]
+        (if (< s 0)
+          (let [i (gi 20) d (+ (names-base) (gi 21))]
+            (when (or (>= i (series-max)) (> (+ (gi 21) (+ n 1)) (names-cap))) (die! 2 "this database has as many series as URD can hold (65,536)"))
+            (copy! d a n) (store8! (+ d n) 0)
+            (gi! 21 (+ (gi 21) (+ n 1))) (gi! 20 (+ i 1))
+            (fill! (+ (series-base) (shl i 6)) 0 64)
+            (se! i 0 d) (se! i 4 n) (se! i 8 h) (se! i 12 -1) (se! i 16 -1) (se! i 24 -1) (se! i 28 -1)
+            (store32! (slot-at k) (+ i 1))
+            i)
+          (if (= (se s 8) h) (if (= (se s 4) n) (if (same? (se s 0) a n) s (recur (+ k 1))) (recur (+ k 1))) (recur (+ k 1))))))))
+
+;; ---- chunks: what the index of a segment says about each -----------------------------------------------------------------------------------------------------------------
+;; 0 next of its series (-1)  4 which segment (place in the list)  8 where  16 how long  20 points  24 first time  32 last time
+;; 40 least  48 most  56 sum  64 first value  72 last value  80 series
+(defn cu [(c : I32)] : I32 (+ (chunks-base) (* c 96)))
+(defn chunk-new! [] : I32
+  (let [c (gi 22)] (when (>= c (chunks-max)) (die! 2 "too many chunks to keep track of; urd compact joins them")) (gi! 22 (+ c 1)) (store32! (cu c) -1) c))
+(defn chunk-link! [(c : I32) (s : I32)] : Unit
+  (do (store32! (cu c) -1) (if (< (se s 24) 0) (se! s 24 c) (store32! (cu (se s 28)) c)) (se! s 28 c) (se! s 32 (+ (se s 32) 1))))
+
+;; ---- open points -----------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn head-add! [(s : I32) (t : I64) (b : I64)] : Unit
+  (do
+    (when (or (< (se s 16) 0) (>= (se s 20) (block-pts)))
+      (let [n (gi 23)]
+        (gi! 23 (+ n 1)) (store32! (block-next n) -1)
+        (if (< (se s 16) 0) (se! s 12 n) (store32! (block-next (se s 16)) n))
+        (se! s 16 n) (se! s 20 0)))
+    (pt! (block (se s 16)) (se s 20) t b)
+    (se! s 20 (+ (se s 20) 1)) (se! s 48 (+ (se s 48) 1)) (gi! 34 (+ (gi 34) 1))))
+(defn head-full? [] : Bool (or (>= (gi 34) (flush-points)) (>= (gi 23) 65000)))
+;; the open points of a series, as they came, at d. How many
+(defn head-copy! [(s : I32) (d : I32)] : I32
+  (let [k 0]
+    (loop [b (se s 12)]
+      (when (>= b 0)
+        (let [n (if (= b (se s 16)) (se s 20) (block-pts))] (copy! (pt d k) (block b) (shl n 4)) (set! k (+ k n)))
+        (recur (load32 (block-next b)))))
+    k))
+(defn heads-forget! [] : Unit
+  (do (dotimes [s (gi 20)] (se! s 12 -1) (se! s 16 -1) (se! s 20 0) (se! s 48 0) (se! s 36 0)) (gi! 23 0) (gi! 34 0) (gi! 31 0)))
+
+;; ---- files, or stop ----------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn os-write-all [(f : I32) (a : I32) (n : I32)] : I32
+  (loop [k 0] (if (>= k n) 0 (let [w (i32 (p-write f (at (+ a k)) (i64 (- n k))))] (if (<= w 0) -1 (recur (+ k w)))))))
+(defn write! [(f : I32) (a : I32) (n : I32)] : Unit (when (< (os-write-all f a n) 0) (die! 2 "could not write to the disk (is it full?)")))
+(defn sync! [(f : I32)] : Unit (when (= (gi 37) 0) (when (< (os-sync f) 0) (die! 2 "the disk did not take what was written"))))
+;; n bytes, or as many as there are
+(defn read-some [(f : I32) (a : I32) (n : I32)] : I32
+  (loop [k 0] (if (>= k n) k (let [r (i32 (p-read f (at (+ a k)) (i64 (- n k))))] (if (<= r 0) k (recur (+ k r)))))))
+(defn read-at! [(f : I32) (o : I64) (a : I32) (n : I32)] : Bool (do (p-seek f o 0) (= (read-some f a n) n)))
+
+(defn file-size [(p : String)] : I64 (let [f (os-open-read p)] (if (< f 0) (i64 -1) (let [n (p-seek f (i64 0) 2)] (os-close f) n))))
+
+;; ---- the journal ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; "URDWAL1\n", then records: u32 length, u32 CRC, and that many bytes: 1 u32 number, name | 2 (u32 number, i64 time, i64 value)...
+(defn wal-record! [] : Unit                                                           ; what has been gathered since G 30 is one record: seal it
+  (when (>= (gi 30) 0)
+    (let [a (+ (wbuf) (gi 30)) n (- (gi 29) (+ (gi 30) 8))]
+      (store32! a n) (store32! (+ a 4) (crc (+ a 8) n)) (gi! 30 -1))))
+(defn wal-push! [] : Unit
+  (do (wal-record!)
+      (when (> (gi 29) 0) (write! (gi 25) (wbuf) (gi 29)) (gl! 32 (+ (gl 32) (i64 (gi 29)))) (gi! 29 0))))
+(defn wal-room! [(n : I32)] : Unit (when (> (+ (gi 29) (+ n 16)) (wbuf-cap)) (wal-push!)))
+(defn wal-begin! [(kind : I32)] : Unit (do (gi! 30 (gi 29)) (store8! (+ (wbuf) (+ (gi 29) 8)) kind) (gi! 29 (+ (gi 29) 9))))
+(defn point! [(s : I32) (t : I64) (b : I64)] : Unit
+  (do
+    (when (= (se s 36) 0)
+      (wal-record!) (wal-room! (+ (se s 4) 16)) (wal-begin! 1)
+      (let [a (+ (wbuf) (gi 29))] (store32! a (gi 31)) (copy! (+ a 4) (se s 0) (se s 4)))
+      (gi! 29 (+ (gi 29) (+ 4 (se s 4)))) (wal-record!)
+      (gi! 31 (+ (gi 31) 1)) (se! s 36 (gi 31)))
+    (wal-room! 64)
+    (when (< (gi 30) 0) (wal-begin! 2))
+    (let [a (+ (wbuf) (gi 29))] (store32! a (- (se s 36) 1)) (store64! (+ a 4) t) (store64! (+ a 12) b))
+    (gi! 29 (+ (gi 29) 20))
+    (head-add! s t b)
+    (when (head-full?) (flush!))))
+(defn wal-new! [(n : I32)] : I32
+  (let [f (os-create (path-of 0 "wal-" n))]
+    (when (< f 0) (die! 2 "could not make a new journal"))
+    (c-memcpy (at (code-r)) "URDWAL1\n" (i64 8)) (write! f (code-r) 8) (sync! f) f))
+;; a record that is all there but does not add up may be damage, not a write cut short: what is cut off is kept, in cut-<n>, for a person to look at
+(defn journal-aside! [(a : I32) (n : I32)] : Unit
+  (let [f (os-create (path-of 1 "cut-" (gi 26)))] (when (>= f 0) (write! f a n) (sync! f) (os-close f) (out-to! 2) (o-str "urd: they are kept in cut-") (o-int (gi 26)) (o-ch 10) (out-to! 1))))
+;; read the journal back. Where a record is cut short or does not add up, the program or the machine stopped while writing it: the journal ends there
+(defn wal-replay! [] : Unit
+  (let [f (if (= (gi 36) 1) (os-open-rw (path-of 0 "wal-" (gi 26))) (os-open-read (path-of 0 "wal-" (gi 26)))) a (pts-a)]
+    (when (< f 0) (die! 2 "the journal is missing"))
+    (let [n (read-some f a 67108864) good 8]
+      (if (or (< n 8) (!= (c-memcmp (at a) "URDWAL1\n" (i64 8)) 0)) (die! 2 "the journal is not one of URD's")
+        (loop [p 8]
+          (when (<= (+ p 9) n)
+            (let [len (load32 (+ a p)) q (+ a (+ p 8))]
+              (when (and (> len 0) (<= len (- n (+ p 8))))
+                (when (= (crc q len) (load32 (+ a (+ p 4))))
+                  (if (= (load8 q) 1)
+                    (let [s (series! (+ q 5) (- len 5))] (store32! (journal-id (load32 (+ q 1))) s) (se! s 36 (+ (load32 (+ q 1)) 1)) (gi! 31 (max-i (gi 31) (+ (load32 (+ q 1)) 1))))
+                    (dotimes [i (/ (- len 1) 20)] (let [e (+ (+ q 1) (* i 20))] (head-add! (load32 (journal-id (load32 e))) (load64 (+ e 4)) (load64 (+ e 12))))))
+                  (set! good (+ p (+ 8 len)))
+                  (recur good)))))))
+      (when (< good n)
+        (out-to! 2) (o-str "urd: the journal is whole up to its byte ") (o-int good) (o-str "; the ") (o-int (- n good)) (o-str " after that were being written when it stopped, and are left out\n") (out-to! 1)
+        (when (= (gi 36) 1)
+          (when (and (>= (- n good) 8) (<= (load32 (+ a good)) (- n (+ good 8)))) (journal-aside! (+ a good) (- n good)))
+          (os-cut f (i64 good)) (nop)))
+      (if (= (gi 36) 1) (do (p-seek f (i64 good) 0) (gi! 25 f)) (do (os-close f) (gi! 25 -1)))
+      (gl! 32 (i64 good)))))
+
+;; ---- writing a segment ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; "URDSEG1\n" | chunks: u32 CRC, bytes | index: a series: u32 name length, u32 chunks, name, then 72 bytes a chunk (words 8 to 79 of the table above)
+;; | foot, 40 bytes: i64 where the index begins, i64 its length, u32 series, u32 chunks, u32 the index's CRC, u32 the CRC of those 28, "URDSEG1\n"
+(defn sw-push! [] : Unit (when (> (gi 44) 0) (write! (gi 43) (wbuf) (gi 44)) (gi! 44 0)))
+(defn sw! [(a : I32) (n : I32)] : Unit                                                     ; n under a megabyte
+  (do (when (> (+ (gi 44) n) (wbuf-cap)) (sw-push!))
+      (copy! (+ (wbuf) (gi 44)) a n) (gi! 44 (+ (gi 44) n)) (gl! 40 (+ (gl 40) (i64 n)))
+      (when (= (gi 45) 1) (gi! 42 (crc-more (gi 42) a n)))))
+(defn sw-open! [] : I32
+  (let [f (os-create (path-of 0 "seg-" (gi 27)))]
+    (when (< f 0) (die! 2 "could not make a new segment"))
+    (gi! 43 f) (gi! 44 0) (gi! 45 0) (gi! 42 0) (gl! 40 (i64 0)) (gl! 46 (i64 0))
+    (c-memcpy (at (code-r)) "URDSEG1\n" (i64 8)) (sw! (code-r) 8)
+    (gi 22)))
+;; n points at p (in order, at most chunk-most) are the next chunk of series s
+(defn sw-chunk! [(s : I32) (p : I32) (n : I32)] : Unit
+  (let [len (code! p n) c (chunk-new!) e (cu c) (lo : F64) (pt-v p 0) (hi : F64) lo (sum : F64) 0.0 h (- (gi 14) 4)]
+    (dotimes [i n] (let [(v : F64) (pt-v p i)] (set! sum (+ sum v)) (when (< v lo) (set! lo v)) (when (> v hi) (set! hi v))))
+    (store32! (+ e 4) (gi 28)) (store64! (+ e 8) (gl 40)) (store32! (+ e 16) len) (store32! (+ e 20) n)
+    (store64! (+ e 24) (pt-t p 0)) (store64! (+ e 32) (pt-t p (- n 1)))
+    (storef64! (+ e 40) lo) (storef64! (+ e 48) hi) (storef64! (+ e 56) sum) (store64! (+ e 64) (pt-b p 0)) (store64! (+ e 72) (pt-b p (- n 1))) (store32! (+ e 80) s)
+    (store32! h (crc (gi 14) len)) (sw! h (+ len 4)) (gl! 46 (+ (gl 46) (i64 n)))))
+;; the chunks from c0 on are what was written: their index, the foot, and down to the disk
+(defn sw-finish! [(c0 : I32)] : Unit
+  (let [index (gl 40) ns 0 r (code-r)]
+    (gi! 45 1)
+    (loop [c c0]
+      (when (< c (gi 22))
+        (let [s (load32 (+ (cu c) 80)) e (loop [k c] (if (>= k (gi 22)) k (if (= (load32 (+ (cu k) 80)) s) (recur (+ k 1)) k)))]
+          (store32! r (se s 4)) (store32! (+ r 4) (- e c)) (sw! r 8) (sw! (se s 0) (se s 4))
+          (dotimes [i (- e c)] (sw! (+ (cu (+ c i)) 8) 72))
+          (set! ns (+ ns 1))
+          (recur e))))
+    (gi! 45 0)
+    (store64! r index) (store64! (+ r 8) (- (gl 40) index)) (store32! (+ r 16) ns) (store32! (+ r 20) (- (gi 22) c0)) (store32! (+ r 24) (gi 42)) (store32! (+ r 28) (crc r 28))
+    (c-memcpy (at (+ r 32)) "URDSEG1\n" (i64 8)) (sw! r 40) (sw-push!)
+    (crash-point! 1)
+    (sync! (gi 43)) (crash-point! 2)))
+
+;; ---- the MANIFEST ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn manifest! [] : Unit
+  (let [a (code-r) p (str-put! a "urd 1\nwal ")]
+    (set! p (num-put! p (f64 (gi 26)))) (set! p (str-put! p "\nnext ")) (set! p (num-put! p (f64 (gi 27))))
+    (dotimes [i (gi 28)] (set! p (str-put! p "\nseg ")) (set! p (num-put! p (f64 (seg-no i)))))
+    (set! p (str-put! p "\n"))
+    (let [c (crc a (- p a))] (set! p (str-put! p "crc ")) (set! p (num-put! p (f64 c))) (set! p (str-put! p "\n")))
+    (let [f (os-create (path-of 1 "MANIFEST.tmp" -1))]
+      (when (< f 0) (die! 2 "could not write the MANIFEST"))
+      (write! f a (- p a)) (sync! f) (os-close f))
+    (crash-point! 3)
+    (when (!= (os-rename (path-of 1 "MANIFEST.tmp" -1) (path-of 2 "MANIFEST" -1)) 0) (die! 2 "could not put the new MANIFEST in its place"))
+    (when (= (gi 37) 0) (os-sync-dir (at (path-base))) (nop))
+    (crash-point! 4)))
+(defn number-at [(a : I32)] : I32 (let [neg (= (load8 a) 45)] (loop [p (+ a (b2i neg)) v 0] (if (digit? (load8 p)) (recur (+ p 1) (+ (* v 10) (- (load8 p) 48))) (if neg (- 0 v) v)))))
+;; 1 read, 0 there is none
+(defn manifest-read! [] : I32
+  (let [f (os-open-read (path-of 2 "MANIFEST" -1)) a (code-r)]
+    (if (< f 0) 0
+      (let [n (read-some f a 60000) ok 0]
+        (os-close f) (store8! (+ a n) 0) (gi! 28 0)
+        (loop [p a]
+          (when (!= (load8 p) 0)
+            (let [k (load8 p) v (loop [q p] (if (= (load8 q) 32) (+ q 1) (if (= (load8 q) 0) q (recur (+ q 1)))))]
+              (case k 117 (when (!= (number-at v) 1) (die! 2 "this database was written by a newer URD"))
+                      119 (gi! 26 (number-at v))
+                      110 (gi! 27 (number-at v))
+                      115 (when (< (gi 28) (seg-most)) (gi! (+ 500 (gi 28)) (number-at v)) (gi! 28 (+ (gi 28) 1)))
+                      99 (set! ok (b2i (= (crc a (- p a)) (number-at v))))
+                      (nop))
+              (recur (loop [q v] (if (= (load8 q) 10) (+ q 1) (if (= (load8 q) 0) q (recur (+ q 1)))))))))
+        (when (= ok 0) (die! 2 "the MANIFEST is damaged"))
+        1))))
+
+;; ---- a segment's index into memory -----------------------------------------------------------------------------------------------------------------------------------------------------------
+;; read through a window of 32 MB at pts-b. G 50 how far read in it, G 51 how much is in it, 52-53 what is left in the file, 54 the CRC so far
+(defn in-need! [(f : I32) (n : I32)] : Bool
+  (do
+    (when (< (- (gi 51) (gi 50)) n)
+      (let [left (- (gi 51) (gi 50)) b (pts-b)]
+        (copy! b (+ b (gi 50)) left)
+        (let [want (i32 (min-l (gl 52) (i64 (- 33554432 left)))) got (read-some f (+ b left) want)]
+          (gi! 54 (crc-more (gi 54) (+ b left) got)) (gl! 52 (- (gl 52) (i64 got))) (gi! 50 0) (gi! 51 (+ left got)))))
+    (>= (- (gi 51) (gi 50)) n)))
+(defn in-take! [(n : I32)] : I32 (let [a (+ (pts-b) (gi 50))] (gi! 50 (+ (gi 50) n)) a))
+(defn seg-bad! [(i : I32) (why : String)] : Unit (do (die-begin!) (o-str "segment seg-") (o-int (seg-no i)) (o-str " is damaged: ") (o-str why) (die-end! 2)))
+(defn seg-open! [(i : I32)] : Unit
+  (let [f (os-open-read (path-of 0 "seg-" (seg-no i))) r (code-r)]
+    (when (< f 0) (seg-bad! i "the file is missing"))
+    (gi! (+ 700 i) f)
+    (let [size (p-seek f (i64 0) 2)]
+      (store64! (seg-size i) size)
+      (when (< size 48) (seg-bad! i "it is too short"))
+      (when (not (read-at! f (- size 40) r 40)) (seg-bad! i "its end cannot be read"))
+      (when (or (!= (c-memcmp (at (+ r 32)) "URDSEG1\n" (i64 8)) 0) (!= (crc r 28) (load32 (+ r 28)))) (seg-bad! i "its end is not what was written"))
+      (let [from (load64 r) len (load64 (+ r 8)) ns (load32 (+ r 16)) want (load32 (+ r 24))]
+        (when (!= (+ from (+ len 40)) size) (seg-bad! i "its length is wrong"))
+        (p-seek f from 0) (gi! 50 0) (gi! 51 0) (gl! 52 len) (gi! 54 0)
+        (dotimes [k ns]
+          (when (not (in-need! f 8)) (seg-bad! i "its index ends early"))
+          (let [h (in-take! 8) nl (load32 h) nc (load32 (+ h 4))]
+            (when (or (or (< nl 1) (> nl 60000)) (or (< nc 1) (> nc (chunks-max)))) (seg-bad! i "its index does not make sense"))
+            (when (not (in-need! f nl)) (seg-bad! i "its index ends early"))
+            (let [s (series! (in-take! nl) nl)]
+              (dotimes [j nc]
+                (when (not (in-need! f 72)) (seg-bad! i "its index ends early"))
+                (let [c (chunk-new!)] (copy! (+ (cu c) 8) (in-take! 72) 72) (store32! (+ (cu c) 4) i) (store32! (+ (cu c) 80) s) (chunk-link! c s))))))
+        (when (!= (gi 54) want) (seg-bad! i "its index is not what was written"))))))
+
+;; ---- opening and closing ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn tables-empty! [] : Unit
+  (do (gi! 20 0) (gi! 21 0) (gi! 22 0) (gi! 23 0) (gi! 29 0) (gi! 30 -1) (gi! 31 0) (gi! 34 0) (fill! (hash-base) 0 (shl (hash-size) 2))))
+(defn load! [] : Unit (do (tables-empty!) (dotimes [i (gi 28)] (seg-open! i)) (wal-replay!)))
+;; writing: 1 makes the database when there is none
+(defn open! [(path : String) (writing : I32)] : Unit
+  (do
+    (when (or (= (slen path) 0) (> (slen path) 4000)) (die! 1 "which database?"))
+    (str-put! (path-base) path) (gi! 36 writing)
+    (let [k (- (slen path) 1)] (when (and (> k 0) (or (= (ch path k) 47) (= (ch path k) 92))) (store8! (+ (path-base) k) 0)))
+    (if (= writing 1) (do (os-mkdir (at (path-base))) (nop)) (when (= (manifest-read!) 0) (die2! 2 "there is no database at " path)))      ; (before the lock, which would leave a file)
+    (let [l (os-lock (path-of 0 "LOCK" -1))]
+      (when (= l -2) (die2! 2 "somebody else is using it, or the folder it would be in does not exist: " path))
+      (when (and (< l 0) (= writing 1)) (die2! 2 "cannot use the folder " path))
+      (gi! 24 l))
+    (if (= (manifest-read!) 1)
+      (when (= writing 1)                                                             ; what a crash may have left lying about
+        (os-unlink (path-of 0 "wal-" (- (gi 26) 1)))
+        (loop [k (max-i 1 (- (gi 27) 300))]
+          (when (<= k (gi 27))
+            (when (= -1 (loop [i 0] (if (>= i (gi 28)) -1 (if (= (seg-no i) k) i (recur (+ i 1)))))) (os-unlink (path-of 0 "seg-" k)) (nop))
+            (recur (+ k 1)))))
+      (if (= writing 1)
+        (do (when (> (p-seek (gi 24) (i64 0) 2) 0) (die2! 2 "the MANIFEST is gone, but there was a database in " path))
+            (gi! 26 1) (gi! 27 1) (gi! 28 0) (os-close (wal-new! 1)) (manifest!)
+            (c-memcpy (at (code-r)) "urd\n" (i64 4)) (write! (gi 24) (code-r) 4) (sync! (gi 24)))
+        (die2! 2 "there is no database at " path)))
+    (load!)))
+(defn commit! [] : Unit (do (wal-push!) (sync! (gi 25))))                        ; from here on it is safe
+(defn close! [] : Unit (do (dotimes [i (gi 28)] (os-close (seg-fd i))) (when (>= (gi 25) 0) (os-close (gi 25)) (nop)) (when (>= (gi 24) 0) (os-close (gi 24)) (nop))))
+
+;; ---- memory becomes a segment --------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn flush! [] : Unit
+  (when (> (gi 34) 0)
+    (wal-push!)
+    (let [c0 (sw-open!) old (gi 26)]
+      (dotimes [s (gi 20)]
+        (when (> (se s 48) 0)
+          (let [n (put-in-order! (pts-a) (pts-b) (head-copy! s (pts-a)))]
+            (loop [i 0] (when (< i n) (let [k (min-i (chunk-most) (- n i))] (sw-chunk! s (pt (pts-a) i) k) (recur (+ i k))))))))
+      (sw-finish! c0)
+      (let [i (gi 28)] (gi! (+ 500 i) (gi 27)) (gi! (+ 700 i) (gi 43)) (store64! (seg-size i) (gl 40)) (gi! 28 (+ i 1)) (gi! 27 (+ (gi 27) 1)))
+      (os-close (gi 25)) (gi! 26 (+ old 1)) (gi! 25 (wal-new! (gi 26))) (gl! 32 (i64 8))
+      (manifest!)
+      (os-unlink (path-of 0 "wal-" old)) (crash-point! 5)
+      (loop [c c0] (when (< c (gi 22)) (chunk-link! c (load32 (+ (cu c) 80))) (recur (+ c 1))))
+      (heads-forget!)
+      (when (and (>= (gi 28) 8) (< (merge-from) (- (gi 28) 1))) (merge! (merge-from) (- (i64 0) (shl (i64 1) (i64 62))))))))
+
+;; ---- reading a series in time order -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; pick! lists what is to be read, a chunk or the open points at a time; run! hands it over a stretch at a time, at pts-a, in order, nothing twice.
+;; Stretches that do not touch any other are read alone; where some overlap they are read together and sorted, the later written counting.
+;; G 60 how many  61 the next  62 the series  63-64 from  65-66 to (not with it)  67-68, 69-70 the open points' first and last time  71 the chunk run! left coded
+;; 72-73 where the next slice of a heap begins  74 1 = in the middle of one  75 where the heap ends
+(defn open-pts [] : I32 2147483647)                                              ; the open points, among chunk numbers: later than any
+(defn piece [(i : I32)] : I32 (load32 (+ (order-base) (shl i 2))))
+(defn piece-from [(p : I32)] : I64 (if (= p (open-pts)) (gl 67) (load64 (+ (cu (if (= p (open-pts)) 0 p)) 24))))
+(defn piece-to [(p : I32)] : I64 (if (= p (open-pts)) (gl 69) (load64 (+ (cu (if (= p (open-pts)) 0 p)) 32))))
+(defn piece-before? [(p : I32) (q : I32)] : Bool (let [a (piece-from p) b (piece-from q)] (or (< a b) (and (= a b) (< p q)))))
+;; n numbers at a into order (what order: kind, below), d is room for as many. Equal ones stay as they were
+(defn before? [(kind : I32) (p : I32) (q : I32)] : Bool (case kind 0 (piece-before? p q) 1 (< (group-compare p q) 0) 2 (> (group-value p) (group-value q)) (< (group-value p) (group-value q))))
+(defn sort! [(a : I32) (b : I32) (n : I32) (kind : I32)] : Unit
+  (when (= 0 (loop [i 1] (if (>= i n) 1 (if (before? kind (load32 (+ a (shl i 2))) (load32 (+ a (shl (- i 1) 2)))) 0 (recur (+ i 1))))))
+    (loop [w 1 s a d b]
+      (if (< w n)
+        (do
+          (loop [lo 0]
+            (when (< lo n)
+              (let [mid (min-i n (+ lo w)) hi (min-i n (+ mid w)) i lo j mid]
+                (loop [k lo]
+                  (when (< k hi)
+                    (let [left (if (>= i mid) false (if (>= j hi) true (not (before? kind (load32 (+ s (shl j 2))) (load32 (+ s (shl i 2)))))))]
+                      (store32! (+ d (shl k 2)) (load32 (+ s (shl (if left i j) 2)))) (if left (set! i (+ i 1)) (set! j (+ j 1))))
+                    (recur (+ k 1)))))
+              (recur (+ lo (* 2 w)))))
+          (recur (* w 2) d s))
+        (when (!= s a) (copy! a s (shl n 2)))))))
+;; series s, times from up to (not with) to, chunks of the segments from `first` on
+(defn pick! [(s : I32) (from : I64) (to : I64) (first : I32)] : Unit
+  (let [n 0]
+    (gi! 62 s) (gl! 63 from) (gl! 65 to)
+    (loop [c (se s 24)]
+      (when (>= c 0)
+        (when (and (>= (load32 (+ (cu c) 4)) first) (and (>= (load64 (+ (cu c) 32)) from) (< (load64 (+ (cu c) 24)) to)))
+          (store32! (+ (order-base) (shl n 2)) c) (set! n (+ n 1)))
+        (recur (load32 (cu c)))))
+    (when (> (se s 48) 0)
+      (let [lo (i64 9223372036854775807) hi (- (i64 0) lo)]
+        (loop [b (se s 12)]
+          (when (>= b 0)
+            (dotimes [i (if (= b (se s 16)) (se s 20) (block-pts))] (let [t (pt-t (block b) i)] (set! lo (min-l lo t)) (set! hi (max-l hi t))))
+            (recur (load32 (block-next b)))))
+        (gl! 67 lo) (gl! 69 hi)
+        (when (and (>= hi from) (< lo to)) (store32! (+ (order-base) (shl n 2)) (open-pts)) (set! n (+ n 1)))))
+    (gi! 60 n) (gi! 61 0) (gi! 74 0)
+    (sort! (order-base) (pts-b) n 0)))
+(defn chunk-bad! [(c : I32)] : Unit (seg-bad! (load32 (+ (cu c) 4)) "points in it are not what was written (urd verify says which)"))
+(defn chunk-ok? [(c : I32)] : Bool                                                 ; into code-r
+  (let [e (cu c) n (load32 (+ e 16))]
+    (if (or (< n 20) (> n (code-room))) false
+      (if (not (read-at! (seg-fd (load32 (+ e 4))) (load64 (+ e 8)) (code-r) (+ n 4))) false
+        (and (= (crc (+ (code-r) 4) n) (load32 (code-r))) (= (load16 (+ (code-r) 4)) (load32 (+ e 20))))))))
+(defn piece-read! [(p : I32) (d : I32)] : I32
+  (if (= p (open-pts)) (head-copy! (gi 62) d)
+    (do (when (not (chunk-ok? p)) (chunk-bad! p)) (uncode! (+ (code-r) 4) d))))
+(defn piece-count [(p : I32)] : I32 (if (= p (open-pts)) (se (gi 62) 48) (load32 (+ (cu (if (= p (open-pts)) 0 p)) 20))))
+;; a heap of pieces, from place i to j, with more points than fit at pts-a: a slice of its time after another. A slice goes from G 72-73 up to where a piece
+;; begins that would be one too many; what reaches past that is read again for the next
+(defn slice! [] : I32
+  (let [t0 (gl 72) j (gi 75) i (loop [k (gi 61)] (if (< k j) (if (< (piece-to (piece k)) t0) (recur (+ k 1)) k) k)) sum 0
+        m (loop [k i] (if (>= k j) j (do (when (>= (piece-to (piece k)) t0) (set! sum (+ sum (piece-count (piece k))))) (if (> sum (pts-max)) k (recur (+ k 1))))))
+        t1 (if (>= m j) (i64 9223372036854775807) (piece-from (piece m))) d 0]
+    (when (<= t1 t0) (die! 2 "more than two million points of one series begin at one moment"))
+    (loop [was -1]                                                                 ; as they were written: by number
+      (let [p (loop [k i best -1] (if (>= k m) best (let [q (piece k)] (recur (+ k 1) (if (and (and (> q was) (or (< best 0) (< q best))) (>= (piece-to q) t0)) q best)))))]
+        (when (>= p 0)
+          (let [n (piece-read! p (pt (pts-a) d)) to d]
+            (dotimes [k n] (let [a (pt (pts-a) (+ d k)) t (load64 a)] (when (and (>= t t0) (< t t1)) (pt! (pts-a) to t (load64 (+ a 8))) (set! to (+ to 1)))))
+            (set! d to))
+          (recur p))))
+    (gi! 61 (if (>= m j) j i)) (gl! 72 t1) (gi! 74 (if (>= m j) 0 1))
+    (put-in-order! (pts-a) (pts-b) d)))
+;; the next stretch, at pts-a: how many points. 0: that was all. With `whole` 1, a chunk that touches no other is not read: -1, and which it is in G 71
+(defn run! [(whole : I32)] : I32
+  (let [i (gi 61) n (gi 60)]
+    (if (or (>= i n) (= (gi 74) 1)) (if (>= i n) 0 (slice!))
+      (let [p (piece i) last (piece-to p) j (loop [k (+ i 1)] (if (>= k n) k (if (<= (piece-from (piece k)) last) (do (set! last (max-l last (piece-to (piece k)))) (recur (+ k 1))) k)))]
+        (gi! 61 j)
+        (if (= j (+ i 1))
+          (if (= p (open-pts)) (put-in-order! (pts-a) (pts-b) (piece-read! p (pts-a)))
+            (if (= whole 1) (do (gi! 71 p) -1) (piece-read! p (pts-a))))
+          (let [total (loop [k i t 0] (if (>= k j) t (if (> t (pts-max)) t (recur (+ k 1) (+ t (piece-count (piece k)))))))]
+            (if (> total (pts-max)) (do (gi! 61 i) (gi! 75 j) (gl! 72 (piece-from p)) (slice!)) (do
+            ;; as they were written, so that the later one counts: by number
+            (loop [w (+ i 1)]
+              (when (< w j)
+                (let [x (piece w)] (loop [k w] (if (if (> k i) (> (piece (- k 1)) x) false) (do (store32! (+ (order-base) (shl k 2)) (piece (- k 1))) (recur (- k 1))) (store32! (+ (order-base) (shl k 2)) x))))
+                (recur (+ w 1))))
+            (put-in-order! (pts-a) (pts-b) (loop [k i d 0] (if (>= k j) d (recur (+ k 1) (+ d (piece-read! (piece k) (pt (pts-a) d)))))))))))))))
+
+;; ---- merging: the segments from place `first` on become one, without what is older than `keep` ----------------------------------------------------------------------------------------------------------------
+;; from where on: each segment is taken in as long as it is no more than twice what comes after it, so big old ones are left alone until the new are as big
+(defn merge-from [] : I32
+  (loop [i (- (gi 28) 1) sum (load64 (seg-size (- (gi 28) 1)))]
+    (if (= i 0) 0 (let [b (load64 (seg-size (- i 1)))] (if (<= b (* sum 2)) (recur (- i 1) (+ sum b)) i)))))
+(defn merge-carry [] : I32 (bucket-base))                                          ; points on their way into the next chunk
+(defn merge! [(first : I32) (keep : I64)] : Unit
+  (let [n0 (gi 28) c0 (sw-open!) heads (gi 34)]
+    (when (> heads 0) (die! 2 "merge: there are open points"))
+    (dotimes [s (gi 20)]
+      (pick! s keep (i64 9223372036854775807) first)
+      (let [have 0]
+        (loop [g 0]
+          (let [n (run! 0)]
+            (when (> n 0)
+              (loop [i 0]
+                (when (< i n)
+                  (when (>= (pt-t (pts-a) i) keep)
+                    (pt! (merge-carry) have (pt-t (pts-a) i) (pt-b (pts-a) i)) (set! have (+ have 1))
+                    (when (= have (chunk-most)) (sw-chunk! s (merge-carry) have) (set! have 0)))
+                  (recur (+ i 1))))
+              (recur 0))))
+        (when (> have 0) (sw-chunk! s (merge-carry) have))))
+    (let [empty (= (gi 22) c0) no (gi 27)]
+      (sw-finish! c0) (os-close (gi 43))
+      (dotimes [i n0] (os-close (seg-fd i)))
+      ;; the old numbers are kept aside until the MANIFEST has let go of them
+      (copy! (+ (path-base) 40960) (+ (g-base) 2000) 800)
+      (gi! 27 (+ no 1)) (gi! (+ 500 first) no) (gi! 28 (if empty first (+ first 1)))
+      (manifest!)
+      (loop [i first] (when (< i n0) (os-unlink (path-of 0 "seg-" (load32 (+ (+ (path-base) 40960) (shl i 2))))) (recur (+ i 1))))
+      (when empty (os-unlink (path-of 0 "seg-" no)) (nop))
+      (crash-point! 6)
+      (when (>= (gi 25) 0) (os-close (gi 25)) (nop))
+      (load!))))

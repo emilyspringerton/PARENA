@@ -1,0 +1,252 @@
+;; stdlib/tsdb/urd_main.prn -- URD: lines in, and the commands.
+;;
+;; A line is InfluxDB's: measurement[,tag=value...] field=number[,field=number...] [time]
+;;   price,item=2589,realm=Whitemane value=1250 1798414600
+;; A field called value is the measurement itself; any other is measurement.field. A comma, a space or an = in a name has a \ before it. The time is in
+;; seconds since 1970 unless --precision says ms, us or ns; without one it is now. # begins a comment.
+;;
+;; G 120 lines not understood  121 the line's number  122 1 = this line has been found wrong  124-125 points written  126-127 a unit of time, in us  128 where unescaped text goes
+;; Tags of the line at line-base + 40000: tag, length, value, length.
+
+(defn lt [(i : I32) (k : I32)] : I32 (+ (+ (line-base) 40000) (+ (shl i 4) (shl k 2))))
+(defn line-bad! [(why : String)] : Unit
+  (when (= (gi 122) 0)
+    (gi! 122 1) (gi! 120 (+ (gi 120) 1))
+    (when (<= (gi 120) 5) (out-to! 2) (o-str "urd: line ") (o-int (gi 121)) (o-str ": ") (o-str why) (o-ch 10) (out-to! 1))))
+;; a name from p up to one of the signs a, b, c (or the end e), without its \s. It is put at G 128, which moves on; where it ended in the line is returned
+(defn unescape! [(p0 : I32) (e : I32) (a : I32) (b : I32) (c : I32)] : I32
+  (let [d (gi 128)
+        q (loop [p p0]
+            (if (>= p e) p
+              (let [x (load8 p)]
+                (if (or (= x a) (or (= x b) (= x c))) p
+                  (let [y (if (and (= x 92) (< (+ p 1) e)) (load8 (+ p 1)) 0) skip (or (= y 44) (or (= y 32) (or (= y 61) (= y 92)))) z (if skip y x)]
+                    (when (< z 32) (line-bad! "a name with a control character in it"))
+                    (store8! d z) (set! d (+ d 1))
+                    (recur (+ p (if skip 2 1))))))))]
+    (gi! 128 d) q))
+(defn text? [(p : I32) (e : I32) (s : String)] : Bool (let [n (slen s)] (if (!= (- e p) n) false (= n (loop [i 0] (if (>= i n) n (if (= (low (load8 (+ p i))) (ch s i)) (recur (+ i 1)) -1)))))))
+;; the number in [p, e): G 129 is 0 when it is one
+(defn value-of [(p : I32) (e : I32)] : F64
+  (let [c (load8 p) keep (load8 e) scratch (+ (g-base) 4000)]
+    (gi! 129 0)
+    (cond
+      (or (text? p e "true") (text? p e "t")) 1.0
+      (or (text? p e "false") (text? p e "f")) 0.0
+      (or (= p e) (not (or (digit? c) (or (= c 45) (or (= c 43) (= c 46)))))) (do (gi! 129 1) 0.0)
+      :else
+        (let [z (load8 (- e 1)) end (if (or (= z 105) (= z 117)) (- e 1) e) was (load8 end)]
+          (store8! end 0)
+          (let [(x : F64) (c-strtod (at p) (at scratch))]
+            (when (or (= end p) (!= (i32 (ptr-diff (load-ptr (at scratch)) (at p))) (- end p))) (gi! 129 1))
+            (when (not (finite? x)) (gi! 129 1))
+            (store8! end was) (store8! e keep)
+            x)))))
+(defn ptr-diff [(a : String) (b : String)] : I64 (- (int-of a) (int-of b)))
+(defn int-of [(a : String)] : I64 #target {:llvm (inline-llvm "ptrtoint ptr %a to i64")})
+;; a whole number of whatever unit in [p, e), as ms; no-time when it is not one
+(defn stamp [(p : I32) (e : I32)] : I64
+  (let [neg (= (load8 p) 45) b (+ p (b2i neg))]
+    (if (or (>= b e) (> (- e b) 19)) (no-time)
+      (let [v (loop [i b v (i64 0)] (if (>= i e) v (if (digit? (load8 i)) (recur (+ i 1) (+ (* v 10) (i64 (- (load8 i) 48)))) (i64 -1)))) u (gl 126) s (if neg (- (i64 0) v) v)]
+        (if (< v 0) (no-time)
+          (cond (= u 1000000) (if (> v 9000000000000) (no-time) (* s 1000)) (= u 1000) s (= u 1) (div-down s (i64 1000)) :else (div-down s (i64 1000000))))))))
+(defn line-in! [(p0 : I32) (e0 : I32) (now : I64)] : Unit
+  (let [p (loop [p p0] (if (and (< p e0) (<= (load8 p) 32)) (recur (+ p 1)) p)) e (loop [e e0] (if (> e p) (if (<= (load8 (- e 1)) 32) (recur (- e 1)) e) e)) nt 0]
+    (gi! 122 0)
+    (when (and (< p e) (!= (load8 p) 35))
+      (gi! 128 (line-base))
+      ;; measurement and tags
+      (let [q (unescape! p e 44 32 44) mlen (- (gi 128) (line-base))]
+        (when (= mlen 0) (line-bad! "no measurement"))
+        (loop [k q]
+          (when (and (and (< k e) (= (load8 k) 44)) (= (gi 122) 0))
+            (let [ka (gi 128) m (unescape! (+ k 1) e 61 44 32) kn (- (gi 128) ka)]
+              (if (or (= kn 0) (or (>= m e) (!= (load8 m) 61))) (line-bad! "a tag is tag=value")
+                (let [va (gi 128) z (unescape! (+ m 1) e 44 32 44) vn (- (gi 128) va)]
+                  (when (>= nt 32) (line-bad! "more than 32 tags"))
+                  (when (and (> vn 0) (< nt 32))
+                    ;; into its place by name
+                    (let [i (loop [i nt] (if (= i 0) 0 (let [c (bytes-compare ka kn (load32 (lt (- i 1) 0)) (load32 (lt (- i 1) 1)))]
+                                                      (if (= c 0) (do (line-bad! "one tag twice") i) (if (< c 0) (do (copy! (lt i 0) (lt (- i 1) 0) 16) (recur (- i 1))) i)))))]
+                      (store32! (lt i 0) ka) (store32! (lt i 1) kn) (store32! (lt i 2) va) (store32! (lt i 3) vn) (set! nt (+ nt 1))))
+                  (set! q z) (recur z))))))
+        ;; the fields, and after the next space the time
+        (let [f0 (+ q 1) fe (loop [i (min-i f0 e)] (if (>= i e) e (if (= (load8 i) 32) i (recur (+ i 1))))) ts (loop [i fe] (if (and (< i e) (= (load8 i) 32)) (recur (+ i 1)) i))
+              t (if (>= ts e) now (stamp ts e)) tags-end (gi 128)]
+          (when (or (>= f0 e) (!= (load8 q) 32)) (line-bad! "no value"))
+          (when (= t (no-time)) (line-bad! "the time is not a whole number"))
+          (loop [f f0]
+            (when (and (< f fe) (= (gi 122) 0))
+              (gi! 128 tags-end)
+              (let [m (unescape! f fe 61 44 44) fn (- (gi 128) tags-end) z (loop [i (min-i (+ m 1) fe)] (if (>= i fe) fe (if (= (load8 i) 44) i (recur (+ i 1)))))]
+                (if (or (= fn 0) (or (>= m fe) (!= (load8 m) 61))) (line-bad! "a value is field=number")
+                  (let [(x : F64) (value-of (+ m 1) z)]
+                    (if (!= (gi 129) 0) (line-bad! "a value that is not a number")
+                      (let [k (key-base)]
+                        ;; the series' name: measurement[.field], then 31 tag 30 value ...
+                        (copy! k (line-base) mlen) (set! k (+ k mlen))
+                        (when (not (if (= fn 5) (= (c-memcmp (at tags-end) "value" (i64 5)) 0) false)) (store8! k 46) (copy! (+ k 1) tags-end fn) (set! k (+ k (+ fn 1))))
+                        (dotimes [i nt]
+                          (store8! k 31) (copy! (+ k 1) (load32 (lt i 0)) (load32 (lt i 1))) (set! k (+ k (+ 1 (load32 (lt i 1)))))
+                          (store8! k 30) (copy! (+ k 1) (load32 (lt i 2)) (load32 (lt i 3))) (set! k (+ k (+ 1 (load32 (lt i 3))))))
+                        (point! (series! (key-base) (- k (key-base))) t (bits-of x)) (gl! 124 (+ (gl 124) 1))
+                        (when (< (+ z 1) fe) (recur (+ z 1)))))))))))))))
+(defn cmd-write [(argv : String)] : I32
+  (let [f 0 from "-" (now : I64) (os-now)]
+    (gl! 126 (i64 1000000))
+    (loop [i 3]
+      (when (< i (gi 0))
+        (let [a (arg argv i)]
+          (cond
+            (str-eq? a "--no-sync") (do (gi! 37 1) (recur (+ i 1)))
+            (str-eq? a "--precision")
+              (let [u (arg argv (+ i 1))]
+                (gl! 126 (cond (str-eq? u "s") (i64 1000000) (str-eq? u "ms") (i64 1000) (str-eq? u "us") (i64 1) (str-eq? u "ns") (i64 0) :else (do (die2! 1 "--precision is s, ms, us or ns, not " u) (i64 0))))
+                (recur (+ i 2)))
+            :else (do (set! from a) (recur (+ i 1)))))))
+    (when (not (str-eq? from "-")) (set! f (os-open-read from)) (when (< f 0) (die2! 2 "cannot read " from)))
+    (open! (arg argv 2) 1)
+    (loop [have 0]
+      (let [r (read-some-once f (+ (io-base) have) (- (- (io-cap) 1) have)) n (+ have r)]
+        (when (> n 0)
+          (let [used (loop [p 0]
+                  (let [e (loop [q p] (if (>= q n) -1 (if (= (load8 (+ (io-base) q)) 10) q (recur (+ q 1)))))]
+                    (if (< e 0)
+                      (if (= r 0) (do (one-line! (+ (io-base) p) (+ (io-base) n) now) n) p)
+                      (do (one-line! (+ (io-base) p) (+ (io-base) e) now) (recur (+ e 1))))))]
+            (when (and (= used 0) (>= n (- (io-cap) 1))) (die! 1 "a line of more than a megabyte"))
+            (copy! (io-base) (+ (io-base) used) (- n used))
+            (when (or (> r 0) (< used n)) (recur (- n used)))))))
+    (commit!) (close!)
+    (o-str "wrote ") (o-long (gl 124)) (o-str (if (= (gl 124) 1) " point" " points"))
+    (when (> (gi 120) 0) (o-str "; ") (o-int (gi 120)) (o-str (if (= (gi 120) 1) " line was not understood" " lines were not understood")))
+    (o-ch 10)
+    (if (> (gi 120) 0) 1 0)))
+(defn read-some-once [(f : I32) (a : I32) (n : I32)] : I32 (max-i 0 (i32 (p-read f (at a) (i64 n)))))
+(defn one-line! [(p : I32) (e : I32) (now : I64)] : Unit
+  (do (gi! 121 (+ (gi 121) 1)) (if (> (- e p) (- 40000 100)) (do (gi! 122 0) (line-bad! "too long")) (line-in! p e now))))
+
+(defn cmd-query [(argv : String)] : I32
+  (let [q ""]
+    (loop [i 3] (when (< i (gi 0)) (let [a (arg argv i)] (cond (str-eq? a "--csv") (gi! 108 1) (str-eq? a "--json") (gi! 108 2) (str-eq? a "--explain") (gi! 116 1) :else (set! q a))) (recur (+ i 1))))
+    (when (= (slen q) 0) (die! 1 "what is the question? urd query <database> \"avg(price) where item=2589 every 1h\""))
+    (ask! q) (open! (arg argv 2) 0) (answer!)
+    (when (= (gi 116) 1) (out-to! 2) (o-int (gi 110)) (o-str " chunks looked at, ") (o-int (gi 111)) (o-str " of them had to be read\n") (out-to! 1))
+    (close!) 0))
+
+;; ---- what is in it ---------------------------------------------------------------------------------------------------------------------------------------------------------
+;; G 130-131 points of the series asked about, 132-133 its first time, 134-135 its last
+(defn series-sum! [(s : I32)] : Unit
+  (let [n (i64 (se s 48)) lo (i64 9223372036854775807) hi (- (i64 0) lo)]
+    (loop [c (se s 24)] (when (>= c 0) (let [e (cu c)] (set! n (+ n (i64 (load32 (+ e 20))))) (set! lo (min-l lo (load64 (+ e 24)))) (set! hi (max-l hi (load64 (+ e 32))))) (recur (load32 (cu c)))))
+    (loop [b (se s 12)] (when (>= b 0) (dotimes [i (if (= b (se s 16)) (se s 20) (block-pts))] (let [t (pt-t (block b) i)] (set! lo (min-l lo t)) (set! hi (max-l hi t)))) (recur (load32 (block-next b)))))
+    (gl! 130 n) (gl! 132 lo) (gl! 134 hi)))
+(defn cmd-series [(argv : String)] : I32
+  (do
+    (ask! (if (> (gi 0) 3) (arg argv 3) "*"))
+    (when (!= (gi 90) 0) (die! 1 "series are asked for by measurement and where, as in: price where item=2589"))
+    (open! (arg argv 2) 0) (gi! 95 -1) (gi! 104 0) (fill! (group-hash-base) 0 524288)
+    (dotimes [s (gi 20)] (when (wanted? s) (into-group! s)))
+    (dotimes [g (gi 104)] (store32! (+ (group-hash-base) (shl g 2)) g))
+    (sort! (group-hash-base) (pts-b) (gi 104) 1)
+    (dotimes [k (gi 104)]
+      (let [s (load32 (gr (load32 (+ (group-hash-base) (shl k 2)))))]
+        (series-sum! s) (o-name s) (o-str "  ") (o-long (gl 130)) (o-str (if (= (gl 130) 1) " point  " " points  ")) (o-time (gl 132)) (o-str " to ") (o-time (gl 134)) (o-ch 10)))
+    (close!) 0))
+(defn cmd-info [(argv : String)] : I32
+  (do
+    (open! (arg argv 2) 0)
+    (let [n (i64 0) lo (i64 9223372036854775807) hi (- (i64 0) lo) bytes (i64 0) kept 0]
+      (dotimes [s (gi 20)] (series-sum! s) (when (> (gl 130) 0) (set! kept (+ kept 1))) (set! n (+ n (gl 130))) (set! lo (min-l lo (gl 132))) (set! hi (max-l hi (gl 134))))
+      (dotimes [i (gi 28)] (set! bytes (+ bytes (load64 (seg-size i)))))
+      (o-str "series    ") (o-int kept)
+      (o-str "\npoints    ") (o-long n) (when (> (gi 34) 0) (o-str " (") (o-int (gi 34)) (o-str " of them in the journal)"))
+      (when (> n 0) (o-str "\nfrom      ") (o-time lo) (o-str "\nto        ") (o-time hi))
+      (o-str "\nsegments  ") (o-int (gi 28)) (o-str ", ") (o-int (gi 22)) (o-str " chunks, ") (o-long bytes) (o-str " bytes")
+      (let [m (- n (i64 (gi 34)))] (when (> m 0) (o-str "\na point   ") (let [h (/ (* bytes 100) m)] (o-long (/ h 100)) (o-ch 46) (o-pad (i32 (mod h 100)) 2)) (o-str " bytes in the segments (16 before coding)")))
+      (o-ch 10))
+    (close!) 0))
+(defn cmd-compact [(argv : String)] : I32
+  (let [keep (- (i64 0) (shl (i64 1) (i64 62)))]
+    (when (> (gi 0) 3)
+      (let [a (arg argv 4) d (key-base)]
+        (when (or (not (str-eq? (arg argv 3) "--keep")) (> (slen a) 100)) (die! 1 "urd compact <database> [--keep 90d]"))
+        (let [n (- (str-put! d a) d) t (duration d n)] (when (<= t 0) (die! 1 "--keep how long? 90d, 12h, 52w")) (set! keep (- (os-now) t)))))
+    (open! (arg argv 2) 1)
+    (flush!)
+    (if (> (gi 28) 0) (do (merge! 0 keep) (o-str "one segment")) (o-str "nothing to do"))
+    (o-ch 10) (close!) 0))
+;; every byte of every segment against its CRC, and every chunk against what the index says of it
+(defn cmd-verify [(argv : String)] : I32
+  (do
+    (open! (arg argv 2) 0)
+    (let [bad 0 n (i64 0)]
+      (dotimes [c (gi 22)]
+        (let [e (cu c) good (if (not (chunk-ok? c)) false
+                (let [k (uncode! (+ (code-r) 4) (pts-a))]
+                  (and (sorted? (pts-a) k) (and (= (pt-t (pts-a) 0) (load64 (+ e 24))) (= (pt-t (pts-a) (- k 1)) (load64 (+ e 32)))))))]
+          (if good (set! n (+ n (i64 (load32 (+ e 20)))))
+            (do (set! bad (+ bad 1)) (o-str "damaged: ") (o-name (load32 (+ e 80))) (o-str " ") (o-time (load64 (+ e 24))) (o-str " to ") (o-time (load64 (+ e 32))) (o-str ", ") (o-int (load32 (+ e 20))) (o-str " points, in seg-") (o-int (seg-no (load32 (+ e 4)))) (o-ch 10)))))
+      (o-long n) (o-str " points in segments and ") (o-int (gi 34)) (o-str " in the journal are as they were written")
+      (when (> bad 0) (o-str "; ") (o-int bad) (o-str (if (= bad 1) " chunk is not" " chunks are not")))
+      (o-ch 10) (close!)
+      (if (> bad 0) 2 0))))
+;; everything, as lines that `write` takes (--precision ms)
+(defn o-escaped [(a : I32) (n : I32)] : Unit (dotimes [i n] (let [c (load8 (+ a i))] (when (or (or (= c 44) (= c 32)) (or (= c 61) (= c 92))) (o-ch 92)) (o-ch c))))
+(defn cmd-dump [(argv : String)] : I32
+  (do
+    (open! (arg argv 2) 0)
+    (dotimes [s (gi 20)]
+      (pick! s (- (i64 0) (shl (i64 1) (i64 62))) (i64 9223372036854775807) 0)
+      (loop [g 0]
+        (let [n (run! 0)]
+          (when (> n 0)
+            (dotimes [i n]
+              (let [a (se s 0) e (+ a (se s 4)) m (metric-len s)]
+                (o-escaped a m)
+                (loop [p (+ a m)] (when (< p e) (let [q (loop [q (+ p 1)] (if (= (load8 q) 30) q (recur (+ q 1)))) z (loop [q (+ q 1)] (if (>= q e) e (if (= (load8 q) 31) q (recur (+ q 1)))))] (o-ch 44) (o-escaped (+ p 1) (- q (+ p 1))) (o-ch 61) (o-escaped (+ q 1) (- z (+ q 1))) (recur z))))
+                (o-str " value=") (o-num (pt-v (pts-a) i)) (o-ch 32) (o-long (pt-t (pts-a) i)) (o-ch 10)))
+            (recur 0)))))
+    (close!) 0))
+
+;; ---- how fast ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; prices that wander: so many items, looked at every hour or so, in whole copper
+(defn rate! [(what : String) (n : I64) (ms : I64)] : Unit
+  (do (o-str what) (o-long n) (o-str " points in ") (o-long ms) (o-str " ms") (when (> ms 0) (o-str ", ") (o-long (/ (* n 1000) ms)) (o-str " a second")) (o-ch 10) (out-flush!)))
+(defn bench-ask! [(q : String)] : Unit
+  (let [t (os-tick)] (ask! q) (out-to! 0) (answer!) (out-to! 1) (let [ms (- (os-tick) t)] (o-str "  ") (o-long ms) (o-str " ms, ") (o-int (gi 111)) (o-str " of ") (o-int (gi 110)) (o-str " chunks read: ") (o-str q) (o-ch 10) (out-flush!))))
+(defn cmd-bench [(argv : String)] : I32
+  (let [num (fn-arg argv 3 1000) per (fn-arg argv 4 2000) seed 12345 t0 (os-tick) base (i64 1790000000000)]
+    (open! (arg argv 2) 1)
+    (dotimes [k per]
+      (dotimes [i num]
+        (let [a (key-base) p (str-put! a "price")]
+          (store8! p 31) (set! p (str-put! (+ p 1) "item")) (store8! p 30) (set! p (num-put! (+ p 1) (f64 (+ 1000 i))))
+          (set! seed (+ (* seed 1103515245) 12345))
+          (let [s (series! a (- p a)) v (+ 100000 (+ (* i 137) (mod (ushr (* (+ k i) 7919) 3) 5000)))]
+            (point! s (+ base (+ (* (i64 k) 3600000) (* (i64 (bit-and (ushr seed 16) 63)) 1000))) (bits-of (f64 (if (< (bit-and (ushr seed 24) 7) 3) v (+ 100000 (* i 137))))))))))
+    (commit!)
+    (rate! "wrote " (* (i64 num) (i64 per)) (- (os-tick) t0))
+    (let [t1 (os-tick)] (flush!) (when (> (gi 28) 1) (merge! 0 (- (i64 0) (shl (i64 1) (i64 62))))) (o-str "one segment in ") (o-long (- (os-tick) t1)) (o-str " ms: ") (o-long (load64 (seg-size 0))) (o-str " bytes\n") (out-flush!))
+    (bench-ask! "avg(price) by item") (bench-ask! "avg(price) every 1d by item") (bench-ask! "max(price) where item=1007 every 1h") (bench-ask! "median(price) where item=1007") (bench-ask! "change(price) by item top 10")
+    (close!) 0))
+(defn fn-arg [(argv : String) (i : I32) (other : I32)] : I32 (if (> (gi 0) i) (let [d (key-base)] (str-put! d (arg argv i)) (max-i 1 (number-at d))) other))
+
+(defn usage [] : I32
+  (do (out-to! 2)
+      (o-str "urd, a time series database\n\n")
+      (o-str "  urd write <database> [file] [--precision s|ms|us|ns] [--no-sync]\n        lines in, from the file or standard input: price,item=2589 value=1250 1798414600\n")
+      (o-str "  urd query <database> \"<question>\" [--csv|--json] [--explain]\n        price where item=2589 from -1d\n        avg(price) where realm=Whitemane every 1h by item\n        change(price) from -7d by item top 10\n        (avg min max sum count first last change median p90 stddev; = != ~ !~)\n")
+      (o-str "  urd series <database> [\"price where realm=Whitemane\"]\n  urd info <database>\n  urd compact <database> [--keep 90d]\n  urd verify <database>\n  urd dump <database>        everything, as lines (write them with --precision ms)\n  urd bench <new database> [series] [points each]\n")
+      (out-flush!) 1))
+(defn main [(argc : I32) (argv : String)] : I32
+  (do
+    (gi! 0 argc) (gi! 2 1) (gi! 24 -1) (gi! 25 -1) (gi! 30 -1)
+    (os-start!) (crc-init!)
+    (let [d (os-getenv "URD_DIE_AT")] (when (not (null? d)) (str-put! (key-base) d) (gi! 3 (number-at (key-base)))))
+    (let [k (arg argv 1)
+          r (if (< argc 3) (usage)
+              (cond (str-eq? k "write") (cmd-write argv) (str-eq? k "query") (cmd-query argv) (str-eq? k "series") (cmd-series argv) (str-eq? k "info") (cmd-info argv)
+                    (str-eq? k "compact") (cmd-compact argv) (str-eq? k "verify") (cmd-verify argv) (str-eq? k "dump") (cmd-dump argv) (str-eq? k "bench") (cmd-bench argv) :else (usage)))]
+      (out-flush!) r)))

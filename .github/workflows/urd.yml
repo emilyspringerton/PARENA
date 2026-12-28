@@ -1,0 +1,64 @@
+name: urd
+
+# URD, the time series database (stdlib/tsdb). Builds both programs from source, runs the suite on the Linux one, then on a real Windows machine: renaming over a
+# file, locking and forcing to the disk are Windows' own there. The programs are kept as artifacts of the run.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'stdlib/tsdb/**'
+      - 'src/emit_llvm.*'
+      - 'src/ast_sugar.h'
+      - 'scripts/build_urd.sh'
+      - 'tests/tsdb/**'
+      - '.github/workflows/urd.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LLVM 18 and mingw-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-18 gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+      - name: Build
+        run: |
+          scripts/build_urd.sh linux build/linux
+          scripts/build_urd.sh windows build/windows
+      - name: Test (the usual random data, and some that nobody has seen)
+        run: |
+          python3 tests/tsdb/run.py build/linux/urd
+          SEED=${{ github.run_number }}7 ROUNDS=12 python3 tests/tsdb/run.py build/linux/urd
+      - name: How fast
+        run: build/linux/urd bench /tmp/bench
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urd-linux
+          path: build/linux/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urd-windows
+          path: build/windows/
+          if-no-files-found: error
+
+  windows:
+    needs: linux
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: urd-windows
+          path: dist
+      - name: Test the Windows program
+        env:
+          PYTHONUTF8: 1
+        run: python tests/tsdb/run.py dist/urd.exe
+      - name: How fast
+        run: dist/urd.exe bench bench

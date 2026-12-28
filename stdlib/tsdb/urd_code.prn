@@ -1,0 +1,135 @@
+;; stdlib/tsdb/urd_code.prn -- URD: how points become few bytes, and come back exactly.
+;;
+;; A chunk is up to 1,024 points of one series, in time order. A point in memory is 16 bytes: its time (I64, ms) and the bits of its value (F64).
+;; Coded:
+;;   0  u16 how many   2  u8 how the values are coded (0 XOR, 1 whole numbers)   3  u8 what the times are counted in (0 ms, 1 s, 2 min)
+;;   4  i64 the first time   12  i64 the first value (its bits, or the whole number)   20  bits: the times, then the values
+;; Times: what is written is how much the gap between two points differs from the gap before it (Gorilla, Facebook 2015), which for something measured
+;; regularly is nothing at all: one bit. Values: XOR with the one before, writing only the bits in the middle that differ (Gorilla too); or, where they are
+;; all whole numbers, as prices in copper are, the difference from the one before. Both are tried and the shorter one is kept.
+;; Small differences get few bits:   0 | 10 + 7 bits | 110 + 12 | 1110 + 20 | 11110 + 32 | 11111 + 64
+
+;; ---- bits, the high ones first. G 10 the buffer, G 11 how many bits so far. The buffer must be zeros, with 8 bytes to spare ----------------------------------
+(defn bits! [(v : I64) (n : I32)] : Unit                                                 ; n up to 56, and v no wider than that
+  (let [p (gi 11) a (+ (gi 10) (ushr p 3))]
+    (store64! a (bit-or (load64 a) (bswap (shl v (i64 (- (- 64 n) (bit-and p 7)))))))
+    (gi! 11 (+ p n))))
+(defn bits64! [(v : I64)] : Unit (do (bits! (ushr v (i64 32)) 32) (bits! (bit-and v 4294967295) 32)))
+(defn mask [(n : I32)] : I64 (- (shl (i64 1) (i64 n)) 1))
+(defn wide? [(v : I64) (n : I32)] : Bool (let [h (shl (i64 1) (i64 (- n 1)))] (and (>= v (- (i64 0) h)) (< v h))))
+(defn small! [(v : I64)] : Unit
+  (cond (= v 0) (bits! (i64 0) 1)
+        (wide? v 7) (bits! (bit-or (i64 256) (bit-and v 127)) 9)                              ; 10
+        (wide? v 12) (bits! (bit-or (i64 24576) (bit-and v 4095)) 15)                         ; 110
+        (wide? v 20) (bits! (bit-or (i64 14680064) (bit-and v 1048575)) 24)                   ; 1110
+        (wide? v 32) (do (bits! (i64 30) 5) (bits! (bit-and v 4294967295) 32))
+        :else (do (bits! (i64 31) 5) (bits64! v))))
+;; reading: G 12 the buffer, G 13 where
+(defn peek64 [(p : I32)] : I64 (shl (bswap (load64 (+ (gi 12) (ushr p 3)))) (i64 (bit-and p 7))))      ; the next 57 bits at least, at the top
+(defn take [(n : I32)] : I64 (let [p (gi 13)] (gi! 13 (+ p n)) (ushr (peek64 p) (i64 (- 64 n)))))         ; 1 to 56 of them
+(defn take64 [] : I64 (let [h (take 32)] (bit-or (shl h (i64 32)) (take 32))))
+(defn sign [(v : I64) (n : I32)] : I64 (shr (shl v (i64 (- 64 n))) (i64 (- 64 n))))
+(defn take-small [] : I64
+  (let [w (peek64 (gi 13)) k (i32 (clz64 (bit-xor w (i64 -1))))]                               ; how many ones to begin with
+    (case (if (> k 5) 5 k)
+      0 (do (gi! 13 (+ (gi 13) 1)) (i64 0))
+      1 (do (gi! 13 (+ (gi 13) 9)) (sign (bit-and (ushr w (i64 55)) 127) 7))
+      2 (do (gi! 13 (+ (gi 13) 15)) (sign (bit-and (ushr w (i64 49)) 4095) 12))
+      3 (do (gi! 13 (+ (gi 13) 24)) (sign (bit-and (ushr w (i64 40)) 1048575) 20))
+      4 (do (gi! 13 (+ (gi 13) 5)) (sign (take 32) 32))
+      (do (gi! 13 (+ (gi 13) 5)) (take64)))))
+
+;; ---- points: 16 bytes at a ---------------------------------------------------------------------------------------------------------------------------------
+(defn pt [(a : I32) (i : I32)] : I32 (+ a (shl i 4)))
+(defn pt-t [(a : I32) (i : I32)] : I64 (load64 (pt a i)))
+(defn pt-v [(a : I32) (i : I32)] : F64 (loadf64 (+ (pt a i) 8)))
+(defn pt-b [(a : I32) (i : I32)] : I64 (load64 (+ (pt a i) 8)))
+(defn pt! [(a : I32) (i : I32) (t : I64) (b : I64)] : Unit (do (store64! (pt a i) t) (store64! (+ (pt a i) 8) b)))
+(defn chunk-most [] : I32 1024)
+(defn code-room [] : I32 20480)              ; no chunk is longer: 1,024 points at 69 + 77 bits, and the head
+
+(defn unit-ms [(u : I32)] : I64 (case u 0 (i64 1) 1 (i64 1000) (i64 60000)))
+(defn times-fit? [(p : I32) (n : I32) (u : I32)] : Bool (let [m (unit-ms u)] (= n (loop [i 0] (if (>= i n) n (if (!= (mod (pt-t p i) m) 0) -1 (recur (+ i 1))))))))
+;; whole numbers small enough to be exact, and no minus zero
+(defn whole? [(p : I32) (n : I32)] : Bool
+  (= n (loop [i 0]
+    (if (>= i n) n
+      (let [(x : F64) (pt-v p i) b (pt-b p i)] (if (and (and (< (fabs x) 9007199254740992.0) (= (f64 (i64 x)) x)) (!= b (shl (i64 1) (i64 63)))) (recur (+ i 1)) -1))))))
+(defn code-begin! [(d : I32) (p : I32) (n : I32) (how : I32) (u : I32)] : Unit
+  (let [m (unit-ms u) prev (/ (pt-t p 0) m) gap (i64 0)]
+    (fill! d 0 (code-room))
+    (store16! d n) (store8! (+ d 2) how) (store8! (+ d 3) u) (store64! (+ d 4) prev)
+    (gi! 10 (+ d 20)) (gi! 11 0)
+    (loop [i 1] (when (< i n) (let [t (/ (pt-t p i) m) g (- t prev)] (small! (- g gap)) (set! gap g) (set! prev t)) (recur (+ i 1))))))
+(defn code-end [(d : I32)] : I32 (+ 20 (ushr (+ (gi 11) 7) 3)))
+(defn xor-values! [(d : I32) (p : I32) (n : I32)] : Unit
+  (let [prev (pt-b p 0) lead 64 tail 0]
+    (store64! (+ d 12) prev)
+    (loop [i 1]
+      (when (< i n)
+        (let [b (pt-b p i) x (bit-xor b prev)]
+          (if (= x 0) (bits! (i64 0) 1)
+            (let [l (min-i 31 (i32 (clz64 x))) t (i32 (ctz64 x)) w (- 64 (+ l t))]
+              ;; in the window of the one before, unless a new one would pay for saying so
+              (if (and (and (<= lead l) (<= tail t)) (<= (- 64 (+ lead tail)) (+ w 11)))
+                (do (bits! (i64 2) 2) (let [k (- 64 (+ lead tail)) v (ushr x (i64 tail))] (when (> k 32) (bits! (ushr v (i64 32)) (- k 32))) (bits! (if (> k 32) (bit-and v 4294967295) v) (min-i k 32))))
+                (do (bits! (bit-or (i64 6144) (bit-or (shl (i64 l) (i64 6)) (i64 (- w 1)))) 13)
+                    (let [v (ushr x (i64 t))] (when (> w 32) (bits! (ushr v (i64 32)) (- w 32))) (bits! (if (> w 32) (bit-and v 4294967295) v) (min-i w 32)))
+                    (set! lead l) (set! tail t)))))
+          (set! prev b))
+        (recur (+ i 1))))))
+(defn int-values! [(d : I32) (p : I32) (n : I32)] : Unit
+  (let [prev (i64 (pt-v p 0))]
+    (store64! (+ d 12) prev)
+    (loop [i 1] (when (< i n) (let [v (i64 (pt-v p i))] (small! (- v prev)) (set! prev v)) (recur (+ i 1))))))
+;; n points at p, in time order: coded at d (code-a or code-b, both are used). How long; where it is, in G 14
+(defn code! [(p : I32) (n : I32)] : I32
+  (let [u (if (times-fit? p n 2) 2 (if (times-fit? p n 1) 1 0)) a (code-a) b (code-b)]
+    (code-begin! a p n 0 u) (xor-values! a p n)
+    (let [la (code-end a)]
+      (gi! 14 a)
+      (if (whole? p n) (do (code-begin! b p n 1 u) (int-values! b p n) (let [lb (code-end b)] (if (< lb la) (do (gi! 14 b) lb) la))) la))))
+;; the points of a coded chunk, at p. How many
+(defn uncode! [(s : I32) (p : I32)] : I32
+  (let [n (load16 s) how (load8 (+ s 2)) m (unit-ms (load8 (+ s 3))) t (load64 (+ s 4)) gap (i64 0)]
+    (gi! 12 (+ s 20)) (gi! 13 0)
+    (store64! (pt p 0) (* t m))
+    (loop [i 1] (when (< i n) (set! gap (+ gap (take-small))) (set! t (+ t gap)) (store64! (pt p i) (* t m)) (recur (+ i 1))))
+    (if (= how 1)
+      (let [v (load64 (+ s 12))]
+        (storef64! (+ (pt p 0) 8) (f64 v))
+        (loop [i 1] (when (< i n) (set! v (+ v (take-small))) (storef64! (+ (pt p i) 8) (f64 v)) (recur (+ i 1)))))
+      (let [v (load64 (+ s 12)) lead 0 tail 0]
+        (store64! (+ (pt p 0) 8) v)
+        (loop [i 1]
+          (when (< i n)
+            (when (= (take 1) 1)
+              (when (= (take 1) 1) (let [h (i32 (take 11))] (set! lead (ushr h 6)) (set! tail (- 64 (+ lead (+ (bit-and h 63) 1))))))
+              (let [w (- 64 (+ lead tail)) hi (if (> w 32) (take (- w 32)) (i64 0)) lo (take (min-i w 32))] (set! v (bit-xor v (shl (bit-or (if (> w 32) (shl hi (i64 32)) (i64 0)) lo) (i64 tail))))))
+            (store64! (+ (pt p i) 8) v)
+            (recur (+ i 1))))))
+    n))
+
+;; ---- time order --------------------------------------------------------------------------------------------------------------------------------------------------
+(defn sorted? [(a : I32) (n : I32)] : Bool (loop [i 1] (if (>= i n) (= 1 1) (if (<= (pt-t a i) (pt-t a (- i 1))) (= 1 0) (recur (+ i 1))))))      ; and nothing twice
+;; n points at a, in the order they came, into time order; where two have one time the later one stays. b is room for as many. How many are left
+(defn put-in-order! [(a : I32) (b : I32) (n : I32)] : I32
+  (if (sorted? a n) n
+    (do
+      (loop [w 1 s a d b]
+        (if (< w n)
+          (do
+            (loop [lo 0]
+              (when (< lo n)
+                (let [mid (min-i n (+ lo w)) hi (min-i n (+ mid w)) i lo j mid]
+                  (loop [k lo]
+                    (when (< k hi)
+                      (let [left (if (>= i mid) false (if (>= j hi) true (<= (pt-t s i) (pt-t s j)))) f (if left i j)]
+                        (pt! d k (pt-t s f) (pt-b s f)) (if left (set! i (+ i 1)) (set! j (+ j 1))))
+                      (recur (+ k 1)))))
+                (recur (+ lo (* 2 w)))))
+            (recur (* w 2) d s))
+          (when (!= s a) (copy! a s (shl n 4)))))
+      (let [k 0]
+        (loop [i 0] (when (< i n) (when (or (= i (- n 1)) (!= (pt-t a i) (pt-t a (min-i (+ i 1) (- n 1))))) (pt! a k (pt-t a i) (pt-b a i)) (set! k (+ k 1))) (recur (+ i 1))))
+        k))))

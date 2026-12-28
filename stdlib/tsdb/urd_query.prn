@@ -1,0 +1,386 @@
+;; stdlib/tsdb/urd_query.prn -- URD: questions.
+;;
+;;   price where item=2589 from -1d                         the points themselves
+;;   avg(price) where realm=Whitemane every 1h by item      one line an item, one number an hour
+;;   change(price) from -7d by item top 10                  what rose the most this week
+;;
+;;   avg min max sum count first last change median p<1-99> stddev
+;;   where TAG = != ~ !~ VALUE and ...     (~ contains, whatever the case; quotes round a VALUE with spaces; TAG="" is not having it)
+;;   from, to    -7d (that long ago), now, 1798414600, 2026-12-27, 2026-12-27T20:15:00Z     `to` itself is not in it
+;;   every 10s 5m 1h 1d 1w     lined up with the clock in UTC      by TAG, TAG or by *      top N, bottom N      limit N
+;;
+;; A chunk that lies wholly in one stretch of time asked about, alone, is answered from the index: its count, sum, least and most are there. So the hourly
+;; averages of a year read the chunks at the edges of the hours, and the average of a year reads nearly nothing.
+;;
+;; G 80 where in the question  81 token: 0 end 1 word 2 sign 3 quoted  82 where it is  83 its length
+;;   90 what to work out (0 the points, 1 avg 2 min 3 max 4 sum 5 count 6 first 7 last 8 change 9 stddev 10 a quantile)  91 which quantile, in hundredths
+;;   92 metric, 93 its length (0: any)  94 conditions  95 tags of `by` (-1: every series by itself)  96 top (+) or bottom (-)  97 limit (0 none)
+;;   98-99 from  100-101 to  102-103 every  104 groups  105 buckets  106-107 when the first bucket begins  108 form: 0 text 1 CSV 2 JSON  109 lines so far
+;;   112, 113 a tag's value, found: where, how long (-1: it has none)
+;; Conditions are at q-base + 16384, 20 bytes each: tag, length, sign (0 = 1 != 2 ~ 3 !~), value, length. Tags of `by` at q-base + 20480: tag, length.
+
+(defn q-text [] : I32 (q-base))
+(defn q-words [] : I32 (+ (q-base) 8192))
+(defn cond-at [(i : I32) (k : I32)] : I32 (+ (+ (q-base) 16384) (+ (* i 20) (shl k 2))))
+(defn by-at [(i : I32) (k : I32)] : I32 (+ (+ (q-base) 20480) (+ (shl i 3) (shl k 2))))
+(defn ask-bad! [(s : String)] : Unit
+  (do (die-begin!) (o-str s)
+      (when (> (gi 83) 0) (o-str ", at '") (o-mem (gi 82) (gi 83)) (o-str "'"))
+      (die-end! 1)))
+
+;; ---- reading the question --------------------------------------------------------------------------------------------------------------------------------------------
+(defn sign? [(c : I32)] : Bool (or (or (= c 40) (= c 41)) (or (or (= c 44) (= c 61)) (or (= c 33) (= c 126)))))
+(defn next! [] : Unit
+  (let [p (loop [p (gi 80)] (if (or (= (load8 p) 32) (or (= (load8 p) 9) (or (= (load8 p) 10) (= (load8 p) 13)))) (recur (+ p 1)) p)) c (load8 p)]
+    (cond
+      (= c 0) (do (gi! 81 0) (gi! 82 p) (gi! 83 0) (gi! 80 p))
+      (or (= c 34) (= c 39))
+        (let [e (loop [q (+ p 1)] (if (or (= (load8 q) c) (= (load8 q) 0)) q (recur (+ q 1))))]
+          (when (= (load8 e) 0) (gi! 83 0) (ask-bad! "a quote is not closed"))
+          (gi! 81 3) (gi! 82 (+ p 1)) (gi! 83 (- e (+ p 1))) (gi! 80 (+ e 1)))
+      (sign? c) (let [n (if (and (= c 33) (or (= (load8 (+ p 1)) 61) (= (load8 (+ p 1)) 126))) 2 1)] (gi! 81 2) (gi! 82 p) (gi! 83 n) (gi! 80 (+ p n)))
+      :else (let [e (loop [q p] (if (or (<= (load8 q) 32) (sign? (load8 q))) q (recur (+ q 1))))] (gi! 81 1) (gi! 82 p) (gi! 83 (- e p)) (gi! 80 e)))))
+(defn tok? [(s : String)] : Bool
+  (let [n (slen s)] (if (or (!= n (gi 83)) (= (gi 81) 3)) false (= n (loop [i 0] (if (>= i n) n (if (= (low (load8 (+ (gi 82) i))) (ch s i)) (recur (+ i 1)) -1)))))))
+(defn want! [(s : String) (or-say : String)] : Unit (if (tok? s) (next!) (ask-bad! or-say)))
+(defn number! [(or-say : String)] : I32
+  (let [a (gi 82) n (gi 83)]
+    (when (or (or (!= (gi 81) 1) (> n 9)) (!= n (loop [i 0] (if (>= i n) n (if (digit? (load8 (+ a i))) (recur (+ i 1)) -1))))) (ask-bad! or-say))
+    (let [v (number-at a)] (next!) v)))
+;; 90m, 7d ... at a, n long, in ms; -1 when it is not one
+(defn duration [(a : I32) (n : I32)] : I64
+  (let [e (loop [i 0] (if (>= i n) i (if (digit? (load8 (+ a i))) (recur (+ i 1)) i)))]
+    (if (or (= e 0) (> e 9)) (i64 -1)
+      (let [v (i64 (number-at a)) u (low (load8 (+ a e))) two (- n e)]
+        (if (= two 2) (if (and (= u 109) (= (low (load8 (+ a (+ e 1)))) 115)) v (i64 -1))
+          (if (!= two 1) (i64 -1)
+            (case u 115 (* v 1000) 109 (* v 60000) 104 (* v 3600000) 100 (* v 86400000) 119 (* v 604800000) (i64 -1))))))))
+(defn two-digits [(a : I32)] : I32 (if (and (digit? (load8 a)) (digit? (load8 (+ a 1)))) (+ (* 10 (- (load8 a) 48)) (- (load8 (+ a 1)) 48)) -1))
+(defn no-time [] : I64 (shl (i64 1) (i64 63)))
+;; a time, at a, n long: now, -7d, seconds since 1970 (with a fraction if need be), or a date with or without a time of day, UTC
+(defn time-of [(a : I32) (n : I32) (now : I64)] : I64
+  (cond
+    (= n 0) (no-time)
+    (and (= n 3) (= (c-memcmp (at a) "now" (i64 3)) 0)) now
+    (and (= (load8 a) 45) (!= (duration (+ a 1) (- n 1)) -1)) (- now (duration (+ a 1) (- n 1)))
+    (and (>= n 10) (= (load8 (+ a 4)) 45))
+      (let [y (+ (* 100 (two-digits a)) (two-digits (+ a 2))) m (two-digits (+ a 5)) d (two-digits (+ a 8)) h (if (>= n 16) (two-digits (+ a 11)) 0) mi (if (>= n 16) (two-digits (+ a 14)) 0) s (if (>= n 19) (two-digits (+ a 17)) 0)]
+        (if (or (or (or (< m 1) (> m 12)) (or (< d 1) (> d 31))) (or (or (< h 0) (> h 23)) (or (or (< mi 0) (> mi 59)) (or (< s 0) (or (> s 59) (< y 0)))))) (no-time)
+          (if (not (or (= n 10) (or (= n 16) (or (= n 17) (or (= n 19) (= n 20)))))) (no-time)
+            (* 1000 (+ (* (days-of y m d) 86400) (i64 (+ (* h 3600) (+ (* mi 60) s))))))))
+    :else
+      (let [neg (= (load8 a) 45) b (+ a (b2i neg)) e (loop [i b] (if (and (< i (+ a n)) (digit? (load8 i))) (recur (+ i 1)) i))]
+        (if (or (= e b) (> (- e b) 14)) (no-time)
+          (let [v (loop [i b v (i64 0)] (if (>= i e) v (recur (+ i 1) (+ (* v 10) (i64 (- (load8 i) 48))))))
+                ms (if (= e (+ a n)) 0 (if (!= (load8 e) 46) -1 (loop [i (+ e 1) k 100 f 0] (if (>= i (+ a n)) f (if (digit? (load8 i)) (recur (+ i 1) (/ k 10) (+ f (* k (- (load8 i) 48)))) -1)))))]
+            (if (< ms 0) (no-time) (let [t (+ (* v 1000) (i64 ms))] (if neg (- (i64 0) t) t))))))))
+(defn time! [(or-say : String) (now : I64)] : I64 (let [t (time-of (gi 82) (gi 83) now)] (when (= t (no-time)) (ask-bad! or-say)) (next!) t))
+(defn fn-of [] : I32
+  (cond (tok? "avg") 1 (tok? "mean") 1 (tok? "min") 2 (tok? "max") 3 (tok? "sum") 4 (tok? "count") 5 (tok? "first") 6 (tok? "last") 7 (tok? "change") 8 (tok? "stddev") 9
+        (tok? "median") (do (gi! 91 50) 10)
+        (and (= (gi 83) 2) (and (= (low (load8 (gi 82))) 112) (digit? (load8 (+ (gi 82) 1))))) (do (gi! 91 (number-at (+ (gi 82) 1))) 10)
+        (and (= (gi 83) 3) (and (= (low (load8 (gi 82))) 112) (>= (two-digits (+ (gi 82) 1)) 0))) (do (gi! 91 (number-at (+ (gi 82) 1))) 10)
+        :else 0))
+(defn metric! [] : Unit
+  (do (when (not (or (= (gi 81) 1) (= (gi 81) 3))) (ask-bad! "which measurement?"))
+      (gi! 92 (gi 82)) (gi! 93 (if (tok? "*") 0 (gi 83))) (next!)))
+(defn ask! [(s : String)] : Unit
+  (let [now (os-now)]
+    (when (> (slen s) 8000) (die! 1 "the question is too long"))
+    (str-put! (q-text) s) (gi! 80 (q-text)) (gi! 90 0) (gi! 94 0) (gi! 95 0) (gi! 96 0) (gi! 97 0) (gl! 98 (no-time)) (gl! 100 (no-time)) (gl! 102 (i64 0))
+    (next!)
+    (let [f (fn-of) p (loop [q (gi 80)] (if (= (load8 q) 32) (recur (+ q 1)) q))]
+      (if (= (load8 p) 40)
+        (do (when (= f 0) (ask-bad! "it can work out avg min max sum count first last change median p90 stddev, not this")) (gi! 90 f) (next!) (next!) (metric!) (want! ")" "a ) is missing"))
+        (metric!)))
+    (loop [g 0]
+      (when (!= (gi 81) 0)
+        (cond
+          (tok? "where") (loop [k 0]
+              (next!)
+              (let [i (gi 94)]
+                (when (>= i 32) (ask-bad! "too many conditions"))
+                (when (= (gi 81) 0) (ask-bad! "where what?"))
+                (store32! (cond-at i 0) (gi 82)) (store32! (cond-at i 1) (gi 83)) (next!)
+                (store32! (cond-at i 2) (cond (tok? "=") 0 (tok? "!=") 1 (tok? "~") 2 (tok? "!~") 3 :else (do (ask-bad! "= != ~ or !~ belongs here") 0))) (next!)
+                (when (not (or (= (gi 81) 1) (= (gi 81) 3))) (ask-bad! "a value is missing"))
+                (store32! (cond-at i 3) (gi 82)) (store32! (cond-at i 4) (gi 83)) (gi! 94 (+ i 1)) (next!))
+              (when (tok? "and") (recur 0)))
+          (tok? "from") (do (next!) (gl! 98 (time! "from when? -7d, now, 1798414600 or 2026-12-27T20:15" now)))
+          (tok? "to") (do (next!) (gl! 100 (time! "to when? -7d, now, 1798414600 or 2026-12-27T20:15" now)))
+          (tok? "every") (do (next!) (let [d (duration (gi 82) (gi 83))] (when (<= d 0) (ask-bad! "every how long? 10s 5m 1h 1d 1w")) (gl! 102 d) (next!)))
+          (tok? "by") (loop [k 0]
+              (next!)
+              (if (tok? "*") (gi! 95 -1)
+                (do (when (or (not (or (= (gi 81) 1) (= (gi 81) 3))) (or (< (gi 95) 0) (>= (gi 95) 16))) (ask-bad! "by which tag?"))
+                    (store32! (by-at (gi 95) 0) (gi 82)) (store32! (by-at (gi 95) 1) (gi 83)) (gi! 95 (+ (gi 95) 1))))
+              (next!)
+              (when (tok? ",") (recur 0)))
+          (tok? "top") (do (next!) (gi! 96 (number! "top how many?")))
+          (tok? "bottom") (do (next!) (gi! 96 (- 0 (number! "bottom how many?"))))
+          (tok? "limit") (do (next!) (gi! 97 (number! "limit to how many?")))
+          :else (ask-bad! "this is not something it knows"))
+        (recur 0)))
+    (when (= (gi 90) 0)
+      (when (> (gl 102) 0) (gi! 83 0) (ask-bad! "every needs something to work out, as in avg(price)"))
+      (when (or (!= (gi 95) 0) (!= (gi 96) 0)) (gi! 83 0) (ask-bad! "by, top and bottom need something to work out, as in avg(price)"))
+      (gi! 95 -1))
+    (when (and (!= (gi 96) 0) (> (gl 102) 0)) (gi! 83 0) (ask-bad! "top and bottom go with one number each, without every"))))
+
+;; ---- which series ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; a name: the measurement, then for each tag, in order: 31, tag, 30, value
+(defn metric-len [(s : I32)] : I32 (let [a (se s 0) n (se s 4)] (loop [i 0] (if (>= i n) n (if (= (load8 (+ a i)) 31) i (recur (+ i 1)))))))
+(defn tag! [(s : I32) (t : I32) (tn : I32)] : Unit
+  (let [a (se s 0) e (+ a (se s 4))]
+    (gi! 112 e) (gi! 113 -1)
+    (loop [p (+ a (metric-len s))]
+      (when (< p e)
+        (let [k (+ p 1) m (loop [q k] (if (= (load8 q) 30) q (recur (+ q 1)))) z (loop [q (+ m 1)] (if (>= q e) e (if (= (load8 q) 31) q (recur (+ q 1)))))]
+          (if (and (= (- m k) tn) (same? k t (min-i tn (- m k)))) (do (gi! 112 (+ m 1)) (gi! 113 (- z (+ m 1)))) (recur z)))))))
+(defn holds? [(a : I32) (n : I32) (b : I32) (m : I32)] : Bool                                ; b somewhere in a, whatever the case
+  (loop [i 0] (if (> (+ i m) n) false (if (= m (loop [j 0] (if (>= j m) m (if (= (low (load8 (+ a (+ i j)))) (low (load8 (+ b j)))) (recur (+ j 1)) -1)))) true (recur (+ i 1))))))
+(defn wanted? [(s : I32)] : Bool
+  (if (if (= (gi 93) 0) false (if (!= (metric-len s) (gi 93)) true (not (same? (se s 0) (gi 92) (gi 93))))) false
+    (= (gi 94)
+      (loop [i 0]
+        (if (>= i (gi 94)) i
+          (do (tag! s (load32 (cond-at i 0)) (load32 (cond-at i 1)))
+              (let [k (load32 (cond-at i 2)) v (gi 112) n (max-i 0 (gi 113)) w (load32 (cond-at i 3)) m (load32 (cond-at i 4))
+                    yes (if (< k 2) (if (= n m) (same? v w n) false) (holds? v n w m))]
+                (if (= yes (or (= k 0) (= k 2))) (recur (+ i 1)) -1))))))))
+
+;; ---- groups ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+;; 48 bytes: 0 first series (it speaks for the group)  4 last  8 hash  16 its number, when there is one  24 when  32 how many points
+(defn gr [(g : I32)] : I32 (+ (group-base) (* g 48)))
+(defn group-hash-base [] : I32 9961472)
+(defn group-value [(g : I32)] : F64 (loadf64 (+ (gr g) 16)))
+(defn group-hash [(s : I32)] : I32
+  (if (< (gi 95) 0) (hash-of (se s 0) (se s 4))
+    (let [h 7] (dotimes [i (gi 95)] (tag! s (load32 (by-at i 0)) (load32 (by-at i 1))) (set! h (bit-xor (* h 1000003) (if (< (gi 113) 0) 5 (hash-of (gi 112) (gi 113)))))) (bit-xor h (ushr h 13)))))
+;; two series by the tags of `by`, or by name: less than 0, 0, more than 0
+(defn bytes-compare [(a : I32) (n : I32) (b : I32) (m : I32)] : I32
+  (let [c (if (= (min-i n m) 0) 0 (c-memcmp (at a) (at b) (i64 (min-i n m))))] (if (!= c 0) c (- n m))))
+(defn series-compare [(s : I32) (r : I32)] : I32
+  (if (< (gi 95) 0) (bytes-compare (se s 0) (se s 4) (se r 0) (se r 4))
+    (loop [i 0]
+      (if (>= i (gi 95)) 0
+        (do (tag! s (load32 (by-at i 0)) (load32 (by-at i 1)))
+            (let [a (gi 112) n (gi 113)]
+              (tag! r (load32 (by-at i 0)) (load32 (by-at i 1)))
+              (let [c (bytes-compare a (max-i n 0) (gi 112) (max-i (gi 113) 0)) d (if (= c 0) (- n (gi 113)) c)] (if (= d 0) (recur (+ i 1)) d))))))))
+(defn group-compare [(g : I32) (h : I32)] : I32 (series-compare (load32 (gr g)) (load32 (gr h))))
+(defn into-group! [(s : I32)] : Unit
+  (let [h (group-hash s)]
+    (se! s 40 -1)
+    (loop [k h]
+      (let [slot (+ (group-hash-base) (shl (bit-and k 131071) 2)) g (- (load32 slot) 1)]
+        (if (< g 0)
+          (let [n (gi 104)] (store32! slot (+ n 1)) (gi! 104 (+ n 1)) (store32! (gr n) s) (store32! (+ (gr n) 4) s) (store32! (+ (gr n) 8) h))
+          (if (if (!= (load32 (+ (gr g) 8)) h) false (= (series-compare s (load32 (gr g))) 0))
+            (do (se! (load32 (+ (gr g) 4)) 40 s) (store32! (+ (gr g) 4) s))
+            (recur (+ k 1))))))))
+
+;; ---- buckets: one stretch of time of one group ---------------------------------------------------------------------------------------------------------------------------------------------
+;; 96 bytes: 0 count  8 sum  16 least  24 most  32 first time  40 first value  48 last time  56 last value  64 mean  72 sum of squares  80 whose it is (group + 1)
+;; 88 for a quantile: where its values are
+(defn bu [(b : I32)] : I32 (+ (bucket-base) (* b 96)))
+(defn bucket-ready! [(b : I32) (g : I32)] : I32
+  (let [a (bu b)] (when (!= (load32 (+ a 80)) (+ g 1)) (fill! a 0 80) (store32! (+ a 80) (+ g 1)) (store32! (+ a 88) 0)) a))
+;; count points: least, most, sum, and the first and the last of them
+(defn bucket-add! [(b : I32) (g : I32) (n : I64) (sum : F64) (lo : F64) (hi : F64) (t0 : I64) (v0 : F64) (t1 : I64) (v1 : F64)] : Unit
+  (let [a (bucket-ready! b g) had (load64 a)]
+    (store64! a (+ had n)) (storef64! (+ a 8) (+ (loadf64 (+ a 8)) sum))
+    (when (or (= had 0) (< lo (loadf64 (+ a 16)))) (storef64! (+ a 16) lo))
+    (when (or (= had 0) (> hi (loadf64 (+ a 24)))) (storef64! (+ a 24) hi))
+    (when (or (= had 0) (or (< t0 (load64 (+ a 32))) (and (= t0 (load64 (+ a 32))) (> v0 (loadf64 (+ a 40)))))) (store64! (+ a 32) t0) (storef64! (+ a 40) v0))
+    (when (or (= had 0) (or (> t1 (load64 (+ a 48))) (and (= t1 (load64 (+ a 48))) (> v1 (loadf64 (+ a 56)))))) (store64! (+ a 48) t1) (storef64! (+ a 56) v1))))
+(defn bucket-of [(t : I64)] : I32 (if (= (gl 102) 0) 0 (i32 (/ (- t (gl 106)) (gl 102)))))
+;; the k-th smallest of n values at a, everything smaller before it and nothing smaller after it (Hoare)
+(defn vf [(a : I32) (i : I32)] : F64 (loadf64 (+ a (shl i 3))))
+(defn nth! [(a : I32) (n : I32) (k : I32)] : F64
+  (do
+    (loop [lo 0 hi (- n 1)]
+      (when (< lo hi)
+        (let [(p : F64) (vf a (+ lo (/ (- hi lo) 2))) i lo j hi]
+          (loop [g 0]
+            (when (<= i j)
+              (loop [q 0] (when (< (vf a i) p) (set! i (+ i 1)) (recur 0)))
+              (loop [q 0] (when (> (vf a j) p) (set! j (- j 1)) (recur 0)))
+              (when (<= i j) (let [(x : F64) (vf a i)] (storef64! (+ a (shl i 3)) (vf a j)) (storef64! (+ a (shl j 3)) x)) (set! i (+ i 1)) (set! j (- j 1)))
+              (recur 0)))
+          (if (<= k j) (recur lo j) (if (>= k i) (recur i hi) (nop))))))
+    (vf a k)))
+(defn quantile [(b : I32)] : F64
+  (let [a (load32 (+ (bu b) 88)) n (i32 (load64 (bu b))) (x : F64) (/ (* (f64 (gi 91)) (f64 (- n 1))) 100.0) k (i32 (floor x)) (v : F64) (nth! a n k) (f : F64) (- x (f64 k))]
+    (if (or (= f 0.0) (>= (+ k 1) n)) v
+      (let [(w : F64) (loop [i (+ k 2) (m : F64) (vf a (+ k 1))] (if (>= i n) m (recur (+ i 1) (if (< (vf a i) m) (vf a i) m))))] (+ v (* f (- w v)))))))
+(defn bucket-value [(b : I32)] : F64
+  (let [a (bu b) (n : F64) (f64 (load64 a))]
+    (case (gi 90) 1 (/ (loadf64 (+ a 8)) n) 2 (loadf64 (+ a 16)) 3 (loadf64 (+ a 24)) 4 (loadf64 (+ a 8)) 5 n 6 (loadf64 (+ a 40)) 7 (loadf64 (+ a 56))
+                  8 (- (loadf64 (+ a 56)) (loadf64 (+ a 40))) 9 (if (< n 1.5) 0.0 (sqrt (/ (loadf64 (+ a 72)) (- n 1.0)))) (quantile b))))
+
+;; n points at pts-a, for group g. pass: 0 the ordinary; for a quantile 1 counts and 2 puts the values where they go; 3 spread (Welford)
+(defn points-in! [(n : I32) (g : I32) (pass : I32)] : Unit
+  (let [from (gl 98) to (gl 100)]
+    (dotimes [i n]
+      (let [t (pt-t (pts-a) i) (v : F64) (pt-v (pts-a) i)]
+        (when (and (>= t from) (< t to))
+          (let [b (bucket-of t)]
+            (case pass
+              2 (let [a (bu b) k (load32 (+ a 84))] (storef64! (+ (load32 (+ a 88)) (shl k 3)) v) (store32! (+ a 84) (+ k 1)))
+              3 (let [a (bucket-ready! b g) had (load64 a) (d : F64) (- v (loadf64 (+ a 64))) (m : F64) (+ (loadf64 (+ a 64)) (/ d (f64 (+ had 1))))]
+                  (store64! a (+ had 1)) (storef64! (+ a 64) m) (storef64! (+ a 72) (+ (loadf64 (+ a 72)) (* d (- v m)))) (store64! (+ a 48) (max-l t (if (= had 0) t (load64 (+ a 48))))))
+              (bucket-add! b g (i64 1) v v v t v t v))))))))
+(defn series-in! [(s : I32) (g : I32) (pass : I32)] : Unit
+  (do
+    (pick! s (gl 98) (gl 100) 0)
+    (when (!= pass 2) (gi! 110 (+ (gi 110) (gi 60))))
+    (loop [k (gi 61)]
+      (let [n (run! (b2i (= pass 0)))]
+        (when (and (> n 0) (!= pass 2)) (gi! 111 (+ (gi 111) (- (gi 61) k))))
+        (when (!= n 0)
+          (if (> n 0) (points-in! n g pass)
+            (let [e (cu (gi 71)) t0 (load64 (+ e 24)) t1 (load64 (+ e 32))]
+              (if (and (and (>= t0 (gl 98)) (< t1 (gl 100))) (= (bucket-of (max-l t0 (gl 98))) (bucket-of (min-l t1 (gl 100)))))
+                (bucket-add! (bucket-of t0) g (i64 (load32 (+ e 20))) (loadf64 (+ e 56)) (loadf64 (+ e 40)) (loadf64 (+ e 48)) t0 (loadf64 (+ e 64)) t1 (loadf64 (+ e 72)))
+                (do (gi! 111 (+ (gi 111) 1)) (points-in! (piece-read! (gi 71) (pts-a)) g pass)))))
+          (recur (gi 61)))))))
+
+;; ---- answers --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+(defn o-quoted [(a : I32) (n : I32)] : Unit                                                      ; as JSON has it
+  (do (o-ch 34) (dotimes [i n] (let [c (load8 (+ a i))] (cond (or (= c 34) (= c 92)) (do (o-ch 92) (o-ch c)) (< c 32) (do (o-str "\\u00") (o-ch (+ 48 (ushr c 4))) (let [d (bit-and c 15)] (o-ch (if (< d 10) (+ 48 d) (+ 87 d))))) :else (o-ch c)))) (o-ch 34)))
+;; measurement{tag="value",...}
+(defn o-name [(s : I32)] : Unit
+  (let [a (se s 0) e (+ a (se s 4)) m (metric-len s)]
+    (o-mem a m)
+    (when (< m (se s 4))
+      (o-ch 123)
+      (loop [p (+ a m)]
+        (when (< p e)
+          (let [k (+ p 1) q (loop [q k] (if (= (load8 q) 30) q (recur (+ q 1)))) z (loop [q (+ q 1)] (if (>= q e) e (if (= (load8 q) 31) q (recur (+ q 1)))))]
+            (when (> p (+ a m)) (o-ch 44))
+            (o-mem k (- q k)) (o-ch 61) (o-quoted (+ q 1) (- z (+ q 1)))
+            (recur z))))
+      (o-ch 125))))
+(defn o-tags-json [(s : I32)] : Unit                                                          ; "item":"2589",...
+  (let [a (se s 0) e (+ a (se s 4)) m (metric-len s)]
+    (loop [p (+ a m)]
+      (when (< p e)
+        (let [k (+ p 1) q (loop [q k] (if (= (load8 q) 30) q (recur (+ q 1)))) z (loop [q (+ q 1)] (if (>= q e) e (if (= (load8 q) 31) q (recur (+ q 1)))))]
+          (when (> p (+ a m)) (o-ch 44))
+          (o-quoted k (- q k)) (o-ch 58) (o-quoted (+ q 1) (- z (+ q 1)))
+          (recur z))))))
+(defn o-csv [(a : I32) (n : I32)] : Unit
+  (if (= n (loop [i 0] (if (>= i n) n (let [c (load8 (+ a i))] (if (or (= c 44) (or (= c 34) (or (= c 10) (= c 13)))) -1 (recur (+ i 1))))))) (o-mem a n)
+    (do (o-ch 34) (dotimes [i n] (let [c (load8 (+ a i))] (when (= c 34) (o-ch 34)) (o-ch c))) (o-ch 34))))
+;; the beginning of a CSV line, and of a line of text: what the group is called
+(defn o-label [(g : I32) (csv : I32)] : Unit
+  (let [s (load32 (gr g))]
+    (if (< (gi 95) 0)
+      (if (= csv 1) (do (o-csv (se s 0) (metric-len s)) (o-ch 44) (o-ch 34) (let [a (se s 0) e (+ a (se s 4))] (loop [p (+ (+ a (metric-len s)) 1)] (when (< p e) (let [c (load8 p)] (cond (= c 30) (o-ch 61) (= c 31) (o-ch 32) (= c 34) (do (o-ch 34) (o-ch 34)) :else (o-ch c))) (recur (+ p 1))))) (o-ch 34) (o-ch 44)) (o-name s))
+      (dotimes [i (gi 95)]
+        (tag! s (load32 (by-at i 0)) (load32 (by-at i 1)))
+        (if (= csv 1) (do (when (> (gi 113) 0) (o-csv (gi 112) (gi 113))) (o-ch 44))
+          (do (when (> i 0) (o-ch 32)) (o-mem (load32 (by-at i 0)) (load32 (by-at i 1))) (o-ch 61) (if (< (gi 113) 0) (o-str "-") (o-mem (gi 112) (gi 113)))))))))
+(defn head-line! [] : Unit
+  (case (gi 108)
+    1 (do (if (< (gi 95) 0) (o-str "measurement,tags,") (dotimes [i (gi 95)] (o-csv (load32 (by-at i 0)) (load32 (by-at i 1))) (o-ch 44))) (o-str "time,value\n"))
+    2 (o-str "{\"series\":[")
+    (nop)))
+(defn group-begin! [(g : I32) (k : I32)] : Unit
+  (case (gi 108)
+    0 (when (!= (gi 105) 1) (when (> k 0) (o-ch 10)) (when (!= (gi 95) 0) (o-label g 0) (o-ch 10)))
+    2 (let [s (load32 (gr g))]
+        (when (> k 0) (o-ch 44))
+        (o-str "\n{\"measurement\":") (if (or (!= (gi 93) 0) (< (gi 95) 0)) (o-quoted (se s 0) (metric-len s)) (o-str "\"*\"")) (o-str ",\"tags\":{")
+        (if (< (gi 95) 0) (o-tags-json s)
+          (dotimes [i (gi 95)] (tag! s (load32 (by-at i 0)) (load32 (by-at i 1))) (when (> i 0) (o-ch 44)) (o-quoted (load32 (by-at i 0)) (load32 (by-at i 1))) (o-ch 58) (if (< (gi 113) 0) (o-str "null") (o-quoted (gi 112) (gi 113)))))
+        (o-str "},\"points\":[") (gi! 109 0))
+    (nop)))
+(defn group-end! [] : Unit (when (= (gi 108) 2) (o-str "]}")))
+(defn line! [(g : I32) (t : I64) (v : F64)] : Unit
+  (do
+    (case (gi 108)
+      0 (do (if (= (gi 105) 1) (when (!= (gi 95) 0) (o-label g 0) (o-str "  ")) (do (o-str "  ") (o-time t) (o-str "  "))) (o-num v) (o-ch 10))
+      1 (do (o-label g 1) (o-time t) (o-ch 44) (o-num v) (o-ch 10))
+      (do (when (> (gi 109) 0) (o-ch 44)) (o-ch 91) (o-long t) (o-ch 44) (o-num v) (o-ch 93)))
+    (gi! 109 (+ (gi 109) 1))))
+
+;; the points themselves, series by series
+(defn tell-points! [(g : I32)] : Unit
+  (let [told 0 most (if (= (gi 97) 0) 2147483647 (gi 97))]
+    (pick! (load32 (gr g)) (gl 98) (gl 100) 0)
+    (loop [k 0]
+      (let [n (if (>= told most) 0 (run! 0))]
+        (when (> n 0)
+          (dotimes [i n] (let [t (pt-t (pts-a) i)] (when (and (< told most) (and (>= t (gl 98)) (< t (gl 100)))) (line! g t (pt-v (pts-a) i)) (set! told (+ told 1)))))
+          (recur 0))))))
+(defn group-pass! [(g : I32) (pass : I32)] : Unit (loop [s (load32 (gr g))] (when (>= s 0) (series-in! s g pass) (recur (se s 40)))))
+(defn work-out! [(g : I32)] : Unit
+  (if (= (gi 90) 10)
+    (let [nb (gi 105) place (bu nb)]
+      ;; how many go where first, then the values themselves
+      (group-pass! g 1)
+      (dotimes [b nb]
+        (when (= (load32 (+ (bu b) 80)) (+ g 1))
+          (let [n (load64 (bu b))]
+            (when (> (+ (i64 place) (* n 8)) (i64 (pts-a))) (die! 1 "that is more points than a median can be found among at once (three million); ask about a shorter time, or fewer at a time with by"))
+            (store32! (+ (bu b) 88) place) (store32! (+ (bu b) 84) 0) (set! place (+ place (shl (i32 n) 3))))))
+      (group-pass! g 2))
+    (group-pass! g (if (= (gi 90) 9) 3 0))))
+(defn tell-group! [(g : I32)] : Unit
+  (let [told 0]
+    (dotimes [b (gi 105)]
+      (when (= (load32 (+ (bu b) 80)) (+ g 1))
+        (when (or (= (gi 97) 0) (< told (gi 97)))
+          (line! g (if (= (gl 102) 0) (load64 (+ (bu b) 48)) (+ (gl 106) (* (i64 b) (gl 102)))) (bucket-value b)) (set! told (+ told 1)))))))
+(defn found? [(g : I32)] : Bool (= 1 (loop [b 0] (if (>= b (gi 105)) 0 (if (= (load32 (+ (bu b) 80)) (+ g 1)) 1 (recur (+ b 1)))))))
+
+(defn answer! [] : Unit
+  (let [lo (i64 9223372036854775807) hi (- (i64 0) lo)]
+    (gi! 104 0) (gi! 109 0) (gi! 110 0) (gi! 111 0) (fill! (group-hash-base) 0 524288)
+    (dotimes [s (gi 20)]
+      (when (wanted? s)
+        (into-group! s)
+        (loop [c (se s 24)] (when (>= c 0) (set! lo (min-l lo (load64 (+ (cu c) 24)))) (set! hi (max-l hi (load64 (+ (cu c) 32)))) (recur (load32 (cu c)))))
+        (loop [b (se s 12)] (when (>= b 0) (dotimes [i (if (= b (se s 16)) (se s 20) (block-pts))] (let [t (pt-t (block b) i)] (set! lo (min-l lo t)) (set! hi (max-l hi t)))) (recur (load32 (block-next b)))))))
+    ;; no longer than there is anything
+    (when (or (= (gl 98) (no-time)) (< (gl 98) lo)) (gl! 98 lo))
+    (when (or (= (gl 100) (no-time)) (> (gl 100) hi)) (gl! 100 (if (< hi lo) hi (+ hi 1))))
+    (gi! 105 (if (= (gi 90) 0) 0 1))
+    (when (and (> (gl 102) 0) (< (gl 98) (gl 100)))
+      (gl! 106 (* (div-down (gl 98) (gl 102)) (gl 102)))
+      (let [n (+ (/ (- (- (gl 100) 1) (gl 106)) (gl 102)) 1)]
+        (when (> n (i64 (bucket-max))) (die! 1 "that is more than 262,144 stretches of time; ask for longer ones, or a shorter time"))
+        (gi! 105 (if (= n 1) 1 (i32 n)))))
+    ;; how it is told depends on whether there is one number each or many: one stretch of several asked for is still told with its time
+    (dotimes [b (gi 105)] (store32! (+ (bu b) 80) 0))
+    (let [n (gi 104) many (if (> (gl 102) 0) 1 0) kept 0]
+      ;; the groups in the order of their names. Room for their numbers: the end of the group table's hash is done with
+      (dotimes [g n] (store32! (+ (group-hash-base) (shl g 2)) g))
+      (sort! (group-hash-base) (pts-b) n 1)
+      (head-line!)
+      (if (= (gi 96) 0)
+        (dotimes [k n]
+          (let [g (load32 (+ (group-hash-base) (shl k 2)))]
+            (if (= (gi 90) 0)
+              (when (any-in? g) (group-begin! g kept) (tell-points! g) (group-end!) (set! kept (+ kept 1)))
+              (do (work-out! g)
+                  (when (found? g)
+                    (let [nb (gi 105)]
+                      (when (= many 1) (gi! 105 (max-i nb 2)) (when (= nb 1) (store32! (+ (bu 1) 80) 0)))
+                      (group-begin! g kept) (tell-group! g) (gi! 105 nb))
+                    (group-end!) (set! kept (+ kept 1)))))))
+        (do
+          (dotimes [k n]
+            (let [g (load32 (+ (group-hash-base) (shl k 2)))]
+              (work-out! g)
+              (when (found? g) (storef64! (+ (gr g) 16) (bucket-value 0)) (store64! (+ (gr g) 24) (load64 (+ (bu 0) 48))) (store32! (+ (group-hash-base) (shl kept 2)) g) (set! kept (+ kept 1)))))
+          (sort! (group-hash-base) (pts-b) kept (if (> (gi 96) 0) 2 3))
+          (dotimes [k (min-i kept (if (> (gi 96) 0) (gi 96) (- 0 (gi 96))))]
+            (let [g (load32 (+ (group-hash-base) (shl k 2)))] (group-begin! g k) (line! g (load64 (+ (gr g) 24)) (group-value g)) (group-end!)))))
+      (when (= (gi 108) 2) (o-str "\n]}\n"))
+      (when (and (= (gi 108) 0) (= kept 0)) (o-str "nothing\n")))))
+(defn any-in? [(g : I32)] : Bool
+  (do (pick! (load32 (gr g)) (gl 98) (gl 100) 0)
+      (loop [k 0] (let [n (run! 0)] (if (= n 0) false (if (= n (loop [i 0] (if (>= i n) n (let [t (pt-t (pts-a) i)] (if (and (>= t (gl 98)) (< t (gl 100))) -1 (recur (+ i 1))))))) (recur 0) true))))))
