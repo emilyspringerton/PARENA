@@ -1,0 +1,30 @@
+# World of Warcraft: Forever, where things stand
+
+As of 2026-12-28, 02:35 Eastern. Rules are PARENA (`stdlib/collection/*.prn`), the game side is Lua (`runtime/wow/*.lua`), words are in `runtime/wow/locales/`.
+Build all of it: `WOW_INTERFACE=16001 COLLECTION_CLIENT_OUT=<dir> bash scripts/wow-package-collection.sh`. Test: `make test-reflux-wow`. A new add-on folder needs a full restart of the game, not `/reload`.
+
+| Add-on | What it does | State |
+|---|---|---|
+| Ursa (`/ursa`) | works out a leveling route as you go; an arrow to the next stop | installed, used in the game, mostly right. See bug 1 |
+| Ursa Minor (`/ursa bag`) | the way to the Cozy Sleeping Bag, for Ursa | installed; stops checked against quest data, not walked |
+| Wow Baby (`/wowbaby`) | auction house scanner, one Sync button | installed, the button shows; **no scan has been saved yet** |
+| Nidhogg (`/junk`) | a press drops one grey stack, never a weapon; sells them all at a vendor | installed 2026-12-27; no report from the real game yet |
+| MacroSync (`/ascend`), Dagr (`/utc`) | macros by class, with a healer set; a UTC clock | installed; the healer set's spell names are not checked in the game |
+| Fafnir's Bed, Andvari's Map, Character Ledger and Board | bags and gear across characters, a map, the character list | in use. See bug 2 |
+
+## Known bugs
+1. **Ursa sends you on errands for a quest that is far away.** Seen in Ratchet, level 13: the first stop was "Coarse Thread, for The Chill of Death", 108 yards off, though that quest belongs to Tirisfal, near Undercity.
+   The thread is for sale nearby, so the step is possible, only not worth doing there. The panel also said "1 in your log I cannot place". Likely cause, not confirmed: buying for a quest is scored by how near the shop is, not by how
+   far the quest's end is. Where to look: `stdlib/collection/ursa.prn`, where stops are scored. Until then: `/ursa skip`.
+2. **Fafnir's Bed counts some things twice.** A fix was offered and is waiting for a yes.
+
+## Limits that are not bugs
+- The game allows one destroyed item for each press, so dropping all junk takes several presses.
+- A full auction scan is allowed about once in 15 minutes. An add-on's data reaches the disk only on a reload or logout.
+- Ursa follows quest data; it does not know which quests a character likes, or has no level for yet.
+
+## Next, in no order
+- One real Wow Baby scan, then its prices into URD (`stdlib/tsdb`): `reader/import-prices.sh`.
+- Money-aware routes in Ursa, once there are prices.
+- A button that fills in who to mail something to (asked about, not decided).
+- An hourly price page on GitHub Pages: later, there is no computer to leave the game open on.
