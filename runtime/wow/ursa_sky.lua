@@ -6,10 +6,12 @@
 --
 -- ns.sky(opts) -> S, or nil and why.   opts: lib, rules, world(map, x, y) -> continent, north, west (yards), race, class (masks), faction "H"/"A",
 --                                      breathe() called often, so that the caller can spread the work over pictures
+--                                      allowed(id) -> false when Questie itself would not offer that quest now (optional)
 --   S.index(quests per call) -> done?    goes through the whole database once, a piece at a time, and keeps what this character could ever take
 --   S.fresh(me, limit) -> quests         what you could take now, as the rules want them
 --   S.logged(entry, me) -> quest or nil  one quest of your log: { id, title, level, complete, objectives = { { text, type, done, need, finished } } }
 --   S.xp(id) -> level, experience        S.name(id)
+--   S.place(stop) -> map, x, y           where a stop is on its zone's map (0 to 1), or nil
 
 local _, ns = ...
 ns = ns or {}
@@ -42,7 +44,7 @@ function ns.sky(o)
                 local c, n0, w0 = world(map, 0, 0)
                 local _, n1, w1 = world(map, 1, 0)
                 local _, n2, w2 = world(map, 0, 1)
-                if c and n1 and n2 then f = { c = c, n = n0, w = w0, xn = n1 - n0, xw = w1 - w0, yn = n2 - n0, yw = w2 - w0 } end
+                if c and n1 and n2 then f = { map = map, c = c, n = n0, w = w0, xn = n1 - n0, xw = w1 - w0, yn = n2 - n0, yw = w2 - w0 } end
             end
             frames[area] = f
         end
@@ -57,12 +59,27 @@ function ns.sky(o)
                 for i = 1, #list, stride do
                     local x, y = list[i][1] / 100, list[i][2] / 100
                     if x > 0 and y > 0 then
-                        out[#out + 1] = { floor(f.n + x * f.xn + y * f.yn + 0.5), floor(f.w + x * f.xw + y * f.yw + 0.5), f.c }
+                        out[#out + 1] = { floor(f.n + x * f.xn + y * f.yn + 0.5), floor(f.w + x * f.xw + y * f.yw + 0.5), f.c, area }
                     end
                 end
             end
         end
         return out
+    end
+    -- the zone of the point nearest to (n, w): a stop at a thick place is the middle of some points, and has none of its own
+    local function area_of(pts, n, w, c)
+        local area, bd = nil, nil
+        for _, p in ipairs(pts) do
+            if p[3] == c then local d = (p[1] - n) ^ 2 + (p[2] - w) ^ 2; if not bd or d < bd then area, bd = p[4], d end end
+        end
+        return area
+    end
+    function S.place(stop)
+        local f = stop.area and frame(stop.area)
+        if not f then return nil end
+        local n, w, det = stop.n - f.n, stop.w - f.w, f.xn * f.yw - f.yn * f.xw
+        if det == 0 then return nil end
+        return f.map, (n * f.yw - f.yn * w) / det, (f.xn * w - n * f.xw) / det
     end
     local function mine(npc)
         local f = N.friendlyToFaction(npc)
@@ -187,7 +204,7 @@ function ns.sky(o)
             end
             local t = table.remove(rest, bi)
             local work = G.ursaWork(t.what, t.left or GUESS[t.what], hard) * (t.elite and 5 or 1)
-            steps[#steps + 1] = { kind = 2, n = bs[1], w = bs[2], c = bs[3], work = work, what = t.what, name = t.name, left = t.left, need = t.need, done = t.done, text = t.text }
+            steps[#steps + 1] = { kind = 2, n = bs[1], w = bs[2], c = bs[3], area = area_of(t.pts, bs[1], bs[2], bs[3]), work = work, what = t.what, name = t.name, left = t.left, need = t.need, done = t.done, text = t.text }
             n, w, c = bs[1], bs[2], bs[3]
         end
         return n, w, c
@@ -199,7 +216,7 @@ function ns.sky(o)
         -- a person is a place, not a crowd: the nearest of the points, not the middle of them
         local best, bd = nil, nil
         for _, p in ipairs(pts) do local d = G.ursaWay(n, w, c, p[1], p[2], p[3], 0); if not bd or d < bd then best, bd = p, d end end
-        steps[#steps + 1] = { kind = 3, n = best[1], w = best[2], c = best[3], work = 8, name = name }
+        steps[#steps + 1] = { kind = 3, n = best[1], w = best[2], c = best[3], area = best[4], work = 8, name = name }
         return true
     end
     local function kills_xp(list, me)
@@ -216,7 +233,7 @@ function ns.sky(o)
             if i % 50 == 0 then breathe() end
             if p.min <= me.level then
                 local hard = G.ursaHard(me.level, p.level)
-                if hard > 0 and G.ursaOpen(facts(p.id), me) == 0 and not (me.skip and me.skip[p.id]) then
+                if hard > 0 and G.ursaOpen(facts(p.id), me) == 0 and not (me.skip and me.skip[p.id]) and (not o.allowed or o.allowed(p.id)) then
                     local e = S.cache[p.id]
                     if e == nil then
                         breathe()
@@ -224,7 +241,7 @@ function ns.sky(o)
                         local pts, name = people(Q.startedBy(p.id))
                         local at = pts[1]
                         if at then
-                            local steps = { { kind = 1, n = at[1], w = at[2], c = at[3], work = 8, name = name } }
+                            local steps = { { kind = 1, n = at[1], w = at[2], c = at[3], area = at[4], work = 8, name = name } }
                             local list, elite = targets(p.id, me.level), false
                             for _, t in ipairs(list) do elite = elite or t.elite end
                             local n, w, c = at[1], at[2], at[3]

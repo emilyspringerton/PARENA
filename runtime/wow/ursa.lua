@@ -5,6 +5,10 @@
 -- /ursa   show or hide      /ursa skip, undo   leave a quest out, take it back      /ursa list   the next stops in chat
 -- /ursa levels   how long each level took, on every character that Ursa watched     /ursa size 1-3
 --
+-- Every stop in the panel can be clicked. Pointing at one shows its quest as Questie tells it, what it is worth and where it is; a click keeps that open and turns
+-- the arrow to it (your pick, until you took or did it, or click it again); a right-click opens the map there, with Questie's icons for it pulsing. What Questie
+-- would not offer you (hidden by you or by it, or already done) Ursa does not send you to. Without Questie the same clicks work with what QuestieDB knows.
+--
 -- /ursa <trail>   a plug-in's errand takes the arrow until it is done (Ursa.trail, below; Ursa Minor brings `bag`)
 --
 -- It works the answer out again when something happened (a quest taken, done or handed in, a level) and every ten seconds, a few thousandths of a second
@@ -32,6 +36,7 @@ local now_plan, job, stale, since, lost, keep = {}, nil, true, 0, 0, 0
 local ready = false
 local ui = nil
 local trails = {}
+local pin = nil      -- the stop you clicked, as in now_plan
 local session = { xp = 0, last = nil, max = nil, at = 0 }
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -129,6 +134,42 @@ local function log_size()
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- Questie, if it is there and has finished loading. Its modules are its own business: every function is looked for before use, and an error in one is
+-- reported and costs you that one thing, not the panel.
+
+local function questie(module, name)
+    if not (Questie and Questie.started and QuestieLoader and QuestieLoader.ImportModule) then return nil end
+    local m = QuestieLoader:ImportModule(module)
+    return m and m[name] and m or nil
+end
+local function try(f, ...)
+    local ok, r = pcall(f, ...)
+    if ok then return r end
+    if geterrorhandler then geterrorhandler()(r) end
+    return nil
+end
+local function allowed(id)
+    local m = questie("QuestieDB", "IsDoable")
+    if not m then return true end
+    local ok, yes = pcall(m.IsDoable, id)
+    return not ok or yes ~= false
+end
+local popup = nil      -- the quest whose details we opened
+local function show_details(id)
+    local m = questie("HandleSetHyperlink", "TryShowQuestTooltip")
+    if not (m and ItemRefTooltip) then return end
+    local link = "questie:" .. id .. ":0"
+    if not try(m.TryShowQuestTooltip, link) then return end
+    if not ItemRefTooltip:IsShown() then try(m.TryShowQuestTooltip, link) end      -- it was open on this very quest, and a second time closes it
+    if ItemRefTooltip.SetPadding then ItemRefTooltip:SetPadding(16, 0) end
+    popup = id
+end
+local function hide_details(id)
+    if popup == id and ItemRefTooltip and ItemRefTooltip:IsShown() then ItemRefTooltip:Hide() end
+    popup = nil
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- working it out: a coroutine, so that no picture waits for it
 
 local function breathe() if coroutine.running() then coroutine.yield() end end
@@ -140,7 +181,7 @@ local function remembered(e)
     local c, n, w = world(p.map, p.x, p.y)
     if not c then return nil end
     return { id = e.id, title = e.title, level = me.level, xp = p.xp or 100, at = 1, logged = true,
-             steps = { { kind = 3, n = math.floor(n), w = math.floor(w), c = c, work = 8, name = p.who } } }
+             steps = { { kind = 3, n = math.floor(n), w = math.floor(w), c = c, work = 8, name = p.who, map = p.map, x = p.x, y = p.y } } }
 end
 
 -- A trail is an errand that a plug-in knows the way of: { key, plan(who) -> rows {a, b, n, w, c} or nil and "wait" or "done", start, stop, done }.
@@ -163,6 +204,27 @@ local function trail_plan()
     return nil
 end
 
+-- your pick stays until you took it; one in your log moves on with the quest, and goes when the quest does
+local function same(a, b) return a and b and a.quest.id == b.quest.id and a.stop.kind == b.stop.kind and a.stop.name == b.stop.name end
+local function hold(qs)
+    if not pin then return end
+    local id = pin.quest.id
+    if pin.stop.kind == 1 then
+        if me.log[id] or me.done[id] then pin = nil end
+        return
+    end
+    if not qs then if not me.log[id] then pin = nil end return end      -- (an errand is on: the log was not worked through)
+    for _, q in ipairs(qs) do if q.id == id and q.logged then pin = { quest = q, stop = q.steps[q.at] }; return end end
+    pin = nil
+end
+-- what the panel shows: your pick first, then the plan without it
+local function shown()
+    if not pin then return now_plan end
+    local list = { pin }
+    for _, p in ipairs(now_plan) do if #list < SHOWN and not same(p, pin) then list[#list + 1] = p end end
+    return list
+end
+
 local function work_out()
     if sky and not sky.ready then
         while not sky.index(40) do breathe() end
@@ -179,7 +241,7 @@ local function work_out()
     for _, e in ipairs(entries) do me.log[e.id] = true end
     me.room = log_size() - #entries
     local errand = trail_plan()
-    if errand then now_plan, lost, ready, keep = errand, 0, true, 0; return end
+    if errand then hold(nil); now_plan, lost, ready, keep = errand, 0, true, 0; return end
     for _, e in ipairs(entries) do
         if not char.skip[e.id] then
             local q = sky and sky.logged(e, me) or remembered(e)
@@ -199,6 +261,7 @@ local function work_out()
     end
     local plan = {}
     for i, p in ipairs(out) do plan[i] = { quest = qs[p.q], stop = qs[p.q].steps[p.at] } end
+    hold(qs)
     now_plan, lost, ready = plan, unknown, true
     keep = plan[1] and plan[1].quest.id or 0
 end
@@ -252,6 +315,24 @@ local function footer()
     return line
 end
 
+-- where a stop is, for the map and for people
+local function place(s)
+    if s.map then return s.map, s.x, s.y end
+    if sky then return sky.place(s) end
+end
+local function place_name(s)
+    local map, x, y = place(s)
+    if not map then return nil end
+    local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+    return F("PLACE", info and info.name or "", x * 100, y * 100):match("^%s*(.*)$")
+end
+local function distance(s)
+    local c, n, w = here()
+    if not c then return nil end
+    if s.c ~= c then return L("FAR") end
+    return F("YARDS", G.ursaYards(n, w, s.n, s.w)) .. "  ·  " .. L("COMPASS_" .. G.ursaSide(G.ursaBearing(n, w, s.n, s.w)))
+end
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- the panel
 
@@ -262,6 +343,76 @@ local function text(f, template, w)
     if t.SetWidth then t:SetWidth(w) end
     if t.SetJustifyH then t:SetJustifyH("LEFT") end
     return t
+end
+local draw_list, draw_arrow
+local function pick(p)
+    if not p or p.a then return end      -- an errand is not a quest
+    if same(p, pin) then
+        pin = nil
+        hide_details(p.quest.id)
+        print(F("UNPICK", ADDON))
+    else
+        pin = p
+        show_details(p.quest.id)
+        print(F("PICK", ADDON, (what(p)), place_name(p.stop) or L("NOWHERE")))
+    end
+    draw_list(); draw_arrow()
+end
+local function open_map(p)
+    if not p then return end
+    local map, x, y = place(p.stop)
+    if not map then print(F("MAP_NONE", ADDON)); return end
+    if InCombatLockdown and InCombatLockdown() then print(F("MAP_COMBAT", ADDON)); return end
+    -- Questie knows how to open the map on this client without spoiling it for the game's own code
+    local compat = questie("QuestieCompat", "OpenWorldMap")
+    if compat then try(compat.OpenWorldMap, map) elseif C_Map.OpenWorldMap then C_Map.OpenWorldMap(map) else print(F("MAP_NONE", ADDON)); return end
+    local icons, flash = questie("QuestieMap", "GetFramesForQuest"), questie("MapIconFlash", "Pulse")
+    local frames_ = icons and flash and try(icons.GetFramesForQuest, icons, p.quest.id)
+    if frames_ and next(frames_) then try(flash.Pulse, frames_)
+    -- Questie draws nothing for it (its filters): the game's own map pin, then
+    elseif C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates and (not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(map)) then
+        C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(map, x, y))
+    end
+end
+local function tip(owner, p)
+    if not (p and GameTooltip) or p.a then return end
+    local t, q, s = GameTooltip, p.quest, p.stop
+    t:SetOwner(owner, "ANCHOR_RIGHT")
+    t:ClearLines()
+    local m = questie("QuestieLink", "CreateQuestTooltip")
+    if m then try(m.CreateQuestTooltip, m, "questie:" .. q.id .. ":0", t) end
+    if (t:NumLines() or 0) == 0 then
+        t:AddLine(q.title or "?")
+        if s.kind == 1 and s.name then t:AddLine(F("TIP_GIVER", s.name), 1, 1, 1) end
+    end
+    t:AddLine(" ")
+    local worth = q.xp and q.xp > 0 and F("TIP_XP", q.xp) or nil
+    if q.level and q.level > 0 then worth = F("TIP_LEVEL", q.level) .. (worth and "  ·  " .. worth or "") end
+    if worth then t:AddLine(worth, 0.55, 0.85, 1) end
+    local bits = { place_name(s) or L("NOWHERE") }
+    bits[2] = distance(s)
+    t:AddLine(F("TIP_WHERE", table.concat(bits, "  ·  ")), 0.55, 0.85, 1)
+    t:AddLine(L(same(p, pin) and "TIP_LETGO" or "TIP_CLICK"), 0.6, 0.6, 0.6)
+    t:AddLine(L("TIP_MAP"), 0.6, 0.6, 0.6)
+    t:Show()
+end
+-- a button over stop i of the list; the panel can still be dragged by it
+local function hit(f, i, top, height)
+    local b = CreateFrame("Button", nil, f)
+    b:SetSize(WIDTH - 8, height)
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", 4, top)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD") end
+    b:SetScript("OnDragStart", function() f:StartMoving() end)
+    b:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+    b:SetScript("OnEnter", function(s) tip(s, shown()[i]) end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnClick", function(_, button)
+        if GameTooltip then GameTooltip:Hide() end      -- the list moves under the mouse
+        if button == "RightButton" then open_map(shown()[i]) else pick(shown()[i]) end
+    end)
+    return b
 end
 local function make_ui()
     if ui or not (CreateFrame and UIParent) then return end
@@ -276,7 +427,7 @@ local function make_ui()
     local bg = f:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(f)
     if bg.SetColorTexture then bg:SetColorTexture(0.02, 0.03, 0.08, 0.62) else bg:SetTexture(0.02, 0.03, 0.08, 0.62) end
-    ui = { frame = f, rows = {}, acc = 0 }
+    ui = { frame = f, rows = {}, hits = {}, acc = 0 }
     ui.arrow = f:CreateTexture(nil, "ARTWORK")
     ui.arrow:SetSize(36, 36); ui.arrow:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -8)
     ui.arrow:SetTexture("Interface\\Minimap\\MinimapArrow")
@@ -288,13 +439,16 @@ local function make_ui()
         if ui.rows[i].SetWordWrap then ui.rows[i]:SetWordWrap(false) end
         ui.rows[i]:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -54 - 13 * (i - 1))
     end
+    ui.hits[1] = hit(f, 1, -4, 48)
+    for i = 2, SHOWN do ui.hits[i] = hit(f, i, -54 - 13 * (i - 2), 13) end
     ui.foot = text(f, "GameFontDisableSmall", WIDTH - 16); ui.foot:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -60 - 13 * (SHOWN - 1))
     if f.SetScale then f:SetScale(SCALES[db.size] or 1) end
     if db.hidden then f:Hide() end
 end
-local function draw_list()
+function draw_list()
     if not ui then return end
-    local p = now_plan[1]
+    local list = shown()
+    local p = list[1]
     if p then
         local a, b = what(p)
         ui.main:SetText(a); ui.sub:SetText(b)
@@ -302,31 +456,32 @@ local function draw_list()
         ui.arrow:Hide()
         ui.main:SetText(ready and (here() and L("NOTHING") or L("NO_POS")) or L("READING")); ui.sub:SetText(ready and here() and L("NOTHING_HINT") or ""); ui.where:SetText("")
     end
-    for i, r in ipairs(ui.rows) do local n = now_plan[i + 1]; r:SetText(n and F("THEN", (what(n))) or "") end
+    for i, b in ipairs(ui.hits) do local n = list[i]; if n and not n.a then b:Show() else b:Hide() end end
+    for i, r in ipairs(ui.rows) do local n = list[i + 1]; r:SetText(n and F("THEN", (what(n))) or "") end
     local foot = footer()
     ui.foot:SetText(foot)
     local _, lines = foot:gsub("\n", "")
     ui.frame:SetHeight(60 + 13 * (SHOWN - 1) + 14 * (lines + 1) + 4)
 end
-local function draw_arrow()
-    local p = now_plan[1]
+function draw_arrow()
+    local p = pin or now_plan[1]
     if not (ui and p) then return end
     local c, n, w = here()
     if not c then ui.arrow:Hide(); ui.where:SetText(L("NO_POS")); return end
-    local s = p.stop
-    if s.c ~= c then ui.arrow:Hide(); ui.where:SetText(L("FAR")); return end
+    local s, mark = p.stop, pin and "  ·  " .. L("PICKED") or ""
+    if s.c ~= c then ui.arrow:Hide(); ui.where:SetText(L("FAR") .. mark); return end
     local yards = G.ursaYards(n, w, s.n, s.w)
-    if yards <= (s.kind == 2 and 45 or 8) then ui.arrow:Hide(); ui.where:SetText("|cff4cf259" .. L(s.kind == 2 and "AREA" or "HERE") .. "|r"); return end
+    if yards <= (s.kind == 2 and 45 or 8) then ui.arrow:Hide(); ui.where:SetText("|cff4cf259" .. L(s.kind == 2 and "AREA" or "HERE") .. "|r" .. mark); return end
     local bearing, face = G.ursaBearing(n, w, s.n, s.w), facing()
     local turn = face and (bearing - face) % 360
     if turn and ui.arrow.SetRotation then
         local side = G.ursaSide(turn)
         ui.arrow:Show(); ui.arrow:SetRotation(math.rad(turn))
         if ui.arrow.SetVertexColor then ui.arrow:SetVertexColor(unpack(COLOURS[side])) end
-        ui.where:SetText(F("YARDS", yards) .. "  ·  " .. L("SIDE_" .. side))
+        ui.where:SetText(F("YARDS", yards) .. "  ·  " .. L("SIDE_" .. side) .. mark)
     else
         ui.arrow:Hide()
-        ui.where:SetText(F("YARDS", yards) .. "  ·  " .. L(turn and "SIDE_" .. G.ursaSide(turn) or "COMPASS_" .. G.ursaSide(bearing)))
+        ui.where:SetText(F("YARDS", yards) .. "  ·  " .. L(turn and "SIDE_" .. G.ursaSide(turn) or "COMPASS_" .. G.ursaSide(bearing)) .. mark)
     end
 end
 
@@ -369,7 +524,7 @@ function on.PLAYER_LOGIN()
         local side = UnitFactionGroup("player")
         me.class = 2 ^ ((class or 1) - 1)
         me.race = lib.Enum and lib.Enum.raceMaskById and lib.Enum.raceMaskById[race or 0] or (side == "Horde" and 2 or 1)
-        sky, why = ns.sky({ lib = lib, rules = G, world = world, race = me.race, class = me.class, faction = side == "Horde" and "H" or "A", breathe = breathe })
+        sky, why = ns.sky({ lib = lib, rules = G, world = world, allowed = allowed, race = me.race, class = me.class, faction = side == "Horde" and "H" or "A", breathe = breathe })
     end
     if not sky then print(F("NO_DB", ADDON, msg or why or "Questie")) end
     make_ui()
@@ -420,10 +575,11 @@ cmds[""] = function()
     if ui then if db.hidden then ui.frame:Hide() else ui.frame:Show(); stale = true end end
 end
 function cmds.skip()
-    local p = now_plan[1]
+    local p = pin or now_plan[1]
     if not p then print(F("NONE_NOW", ADDON)); return end
     if p.a then print(F("TRAIL_SKIP", ADDON, char.trail or "?")); return end
     char.skip[p.quest.id] = true
+    if pin then hide_details(p.quest.id); pin = nil end
     char.skipped = char.skipped or {}
     table.insert(char.skipped, { id = p.quest.id, title = p.quest.title })
     stale, keep = true, 0
@@ -438,7 +594,7 @@ function cmds.undo()
 end
 function cmds.list()
     print(F("LIST_HEAD", ADDON))
-    for i, p in ipairs(now_plan) do local a, b = what(p); print(F("LIST_ROW", i, a, b)) end
+    for i, p in ipairs(shown()) do local a, b = what(p); print(F("LIST_ROW", i, a, b)) end
 end
 function cmds.levels()
     local names, any = {}, false
@@ -457,7 +613,7 @@ local function toggle(key)
     if not t then return end
     if char.trail == key then char.trail = nil; if t.stop then t.stop() end
     else char.trail = key; if t.start then t.start(trail_me(key)) end; if db.hidden then cmds[""]() end end
-    stale, keep = true, 0
+    stale, keep, pin = true, 0, nil
 end
 Ursa = { trail = function(t) trails[t.key] = t end, toggle = toggle, me = function() return char and trail_me("") or nil end }
 SLASH_URSA1 = "/ursa"
@@ -469,4 +625,4 @@ SlashCmdList["URSA"] = function(msg)
     if size then db.size = size; if ui and ui.frame.SetScale then ui.frame:SetScale(SCALES[size]) end return end
     (cmds[msg] or function() print(L("HELP")) end)()
 end
-ns.peek = function() return { plan = now_plan, me = me, sky = sky, lost = lost, ui = ui, busy = job ~= nil } end      -- for tests
+ns.peek = function() return { plan = now_plan, shown = shown(), pin = pin, me = me, sky = sky, lost = lost, ui = ui, busy = job ~= nil } end      -- for tests

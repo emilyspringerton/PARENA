@@ -209,5 +209,86 @@ local p = ns.peek().plan[1]; ok(p and p.stop.kind == 3 and p.stop.name == "Ada",
 accept(102); fire("QUEST_LOG_UPDATE"); settle(ns); ok(ns.peek().ui.foot.text:find("1 in your log I cannot place", 1, true), "and it owns up to the others")
 ok(ns.failed == nil, "nothing went wrong underneath: " .. tostring(ns.failed))
 
+-- ---- clicking on a stop: Questie's word on it, the arrow, the map --------------------------------------------------------------------------------------------
+do
+    local function tooltip() local t = widget("tooltip"); t.lines, t.shown = {}, false
+        t.ClearLines = function(s) s.lines = {} end; t.AddLine = function(s, x) s.lines[#s.lines + 1] = x end; t.NumLines = function(s) return #s.lines end; t.IsShown = function(s) return s.shown end; return t end
+    local opened, pulsed, pinned, hidden, errors, fighting, drawn = nil, nil, nil, { [103] = true }, {}, false, true
+    local function start(with_questie)
+        W.done, W.log, W.level, W.xp, W.map, W.x, W.y, W.facing, saved = {}, {}, 1, 0, 77, 0.5, 0.51, 0, nil
+        local n = boot(true)
+        env.GameTooltip, env.ItemRefTooltip = tooltip(), tooltip()
+        env.InCombatLockdown = function() return fighting end
+        env.geterrorhandler = function() return function(e) errors[#errors + 1] = e end end
+        env.C_Map.GetMapInfo = function(m) return { name = m == 77 and "The Fen" or "The Isle" } end
+        env.C_Map.OpenWorldMap = function(m) opened = m end
+        env.C_Map.SetUserWaypoint = function(p) pinned = p end
+        env.UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+        if with_questie then
+            local last = nil
+            local M = { QuestieDB = { IsDoable = function(id) return not hidden[id] end },
+                QuestieLink = { CreateQuestTooltip = function(_, link, t) t:AddLine("Questie on " .. link:match("^questie:(%d+):")) end },
+                HandleSetHyperlink = { TryShowQuestTooltip = function(link)      -- as Questie does it: the same quest twice closes it
+                    local id = tonumber(link:match("^questie:(%d+):")); if not env.ItemRefTooltip.shown then last = nil end
+                    env.ItemRefTooltip.shown = last ~= id; last = last ~= id and id or nil; env.ItemRefTooltip.quest = id; return true end },
+                QuestieCompat = { OpenWorldMap = function(m) opened = "questie " .. m; return true end },
+                QuestieMap = { GetFramesForQuest = function(_, id) return drawn and { icon = id } or {} end }, MapIconFlash = { Pulse = function(f) pulsed = f.icon end } }
+            env.Questie = { started = true }
+            env.QuestieLoader = { ImportModule = function(_, name) return M[name] or {} end }
+        end
+        fire("PLAYER_LOGIN"); settle(n); return n
+    end
+    local function click(n, i, button) out = {}; n.peek().ui.hits[i].scripts.OnClick(n.peek().ui.hits[i], button or "LeftButton"); return table.concat(out, "\n") end
+    local function hover(n, i) local h = n.peek().ui.hits[i]; h.scripts.OnEnter(h); return table.concat(env.GameTooltip.lines, "\n") end
+    local function offered(n, id) for _, q in ipairs(n.peek().sky.fresh(n.peek().me)) do if q.id == id then return true end end return false end
+
+    local n = start(true)
+    ok(not offered(n, 103), "a quest that Questie hides is not offered"); hidden[103] = nil; ok(offered(n, 103), "and is once it is shown again")
+    -- somebody to take a quest from, further down the list
+    local i, p
+    for k, x in ipairs(n.peek().shown) do if k > 1 and x.stop.kind == 1 then i, p = k, x; break end end
+    ok(p, "there is a quest to pick up further down"); local id = p.quest.id
+    local giver = PEOPLE[QUESTS[id][4]]
+    local t = hover(n, i)
+    ok(t:find("Questie on " .. id, 1, true), "pointing at it shows Questie's page: " .. t); ok(t:find("Quest level %d") and t:find("xp", 1, true), "and what it is worth")
+    ok(t:find(("The Fen %.1f, %.1f"):format(giver[2], giver[3]), 1, true) and t:find(" yd", 1, true), "and where its giver stands: " .. t)
+    n.peek().ui.hits[i].scripts.OnLeave(); eq(env.GameTooltip.shown, false, "until you point elsewhere")
+    local said = click(n, i)
+    ok(env.ItemRefTooltip.shown and env.ItemRefTooltip.quest == id, "a click keeps Questie's page open"); ok(said:find("The Fen", 1, true), "and says where: " .. said)
+    eq(n.peek().shown[1].quest.id, id, "it is on top now"); ok(n.peek().ui.main.text:find(QUESTS[id][1], 1, true) and n.peek().ui.where.text:find("your pick", 1, true) or n.peek().ui.where.text:find("here", 1, true), "with the arrow on it: " .. n.peek().ui.where.text)
+    local seen = 0; for _, x in ipairs(n.peek().shown) do if x.quest.id == id and x.stop.kind == 1 then seen = seen + 1 end end; eq(seen, 1, "and not a second time below"); ok(#n.peek().shown <= 5, "and the list no longer than it was")
+    pass(25); settle(n); eq(n.peek().shown[1].quest.id, id, "it stays, however often the plan is worked out again")
+    click(n, 1); ok(not n.peek().pin and not env.ItemRefTooltip.shown, "a second click lets go and closes the page")
+    -- the page was closed by hand, or open already
+    click(n, i); env.ItemRefTooltip.shown = false; click(n, 1); ok(not n.peek().pin and not env.ItemRefTooltip.shown, "closed by hand, letting go does not open it again")
+    env.QuestieLoader:ImportModule("HandleSetHyperlink").TryShowQuestTooltip("questie:" .. id .. ":0"); click(n, i); ok(env.ItemRefTooltip.shown, "open on this quest already, it stays open")
+    -- the map
+    click(n, 1, "RightButton"); eq(opened, "questie 77", "a right-click opens the map through Questie"); eq(pulsed, id, "with its icons pulsing"); eq(pinned, nil, "and no pin of ours")
+    drawn = false; click(n, 1, "RightButton"); ok(pinned and pinned[1] == 77 and math.abs(pinned[2] - giver[2] / 100) < 0.002 and math.abs(pinned[3] - giver[3] / 100) < 0.002, "Questie draws nothing there: the game's pin is on the giver")
+    fighting, opened = true, nil; ok(click(n, 1, "RightButton"):find("fight", 1, true) and opened == nil, "not in a fight"); fighting = false
+    -- taking it ends the pick; one in the log follows the quest
+    accept(id); fire("QUEST_LOG_UPDATE"); settle(n); ok(not n.peek().pin, "taken: Ursa goes back to its own order")
+    W.max = 1; fire("QUEST_LOG_UPDATE"); settle(n)      -- (a full log: only what is in it is left to do)
+    local k; for j, x in ipairs(n.peek().shown) do if x.quest.id == id then k = j; break end end
+    ok(k, "it is in the list as something to do")
+    if k then
+        click(n, k); local s = n.peek().pin.stop.kind; act(id, 2); settle(n)
+        ok(s == 2 and n.peek().pin and n.peek().pin.stop.kind == 3, "a pick from the log goes on to handing it in")
+        act(id, 3); settle(n); ok(not n.peek().pin, "and ends with the quest")
+    end
+    W.max = nil; fire("QUEST_LOG_UPDATE"); settle(n)
+    click(n, 1); local gone = n.peek().shown[1].quest.id; cmd("skip"); settle(n); ok(not n.peek().pin and n.peek().shown[1].quest.id ~= gone, "skip works on your pick")
+    -- a Questie that trips costs one thing, not the panel
+    env.QuestieLoader:ImportModule("QuestieLink").CreateQuestTooltip = function() error("boom") end
+    t = hover(n, 1); ok(#errors == 1 and t:find(n.peek().shown[1].quest.title, 1, true), "an error in Questie is reported, and our own words stand in")
+    env.Questie.started = false; ok(offered(n, 101) or offered(n, 102), "while Questie loads nothing is held back")
+    ok(n.failed == nil, "nothing went wrong underneath: " .. tostring(n.failed))
+
+    -- QuestieDB alone
+    pinned, opened = nil, nil; n = start(false); t = hover(n, 1)
+    ok(t:find(n.peek().shown[1].quest.title, 1, true) and t:find("Pick it up from", 1, true), "without Questie it says what it knows: " .. t)
+    click(n, 1); ok(n.peek().pin, "and can be picked"); click(n, 1, "RightButton"); ok(opened == 77 and pinned, "and shown on the map with the game's pin")
+end
+
 print(("ursa: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
