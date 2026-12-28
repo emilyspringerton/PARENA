@@ -1,0 +1,52 @@
+;; stdlib/collection/ursa_minor.prn -- Ursa Minor, a trail for Ursa: one long errand, from wherever you are (founder, 2026-12-27: "I need you to make a special
+;; extra Ursa plugin for the sleeping bag quest"). Ursa itself weighs quests against each other; a trail is for the chain that never wins that and is wanted all the
+;; same. This file knows nothing of the sleeping bag: which quest is next in a chain, and which of a string of places to walk to now. The places are data
+;; (runtime/wow/ursa_minor.lua).
+;;
+;;   quests   {id...} in order, each handed in where the next one is taken
+;;   leg      {n, w, c, r, ride, by, gate}   yards north and west, continent; r: this near and you have been there; ride 1: something leaves from here for the next leg;
+;;            by > 0: a place on the way that says nothing to one who comes another way; it is not where to begin unless you are within `by` yards
+;;            gate > 0: what comes after can only be reached through here, unless you are within `gate` yards of it already (a path up a cliff)
+
+(module collection/ursa-minor)
+(export minor-stage minor-leg minor-nearest minor-yards)
+
+(defn minor-len [(t : Any)] : I32 (lua/call-fn (lua/global "table.getn") t))
+(defn minor-has [(t : Any) (k : Any)] : Bool (if (lua/nil? t) false (not (lua/nil? (lua/aget t k)))))
+(defn minor-yards [(an : I32) (aw : I32) (bn : I32) (bw : I32)] : I32
+  (let [n (- an bn) w (- aw bw)] (lua/call-fn (lua/global "math.floor") (lua/call-fn (lua/global "math.sqrt") (+ (* n n) (* w w))))))
+
+;; 2i: quest i is in the log, hand it in.  2i - 1: take quest i.  0: all done.  -1: too young for the first
+(defn minor-logged [(qs : Any) (log : Any) (i : I32)] : I32 (if (= i 0) 0 (if (minor-has log (lua/aget qs i)) i (minor-logged qs log (- i 1)))))
+(defn minor-after [(qs : Any) (done : Any) (i : I32)] : I32 (if (= i 0) 1 (if (minor-has done (lua/aget qs i)) (+ i 1) (minor-after qs done (- i 1)))))
+(defn minor-stage [(qs : Any) (done : Any) (log : Any) (level : I32) (min : I32)] : I32
+  (let [k (minor-len qs)]
+    (if (minor-has done (lua/aget qs k)) 0
+      (let [i (minor-logged qs log k)]
+        (if (> i 0) (* i 2)
+          (let [j (minor-after qs done k)] (if (and (= j 1) (< level min)) -1 (- (* j 2) 1))))))))
+
+;; ---- which leg ---------------------------------------------------------------------------------------------------------------------------------------------
+(defn minor-far [(l : Any) (n : I32) (w : I32)] : I32 (minor-yards n w (lua/get l "n") (lua/get l "w")))
+(defn minor-num [(v : Any)] : I32 (if (lua/nil? v) 0 v))
+;; the nearest of them on continent c; what lies behind a gate only counts close by. 0: none
+(defn minor-near2 [(ls : Any) (n : I32) (w : I32) (c : I32) (i : I32) (gate : I32) (best : I32) (bestd : I32)] : I32
+  (if (> i (minor-len ls)) best
+    (let [l (lua/aget ls i) g (minor-num (lua/get l "gate")) gate2 (if (> g 0) g gate)]
+      (if (not (= (lua/get l "c") c)) (minor-near2 ls n w c (+ i 1) gate2 best bestd)
+        (let [d (minor-far l n w)]
+          (if (and (and (or (= gate 0) (<= d gate)) (or (= (minor-num (lua/get l "by")) 0) (<= d (minor-num (lua/get l "by"))))) (or (= best 0) (< d bestd))) (minor-near2 ls n w c (+ i 1) gate2 i d) (minor-near2 ls n w c (+ i 1) gate2 best bestd)))))))
+(defn minor-nearest [(ls : Any) (n : I32) (w : I32) (c : I32)] : I32 (minor-near2 ls n w c 1 0 0 0))
+;; on to the next one when you have been to this one, or are past it: nearer to the next than this one is
+(defn minor-on [(ls : Any) (n : I32) (w : I32) (c : I32) (i : I32)] : I32
+  (if (>= i (minor-len ls)) i
+    (let [l (lua/aget ls i) m (lua/aget ls (+ i 1))]
+      (if (not (= (lua/get m "c") c)) i
+        (let [d (minor-far l n w) e (minor-far m n w) gate (minor-num (lua/get l "gate"))]
+          (if (if (= (minor-num (lua/get l "ride")) 1) (< e d)
+                (or (<= d (lua/get l "r")) (if (> gate 0) (<= e gate) (< e (minor-yards (lua/get l "n") (lua/get l "w") (lua/get m "n") (lua/get m "w"))))))
+            (minor-on ls n w c (+ i 1)) i))))))
+;; at: the leg you were on, 0 when that says nothing (just come ashore, a hearthstone, a new quest). 0: no leg on this continent
+(defn minor-leg [(ls : Any) (n : I32) (w : I32) (c : I32) (at : I32)] : I32
+  (let [i (if (and (> at 0) (and (<= at (minor-len ls)) (= (lua/get (lua/aget ls (if (> at 0) (if (<= at (minor-len ls)) at 1) 1)) "c") c))) at (minor-nearest ls n w c))]
+    (if (= i 0) 0 (minor-on ls n w c i))))

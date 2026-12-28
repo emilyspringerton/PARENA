@@ -5,6 +5,8 @@
 -- /ursa   show or hide      /ursa skip, undo   leave a quest out, take it back      /ursa list   the next stops in chat
 -- /ursa levels   how long each level took, on every character that Ursa watched     /ursa size 1-3
 --
+-- /ursa <trail>   a plug-in's errand takes the arrow until it is done (Ursa.trail, below; Ursa Minor brings `bag`)
+--
 -- It works the answer out again when something happened (a quest taken, done or handed in, a level) and every ten seconds, a few thousandths of a second
 -- to a picture (a coroutine), never all at once. The arrow turns ten times a second.
 --
@@ -29,6 +31,7 @@ local me = { level = 1, done = {}, log = {}, room = 0, mounted = 0 }
 local now_plan, job, stale, since, lost, keep = {}, nil, true, 0, 0, 0
 local ready = false
 local ui = nil
+local trails = {}
 local session = { xp = 0, last = nil, max = nil, at = 0 }
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -140,6 +143,26 @@ local function remembered(e)
              steps = { { kind = 3, n = math.floor(n), w = math.floor(w), c = c, work = 8, name = p.who } } }
 end
 
+-- A trail is an errand that a plug-in knows the way of: { key, plan(who) -> rows {a, b, n, w, c} or nil and "wait" or "done", start, stop, done }.
+-- While it has rows they are the list; when it says "wait" Ursa goes on as always. char.trail is which one is on, char.trails[key] what it keeps.
+local function trail_me(key)
+    char.trails = char.trails or {}
+    char.trails[key] = char.trails[key] or {}
+    return { level = me.level, done = me.done, log = me.log, n = me.n, w = me.w, c = me.c, world = world, faction = UnitFactionGroup and UnitFactionGroup("player"), state = char.trails[key] }
+end
+local function trail_plan()
+    local t = char.trail and trails[char.trail]
+    if not t then return nil end
+    local rows, why_not = t.plan(trail_me(t.key))
+    if rows and rows[1] then
+        local plan = {}
+        for i = 1, math.min(#rows, SHOWN) do local r = rows[i]; plan[i] = { a = r.a, b = r.b, quest = { id = 0, title = r.a }, stop = { kind = 4, n = r.n, w = r.w, c = r.c } } end
+        return plan
+    end
+    if why_not == "done" then char.trail = nil; if t.done then t.done() end end
+    return nil
+end
+
 local function work_out()
     if sky and not sky.ready then
         while not sky.index(40) do breathe() end
@@ -155,6 +178,8 @@ local function work_out()
     me.log = {}
     for _, e in ipairs(entries) do me.log[e.id] = true end
     me.room = log_size() - #entries
+    local errand = trail_plan()
+    if errand then now_plan, lost, ready, keep = errand, 0, true, 0; return end
     for _, e in ipairs(entries) do
         if not char.skip[e.id] then
             local q = sky and sky.logged(e, me) or remembered(e)
@@ -197,6 +222,7 @@ end
 
 local function what(p)
     local s, q = p.stop, p.quest
+    if p.a then return p.a, p.b or "" end
     if s.kind == 1 then return F("TAKE", q.title or "?"), s.name and F("FROM", s.name) or "" end
     if s.kind == 3 then return F("HAND", q.title or "?"), s.name and F("TO", s.name) or "" end
     local key = s.what == 1 and "KILL" or s.what == 2 and "GET" or s.what == 3 and "USE" or "GO"
@@ -396,6 +422,7 @@ end
 function cmds.skip()
     local p = now_plan[1]
     if not p then print(F("NONE_NOW", ADDON)); return end
+    if p.a then print(F("TRAIL_SKIP", ADDON, char.trail or "?")); return end
     char.skip[p.quest.id] = true
     char.skipped = char.skipped or {}
     table.insert(char.skipped, { id = p.quest.id, title = p.quest.title })
@@ -425,11 +452,20 @@ function cmds.levels()
     end
     if not any then print(F("LEVELS_NONE", ADDON)) end
 end
+local function toggle(key)
+    local t = char and trails[key]
+    if not t then return end
+    if char.trail == key then char.trail = nil; if t.stop then t.stop() end
+    else char.trail = key; if t.start then t.start(trail_me(key)) end; if db.hidden then cmds[""]() end end
+    stale, keep = true, 0
+end
+Ursa = { trail = function(t) trails[t.key] = t end, toggle = toggle, me = function() return char and trail_me("") or nil end }
 SLASH_URSA1 = "/ursa"
 SlashCmdList["URSA"] = function(msg)
     if not char then return end
     msg = (msg or ""):match("^%s*(.-)%s*$"):lower()
     local size = tonumber(msg:match("^size%s+([123])$"))
+    if trails[msg] then toggle(msg); return end
     if size then db.size = size; if ui and ui.frame.SetScale then ui.frame:SetScale(SCALES[size]) end return end
     (cmds[msg] or function() print(L("HELP")) end)()
 end

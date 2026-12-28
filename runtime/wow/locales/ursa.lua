@@ -13,7 +13,7 @@ local enUS = {
     SIDE_0 = "ahead", SIDE_1 = "ahead, left", SIDE_2 = "left", SIDE_3 = "behind, left", SIDE_4 = "behind", SIDE_5 = "behind, right", SIDE_6 = "right", SIDE_7 = "ahead, right",
     COMPASS_0 = "north", COMPASS_1 = "north-west", COMPASS_2 = "west", COMPASS_3 = "south-west", COMPASS_4 = "south", COMPASS_5 = "south-east", COMPASS_6 = "east", COMPASS_7 = "north-east",
     LEVEL = "level %d, %d%%", PACE = "%d xp an hour", ETA = "%s to go", RESTED = "rested %d%%", TRAINER = "new skills at your trainer", LOST = "%d in your log I cannot place",
-    SKIPPED = "%s: not %s, then. /ursa undo if you change your mind.", UNDONE = "%s: %s is back.", NO_SKIP = "%s: nothing to undo.", NONE_NOW = "%s: there is no stop to skip.",
+    SKIPPED = "%s: not %s, then. /ursa undo if you change your mind.", UNDONE = "%s: %s is back.", NO_SKIP = "%s: nothing to undo.", TRAIL_SKIP = "%s: this is an errand, not a quest to weigh up. /ursa %s stops it.", NONE_NOW = "%s: there is no stop to skip.",
     LIST_HEAD = "%s: from here:", LIST_ROW = "  %d. %s  (%s)",
     LEVELS_HEAD = "%s: time to each level, as long as I was watching:", LEVELS_ROW = "  %s, level %d: %s in all", LEVELS_NONE = "%s: nobody has levelled while I was watching yet.",
     DING = "%s: level %d. That one took %s.", HOURS = "%d h %02d min", MINUTES = "%d min",

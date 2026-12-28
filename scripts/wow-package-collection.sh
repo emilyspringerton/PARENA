@@ -13,6 +13,7 @@
 #   AddOns/Dagr               Dagr, a UTC clock on the screen, to the second  -- /utc
 #   AddOns/Ursa               Ursa, the leveling guide that works its route out as you go (reads QuestieDB if it is there)  -- /ursa
 #   AddOns/WowBaby            Wow Baby, the auction house scanner: one Sync button that scans, then saves  -- /wowbaby
+#   AddOns/UrsaMinor          Ursa Minor, a plug-in for Ursa: the way to the Cozy Sleeping Bag  -- /ursa bag, /sleepingbag
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -339,6 +340,19 @@ glue runtime/wow/wowbaby.lua "$wb/wowbaby.lua" "$W_ADDON" "$W_VAR"
 toc "$wb/$W_ADDON.toc" "Wow Baby" "The auction house scanner: press Sync to scan the prices, press it again to save them. It never bids, buys or posts. /wowbaby" \
   SavedVariables "$W_VAR" wowbaby_rules.lua locale.lua wowbaby.lua
 
+# Ursa Minor: a plug-in for Ursa, the sleeping bag's six quests. It keeps nothing of its own (Ursa keeps it for it).
+UM_ADDON="${URSAMINOR_ADDON:-UrsaMinor}"
+case "$UM_ADDON" in [A-Za-z_]*) ;; *) die "'$UM_ADDON' is not an addon name" ;; esac
+case "$UM_ADDON" in *[!A-Za-z0-9_]*) die "'$UM_ADDON' is not an addon name" ;; esac
+um="$OUT/AddOns/$UM_ADDON"
+mkdir -p "$um"
+wrap collection/ursa-minor "$um/ursa_minor_rules.lua" stdlib/collection/ursa_minor.prn
+cp runtime/wow/locales/ursa_minor.lua "$um/locale.lua"
+glue runtime/wow/ursa_minor.lua "$um/ursa_minor.lua" "$UM_ADDON"
+toc "$um/$UM_ADDON.toc" "Ursa Minor" "Ursa's errand to the Cozy Sleeping Bag: six hidden quests on two continents, with an arrow and a word at every stop. /ursa bag" \
+  SavedVariables none ursa_minor_rules.lua locale.lua ursa_minor.lua
+sed -i -e "s/^## Dependencies: RefluxCore\$/## Dependencies: RefluxCore, $U_ADDON/" -e '/^## SavedVariables: none$/d' "$um/$UM_ADDON.toc"
+
 # CollectionHub, built LAST: its registry is read back from every addon this package just built -- each one's
 # .toc (title, notes, where it saves) and code (its SLASH_ commands) -- so the window never drifts from the build.
 luastr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -403,6 +417,7 @@ IN GAME
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
   /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-3
   /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
+  /ursa bag          Ursa Minor: the six hidden quests for the Cozy Sleeping Bag, from level 14; /sleepingbag again, steps
   /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
