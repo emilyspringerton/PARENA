@@ -241,6 +241,26 @@ int main(void) {
         OK(gbg_eyes() == 64 && gbg_down(.2, .5) && gbg_down(1, .1) && !gbg_down(.9, .5) && gbg_upright(.95, .5) && !gbg_upright(.95, .3), "fallen and upright");
         for (int i = 0; i < 64; i++) OK(gbg_eye_scale(i) > 0, "eye %d", i);
     }
+    /* two legs: the same, and what a curve asks of them */
+    {
+        int g = 0, seen = 0; double up[4] = { 0 }, down[4] = { 0 };
+        for (double v = 0; v < 7; v += .01) { int n = gbb_gait(g, v, 0, 0); OK(n - g <= 1 && n >= g, "one at a time"); if (n != g) up[n] = v; g = n; seen |= 1 << g; }
+        OK(seen == 15 && g == 3, "stand, walk, run, sprint");
+        for (double v = 7; v >= 0; v -= .01) { int n = gbb_gait(g, v, 0, 0); if (n != g) down[g] = v; g = n; }
+        OK(g == 0 && down[1] < up[1] && down[2] < up[2] && down[3] < up[3], "and back, a little later");
+        OK(gbb_gait(1, .8, 0, 1) == 4 && gbb_gait(4, 0, 0, 1) == 0 && gbb_gait(4, .8, 0, 0) != 4 && gbb_gait(2, 3, 0, 1) != 4 && gbb_gait(0, 0, 1, 0) == 1, "low, it sneaks; told to run, it runs");
+        for (double v = .2; v < 7; v += .1) { int k = gbb_gait(gbb_gait(gbb_gait(0, v, 0, 0), v, 0, 0), v, 0, 0); OK(gbb_hz(k, v + .1, 0) > gbb_hz(k, v, 0) && gbb_hz(k, v, 1) >= gbb_hz(k, v, 0) && gbb_hz(k, v, -1) == gbb_hz(k, v, 1), "quicker is quicker at %.1f", v); OK(gbb_duty(k, v) >= .28 && gbb_duty(k, v) <= .72, "its feet are down %.2f of the time at %.1f", gbb_duty(k, v), v); }
+        for (double v = 0; v <= 7; v += .25) { double w = gbb_turn_most(v), b = gbb_bank(v, w); OK(v * w <= 8.01 && w <= 3.5, "a corner at %.2f", v); OK(fabs(b / sqrt(1 - b * b) - v * w / 9.81) < 2e-3 && gbb_bank(v, -w) == -b, "leaning, it stands on its feet: %.2f at %.1f m/s", b, v); }
+        for (double w = -3; w <= 3; w += .5) for (double d = .3; d < .72; d += .1) {
+            double hz = 2.5, h = d / 2, first = gbb_toe_in(w, hz, d, -h), last = gbb_toe_in(w, hz, d, h), whole = w * d / hz; if (whole > .84) whole = .84; if (whole < -.84) whole = -.84;
+            OK(fabs(first - last - whole) < 1e-9 && gbb_toe_in(w, hz, d, 0) == 0, "a foot that stands still under a body that turns: %.3f of %.3f", first - last, whole);
+            OK(fabs(gbb_toe_in(w, hz, d, h + 1e-9) - last) < 1e-6 && fabs(gbb_toe_in(w, hz, d, .5) - gbb_toe_in(w, hz, d, -.5)) < 1e-9 && fabs(gbb_toe_in(w, hz, d, .5)) < 1e-9, "and goes back for the next without a jerk");
+        }
+        OK(gbb_rise_tuck(0) == 1 && gbb_rise_tuck(gbb_rise_ticks() - 1) == 0, "up: legs under it first, then stand"); for (int t = 0; t < gbb_rise_ticks(); t++) OK(gbb_rise_tuck(t + 1) <= gbb_rise_tuck(t), "%d", t);
+        OK(gbb_eyes() == 80 && gbb_answers() == 14 && gbb_down(.2, .5) && gbb_down(1, .1) && !gbb_down(.9, .5) && gbb_upright(.95, .5) && !gbb_upright(.95, .2) && !gbb_upright(.5, .5), "fallen and upright");
+        OK(fabs(gbb_land_in(4.905, 0) - 1) < 1e-9 && fabs(gbb_land_in(0, 4.905) - 1) < 1e-3 && gbb_tucked(.5) == 1 && gbb_tucked(.1) == 0 && gbb_stretched(0) == 0 && gbb_stretched(.2) == 1, "in the air");
+        for (int i = 0; i < 80; i++) OK(gbb_eye_scale(i) > 0, "eye %d", i);
+    }
     printf("test_goldenband: %d checks, %d failures\n", g_n, g_fail);
     return g_fail != 0;
 }

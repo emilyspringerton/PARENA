@@ -6,8 +6,8 @@
 ;;   servo target = clip(gait, cycle) + reach * policy(eyes),   gbb-ticks times a second
 ;; The trainer (GOLDENBAND/tools/gbraptor) and the game run this same file. Speeds in m/s, turning in rad/s, angles in rad.
 (module goldenband/biped-gait)
-(export gbb-ticks gbb-substeps gbb-gait gbb-hz gbb-duty gbb-stride gbb-reach gbb-rise-reach gbb-top-speed gbb-turn-most gbb-speed-up gbb-slow-down gbb-ease
-        gbb-eyes gbb-answers gbb-eye-scale gbb-down gbb-upright gbb-up-again gbb-rise-ticks gbb-land-in gbb-tucked gbb-stretched)
+(export gbb-ticks gbb-substeps gbb-gait gbb-hz gbb-duty gbb-toe-in gbb-bank gbb-stride gbb-reach gbb-rise-reach gbb-top-speed gbb-turn-most gbb-speed-up gbb-slow-down gbb-ease
+        gbb-eyes gbb-answers gbb-eye-scale gbb-down gbb-upright gbb-up-again gbb-rise-ticks gbb-rise-tuck gbb-land-in gbb-tucked gbb-stretched)
 
 (defn gbb-ticks [] : I32 50)       ; policy steps a second
 (defn gbb-substeps [] : I32 5)     ; physics steps in each
@@ -26,12 +26,21 @@
   (let [effort (if (< speed 0.12) (* 0.4 (gbb-abs turn)) speed) from (if (> now 3) 1 now)]
     (if (and (> low 0) (< speed 1.5)) (if (> effort 0.12) 4 (if (= now 4) (if (< effort 0.06) 0 4) 0))
       (if (> effort (gbb-up-at from)) (+ from 1) (if (< effort (gbb-down-at from)) (- from 1) from)))))
-;; cycles a second at this speed: a walk quickens fast, a run lengthens its stride and quickens a little
-(defn gbb-hz [(gait : I32) (speed : F64)] : F64
-  (case gait 0 0.0 1 (+ 1.05 (* 0.72 speed)) 4 (+ 0.7 (* 0.8 speed)) (+ 1.7 (* 0.26 speed))))
+;; cycles a second at this speed, so that the clip's feet go back as fast as the ground does: a walk quickens fast, a run lengthens its stride, and past
+;; 5 m/s, when it has no more stride to give, quickens again. Turning on the spot takes steps too
+(defn gbb-hz [(gait : I32) (speed : F64) (turn : F64)] : F64
+  (case gait 0 0.0 1 (+ 1.05 (+ (* 0.72 speed) (* 0.36 (gbb-abs turn)))) 4 (+ 0.7 (+ (* 0.8 speed) (* 0.3 (gbb-abs turn)))) (+ (+ 1.7 (* 0.26 speed)) (if (> speed 5.0) (* 0.17 (- speed 5.0)) 0.0))))
 ;; the share of a cycle a foot can be on the ground: it is carried back under the hips no further than a leg allows, about 0.62 m, whatever the clip says
 (defn gbb-duty [(gait : I32) (speed : F64)] : F64
-  (if (= gait 0) 1.0 (gbb-hold (/ (* 0.62 (gbb-hz gait speed)) (if (< speed 0.1) 0.1 speed)) 0.28 0.72)))
+  (if (= gait 0) 1.0 (gbb-hold (/ (* 0.62 (gbb-hz gait speed 0.0)) (if (< speed 0.1) 0.1 speed)) 0.28 0.72)))
+;; a curve is run by the feet: each is put down turned into it and the body comes round over it. How far it is turned against the trunk, `at` of a
+;; cycle from the middle of its time on the ground (-1/2 .. 1/2); in the air it goes back for the next
+(defn gbb-toe-in [(turn : F64) (hz : F64) (duty : F64) (at : F64)] : F64
+  (let [half (* 0.5 duty) most (gbb-hold (/ (* turn half) (if (< hz 0.5) 0.5 hz)) -0.42 0.42)]
+    (if (<= (gbb-abs at) half) (- 0.0 (* most (/ at half)))
+      (* most (/ (if (> at 0.0) (- at 0.5) (+ at 0.5)) (- 0.5 half))))))
+;; and the trunk leans into it: how far down its inner side hangs (the sine), so that it stands on its feet and not on their edges
+(defn gbb-bank [(speed : F64) (turn : F64)] : F64 (let [a (* speed turn)] (/ a (gbb-root (+ 96.2 (* a a))))))
 ;; a walk's stride grows with its speed, from stepping on the spot to the clip as it was drawn; and past what it was drawn for
 (defn gbb-stride [(gait : I32) (speed : F64)] : F64
   (case gait 1 (gbb-hold (/ speed 0.75) 0.0 1.25) 4 (gbb-hold (/ speed 0.45) 0.0 1.3) 2 (gbb-hold (+ 0.55 (* 0.2 speed)) 0.7 1.15) 1.0))
@@ -72,9 +81,12 @@
 ;; ---- fallen, and up again ----
 ;; up: the trunk's own up against the ground's (1 = level, 0 = on its side); height: its hips over the ground, m
 (defn gbb-down [(up : F64) (height : F64)] : Bool (or (< up 0.3) (< height 0.24)))
-(defn gbb-upright [(up : F64) (height : F64)] : Bool (and (> up 0.88) (> height 0.42)))
-(defn gbb-up-again [] : I32 12)    ; ticks upright before it goes on
-(defn gbb-rise-ticks [] : I32 100) ; one go at getting up
+;; it need only get its legs under it and push itself half-way up, for a moment: going knows how to stand from there, and nobody balances better
+(defn gbb-upright [(up : F64) (height : F64)] : Bool (and (> up 0.8) (> height 0.32)))
+(defn gbb-up-again [] : I32 3)     ; ticks upright before it goes on
+(defn gbb-rise-ticks [] : I32 80)  ; one go at getting up; then the next
+;; what its legs are told meanwhile: drawn up under it (1), and then to stand (0)
+(defn gbb-rise-tuck [(t : I32)] : F64 (gbb-hold (/ (gbb-real (- 48 t)) 20.0) 0.0 1.0))
 
 ;; the wanted speed is not handed to the policy all at once: this much closer each tick (6 and 9 m/s in a second)
 (defn gbb-speed-up [] : F64 0.12)

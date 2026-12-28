@@ -8,7 +8,8 @@
 ;; one 6x6 solve for the trunk; then from the trunk out, each joint's acceleration. Exact for the model; the cost grows with the number of joints.
 ;;
 ;; MODEL  0..9 trunk as quad-dyn | 10 how many joints | 400+8*k: gripping place k (0..3): centre (3), radius, link (0 trunk, j+1)
-;;        432..442 the world, 448+8i: a point of the body that can touch the ground, both as quad-dyn
+;;        432..442 the world, 448+8i: a point of the body that can touch the ground, both as quad-dyn, and +5 of
+;;        such a point: how much of the ground's stiffness and damping it can take, 0..1 (0: all of it)
 ;;        704+32j: joint j as quad-dyn's (axis 0 x, 1 y, 2 z), and +28 the link it hangs on (0 trunk, i+1; always < j+1)
 ;; STATE  0..12 trunk, 61..66 push and twist, 72+8k grips, 104+4k ground under them, 120..125 as quad-dyn | 128+j angles | 148+j joint speeds |
 ;;        168+j motor torques given | 188+j targets
@@ -88,15 +89,27 @@
 (defn gbt-feet! [(m : Bytes) (s : Bytes) (w : Bytes)] : I32
   (loop [k 0] (if (>= k 4) 0 (do (gbt-foot! m s w k) (recur (+ k 1))))))
 
+;; the rest of it on the ground drags. soft: what this place can take of the ground's stiffness and damping: the end of a tail weighs next to nothing, and
+;; stopped as hard as the trunk is it would be fired off instead (an explicit damper must not turn a speed round: d h < m)
+(defn gbt-body-down! [(m : Bytes) (s : Bytes) (w : Bytes) (l : I32) (nx : F64) (ny : F64) (nz : F64) (cx : F64) (cy : F64) (cz : F64) (deep : F64) (soft : F64)] : Unit
+  (let [ox (gbq-rd w (+ l 12)) oy (gbq-rd w (+ l 13)) oz (gbq-rd w (+ l 14))
+        vx (+ (gbq-rd w (+ l 15)) (gbq-crs oy oz cy cz)) vy (+ (gbq-rd w (+ l 16)) (gbq-crs oz ox cz cx)) vz (+ (gbq-rd w (+ l 17)) (gbq-crs ox oy cx cy))
+        vn (gbq-dot3 vx vy vz nx ny nz)
+        load (gb-fmax 0.0 (* soft (- (* (gbq-rd m 433) deep) (* (gbq-rd m 434) vn))))
+        tx (- vx (* vn nx)) ty (- vy (* vn ny)) tz (- vz (* vn nz))
+        drag (gb-fmin (* soft (gbq-rd m 441)) (/ (* (gbq-rd m 437) load) (gb-fmax (gb-sqrt (gbq-dot3 tx ty tz tx ty tz)) 0.000001)))]
+    (do
+      (gbq-add! s 124 load)
+      (gbq-push-link! w l cx cy cz (- (* load nx) (* drag tx)) (- (* load ny) (* drag ty)) (- (* load nz) (* drag tz))))))
 (defn gbt-body-point! [(m : Bytes) (s : Bytes) (w : Bytes) (i : I32)] : Unit
   (let [f (+ 448 (* i 8)) l (gbt-rec (gb-whole (gbq-rd m f)))
-        nx (gbq-rd s 120) ny (gbq-rd s 121) nz (gbq-rd s 122) r (gbq-rd m (+ f 4))
+        nx (gbq-rd s 120) ny (gbq-rd s 121) nz (gbq-rd s 122) r (gbq-rd m (+ f 4)) soft (gbq-rd m (+ f 5))
         x (gbq-rd m (+ f 1)) y (gbq-rd m (+ f 2)) z (gbq-rd m (+ f 3))
         cx (- (+ (gbq-rd w (+ l 9)) (gbq-turned w l 0 x y z)) (* r nx))
         cy (- (+ (gbq-rd w (+ l 10)) (gbq-turned w l 1 x y z)) (* r ny))
         cz (- (+ (gbq-rd w (+ l 11)) (gbq-turned w l 2 x y z)) (* r nz))
         deep (- (gbq-rd s 123) (gbq-dot3 (+ (gbq-rd s 0) cx) (+ (gbq-rd s 1) cy) (+ (gbq-rd s 2) cz) nx ny nz))]
-    (when (> deep 0.0) (gbq-body-down! m s w l nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442))))))
+    (when (> deep 0.0) (gbt-body-down! m s w l nx ny nz cx cy cz (gb-fmin deep (gbq-rd m 442)) (if (> soft 0.0) soft 1.0)))))
 (defn gbt-body-points! [(m : Bytes) (s : Bytes) (w : Bytes) (n : I32)] : I32
   (loop [i 0] (if (>= i n) 0 (do (gbt-body-point! m s w i) (recur (+ i 1))))))
 

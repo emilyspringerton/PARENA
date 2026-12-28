@@ -121,6 +121,7 @@ void gbt_link_(Bytes, Bytes, int);
 int gbt_links_(Bytes, Bytes, int);
 void gbt_foot_(Bytes, Bytes, Bytes, int);
 int gbt_feet_(Bytes, Bytes, Bytes);
+void gbt_body_down_(Bytes, Bytes, Bytes, int, double, double, double, double, double, double, double, double);
 void gbt_body_point_(Bytes, Bytes, Bytes, int);
 int gbt_body_points_(Bytes, Bytes, Bytes, int);
 double gbt_wanted(Bytes, Bytes, int, int);
@@ -181,6 +182,38 @@ double gbg_real_ticks(int);
 double gbg_speed_up();
 double gbg_slow_down();
 double gbg_ease(double, double, double);
+int gbb_ticks();
+int gbb_substeps();
+double gbb_abs(double);
+double gbb_real(int);
+double gbb_root(double);
+double gbb_hold(double, double, double);
+double gbb_top_speed();
+double gbb_turn_most(double);
+double gbb_up_at(int);
+double gbb_down_at(int);
+int gbb_gait(int, double, double, int);
+double gbb_hz(int, double, double);
+double gbb_duty(int, double);
+double gbb_toe_in(double, double, double, double);
+double gbb_bank(double, double);
+double gbb_stride(int, double);
+double gbb_reach(int);
+double gbb_rise_reach(int);
+int gbb_eyes();
+int gbb_answers();
+double gbb_eye_scale(int);
+double gbb_land_in(double, double);
+double gbb_tucked(double);
+double gbb_stretched(double);
+int gbb_down(double, double);
+int gbb_upright(double, double);
+int gbb_up_again();
+int gbb_rise_ticks();
+double gbb_rise_tuck(int);
+double gbb_speed_up();
+double gbb_slow_down();
+double gbb_ease(double, double, double);
 
 Bytes f32_alloc(int n __attribute__((unused)), Arena *dest __attribute__((unused))) {
     return (f32_alloc_impl(dest, n));
@@ -1312,6 +1345,23 @@ int gbt_feet_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), 
     return __loop_result_17;
 }
 
+void gbt_body_down_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int l __attribute__((unused)), double nx __attribute__((unused)), double ny __attribute__((unused)), double nz __attribute__((unused)), double cx __attribute__((unused)), double cy __attribute__((unused)), double cz __attribute__((unused)), double deep __attribute__((unused)), double soft __attribute__((unused))) {
+    double ox __attribute__((unused)) = gbq_rd(w, (l + 12));
+    double oy __attribute__((unused)) = gbq_rd(w, (l + 13));
+    double oz __attribute__((unused)) = gbq_rd(w, (l + 14));
+    double vx __attribute__((unused)) = (gbq_rd(w, (l + 15)) + gbq_crs(oy, oz, cy, cz));
+    double vy __attribute__((unused)) = (gbq_rd(w, (l + 16)) + gbq_crs(oz, ox, cz, cx));
+    double vz __attribute__((unused)) = (gbq_rd(w, (l + 17)) + gbq_crs(ox, oy, cx, cy));
+    double vn __attribute__((unused)) = gbq_dot3(vx, vy, vz, nx, ny, nz);
+    double load __attribute__((unused)) = gb_fmax(0.0, (soft * ((gbq_rd(m, 433) * deep) - (gbq_rd(m, 434) * vn))));
+    double tx __attribute__((unused)) = (vx - (vn * nx));
+    double ty __attribute__((unused)) = (vy - (vn * ny));
+    double tz __attribute__((unused)) = (vz - (vn * nz));
+    double drag __attribute__((unused)) = gb_fmin((soft * gbq_rd(m, 441)), ((gbq_rd(m, 437) * load) / gb_fmax(gb_sqrt(gbq_dot3(tx, ty, tz, tx, ty, tz)), 0.000001)));
+    (void)(gbq_add_(s, 124, load));
+    (void)(gbq_push_link_(w, l, cx, cy, cz, ((load * nx) - (drag * tx)), ((load * ny) - (drag * ty)), ((load * nz) - (drag * tz))));
+}
+
 void gbt_body_point_(Bytes m __attribute__((unused)), Bytes s __attribute__((unused)), Bytes w __attribute__((unused)), int i __attribute__((unused))) {
     int f __attribute__((unused)) = (448 + (i * 8));
     int l __attribute__((unused)) = gbt_rec(gb_whole(gbq_rd(m, f)));
@@ -1319,6 +1369,7 @@ void gbt_body_point_(Bytes m __attribute__((unused)), Bytes s __attribute__((unu
     double ny __attribute__((unused)) = gbq_rd(s, 121);
     double nz __attribute__((unused)) = gbq_rd(s, 122);
     double r __attribute__((unused)) = gbq_rd(m, (f + 4));
+    double soft __attribute__((unused)) = gbq_rd(m, (f + 5));
     double x __attribute__((unused)) = gbq_rd(m, (f + 1));
     double y __attribute__((unused)) = gbq_rd(m, (f + 2));
     double z __attribute__((unused)) = gbq_rd(m, (f + 3));
@@ -1327,7 +1378,7 @@ void gbt_body_point_(Bytes m __attribute__((unused)), Bytes s __attribute__((unu
     double cz __attribute__((unused)) = ((gbq_rd(w, (l + 11)) + gbq_turned(w, l, 2, x, y, z)) - (r * nz));
     double deep __attribute__((unused)) = (gbq_rd(s, 123) - gbq_dot3((gbq_rd(s, 0) + cx), (gbq_rd(s, 1) + cy), (gbq_rd(s, 2) + cz), nx, ny, nz));
     if ((deep > 0.0)) {
-        (void)(gbq_body_down_(m, s, w, l, nx, ny, nz, cx, cy, cz, gb_fmin(deep, gbq_rd(m, 442))));
+        (void)(gbt_body_down_(m, s, w, l, nx, ny, nz, cx, cy, cz, gb_fmin(deep, gbq_rd(m, 442)), ((soft > 0.0) ? soft : 1.0)));
     }
 }
 
@@ -1827,6 +1878,303 @@ double gbg_slow_down(void) {
 }
 
 double gbg_ease(double now __attribute__((unused)), double want __attribute__((unused)), double step __attribute__((unused))) {
+    if ((want > (now + step))) {
+    return (now + step);
+    } else {
+    if ((want < (now - step))) {
+    return (now - step);
+    } else {
+    return want;
+    }
+    }
+}
+
+int gbb_ticks(void) {
+    return 50;
+}
+
+int gbb_substeps(void) {
+    return 5;
+}
+
+double gbb_abs(double x __attribute__((unused))) {
+    if ((x < 0.0)) {
+    return (0.0 - x);
+    } else {
+    return x;
+    }
+}
+
+double gbb_real(int n __attribute__((unused))) {
+    return ((double)(n));
+}
+
+double gbb_root(double x __attribute__((unused))) {
+    return (sqrt(x));
+}
+
+double gbb_hold(double v __attribute__((unused)), double lo __attribute__((unused)), double hi __attribute__((unused))) {
+    if ((v < lo)) {
+    return lo;
+    } else {
+    if ((v > hi)) {
+    return hi;
+    } else {
+    return v;
+    }
+    }
+}
+
+double gbb_top_speed(void) {
+    return 7.0;
+}
+
+double gbb_turn_most(double speed __attribute__((unused))) {
+    double v __attribute__((unused)) = gbb_abs(speed);
+    if (((v * 3.5) < 8.0)) {
+    return 3.5;
+    } else {
+    return (8.0 / v);
+    }
+}
+
+double gbb_up_at(int gait __attribute__((unused))) {
+    if ((gait == 0)) {
+    return 0.12;
+    } else {
+    if ((gait == 1)) {
+    return 1.35;
+    } else {
+    if ((gait == 2)) {
+    return 3.6;
+    } else {
+    return 99.0;
+    }
+    }
+    }
+}
+
+double gbb_down_at(int gait __attribute__((unused))) {
+    if ((gait == 1)) {
+    return 0.06;
+    } else {
+    if ((gait == 2)) {
+    return 1.1;
+    } else {
+    if ((gait == 3)) {
+    return 3.1;
+    } else {
+    return -1.0;
+    }
+    }
+    }
+}
+
+int gbb_gait(int now __attribute__((unused)), double speed __attribute__((unused)), double turn __attribute__((unused)), int low __attribute__((unused))) {
+    double effort __attribute__((unused)) = ((speed < 0.12) ? (0.4 * gbb_abs(turn)) : speed);
+    int from __attribute__((unused)) = ((now > 3) ? 1 : now);
+    if (((low > 0) && (speed < 1.5))) {
+    if ((effort > 0.12)) {
+    return 4;
+    } else {
+    if ((now == 4)) {
+    if ((effort < 0.06)) {
+    return 0;
+    } else {
+    return 4;
+    }
+    } else {
+    return 0;
+    }
+    }
+    } else {
+    if ((effort > gbb_up_at(from))) {
+    return (from + 1);
+    } else {
+    if ((effort < gbb_down_at(from))) {
+    return (from - 1);
+    } else {
+    return from;
+    }
+    }
+    }
+}
+
+double gbb_hz(int gait __attribute__((unused)), double speed __attribute__((unused)), double turn __attribute__((unused))) {
+    if ((gait == 0)) {
+    return 0.0;
+    } else {
+    if ((gait == 1)) {
+    return (1.05 + ((0.72 * speed) + (0.36 * gbb_abs(turn))));
+    } else {
+    if ((gait == 4)) {
+    return (0.7 + ((0.8 * speed) + (0.3 * gbb_abs(turn))));
+    } else {
+    return ((1.7 + (0.26 * speed)) + ((speed > 5.0) ? (0.17 * (speed - 5.0)) : 0.0));
+    }
+    }
+    }
+}
+
+double gbb_duty(int gait __attribute__((unused)), double speed __attribute__((unused))) {
+    if ((gait == 0)) {
+    return 1.0;
+    } else {
+    return gbb_hold(((0.62 * gbb_hz(gait, speed, 0.0)) / ((speed < 0.1) ? 0.1 : speed)), 0.28, 0.72);
+    }
+}
+
+double gbb_toe_in(double turn __attribute__((unused)), double hz __attribute__((unused)), double duty __attribute__((unused)), double at __attribute__((unused))) {
+    double half __attribute__((unused)) = (0.5 * duty);
+    double most __attribute__((unused)) = gbb_hold(((turn * half) / ((hz < 0.5) ? 0.5 : hz)), -0.42, 0.42);
+    if ((gbb_abs(at) <= half)) {
+    return (0.0 - (most * (at / half)));
+    } else {
+    return (most * (((at > 0.0) ? (at - 0.5) : (at + 0.5)) / (0.5 - half)));
+    }
+}
+
+double gbb_bank(double speed __attribute__((unused)), double turn __attribute__((unused))) {
+    double a __attribute__((unused)) = (speed * turn);
+    return (a / gbb_root((96.2 + (a * a))));
+}
+
+double gbb_stride(int gait __attribute__((unused)), double speed __attribute__((unused))) {
+    if ((gait == 1)) {
+    return gbb_hold((speed / 0.75), 0.0, 1.25);
+    } else {
+    if ((gait == 4)) {
+    return gbb_hold((speed / 0.45), 0.0, 1.3);
+    } else {
+    if ((gait == 2)) {
+    return gbb_hold((0.55 + (0.2 * speed)), 0.7, 1.15);
+    } else {
+    return 1.0;
+    }
+    }
+    }
+}
+
+double gbb_reach(int j __attribute__((unused))) {
+    if ((j >= 12)) {
+    if ((j == 12)) {
+    return 0.7;
+    } else {
+    return 0.5;
+    }
+    } else {
+    int __case0 __attribute__((unused)) = (j % 6);
+    if ((__case0 == 0)) {
+    return 0.4;
+    } else {
+    if ((__case0 == 1)) {
+    return 0.4;
+    } else {
+    if ((__case0 == 2)) {
+    return 0.8;
+    } else {
+    if ((__case0 == 3)) {
+    return 0.9;
+    } else {
+    if ((__case0 == 4)) {
+    return 0.8;
+    } else {
+    return 0.6;
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+double gbb_rise_reach(int j __attribute__((unused))) {
+    if ((j >= 12)) {
+    if ((j == 12)) {
+    return 0.9;
+    } else {
+    return 0.65;
+    }
+    } else {
+    int __case1 __attribute__((unused)) = (j % 6);
+    if ((__case1 == 0)) {
+    return 0.7;
+    } else {
+    if ((__case1 == 1)) {
+    return 0.5;
+    } else {
+    if ((__case1 == 2)) {
+    return 1.4;
+    } else {
+    if ((__case1 == 3)) {
+    return 1.3;
+    } else {
+    if ((__case1 == 4)) {
+    return 1.2;
+    } else {
+    return 0.8;
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+int gbb_eyes(void) {
+    return 80;
+}
+
+int gbb_answers(void) {
+    return 14;
+}
+
+double gbb_eye_scale(int i __attribute__((unused))) {
+    return ((i < 3) ? 1.0 : ((i < 6) ? 0.25 : ((i < 9) ? 0.35 : ((i == 11) ? 0.4 : ((i < 12) ? 0.35 : ((i < 28) ? 1.0 : ((i < 44) ? 0.07 : ((i == 65) ? 3.0 : ((i == 73) ? 2.0 : 1.0)))))))));
+}
+
+double gbb_land_in(double up __attribute__((unused)), double over __attribute__((unused))) {
+    double h __attribute__((unused)) = ((over < 0.0) ? 0.0 : over);
+    return ((up + gbb_root(((up * up) + (19.62 * h)))) / 9.81);
+}
+
+double gbb_tucked(double left __attribute__((unused))) {
+    return gbb_hold(((left - 0.16) / 0.14), 0.0, 1.0);
+}
+
+double gbb_stretched(double left __attribute__((unused))) {
+    return gbb_hold(((left - 0.04) / 0.10), 0.0, 1.0);
+}
+
+int gbb_down(double up __attribute__((unused)), double height __attribute__((unused))) {
+    return ((up < 0.3) || (height < 0.24));
+}
+
+int gbb_upright(double up __attribute__((unused)), double height __attribute__((unused))) {
+    return ((up > 0.8) && (height > 0.32));
+}
+
+int gbb_up_again(void) {
+    return 3;
+}
+
+int gbb_rise_ticks(void) {
+    return 80;
+}
+
+double gbb_rise_tuck(int t __attribute__((unused))) {
+    return gbb_hold((gbb_real((48 - t)) / 20.0), 0.0, 1.0);
+}
+
+double gbb_speed_up(void) {
+    return 0.12;
+}
+
+double gbb_slow_down(void) {
+    return 0.18;
+}
+
+double gbb_ease(double now __attribute__((unused)), double want __attribute__((unused)), double step __attribute__((unused))) {
     if ((want > (now + step))) {
     return (now + step);
     } else {
