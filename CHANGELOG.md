@@ -1,4 +1,5 @@
 ## 2026-12-28
+- docs(wow): the first two real Wow Baby scans are in (about 7,400 items each, 59,484 points into URD, none refused); the status page says so, and that the realm is saved as "unknown".
 - docs(wow): `runtime/wow/README.md` says where every World of Warcraft add-on stands and what is known to be wrong (founder: "document where we're at with all the WoW stuff").
 - fix(shankpit): **touch rules for SHANKPIT_OG on Android redone** (`stdlib/shankpit/touch_rules.prn`; founder: "the controls are like really jacked up"): layout in thumb units (1/160 inch), analog stick with a round dead zone that follows the thumb, look speed in hundredths of a pixel, a left-handed mirror, a RELOAD button, aiming by dragging from FIRE, and a second look finger on the stick's side.
 
