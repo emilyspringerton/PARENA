@@ -5510,3 +5510,10 @@ does and why it is made so is in `stdlib/tsdb/README.md`. In dependency order, w
 | `urd_query`, `urd_main` | `ask!` (a question), `answer!`; lines in, `main` |
 
 Test: `make test-urd`; on Windows `python tests/tsdb/run.py urd.exe`.
+
+## collection/wowbaby -- the auction house scanner's rules (2026-12-27)
+
+`wb-press` (what the Sync button does now), `wb-way` and `wb-wait` (the whole house once in fifteen minutes), `wb-unit` (the price of one), `wb-item` (`2589`, or
+`9775:1180` with a suffix), `wb-add!` and `wb-settle` (lowest, middle, how many, how many lots), `wb-keep!` (the newest 30). The host is `runtime/wow/wowbaby.lua`;
+`runtime/wow/wowbaby_urd.lua` and `scripts/wowbaby-urd.sh` carry the prices into URD: `price,item=2589,realm=...,side=Horde value=1250,median=1300,quantity=40 <time>`.
+Test: `make test-reflux-wow` (with `make urd` first, end to end into a database).

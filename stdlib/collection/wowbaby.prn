@@ -1,0 +1,79 @@
+;; stdlib/collection/wowbaby.prn -- Wow Baby, the auction house scanner (founder, 2026-12-27: "we do need the scanner and it needs to use time series" ...
+;; "We could call it Wow Baby" ... "The button, the sync button"). The little sister of FATBABY. It looks, and never bids, buys or posts.
+;;
+;; What is kept of a look round the auction house: when, where, and for each item the lowest price of one, the middle price, how many there are and in how many
+;; lots. Outside the game, runtime/wow/wowbaby_urd.lua turns that into lines for URD, the time series database (stdlib/tsdb).
+;;
+;;   item     its number as text, "2589"; with a colon and the number of its suffix when it has one, "9775:1180" ("of the Bear" is not "of the Owl")
+;;   entry    {low, units, lots, at = {[price of one] = how many}, prices = {each price of one, once}}
+;;   db       {v, scans = {scan...} oldest first, names = {[item] = name}, asked = when the whole house was last asked for, dropped = scans let go of}
+;;   scan     {t, realm, side, way, items, lots, d = {"2589=1250,1300,40,12;...", ...}}   lowest, middle, how many, lots, in copper; way 2 has no middle and no lots
+;; Nothing here calls WoW. The host is runtime/wow/wowbaby.lua.
+
+(module collection/wowbaby)
+(export wb-init wb-press wb-way wb-wait wb-unit wb-item wb-add! wb-settle wb-line wb-keep! wb-held)
+
+(defn wb-len [(t : Any)] : I32 (lua/call-fn (lua/global "table.getn") t))
+(defn wb-or [(v : Any) (d : Any)] : Any (if (lua/nil? v) d v))
+
+(defn wb-init [(db : Any)] : Any
+  (do (if (lua/nil? (lua/get db "scans")) (lua/set! db "scans" (lua/obj)) 0)
+      (if (lua/nil? (lua/get db "names")) (lua/set! db "names" (lua/obj)) 0)
+      (lua/set! db "asked" (wb-or (lua/get db "asked") 0))
+      (lua/set! db "dropped" (wb-or (lua/get db "dropped") 0))
+      (lua/set! db "v" 1)
+      db))
+
+;; ---- the one button -------------------------------------------------------------------------------------------------------------------------------
+;; what a press means: 1 look round the auction house, 2 save, 3 wait, it is still looking. `fresh` 1: there is a look that is not saved yet
+(defn wb-press [(there : I32) (busy : I32) (fresh : I32)] : I32
+  (if (= busy 1) 3 (if (and (= there 1) (= fresh 0)) 1 2)))
+;; the server gives the whole house once in fifteen minutes: seconds until it will again
+(defn wb-wait [(now : I32) (asked : I32)] : I32
+  (let [left (- (+ asked 900) now)] (if (or (= asked 0) (or (< left 0) (> left 900))) 0 left)))        ; (a clock that was put back does not lock it)
+;; 1 ask for the whole house, every lot; 2 page through the list of items, the lowest price of each
+(defn wb-way [(now : I32) (asked : I32)] : I32 (if (= (wb-wait now asked) 0) 1 2))
+
+;; ---- what it costs ----------------------------------------------------------------------------------------------------------------------------------
+;; the price of one, in whole copper, never 0 when something is asked for it. 0: it can only be bid on
+(defn wb-unit [(buyout : Any) (count : Any)] : I32
+  (if (or (lua/nil? buyout) (lua/nil? count)) 0
+    (if (or (<= buyout 0) (<= count 0)) 0
+      (let [one (/ (+ buyout (/ count 2)) count)] (if (< one 1) 1 one)))))
+(defn wb-item [(id : I32) (suffix : Any)] : Any
+  (if (or (lua/nil? suffix) (= suffix 0)) (lua/call-fn (lua/global "string.format") "%d" id) (lua/call-fn (lua/global "string.format") "%d:%d" id suffix)))
+;; one lot more of an item. `all` is the entries by item, `order` the items as they first came
+(defn wb-entry! [(all : Any) (order : Any) (item : Any)] : Any
+  (let [had (lua/aget all item)]
+    (if (not (lua/nil? had)) had
+      (let [e (lua/obj "low" 0 "units" 0 "lots" 0 "at" (lua/obj) "prices" (lua/obj))]
+        (do (lua/aset! all item e) (lua/aset! order (+ (wb-len order) 1) item) e)))))
+(defn wb-add! [(all : Any) (order : Any) (item : Any) (one : I32) (count : I32)] : I32
+  (if (or (<= one 0) (<= count 0)) 0
+    (let [e (wb-entry! all order item) at (lua/get e "at") prices (lua/get e "prices") had (lua/aget at one) low (lua/get e "low")]
+      (do (if (lua/nil? had) (lua/aset! prices (+ (wb-len prices) 1) one) 0)
+          (lua/aset! at one (+ count (wb-or had 0)))
+          (lua/set! e "units" (+ (lua/get e "units") count))
+          (lua/set! e "lots" (+ (lua/get e "lots") 1))
+          (if (or (= low 0) (< one low)) (lua/set! e "low" one) 0)
+          1))))
+;; the middle price: half of all there are cost this or less. Counted by the piece, so one stack of 200 weighs what 200 single ones do
+(defn wb-middle [(e : Any) (i : I32) (before : I32)] : I32
+  (let [one (lua/aget (lua/get e "prices") i) n (+ before (lua/aget (lua/get e "at") one))]
+    (if (>= (* n 2) (lua/get e "units")) one (wb-middle e (+ i 1) n))))
+(defn wb-settle [(item : Any) (e : Any)] : Any
+  (do (lua/call-fn (lua/global "table.sort") (lua/get e "prices"))
+      (lua/call-fn (lua/global "string.format") "%s=%.0f,%.0f,%.0f,%d" item (lua/get e "low") (wb-middle e 1 0) (lua/get e "units") (lua/get e "lots"))))
+;; the same from the list of items, which says only the lowest price and how many
+(defn wb-line [(item : Any) (low : I32) (units : I32)] : Any
+  (if (or (<= low 0) (<= units 0)) "" (lua/call-fn (lua/global "string.format") "%s=%.0f,,%.0f," item low units)))
+
+;; ---- keeping it ---------------------------------------------------------------------------------------------------------------------------------------
+;; a scan goes in; the oldest go when there are more than `most`. How many went
+(defn wb-trim! [(db : Any) (most : I32) (gone : I32)] : I32
+  (if (<= (wb-len (lua/get db "scans")) most) gone
+    (do (lua/call-fn (lua/global "table.remove") (lua/get db "scans") 1) (wb-trim! db most (+ gone 1)))))
+(defn wb-keep! [(db : Any) (scan : Any) (most : I32)] : I32
+  (do (lua/aset! (lua/get db "scans") (+ (wb-len (lua/get db "scans")) 1) scan)
+      (let [gone (wb-trim! db most 0)] (do (lua/set! db "dropped" (+ (lua/get db "dropped") gone)) gone))))
+(defn wb-held [(db : Any)] : I32 (wb-len (lua/get db "scans")))

@@ -12,6 +12,9 @@ on:
       - 'src/ast_sugar.h'
       - 'scripts/build_urd.sh'
       - 'tests/tsdb/**'
+      - 'runtime/wow/wowbaby*'
+      - 'scripts/wowbaby-urd.sh'
+      - 'tests/reflux_wow/wowbaby*'
       - '.github/workflows/urd.yml'
   workflow_dispatch: {}
 
@@ -35,6 +38,12 @@ jobs:
         run: |
           python3 tests/tsdb/run.py build/linux/urd
           SEED=${{ github.run_number }}7 ROUNDS=12 python3 tests/tsdb/run.py build/linux/urd
+      - name: Wow Baby's prices, from the game's file into the database
+        run: |
+          sudo apt-get install -y lua5.1
+          WOW_INTERFACE=99999 COLLECTION_CLIENT_OUT=/tmp/client bash scripts/wow-package-collection.sh
+          lua5.1 tests/reflux_wow/wowbaby_test.lua /tmp/client /tmp/wowbaby
+          tests/reflux_wow/wowbaby_urd_test.sh /tmp/client/reader/import-prices.sh /tmp/wowbaby build/linux/urd
       - name: How fast
         run: build/linux/urd bench /tmp/bench
       - uses: actions/upload-artifact@v4

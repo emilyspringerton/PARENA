@@ -605,8 +605,11 @@ CSV or JSON out. Two million made-up hourly prices take 2.6 bytes a point (SQLit
 quicker for one item. How it works, how that was measured and what was tested: [`stdlib/tsdb/README.md`](stdlib/tsdb/README.md).
 
 **Status:** the suite (a Python model as the judge, the journal cut at every byte, kills at every step and at random, flipped bits) passes on Linux and Windows
-(`.github/workflows/urd.yml`). **Limits:** one user at a time, 65,536 series, no server, no index of tags. A real power cut has not been tested. Nothing uses it yet; it was
-built for WOW BABY, the auction house scanner.
+(`.github/workflows/urd.yml`). **Limits:** one user at a time, 65,536 series, no server, no index of tags. A real power cut has not been tested.
+
+**Wow Baby** (`stdlib/collection/wowbaby.prn`) is what fills it: a World of Warcraft add-on with one button, Sync, that scans the auction house and then saves.
+`WOW_WTF_DIR=<WoW>/_forever_/WTF WOWBABY_DB=prices scripts/wowbaby-urd.sh` puts the scans into a database; then `urd query prices "change(price) from -7d by item top 10"`.
+Tested in a stubbed game client; not yet run in the real one.
 
 ## `plugins/static_analysis` — multi-tier IR lifter + SSA (Python)
 

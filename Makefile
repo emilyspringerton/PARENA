@@ -1423,6 +1423,7 @@ test-i18n: tests/test_i18n.c $(OBJ)
 # Lua 5.1 interpreter (WoW's dialect), and checks ring, cursor and truncating-division behaviour against
 # SHANKPIT's C runtime. LUA51 and REFLUX_WOW_OUT are environment-overridable.
 LUA51 ?= lua5.1
+URD_BIN ?= build/urd/urd
 REFLUX_WOW_OUT ?= tests/reflux_wow/out
 test-reflux-wow: .parena-bootstrap runtime/wow/reflux_host.lua tests/reflux_wow/reflux_wow_test.lua
 	mkdir -p $(REFLUX_WOW_OUT)
@@ -1491,6 +1492,10 @@ test-reflux-wow: .parena-bootstrap runtime/wow/reflux_host.lua tests/reflux_wow/
 	$(LUA51) tests/reflux_wow/huginn_test.lua $(REFLUX_WOW_OUT)/client
 	@# Ursa (/ursa): the guide's rules, then a character who does what it says in a made-up country; another one without a database.
 	$(LUA51) tests/reflux_wow/ursa_test.lua $(REFLUX_WOW_OUT)/client
+	@# Wow Baby (/wowbaby): the auction house scanner at a made-up auction house, then its prices in a real URD database if one is built (make urd).
+	rm -rf $(REFLUX_WOW_OUT)/wowbaby
+	$(LUA51) tests/reflux_wow/wowbaby_test.lua $(REFLUX_WOW_OUT)/client $(REFLUX_WOW_OUT)/wowbaby
+	bash tests/reflux_wow/wowbaby_urd_test.sh $(REFLUX_WOW_OUT)/client/reader/import-prices.sh $(REFLUX_WOW_OUT)/wowbaby $(URD_BIN)
 	@# EcoWar (tabled, test only): captain and players in stubbed clients, all four modes, both carriers, the league and the ratings.
 	$(LUA51) tests/reflux_wow/ecowar_test.lua $(REFLUX_WOW_OUT)/client
 	@# The sixteen party games, each played end to end with a four-player party.

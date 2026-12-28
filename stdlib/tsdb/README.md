@@ -63,7 +63,7 @@ by the next `write`. Every record, chunk and index has a CRC-32.
 stretches asked about is answered without reading it. `--explain` says how many chunks had to be read.
 
 **Late and corrected points.** They may come in any order. Two points of one series with the same time are one point, and the later written counts. That is settled while reading, and
-for good when segments are merged. Merging happens by itself at eight segments, taking the small new ones and leaving a big old one until what has come since is half its size, so each point is
+for good when segments are merged; until then `info` counts such a point twice, and questions do not. Merging happens by itself at eight segments, taking the small new ones and leaving a big old one until what has come since is half its size, so each point is
 rewritten a few times over the life of the database and not every time.
 
 **Memory** is one fixed block, 312 MB of address space of which only what is touched is used. There is no `malloc`.

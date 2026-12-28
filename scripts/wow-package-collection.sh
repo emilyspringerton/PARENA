@@ -12,6 +12,7 @@
 #   AddOns/SagaOfFools        Saga of Fools, joke achievements (spec addon 73)  -- /saga
 #   AddOns/Dagr               Dagr, a UTC clock on the screen, to the second  -- /utc
 #   AddOns/Ursa               Ursa, the leveling guide that works its route out as you go (reads QuestieDB if it is there)  -- /ursa
+#   AddOns/WowBaby            Wow Baby, the auction house scanner: one Sync button that scans, then saves  -- /wowbaby
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -30,6 +31,8 @@
 #   SAGA_ADDON / SAGA_VAR            joke achievements folder / its global  (SagaOfFools / SagaOfFoolsDB)
 #   MACROSYNC_LIMIT / _CLASS_LIMITS  macros per set (0 = all) / per class  (0 / none; e.g. SHAMAN=12,MAGE=6)
 #   DAGR_ADDON / DAGR_VAR            UTC clock folder / its global          (Dagr / DagrDB)
+#   WOWBABY_ADDON / WOWBABY_VAR      auction scanner folder / its global    (WowBaby / WowBabyDB)
+#   WOWBABY_KEEP                     auction scans kept in the game's file  (30)
 #   COLLECTION_HUB_ADDON / _VAR      settings and status window / its global (CollectionHub / CollectionHubDB)
 #   PARENA_BIN                       compiler driver                       (./.parena-bootstrap)
 #   WOW_ADDONS_DIR                   install target for --install
@@ -102,7 +105,7 @@ glue() {
   sed -e "s/@ADDON@/${3:-}/g" -e "s/@VAR@/${4:-}/g" -e "s/@KEEP@/$J_KEEP/g" -e "s/@POLL@/$J_POLL/g" \
       -e "s/@FAFNIR_VAR@/$F_VAR/g" -e "s/@HRUNGNIR_VAR@/$H_VAR/g" -e "s/@RATATOSKR_VAR@/$R_VAR/g" \
       -e "s/@VOLVA_VAR@/$V_VAR/g" -e "s/@MACROSYNC_LIMIT@/${MACROSYNC_LIMIT:-0}/g" \
-      -e "s/@MACROSYNC_CLASS_LIMITS@/${MACROSYNC_CLASS_LIMITS:-}/g" -e "s/@JOURNAL_VAR@/$J_VAR/g" "$1" > "$2"
+      -e "s/@MACROSYNC_CLASS_LIMITS@/${MACROSYNC_CLASS_LIMITS:-}/g" -e "s/@JOURNAL_VAR@/$J_VAR/g" -e "s/@WOWBABY_KEEP@/${WOWBABY_KEEP:-30}/g" "$1" > "$2"
   if grep -q '@[A-Z_]*@' "$2"; then die "unfilled placeholder left in $2"; fi
 }
 
@@ -320,6 +323,22 @@ toc "$ur/$U_ADDON.toc" "Ursa" "A leveling guide that works out your route as you
   SavedVariables "$U_VAR" ursa_rules.lua locale.lua ursa_sky.lua ursa.lua
 sed -i 's/^## Dependencies: RefluxCore$/&\n## OptionalDeps: QuestieDB, Questie/' "$ur/$U_ADDON.toc"
 
+# Wow Baby: the auction house scanner. Account-wide: prices are the same whoever looks.
+W_ADDON="${WOWBABY_ADDON:-WowBaby}"
+W_VAR="${WOWBABY_VAR:-WowBabyDB}"
+case "${WOWBABY_KEEP:-30}" in ''|*[!0-9]*|0) die "WOWBABY_KEEP must be a positive integer" ;; esac
+for n in "$W_ADDON" "$W_VAR"; do
+  case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
+  case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
+done
+wb="$OUT/AddOns/$W_ADDON"
+mkdir -p "$wb"
+wrap collection/wowbaby "$wb/wowbaby_rules.lua" stdlib/collection/wowbaby.prn
+cp runtime/wow/locales/wowbaby.lua "$wb/locale.lua"
+glue runtime/wow/wowbaby.lua "$wb/wowbaby.lua" "$W_ADDON" "$W_VAR"
+toc "$wb/$W_ADDON.toc" "Wow Baby" "The auction house scanner: press Sync to scan the prices, press it again to save them. It never bids, buys or posts. /wowbaby" \
+  SavedVariables "$W_VAR" wowbaby_rules.lua locale.lua wowbaby.lua
+
 # CollectionHub, built LAST: its registry is read back from every addon this package just built -- each one's
 # .toc (title, notes, where it saves) and code (its SLASH_ commands) -- so the window never drifts from the build.
 luastr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -356,7 +375,9 @@ toc "$hub/$HUB_ADDON.toc" "Collection" "The settings and status of every Collect
 sed -i "s/^## Version: .*/## Version: $VERSION/" "$OUT/AddOns/RefluxCore/RefluxCore.toc"
 
 "$PARENA_BIN" build stdlib/collection/ids.prn -o "$OUT/reader/ids.lua" >/dev/null
-cp runtime/wow/journal_reader.lua runtime/wow/journal_read_cli.lua runtime/wow/csv_export.lua "$OUT/reader/"
+cp runtime/wow/journal_reader.lua runtime/wow/journal_read_cli.lua runtime/wow/csv_export.lua runtime/wow/wowbaby_urd.lua "$OUT/reader/"
+cp scripts/wowbaby-urd.sh "$OUT/reader/import-prices.sh"
+chmod +x "$OUT/reader/import-prices.sh"
 cp scripts/collection-csv.sh "$OUT/reader/export-csv.sh"
 chmod +x "$OUT/reader/export-csv.sh"
 cp scripts/collection-journal-read.sh "$OUT/reader/read-journal.sh"
@@ -381,6 +402,7 @@ IN GAME
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
   /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-3
+  /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
   /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
@@ -391,11 +413,13 @@ AFTER PLAYING (log out first: the client writes SavedVariables on logout and /re
   game before a read reached them -- the report names them.
   WOW_WTF_DIR="<WoW>/_forever_/WTF" COLLECTION_CSV_DIR=<somewhere>/csv reader/export-csv.sh
   writes characters.csv (every snapshot: your progression), bags.csv, bags_history.csv (appended each run)
-  and inventory_net.csv. /board in game shows the characters; /board snap takes a snapshot now.
+  and inventory_net.csv.
+  WOW_WTF_DIR="<WoW>/_forever_/WTF" WOWBABY_DB=<somewhere>/prices URD_BIN=<urd> reader/import-prices.sh
+  puts Wow Baby's auction scans into an URD database (stdlib/tsdb); running it twice adds nothing twice. /board in game shows the characters; /board snap takes a snapshot now.
 EOF
 echo "$VERSION" > "$OUT/VERSION"
 
-echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON, $D_ADDON,$GAMES_BUILT, $U_ADDON, reader"
+echo "wow-package-collection: built $OUT ($VERSION, interface $WOW_INTERFACE): RefluxCore, $J_ADDON, $F_ADDON, $H_ADDON, $R_ADDON, $V_ADDON, $S_ADDON, $D_ADDON,$GAMES_BUILT, $U_ADDON, $W_ADDON, reader"
 
 for a in "$@"; do
   case "$a" in
