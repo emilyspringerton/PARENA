@@ -7,7 +7,7 @@
 # Needs ffmpeg and ffprobe, which make the media and judge the pictures and sound; nothing here compares CUTFORGE only with itself.
 #
 # --script words: import P | open P | save P | press X Y | double X Y | move X Y | release | key SDLKEY | ctrl SDLKEY | type TEXT |
-#                 goto TICKS | size W H SCALE | thumbs | fit | shot P.ppm | show
+#                 goto TICKS | size W H SCALE | thumbs | fit | shot P.ppm | show | rough SECS | pauses | wait MS | said
 set -uo pipefail
 [ $# -ge 1 ] || { echo "usage: run.sh <cutforge>" >&2; exit 2; }
 CF=("$@"); HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -35,6 +35,18 @@ lag() { local p a
   a="$(ffmpeg -nostdin -v info -i "$1" -vn -af "silencedetect=n=-30dB:d=0.3" -f null - 2>&1 | sed -n 's/.*silence_end: \([0-9.]*\).*/\1/p' | head -1)"
   awk -v p="${p:-99}" -v a="${a:-0}" 'BEGIN{printf "%d", (a-p)*1000}'; }
 near() { if [ "$2" -ge $((-$3)) ] && [ "$2" -le "$3" ]; then ok "$1 ($2 ms)"; else bad "$1: the sound is $2 ms late, wanted within $3"; fi; }
+
+within() { if awk -v x="${2:-x}" -v a="$3" -v b="$4" 'BEGIN{exit !(x+0>=a && x+0<=b && x!="x")}'; then ok "$1 ($2)"; else bad "$1: got '$2', wanted $3 to $4"; fi; }
+# a voice made of sums, the same on every machine: four syllables a second, each a hiss, a vowel (a buzz at 120 Hz with the overtones of an
+# open mouth) and a stop. $1, an expression in t, is 1 while it talks and 0 while it doesn't
+talk() { local h="" k w; while read -r k w; do h="$h+$w*sin(2*PI*$k*(120*t+1.8*sin(4.4*t)))"; done <<< $'1 .5\n2 .5\n3 .6\n4 1\n5 .8\n8 .3\n12 .5\n13 .4\n20 .3\n21 .2'
+  echo "($1)*(if(lt(mod(t,0.25),0.05),0.2*(random(0)-0.5),if(lt(mod(t,0.25),0.19),0.1*(0$h),0)))+0.002*(random(1)-0.5)"; }
+# how much of seconds $2 to $3 --talk's answer in file $1 covers, percent
+talks() { awk -v a="$2" -v b="$3" '$1=="talk"{f=$2/600;t=$3/600;if(f<a)f=a;if(t>b)t=b;if(t>f)s+=t-f}END{printf "%.0f", 100*s/(b-a)}' "$1"; }
+secs()   { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | tr -d '\r'; }
+blacks() { ffmpeg -nostdin -v info -i "$1" -vf "blackdetect=d=0.2:pix_th=0.1" -an -f null - 2>&1 | grep -c black_start; }
+# silences longer than $2 seconds
+hushes() { ffmpeg -nostdin -v info -i "$1" -vn -af "silencedetect=n=-40dB:d=$2" -f null - 2>&1 | grep -c silence_start; }
 
 echo "== media"
 ff -f lavfi -i "mandelbrot=s=1280x720:r=30:start_scale=2" -f lavfi -i "sine=330:r=48000" -t 6 -c:v mjpeg -q:v 3 -pix_fmt yuvj420p -c:a pcm_s16le "beach day.avi"
@@ -141,6 +153,66 @@ loud  "clip 1 is heard"            film.avi 0.5 2 330;  quiet "clip 2 is not, ye
 loud  "both during the dissolve"   film.avi 5.2 0.6 330; loud  "both during the dissolve (2)" film.avi 5.2 0.6 600
 quiet "clip 1 is gone afterwards"  film.avi 6.5 3 330;  loud  "music under all of it" film.avi 10.5 3 220
 
+echo "== what it hears, and does by itself"
+ff -f lavfi -i "aevalsrc='$(talk "between(t,5,9)+between(t,20,26)")+between(t,35,41)*0.3*sin(2*PI*300*t)+between(t,48,54)*0.5*(random(2)-0.5)*exp(-12*mod(t,0.6))':s=48000:d=60" hear.wav
+cf --talk hear.wav > hear.txt
+within "talk is heard, percent of the first"  "$(talks hear.txt 5 9)" 95 100; within "and of the second" "$(talks hear.txt 20 26)" 95 100
+is "silence, a steady tone and blows are not talk" "$(talks hear.txt 0 4) $(talks hear.txt 10 19) $(talks hear.txt 33 43) $(talks hear.txt 46 60)" "0 0 0 0"
+if ff -f lavfi -i "flite=text='Welcome back streamers. Today we are going to the lake.':voice=slt" -af "adelay=5000:all=1,apad=whole_dur=14" -ar 48000 flite.wav 2>/dev/null; then
+  cf --talk flite.wav > hear.txt; within "so is a synthesizer's English, percent" "$(talks hear.txt 5.2 7.8)" 90 100; is "and not the silence around it" "$(talks hear.txt 0 4) $(talks hear.txt 10 14)" "0 0"
+fi
+# two recordings, given the wrong way round. In the first: talk, then a tone. In the second: talk over a black picture, then talk with one
+ff -f lavfi -i "testsrc2=s=320x180:r=15:d=40" -f lavfi -i "aevalsrc='$(talk "between(t,10,16)")+between(t,25,31)*0.3*sin(2*PI*300*t)':s=48000:d=40" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p -c:a pcm_s16le "2026-01-01 08.avi"
+ff -f lavfi -i "testsrc2=s=320x180:r=15:d=50,drawbox=c=black:t=fill:enable='lt(t,20)'" -f lavfi -i "aevalsrc='$(talk "between(t,6,12)+between(t,35,41)")':s=48000:d=50" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p -c:a pcm_s16le "2026-01-01 09.avi"
+cf --rough r.cut 12 "2026-01-01 09.avi" "2026-01-01 08.avi" >/dev/null; is "a rough cut says it is done" "$?" 0
+cf --render r.cut r.avi >/dev/null
+within "it is as long as it was asked to be, near enough" "$(secs r.avi)" 11 13.6
+is "no black picture in it, from the first to the last"   "$(blacks r.avi)" 0
+is "no dead air in it"                                    "$(hushes r.avi 0.9)" 0
+quiet "nor what is only a noise"                          r.avi 0.5 11 3000
+is "the recordings by name, whatever the order they came in" "$(awk '$1=="media"{n[$2]=$4}$1=="clip"{printf "%s %d,", n[$2], $3/600}' r.cut)" "08.avi 9,09.avi 34,"
+cf --rough r2.cut 18 "2026-01-01 08.avi" "2026-01-01 09.avi" >/dev/null
+is "black is used when nothing else is left"              "$(awk '$1=="clip"{printf "%d ", $3/600}' r2.cut)" "9 5 34 "
+ff -f lavfi -i "testsrc2=s=320x180:r=15:d=40" -f lavfi -i "aevalsrc=0:s=48000:d=40" -c:v mjpeg -pix_fmt yuvj420p -c:a pcm_s16le mute.avi
+cf --rough r3.cut 12 mute.avi >/dev/null; is "nobody talks: a little from everywhere" "$(awk '$1=="clip"{printf "%d-%d ", $3/600, $4/600}' r3.cut)" "4-8 18-22 31-35 "
+# 30 seconds of which 10 are talk
+ff -f lavfi -i "testsrc2=s=320x180:r=15:d=30" -f lavfi -i "aevalsrc='$(talk "between(t,3,6)+between(t,10,13)+between(t,20,24)")':s=48000:d=30" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p -c:a pcm_s16le talky.avi
+printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 talky.avi\nclip 0 0 18000 100 0 0 0 0\n' > p.cut
+printf 'pauses\nsave p1.cut\nctrl 122\nsave p2.cut\nctrl 121\nsave p3.cut\n' > s.txt; cf --script p.cut s.txt > p.txt
+cf --render p1.cut p1.avi >/dev/null; within "without its pauses it is as long as its talk" "$(secs p1.avi)" 10 12; is "none is left" "$(hushes p1.avi 0.7)" 0
+is "one undo puts them all back" "$(cat p2.cut)" "$(cat p.cut)"; is "redo takes them out again" "$(cat p3.cut)" "$(cat p1.cut)"
+is "and it says how much went"  "$(head -1 p.txt | awk '{print $1, ($2>17 && $2<20.5) ? "about 19" : $2, $3, $4, $5}')" "Cut about 19 s of silence"
+
+echo "== a voice over the film"
+# music at 9 kHz and a clip that hums at 7, where the voice has nothing. It talks from 7 to 11
+ff -f lavfi -i "color=c=gray:s=320x180:r=15:d=20" -f lavfi -i "sine=7000:r=48000:d=20" -c:v mjpeg -pix_fmt yuvj420p -c:a pcm_s16le hum.avi
+ff -f lavfi -i "aevalsrc='0.2*sin(2*PI*9000*t)':s=48000:d=20" -ac 2 m9.wav
+ff -f lavfi -i "aevalsrc='$(talk "between(t,5,9)")':s=48000:d=12" vo.wav
+duck() { printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 hum.avi\nmedia 1 m9.wav\nmedia 2 vo.wav\nclip 0 0 12000 100 0 0 0 0\nsound 1 0 12000 100 0 0 0 0\nsound 2 0 7200 100 1200 %s 0 0\n' "$1" > d$1.cut; cf --render d$1.cut d$1.avi >/dev/null; }
+# how much quieter tone $2 is in the seconds from $3 than in those from 2, dB
+under() { awk -v a="$(tone "$1" 2 2 "$2")" -v b="$(tone "$1" "$3" 2 "$2")" 'BEGIN{printf "%.1f", a-b}'; }
+duck 1; within "music goes down under a voice, dB" "$(under d1.avi 9000 8)" 11 13; within "so does the clip's own sound" "$(under d1.avi 7000 8)" 11 13
+within "and both are back when it is done" "$(under d1.avi 9000 14)" -0.2 0.2; within "both (2)" "$(under d1.avi 7000 14)" -0.2 0.2
+duck 2; within "light"  "$(under d2.avi 9000 8)" 5 7
+duck 3; within "deep"   "$(under d3.avi 9000 8)" 18 22
+duck 4; within "off"    "$(under d4.avi 9000 8)" -0.2 0.2
+duck 0; within "a sound that is no voice changes nothing" "$(under d0.avi 9000 8)" -0.2 0.2
+printf 'size 1360 840 100\nfit\npress 700 800\nrelease\npress 1019 64\nrelease\nshow\npress 1112 64\nrelease\nshow\n' > s.txt
+is "Voice, and how deep, with the mouse" "$(cf --script d0.cut s.txt | awk '$1=="sound" && $2==2{printf "%s ", $7}')" "1 3 "
+# what a project without a voice sounds like: exactly its parts, added up by ffmpeg, but for the 5 ms at each cut
+printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 beach day.avi\nmedia 1 music.wav\nclip 0 0 3600 80 0 0 0 0\nsound 1 0 3600 50 0 0 0 0\n' > plain.cut; cf --render plain.cut plain.avi >/dev/null
+rest="$(ffmpeg -nostdin -v info -i plain.avi -i "beach day.avi" -i music.wav -filter_complex "[0:a]volume=-1[f];[1:a]volume=0.8,pan=stereo|c0=c0|c1=c0[c];[2:a]volume=0.5,aresample=48000[m];[f][c][m]amix=inputs=3:normalize=0:duration=first,atrim=0.02:5.98,volumedetect" -f null - 2>&1 | sed -n 's/.*max_volume: \([-0-9.]*\) dB.*/\1/p')"
+within "a film with no voice in it sounds as it always did: what differs, dB" "$rest" -99 -50
+# the microphone is a file, played as fast as a person talks
+ff -f lavfi -i "aevalsrc='0.3*sin(2*PI*500*t)':s=48000:d=12" -f s16le mic.raw
+printf 'CUTFORGE 1\nsize 1280 720\nmedia 0 mute.avi\nclip 0 0 6000 100 0 0 0 0\n' > "my film.cut"
+printf 'open my film.cut\nsize 1360 840 100\ngoto 1800\nkey 118\nwait 5200\nkey 118\nsaid\nsave film2.cut\n' > s.txt
+SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILEIN=mic.raw SDL_DISKAUDIOFILE=mic.out cf --script - s.txt > take.txt
+is "V: a count of three, then a take, kept beside the project" "$(cf --probe 'my film voice 1.wav' | field kind) $(head -1 take.txt)" "3 Saved as my film voice 1.wav. Other sound goes down under it"
+is "it lies where the film stood, as a voice"  "$(awk '$1=="sound"{print $6, $7}' film2.cut)" "1800 1"
+within "it is as long as was spoken, seconds"  "$(awk '$1=="sound"{print ($4-$3)/600}' film2.cut)" 1.5 2.8
+cf --render film2.cut film2.avi >/dev/null; quiet "nothing before it" film2.avi 0.5 2.4 500; loud "and then what was said" film2.avi 3.1 1.3 500
+
 echo "== what the system decodes"
 if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p tiny.mp4 && cf --probe tiny.mp4 >/dev/null; then
   ff -i "beach day.avi" -vf "scale=out_color_matrix=bt709:out_range=tv" -colorspace bt709 -color_range tv -c:v libx264 -crf 12 -pix_fmt yuv420p -g 60 -c:a aac clip.mp4
@@ -169,6 +241,11 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   [ -z "${GITHUB_ACTIONS:-}" ] || echo "::notice title=clap::$(cf --stamps clap.mp4 0 | grep -E 'sound|lead' | tr '\n' ' ') film $(lag clap.avi) ms"
   sed -i 's/^clip .*/clip 0 600 2400 100 0 0 0 0/' clap.cut; cf --render clap.cut clap2.avi >/dev/null
   near "and after a cut into the middle" "$(lag clap2.avi)" "${SYNC_MS:-17}"
+  # a recorder writes a whole picture only every 250 frames. The one before the first talk still shows the game, the one before the second is black
+  ff -f lavfi -i "testsrc2=s=640x360:r=30:d=58,drawbox=c=black:t=fill:enable='between(t,17.5,43)'" -f lavfi -i "aevalsrc='$(talk "between(t,18,23)+between(t,45,50)")':s=48000:d=58" \
+     -c:v libx264 -preset veryfast -g 250 -keyint_min 250 -sc_threshold 0 -pix_fmt yuv420p -c:a aac rec.mp4
+  cf --talk rec.mp4 > hear.txt; within "talk in an MP4, percent" "$(talks hear.txt 18 23)" 95 100; is "and not where there is none" "$(talks hear.txt 0 17) $(talks hear.txt 25 44) $(talks hear.txt 52 58)" "0 0 0"
+  cf --rough r4.cut 6 rec.mp4 >/dev/null; is "a rough cut takes what has a picture, whatever the whole pictures say" "$(awk '$1=="clip"{printf "%d-%d ", $3/600, $4/600}' r4.cut)" "44-50 "
   ff -f lavfi -i "testsrc2=s=1920x1080:r=30:d=120" -f lavfi -i "aevalsrc='if(between(t,60,61),0.8,0.02)*sin(2*PI*440*t)':s=48000:d=120" -c:v libx264 -preset ultrafast -crf 23 -g 250 -pix_fmt yuv420p -c:a aac long.mp4
   t0=$(date +%s); cf --scout long.mp4 look 10 >/dev/null; t1=$(date +%s)
   is "looking over a recording: one sheet, the loud second found" "$(ls look-*.jpg | wc -l | tr -d ' ') $(sed 1d look.txt | tr '\n' ' ' | awk '{m=0;for(i=1;i<=NF;i++)if($i>m){m=$i;k=i};print k-1}')" "1 60"

@@ -5485,9 +5485,11 @@ LLVM native target only (addresses are offsets into `@parena_mem`; outside point
 | `cf_media` | `media-open`, `frame-get` (the picture of a file at a time), `sound-get!` (48 kHz stereo from any rate), `blit` (scale, YUV to RGB, turn), AVI and WAV readers, thumbnails, sound outlines |
 | `cf_win` / `cf_posix` | Media Foundation, the file dialogs, the command line / the same names answering "not here" |
 | `cf_proj` | the project record, every edit, undo, the `.cut` file (plain text, ticks of 1/600 s) |
+| `cf_auto` | by ear: `talk-level!`, `talking?` (is somebody speaking at this step of a file), `talk-find!` (pieces of talk between two times), `duck-at` (how far the rest goes down under a voice at a time), `pauses-cut!`, `rough-cut!`, `black-at?` |
 | `cf_comp` | `compose!` (the film's picture at a time), `mix!` (its sound) |
 | `cf_export` | `export-start!`, `export-step!`: AVI in PARENA, MP4 by Windows |
-| `cf_ui`, `cf_main` | the window; `main`, events, and the command line: `--render film.cut out.mp4`, `--probe`, `--frame`, `--shot`, `--script` |
+| `cf_ui`, `cf_main` | the window; `main`, events, and the command line: `--render film.cut out.mp4`, `--rough film.cut seconds video ...`, `--talk file`, `--probe`, `--frame`, `--shot`, `--script` |
+| `cf_voice` | between those two: the microphone to a WAV, the count, the take on the timeline (`voice!` starts and ends it, `voice-tick!` goes on with it) |
 
 Calling COM from PARENA: a method is `(f-pp (vt obj 37) obj arg)`: `vt` loads the function from the object's table, `f-<shape>` calls a pointer
 whose arguments have that shape. Test: `make test-cutforge`; on Windows `tests/cutforge/run.sh ./cutforge.exe`.

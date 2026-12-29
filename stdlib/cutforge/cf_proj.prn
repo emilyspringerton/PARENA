@@ -7,7 +7,7 @@
 ;;
 ;; PROJECT words: 0 clips | 1 sounds | 2 titles | 3 1 = 1080p
 ;; clip   (64 bytes, from 1024):  0 media | 1 in | 2 out | 3 volume % | 4 dissolve in | 5 1 = fill the frame | 6 fade in | 7 fade out | 8 start
-;; sound  (64 bytes, from 17408): 0 media | 1 in | 2 out | 3 volume % | 4 start | 5 (free) | 6 fade in | 7 fade out | 8 lane
+;; sound  (64 bytes, from 17408): 0 media | 1 in | 2 out | 3 volume % | 4 start | 5 0 sound, 1-4 a voice (cf_auto.prn) | 6 fade in | 7 fade out | 8 lane
 ;; title  (256 bytes, from 25600): 0 start | 1 length | 2 style | 3 size % | 4 colour | text at 64, 190 bytes
 ;; G words: 20 what is selected (0 nothing, 1 clip, 2 sound, 3 title) | 21 which | 22 undo place | 23 undo end | 24 unsaved | 25 reading at
 

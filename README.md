@@ -561,10 +561,11 @@ the robot's data are in GOLDENBAND (`tools/gbdog`, `robots/b2.grobot.json`).
 ## CUTFORGE — a video editor for Windows, all of it PARENA (2026-12-27)
 
 `stdlib/cutforge/*.prn` is a small non-linear video editor in the shape of iMovie: a media bin, a viewer, and a timeline whose clips close
-up behind every edit. Import, drag in, trim, split, reorder, dissolve, fades, volume, titles, music, undo, projects, export. It is one 320 KB
-program with `main` written in PARENA: **no C file is compiled**. The LLVM emitter's native mode makes the object file, and the program calls
-what it needs by C ABI with `llvm-extern`: SDL2 (window, sound, events, files) and, on Windows, the system's Media Foundation, through COM.
-Every buffer is a fixed range of one block of memory; there is no allocator in it.
+up behind every edit. Import, drag in, trim, split, reorder, dissolve, fades, volume, titles, music, voiceover, undo, projects, export; and by
+itself a rough cut, pauses taken out, and music that makes way for a voice. It is one 370 KB program with `main` written in PARENA: **no C file
+is compiled**. The LLVM emitter's native mode makes the object file, and the program calls what it needs by C ABI with `llvm-extern`: SDL2
+(window, sound, events, files) and, on Windows, the system's Media Foundation, through COM. Every buffer is a fixed range of one block of
+memory; there is no allocator in it.
 
 ```bash
 SDL2_MINGW=.../SDL2-2.30.9/x86_64-w64-mingw32 scripts/build_cutforge.sh windows out/   # cutforge.exe, SDL2.dll, a zip (needs LLVM 18, mingw-w64)
@@ -572,6 +573,13 @@ make cutforge            # the development build, Linux
 make test-cutforge       # drives the editor with a mouse and keys, exports, and has ffmpeg judge the result
 ```
 
+* **it works by ear** (`cf_auto.prn`) -- talk is sound in the range of a voice that stands out of the quiet around it and has a pitch in some of it,
+  not in all. No model, no network, no agent. *Rough cut* hears every video in the bin and lays the best talk on the timeline, spread over the
+  recordings and in order, to 1, 3, 5 or 11 minutes, and leaves black pictures out while there is anything else. *Cut pauses* takes silences over
+  0.7 s out of a clip. Both give ordinary clips, and one undo takes them back.
+* **speaking over the film** (`cf_voice.prn`) -- `V` counts to three, plays the film without its sound and writes the microphone to a WAV beside the
+  project. Everything that is no voice goes down 12 dB under it (or 6, 20, not at all) from a third of a second before a word, stays down over a
+  breath, and is back 1.4 s after the last one. The waves on the timeline show it.
 * **codecs in PARENA** -- JPEG (baseline, both ways), motion JPEG AVI with PCM (both ways), PNG with a streaming inflate, WAV, and an outline
   font rasteriser, so a 12 px label and a 200 px title are the same letters.
 * **codecs from Windows** -- MP4, MOV, MP3 and the rest in, H.264 + AAC MP4 out. This is the operating system's Media Foundation, loaded by
@@ -585,7 +593,9 @@ make test-cutforge       # drives the editor with a mouse and keys, exports, and
 
 **Status:** CI (`.github/workflows/cutforge.yml`) builds both programs and runs the suite on Linux and on a real Windows machine. **Limits:** one
 picture track (no picture in picture), the timeline is 30 fps, 720p or 1080p, 64 files a project, no progressive JPEG, no HEVC without Microsoft's
-extension, frames over 4K are refused, AVI stops at 4 GB, not code-signed. Nobody has edited a real film with it yet.
+extension, frames over 4K are refused, AVI stops at 4 GB, not code-signed. It knows talk by its sound, not its words: it can clip a quiet word, and a
+voice in a game passes for the player's. The rough cut was tried on 28 minutes of real recordings; the microphone only as a file standing in for one.
+Nobody has edited a real film with it by hand yet.
 
 ## URD — a time series database, all of it PARENA (2026-12-27)
 

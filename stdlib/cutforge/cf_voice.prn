@@ -1,0 +1,112 @@
+;; stdlib/cutforge/cf_voice.prn -- CUTFORGE: speaking over the film. Press Voice, wait for three, talk while the pictures run, press again.
+;;
+;; The film plays without its sound meanwhile, or the microphone would hear it. What the microphone has sent is the clock, so the
+;; words sit on the pictures they were said over however busy the computer is. It goes to a WAV file as it comes: 48 kHz, mono,
+;; beside the project (the program's own folder while the project has no file), and a power cut loses the last second, not the take.
+;; G words: 200 0 no, 1 counting down, 2 recording | 201 microphone | 202 where on the film it began | 203 frames heard | 204 counting since ms
+;; 205 how loud now, 0-255 | 206 loudest so far | 207 last heard from at ms | 208 the file (2 words)
+
+(defn voice-path [] : I32 101376)                                     ; 1 KB
+(defn voicing? [] : Bool (!= (gi 200) 0))
+(defn voice-head! [(p : I32) (bytes : I32)] : Unit
+  (do (x-id! p "RIFF") (store32! (+ p 4) (if (< bytes 0) -1 (+ bytes 36))) (x-id! (+ p 8) "WAVE") (x-id! (+ p 12) "fmt ") (store32! (+ p 16) 16)
+      (le16! (+ p 20) 1) (le16! (+ p 22) 1) (store32! (+ p 24) 48000) (store32! (+ p 28) 96000) (le16! (+ p 32) 2) (le16! (+ p 34) 16)
+      (x-id! (+ p 36) "data") (store32! (+ p 40) bytes)))
+;; the first free "... voice N.wav" beside the project, or, `own`, in the program's folder; into voice-path
+(defn voice-name! [(own : I32)] : Unit
+  (loop [n 1]
+    (sb0)
+    (if (= own 1)
+      (let [p (sdl-pref-path "CUTFORGE" "Voice")] (when (not (null? p)) (sb-str p) (sdl-free p)) (sb-str "Voice "))
+      (do (sb-str (at (path-buf))) (when (ends? (sb) ".cut") (gi! 0 (- (sb-len) 4)) (store8! (+ (sb-base) (sb-len)) 0)) (sb-str " voice ")))
+    (sb-int n) (sb-str ".wav")
+    (str-set! (voice-path) (sb) 1000)
+    (let [f (f-open (at (voice-path)) "rb")] (when (not (null? f)) (f-close f) (when (< n 999) (recur (+ n 1)))))))
+(defn voice-file! [] : I32
+  (let [f (null-ptr)]
+    (when (!= (load8 (path-buf)) 0) (voice-name! 0) (set! f (f-open (at (voice-path)) "wb")))
+    (when (null? f) (voice-name! 1) (set! f (f-open (at (voice-path)) "wb")))
+    (gp! 208 f)
+    (if (null? f) 0 (do (voice-head! (tmp-base) -1) (if (= (f-write f (tmp-base) 44) 44) 1 0)))))
+(defn voice-close! [] : Unit (do (when (> (gi 201) 0) (sdl-audio-close (gi 201))) (gi! 201 0) (gi! 200 0) (gi! 205 0) (changed!)))
+
+;; begin: the microphone is opened now and listened to during the count, so a dead one shows before the first word
+(defn voice-start! [] : Unit
+  (do
+    (stop!) (gi! 78 0) (audio-open!)
+    (let [w (tmp-base)]
+      (fill! w 0 64)
+      (store32! w 48000) (le16! (+ w 4) 32784) (store8! (+ w 6) 1) (le16! (+ w 8) 1024)      ; S16 little-endian, mono
+      (gi! 201 (sdl-mic-open (at w) (at (+ w 64))))
+      (if (<= (gi 201) 0) (do (gi! 201 0) (tell! "No microphone. Plug one in, or let desktop apps use it: Windows Settings, Privacy, Microphone"))
+        (do
+          (when (>= (gi 50) (film-end)) (gi! 50 0))
+          (gi! 200 1) (gi! 202 (gi 50)) (gi! 203 0) (gi! 204 (sdl-ticks)) (gi! 205 0) (gi! 206 0) (gi! 207 (sdl-ticks))
+          (sdl-audio-pause (gi 201) 0) (changed!))))))
+(defn voice-begin! [] : Unit
+  (if (= (voice-file!) 1) (do (gi! 200 2) (gi! 203 0) (gi! 206 0))
+    (do (voice-close!) (tell! "Couldn't make a file for the recording there"))))
+;; what has been heard since the last time
+(defn voice-hear! [] : Unit
+  (loop [g 0]
+    (let [b (mic-base) n (sdl-mic-read (gi 201) (at b) 32768)]
+      (when (and (> n 0) (< g 40))
+        (let [top 0]
+          (dotimes [k (/ n 2)] (set! top (max-i top (abs-i (s16 (+ b (* 2 k)))))))
+          (gi! 205 (min-i 255 (shr top 7))) (gi! 206 (max-i (gi 206) (gi 205))) (gi! 207 (sdl-ticks))
+          (when (= (gi 200) 2)
+            (if (= (f-write (gp 208) b n) n) (gi! 203 (+ (gi 203) (/ n 2)))
+              (do (voice-end!) (tell! "The disk is full, or it went away. What was recorded until then is kept")))))
+        (when (voicing?) (recur (+ g 1)))))))
+(defn voice-tick! [] : Unit
+  (when (voicing?)
+    (voice-hear!)
+    (when (and (= (gi 200) 1) (>= (- (sdl-ticks) (gi 204)) 3000)) (voice-begin!))
+    (when (= (gi 200) 2)
+      (let [x (snap-frame (+ (gi 202) (/ (gi 203) 80)))]
+        (when (!= x (gi 50)) (gi! 50 x) (gi! 56 0) (when (> (tx x) (- (ww) 60)) (scroll! (- (muldiv x (gi 70) 600) 60)))))
+      (when (or (> (- (sdl-ticks) (gi 207)) 3000) (> (gi 203) 900000000)) (voice-end!) (tell! "The microphone stopped. What it heard until then is on the timeline")))
+    (redraw!)))
+;; done: the take goes on the timeline where it was said
+(defn voice-end! [] : Unit
+  (cond
+    (= (gi 200) 1) (voice-close!)
+    (= (gi 200) 2)
+      (let [f (gp 208) n (gi 203) s (gi 202) top (gi 206)]
+        (voice-close!)
+        (voice-head! (tmp-base) (* 2 n)) (f-seek f (i64 0)) (f-write f (tmp-base) 44) (f-close f) (gp! 208 (null-ptr))
+        (if (< n 9600) (do (gi! 50 s) (tell! "Too short to keep"))
+          (let [m (media-open (at (voice-path))) i (if (< m 0) -1 (sound-add! m s))]
+            (if (< i 0) (tell! (if (= m -1) "This project already has 64 files. The recording is saved, but not on the timeline" "The recording is saved, but it can't be put on the timeline"))
+              (do
+                (hear-out! m)
+                (a! i 5 1) (a! i 3 (voice-volume m))
+                (sb0)
+                (cond
+                  (< top 3) (do (a! i 3 100) (sb-str "The microphone heard only silence. Is it muted, or the wrong one? Windows Settings, Sound, Input"))
+                  (and (> (n-clips) 0) (> (a-end i) (+ (film-end) 20))) (do (sb-str "Saved as ") (sb-str (base-name (at (voice-path)))) (sb-str ". It goes on after the last picture: ") (sb-secs (- (a-end i) (film-end))))
+                  :else (do (sb-str "Saved as ") (sb-str (base-name (at (voice-path)))) (when (ducks?) (sb-str ". Other sound goes down under it"))))
+                (gi! 50 s) (tell! (sb))))))
+        (changed!))
+    :else (nop)))
+(defn voice! [] : Unit (if (voicing?) (voice-end!) (voice-start!)))
+
+;; over the viewer: the count, then that it is recording and how loud
+(defn draw-voice! [(x : I32) (y : I32) (w : I32) (h : I32)] : Unit
+  (when (voicing?)
+    (let [cx (+ x (/ w 2)) on (= (gi 200) 2) lw (max-i 2 (/ (* 90 (min-i 255 (gi 205))) 255))]
+      (if on
+        (let [s (/ (gi 203) 48000)]
+          (rrect-a (+ x 14) (+ y 14) 214 34 8 (rgb 0 0 0) 190) (when (< (mod (sdl-ticks) 1000) 650) (disc (+ x 32) (+ y 31) 6 (k-play)))
+          (sb0) (sb-str "REC ") (sb-int (/ s 60)) (sb-ch 58) (sb-02 (mod s 60)) (text (sb) (+ x 46) (+ y 36) 14 1 (k-text))
+          (rrect (+ x 124) (+ y 28) 90 6 3 (rgb 60 65 75)) (rrect (+ x 124) (+ y 28) lw 6 3 (if (> (gi 205) 245) (k-play) (k-wave))))
+        (let [left (clamp-i (+ 1 (/ (- 2999 (- (sdl-ticks) (gi 204))) 1000)) 1 3)]
+          (rrect-a (- cx 196) (+ y (- (/ h 2) 86)) 392 172 14 (rgb 0 0 0) 190)
+          (sb0) (sb-int left) (text-c (sb) cx (+ y (+ 14 (/ h 2))) 84 1 (k-text))
+          (rrect (- cx 45) (+ y (+ 30 (/ h 2))) 90 6 3 (rgb 60 65 75)) (rrect (- cx 45) (+ y (+ 30 (/ h 2))) lw 6 3 (k-wave))
+          (text-c "The film plays silently, so the microphone doesn't hear it" cx (+ y (+ 62 (/ h 2))) 12 0 (k-dim))))
+      (when on (rrect-a (- cx 112) (+ y (- h 44)) 224 30 8 (rgb 0 0 0) 190) (text-c "Space or V when you're done" cx (+ y (- h 24)) 13 0 (k-text))))))
+;; and on the timeline: the take as it grows
+(defn draw-take! [] : Unit
+  (when (= (gi 200) 2)
+    (let [x (tx (gi 202)) y (+ (y-sound) (+ (h-sound) 4))] (rrect x y (max-i 3 (- (tx (+ (gi 202) (/ (gi 203) 80))) x)) (h-sound) 5 (k-play)))))

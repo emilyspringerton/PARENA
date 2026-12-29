@@ -3,6 +3,8 @@
 ;;   cutforge                              the editor
 ;;   cutforge film.cut                     the editor, with a project (or any media files) open
 ;;   cutforge --render film.cut out.mp4    write the film and leave; exit code 0 when it is whole
+;;   cutforge --rough film.cut secs video ...   listen to the videos, write a rough cut of so many seconds as a project
+;;   cutforge --talk file                  where somebody talks in it: from, to (ticks) and how good it sounds, a piece a line
 ;;   cutforge --probe file                 what CUTFORGE makes of a media file
 ;;   cutforge --window ms                  open the window for so long, say what it found, close
 ;;   cutforge --scout file out secs        look a recording over: pictures every so many seconds on sheets of 36, out-001.jpg ...,
@@ -35,6 +37,17 @@
       (loop [g 0] (when (= (gi 30) 1) (export-step!) (recur (+ g 1))))
       (say-int "frames " (gi 31))
       (if (= (gi 30) 2) (do (say "done") 0) (do (say-int "failed: " (gi 36)) (say-int "encoder: " (mp4-error)) 1)))))
+;; videos -> a project, with nobody there
+(defn cli-rough [(argv : String)] : I32
+  (do
+    (loop [i 4] (when (and (< i 68) (!= (ch (arg argv i) 0) 0)) (when (< (media-open (arg argv i)) 0) (sb0) (sb-str "cannot read ") (sb-str (base-name (arg argv i))) (say (sb))) (recur (+ i 1))))
+    (let [n (rough-cut! (atoi (arg argv 3)))]
+      (say-int "clips " n) (say-int "seconds " (/ (film-end) 600))
+      (if (= n 0) 1 (if (= (project-save! (arg argv 2)) 1) 0 2)))))
+(defn say-talk! [] : Unit (dotimes [i (gi 220)] (sb0) (sb-str "talk") (w-int (sg i 1)) (w-int (sg i 2)) (w-int (sg i 3)) (say (sb))))
+(defn cli-talk [(argv : String)] : I32
+  (let [m (media-open (arg argv 2))]
+    (if (< m 0) 1 (do (gi! 220 0) (hear-out! m) (talk-find! m 0 (m-dur m) 540 150 500 7200) (say-talk!) 0))))
 (defn cli-probe [(argv : String)] : I32
   (let [m (media-open (arg argv 2))]
     (if (< m 0) (do (say-int "cannot read: " m) (say-int "media foundation " (gi 932)) (say-int "open " (gi 933)) (say-int "type " (gi 934)) 1)
@@ -100,6 +113,13 @@
           (str-eq? cmd "goto") (goto! (r-int!))
           (str-eq? cmd "size") (do (gi! 48 (r-int!)) (gi! 49 (r-int!)) (gi! 77 (max-i 100 (r-int!))) (gi! 75 (unsx-by (gi 48) (gi 77))) (gi! 76 (unsx-by (gi 49) (gi 77))) (gi! 56 0))
           (str-eq? cmd "thumbs") (thumbs-all!)
+          (str-eq? cmd "rough") (do (gi! 211 (r-int!)) (rough-now!) (say (at (msg-buf))))
+          (str-eq? cmd "pauses") (do (hear-out! (c (max-i 0 (if (= (gi 20) 1) (gi 21) (clip-at (gi 50)))) 0)) (do-pauses!) (say (at (msg-buf))))
+          ;; the window's own loop for so many milliseconds: what plays, records or listens goes on meanwhile
+          (str-eq? cmd "wait")
+            (let [until (+ (sdl-ticks) (r-int!))]
+              (loop [g 0] (when (< (sdl-ticks) until) (play-tick!) (voice-tick!) (auto-step!) (ui!) (sdl-delay 5) (recur (+ g 1)))))
+          (str-eq? cmd "said") (say (at (msg-buf)))
           (str-eq? cmd "fit") (zoom-fit!)
           (str-eq? cmd "shot") (do (ui!) (ppm! (r-rest!) (fb-base) (gi 48) (gi 49)) (nop))
           (str-eq? cmd "show")
@@ -202,9 +222,10 @@
             (loop [i (if (= (gi 92) 0) 1 16)] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
             (loop [idle 0]
               (when (= (gi 74) 0)
-                (let [busy (or (= (gi 51) 1) (= (gi 30) 1) (= idle 1)) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
+                (let [busy (or (= (gi 51) 1) (= (gi 30) 1) (= idle 1) (voicing?) (= (gi 210) 2)) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
                   (when (= ev 1) (event! (ev-base)) (loop [g 0] (when (< g 200) (when (= (sdl-poll (at (ev-base))) 1) (event! (ev-base)) (recur (+ g 1))))))
-                  (play-tick!)
+                  (play-tick!) (voice-tick!)
+                  (when (= (gi 210) 2) (let [t0 (sdl-ticks)] (loop [g 0] (when (and (= (gi 210) 2) (< (- (sdl-ticks) t0) 60)) (auto-step!) (recur (+ g 1))))) (redraw!))
                   (when (= (gi 30) 1)
                     (let [t0 (sdl-ticks)] (loop [g 0] (when (and (= (gi 30) 1) (< (- (sdl-ticks) t0) 60)) (export-step!) (recur (+ g 1))))) (redraw!))
                   ;; a message going away, a caret blinking
@@ -212,8 +233,8 @@
                   (when (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79))) (gi! 79 0) (redraw!))
                   (when (= (gi 73) 1) (present!))
                   (when (!= (gi 92) 0) (redraw!) (when (> (sdl-ticks) (gi 92)) (say-int "drawn " (gi 93)) (gi! 74 1)))
-                  (when (= (gi 51) 1) (sdl-delay 3))
-                  (recur (if (and (= (gi 51) 0) (= (gi 30) 0) (= (gi 62) 0)) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
+                  (when (or (= (gi 51) 1) (voicing?)) (sdl-delay 3))
+                  (recur (if (and (= (gi 51) 0) (= (gi 30) 0) (= (gi 62) 0) (= (gi 210) 0) (not (voicing?))) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
             (project-clear!)
             (sdl-quit)
             0))))))
@@ -225,6 +246,8 @@
       (cond
         (str-eq? k "--render") (cli-render argv)
         (str-eq? k "--probe") (cli-probe argv)
+        (str-eq? k "--rough") (cli-rough argv)
+        (str-eq? k "--talk") (cli-talk argv)
         (str-eq? k "--frame") (cli-frame argv)
         (str-eq? k "--shot") (cli-shot argv)
         (str-eq? k "--scout") (cli-scout argv)

@@ -8,7 +8,9 @@ stdlib/cutforge/cf_media.prn
 PLATFORM
 stdlib/video/nle.prn
 stdlib/cutforge/cf_proj.prn
+stdlib/cutforge/cf_auto.prn
 stdlib/cutforge/cf_comp.prn
 stdlib/cutforge/cf_export.prn
 stdlib/cutforge/cf_ui.prn
+stdlib/cutforge/cf_voice.prn
 stdlib/cutforge/cf_main.prn

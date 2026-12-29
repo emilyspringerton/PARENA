@@ -10,7 +10,7 @@
 ;; media words: 0 used | 1 kind | 2 length in ticks | 3 w | 4 h | 5 has pictures | 6 has sound | 7 0 fine, 1 the file is missing
 ;;   8 thumbnails made | 9 peaks made (50 ms each) | 10 file handle (2 words) | 12 sound rate | 13 channels | 14 bits | 15 1 = float
 ;;   16 WAV data offset | 17 WAV frames | 18 AVI frame table | 19 frames | 20 AVI sound table | 21 chunks | 22 microseconds a frame
-;;   23 sound frames | 24 system reader | 25 when its pictures begin, 26 how late its sound is (100 ns, system reader) | path at byte 256
+;;   23 sound frames | 27 what its loud talk measures (talk levels, see peak-make!) | 24 system reader | 25 when its pictures begin, 26 how late its sound is (100 ns, system reader) | path at byte 256
 ;; kinds: 1 video, 2 photo, 3 sound
 
 (defn media-max [] : I32 64)
@@ -324,8 +324,20 @@
 (defn thumb-h [] : I32 54)
 (defn thumb-count [(m : I32)] : I32 (if (= (mw m 5) 0) 0 (if (= (mw m 1) 2) 1 16)))
 (defn thumb-at [(m : I32) (i : I32)] : I32 (+ (thumbs-base) (* 20736 (+ i (* m 16)))))
-(defn peaks-at [(m : I32)] : I32 (+ (peaks-base) (* m 65536)))
-(defn peaks-count [(m : I32)] : I32 (if (= (mw m 6) 0) 0 (min-i 65535 (/ (m-dur m) 30))))
+;; Three rows of numbers for the sound of a file, one of each every 50 ms (a multiple of that when the file is over 3.6 hours):
+;;   peaks  the loudest it gets, 0-255: the outline that is drawn
+;;   talk   how loud it is where voices are (200 Hz - 3 kHz), in steps of 3/8 dB, 240 as loud as can be. When all of it is in,
+;;          talk-level! turns this into how far it stands out of what goes on around it: 64 and over is talk (cf_auto.prn)
+;;   pitch  how much it repeats itself 75 to 315 times a second, 0-100: vowels do, blows and footsteps do not
+(defn peaks-room [] : I32 262144)
+(defn peaks-at [(m : I32)] : I32 (+ (peaks-base) (* m (peaks-room))))
+(defn talk-at [(m : I32)] : I32 (+ (talk-base) (* m (peaks-room))))
+(defn pitch-at [(m : I32)] : I32 (+ (pitch-base) (* m (peaks-room))))
+(defn peak-step [(m : I32)] : I32 (* 30 (+ 1 (/ (m-dur m) (* 30 (- (peaks-room) 1))))))
+(defn peaks-count [(m : I32)] : I32 (if (= (mw m 6) 0) 0 (min-i (- (peaks-room) 1) (/ (m-dur m) (peak-step m)))))
+(defn heard? [(m : I32)] : Bool (>= (mw m 9) (peaks-count m)))
+;; 8 x the base-2 logarithm, near enough: a float's own exponent and the top of its fraction
+(defn lg8 [(v : F32)] : I32 (do (storef32! (+ (ev-base) 4080) v) (clamp-i (- (shr (load32 (+ (ev-base) 4080)) 20) 1016) 0 255)))
 (defn thumb-make! [(m : I32) (i : I32)] : Unit
   (let [o2 (gi 2) o3 (gi 3) o4 (gi 4) o9 (gi 9) c5 (gi 5) c6 (gi 6) c7 (gi 7) c8 (gi 8) s (frame-get m (muldiv (m-dur m) (+ 1 (* 2 i)) 32))]
     (fill! (thumb-at m i) 0 20736)
@@ -334,12 +346,39 @@
     (when (>= s 0) (blit-box s 0 0 (thumb-w) (thumb-h) 1 256))
     (gi! 2 o2) (gi! 3 o3) (gi! 4 o4) (gi! 9 o9) (gi! 5 c5) (gi! 6 c6) (gi! 7 c7) (gi! 8 c8)
     (mw! m 8 (+ i 1))))
+;; of the 3200 stereo frames at b: down to 380 at 6 kHz without the rumble, then 50 ms of it against itself 19 to 80 later
+(defn pitch-of [(b : I32)] : I32
+  (let [p (+ (mix-base) 212992) (low : F32) 0.0 (e0 : F32) 1.0 (eb : F32) 1.0 (best : F32) 0.0]
+    (dotimes [i 380]
+      (let [s 0] (dotimes [k 8] (let [q (+ b (* 4 (+ k (* 8 i))))] (set! s (+ s (+ (s16 q) (s16 (+ q 2)))))))
+        (let [(x : F32) (* 0.0625 (f32 s))] (when (= i 0) (set! low x)) (set! low (+ low (* 0.06 (- x low)))) (storef32! (+ p (* 4 i)) (- x low)))))
+    (dotimes [i 300] (let [(x : F32) (loadf32 (+ p (* 4 i))) (y : F32) (loadf32 (+ p (* 4 (+ i 19))))] (set! e0 (+ e0 (* x x))) (set! eb (+ eb (* y y)))))
+    (if (< e0 30000.0) 0                                          ; under -70 dB: nothing to ask
+      (do
+        (loop [d 19]
+          (when (< d 80)
+            (let [(r : F32) 0.0 q (+ p (* 4 d)) (o : F32) (loadf32 q) (w : F32) (loadf32 (+ q 1200))]
+              (dotimes [i 300] (set! r (+ r (* (loadf32 (+ p (* 4 i))) (loadf32 (+ q (* 4 i)))))))
+              (when (> r 0.0) (set! best (max-f best (/ r (sqrt (* e0 (max-f eb 1.0)))))))
+              (set! eb (+ (- eb (* o o)) (* w w))))
+            (recur (+ d 1))))
+        (clamp-i (i32 (* 100.0 best)) 0 100)))))
 (defn peak-make! [(m : I32) (i : I32)] : Unit
-  (let [b (+ (mix-base) 196608) top 0]
-    (sound-get! m (* i 2400) 2400 b)
-    (dotimes [k 1200] (set! top (max-i top (abs-i (s16 (+ b (* 8 k)))))))
+  (let [b (+ (mix-base) 196608) top 0 n (/ (peak-step m) 30) pit 0 (e : F32) 0.0 (low : F32) 0.0 (v : F32) 0.0]
+    (dotimes [part n]
+      (sound-get! m (* 2400 (+ (* i n) part)) (if (= part 0) 3200 2400) b)
+      (when (= part 0) (set! pit (pitch-of b)) (set! low (* 0.5 (f32 (+ (s16 b) (s16 (+ b 2)))))))
+      (dotimes [k 2400]
+        (let [l (s16 (+ b (* 4 k))) r (s16 (+ b (+ 2 (* 4 k)))) (x : F32) (* 0.5 (f32 (+ l r)))]
+          (set! top (max-i top (max-i (abs-i l) (abs-i r))))
+          (set! low (+ low (* 0.0258 (- x low))))
+          (set! v (+ v (* 0.3247 (- (- x low) v))))
+          (set! e (+ e (* v v))))))
     (store8! (+ (peaks-at m) i) (min-i 255 (shr top 7)))
-    (mw! m 9 (+ i 1))))
+    (store8! (+ (talk-at m) i) (lg8 (/ e (f32 (* 2400 n)))))
+    (store8! (+ (pitch-at m) i) pit)
+    (mw! m 9 (+ i 1))
+    (when (heard? m) (talk-level! m))))
 ;; one small job; 1 when there was one to do
 (defn media-idle! [] : I32
   (let [r 0]

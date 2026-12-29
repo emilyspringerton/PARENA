@@ -62,8 +62,10 @@
 (defn mix-acc [] : I32 (mix-base))
 (defn mix-src [] : I32 (+ (mix-base) 32768))
 (defn mix-out [] : I32 (+ (mix-base) 49152))
-;; add n frames of media m from its frame `src`, into the mix at `off`, for a clip `len` long that is `at0` in; all in frames
-(defn mix-one! [(m : I32) (src : I32) (n : I32) (off : I32) (at0 : I32) (len : I32) (vol : I32) (fi : I32) (fo : I32) (xin : I32) (xout : I32)] : Unit
+;; add n frames of media m from its frame `src`, into the mix at `off`, for a clip `len` long that is `at0` in; all in frames.
+;; film: the film's frame at the first of them when it goes down under a voice, -1 when it does not
+;; ends: 1 its first 5 ms rise from nothing, 2 its last ones fall, 3 both: a cut in the middle of a sound would click
+(defn mix-one! [(m : I32) (src : I32) (n : I32) (off : I32) (at0 : I32) (len : I32) (vol : I32) (fi : I32) (fo : I32) (xin : I32) (xout : I32) (film : I32) (ends : I32)] : Unit
   (when (and (> n 0) (> vol 0) (= (mw m 6) 1))
     (sound-get! m src n (mix-src))
     (loop [k 0]
@@ -72,23 +74,37 @@
               (g1 : F64) (* (/ (f64 vol) 100.0) (fade-envelope (secs p) (secs l) (secs fi) (secs fo)))
               (g2 : F64) (if (and (> xin 0) (< p xin)) (xfade-in-gain (secs p) (secs xin)) 1.0)
               (g3 : F64) (if (and (> xout 0) (> p (- l xout))) (xfade-out-gain (secs (- p (- l xout))) (secs xout)) 1.0)
-              g (i32 (* 4096.0 (* g1 (* g2 g3))))]
+              (g4 : F64) (if (>= film 0) (/ (f64 (duck-at (/ (+ film k) 80))) 4096.0) 1.0)
+              rise (if (= (bit-and ends 1) 1) (min-i 6 (+ 1 (* 2 p))) 6) fall (if (= (bit-and ends 2) 2) (min-i 6 (max-i 1 (- (* 2 (- l p)) 1))) 6)
+              g (i32 (* (* 4096.0 (/ (f64 (* rise fall)) 36.0)) (* g1 (* g2 (* g3 g4)))))]
           (loop [j k]
             (when (< j e)
               (let [q (+ (mix-src) (* 4 j)) o (+ (mix-acc) (* 8 (+ off j)))]
                 (store32! o (+ (load32 o) (shr (* (s16 q) g) 12))) (store32! (+ o 4) (+ (load32 (+ o 4)) (shr (* (s16 (+ q 2)) g) 12))))
               (recur (+ j 1))))
           (recur e))))))
+;; does the clip after clip i simply go on with the same file? Then there is no cut to hear
+(defn clip-goes-on? [(i : I32)] : Bool
+  (if (or (< i 0) (>= (+ i 1) (n-clips))) (= 1 0) (and (= (c i 0) (c (+ i 1) 0)) (= (c i 2) (c (+ i 1) 1)) (= (c (+ i 1) 4) 0))))
+;; the same of sound i: before it (0) or after it (1)
+(defn sound-goes-on? [(i : I32) (after : I32)] : Bool
+  (let [r 0]
+    (dotimes [j (n-sounds)]
+      (when (and (!= j i) (= (a j 0) (a i 0)))
+        (if (= after 1) (when (and (= (a j 4) (a-end i)) (= (a j 1) (a i 2))) (set! r 1)) (when (and (= (a-end j) (a i 4)) (= (a j 2) (a i 1))) (set! r 1)))))
+    (= r 1)))
 ;; n frames (up to 4000) of the film from frame `pos`, to mix-out
 (defn mix! [(pos : I32) (n : I32)] : Unit
-  (let [end (+ pos n)]
+  (let [end (+ pos n) duck (if (ducks?) 1 0)]
+    (when (= duck 1) (voices-ready!))
     (fill! (mix-acc) 0 (* 8 n))
     (dotimes [i (n-clips)]
       (let [s (* 80 (c i 8)) e (* 80 (c-end i)) from (max-i pos s) to (min-i end e)]
         (when (< from to)
           (mix-one! (c i 0) (+ (* 80 (c i 1)) (- from s)) (- to from) (- from pos) (- from s) (- e s) (c i 3) (c i 6) (c i 7) (c i 4)
-                    (if (< (+ i 1) (n-clips)) (c (+ i 1) 4) 0)))))
+                    (if (< (+ i 1) (n-clips)) (c (+ i 1) 4) 0) (if (= duck 1) from -1) (+ (if (clip-goes-on? (- i 1)) 0 1) (if (clip-goes-on? i) 0 2))))))
     (dotimes [i (n-sounds)]
       (let [s (* 80 (a i 4)) e (* 80 (a-end i)) from (max-i pos s) to (min-i end e)]
-        (when (< from to) (mix-one! (a i 0) (+ (* 80 (a i 1)) (- from s)) (- to from) (- from pos) (- from s) (- e s) (a i 3) (a i 6) (a i 7) 0 0))))
+        (when (< from to) (mix-one! (a i 0) (+ (* 80 (a i 1)) (- from s)) (- to from) (- from pos) (- from s) (- e s) (a i 3) (a i 6) (a i 7) 0 0
+                                   (if (and (= duck 1) (not (voice? i))) from -1) (+ (if (sound-goes-on? i 0) 0 1) (if (sound-goes-on? i 1) 0 2))))))
     (dotimes [k (* 2 n)] (le16! (+ (mix-out) (* 2 k)) (clamp-i (load32 (+ (mix-acc) (* 4 k))) -32768 32767)))))

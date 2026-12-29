@@ -1,0 +1,270 @@
+;; stdlib/cutforge/cf_auto.prn -- CUTFORGE: what the editor does by itself. It listens, and nothing more: no model, no network, no agent.
+;; Founder, 2026-12-28: "we might not have access to the agent all the time, so any kind of automation that we can build into the
+;; actual core product would be great."
+;;
+;;   talk        where in a file somebody speaks: sound in the range of a voice that stands out of what is around it
+;;   ducking     everything else goes down while a voice piece talks, and comes back in its pauses
+;;   cut pauses  a clip without its dead air
+;;   rough cut   the talk of every video in the bin, the best scenes of it spread over the whole, in order, to a length
+;;
+;; All of it gives ordinary clips and ordinary numbers: a hand can change any of them, and one undo takes a whole one back.
+;; A talk level is a byte every peak-step ticks (cf_media.prn). It finds voices by how they sound, so a sword fight can pass for one.
+
+;; ---- talk ----------------------------------------------------------------------------------------------------------------
+;; the level that `pct` percent of row p[a..b) stays under
+(defn row-pct [(p : I32) (a : I32) (b : I32) (pct : I32)] : I32
+  (let [h (tmp-base) want (/ (* (- b a) pct) 100)]
+    (fill! h 0 1024)
+    (loop [k a] (when (< k b) (let [q (+ h (* 4 (load8 (+ p k))))] (store32! q (+ 1 (load32 q)))) (recur (+ k 1))))
+    (loop [v 0 n 0] (let [m (+ n (load32 (+ h (* 4 v))))] (if (or (> m want) (>= v 255)) v (recur (+ v 1) m))))))
+;; levels become "how far over the line". The line goes with the three minutes around it: 8 dB over the quiet there, not more than
+;; 20 dB under the file's loud talk, and never under -63 dB
+(defn talk-level! [(m : I32)] : Unit
+  (let [p (talk-at m) n (mw m 9) loud (row-pct p 0 n 95) w (max-i 1 (/ 36000 (peak-step m))) lines (+ (tmp-base) 4096)]
+    (mw! m 27 loud)
+    (dotimes [i (+ 1 (/ n w))]
+      (let [a (max-i 0 (* w (- i 1))) b (min-i n (* w (+ i 2)))]
+        (store8! (+ lines i) (if (< a b) (clamp-i (max-i (+ 21 (row-pct p a b 5)) (- loud 53)) 72 255) 255))))
+    (dotimes [k n] (store8! (+ p k) (clamp-i (+ 64 (- (load8 (+ p k)) (load8 (+ lines (/ k w))))) 0 255)))
+    ;; and it has to sound like a voice: within a second either way, a pitch in some of it but not in nearly all. Blows have none, a
+    ;; tune or an engine has one all the time
+    (let [r (max-i 2 (/ 600 (peak-step m))) tone (pitch-at m) hi 0 on 0]
+      (dotimes [k (+ n r)]
+        (when (< k n) (inc! on) (when (>= (load8 (+ tone k)) 70) (inc! hi)))
+        (let [out (- k (+ (* 2 r) 1)) at0 (- k r)]
+          (when (>= out 0) (set! on (- on 1)) (when (>= (load8 (+ tone out)) 70) (set! hi (- hi 1))))
+          (when (>= at0 0)
+            (when (or (< (* hi 100) (* on 14)) (> (* hi 100) (* on 88))) (store8! (+ p at0) (min-i 63 (load8 (+ p at0)))))))))))
+(defn over-line? [(m : I32) (k : I32)] : Bool (if (or (< k 0) (>= k (mw m 9))) (= 1 0) (>= (load8 (+ (talk-at m) (max-i 0 k))) 64)))
+;; one click is not talk: two in a row are needed
+(defn talking? [(m : I32) (k : I32)] : Bool (if (over-line? m k) (or (over-line? m (- k 1)) (over-line? m (+ k 1))) (= 1 0)))
+(defn hear-out! [(m : I32)] : Unit (loop [g 0] (when (not (heard? m)) (peak-make! m (mw m 9)) (recur (+ g 1)))))
+
+;; ---- ducking ----------------------------------------------------------------------------------------------------------------
+;; a sound's word 5: 0 music or any other sound | a voice, and the rest goes down by: 1 12 dB, 2 6 dB, 3 20 dB, 4 nothing
+(defn voice? [(i : I32)] : Bool (> (a i 5) 0))
+(defn duck-floor [(k : I32)] : I32 (case k 1 1029 2 2053 3 410 4096))                       ; of 4096
+(defn ducks? [] : Bool (let [r 0] (dotimes [i (n-sounds)] (when (and (voice? i) (< (a i 5) 4)) (set! r 1))) (= r 1)))
+;; how much voice piece i talks at film time x, 0..256. Down begins a third of a second before a word and is done when it is said;
+;; it stays down over pauses of 0.6 s, and is back after 1.4
+(defn voice-at [(i : I32) (x : I32)] : I32
+  (let [m (a i 0) st (peak-step m) best 0 s (a i 4) from (max-i s (- x 840)) to (if (heard? m) (min-i (a-end i) (+ x 210)) 0)]
+    (loop [j from]
+      (when (and (< j to) (< best 256))
+        (when (talking? m (/ (+ (a i 1) (- j s)) st))
+          (let [d (- x j)] (set! best (max-i best (clamp-i (if (< d 0) (/ (* 256 (+ d 210)) 150) (/ (* 256 (- 840 d)) 480)) 0 256)))))
+        (recur (+ j 30))))
+    best))
+;; what everything that is no voice is multiplied by at film time x, of 4096. The mixer and the drawing both ask here
+(defn duck-at [(x : I32)] : I32
+  (let [g 4096]
+    (dotimes [i (n-sounds)]
+      (when (and (voice? i) (< (a i 5) 4))
+        (when (and (> x (- (a i 4) 210)) (< x (+ (a-end i) 840)))
+          (set! g (min-i g (- 4096 (/ (* (- 4096 (duck-floor (a i 5))) (voice-at i x)) 256)))))))
+    g))
+;; the voices have to have been heard to the end before anything is mixed
+(defn voices-ready! [] : Unit (dotimes [i (n-sounds)] (when (voice? i) (hear-out! (a i 0)))))
+;; a volume that brings a voice to where voices sit in a film, without clipping it
+(defn voice-volume [(m : I32)] : I32
+  (let [(v : F32) 100.0 d (- 192 (mw m 27)) top 1]
+    (dotimes [k (min-i 200 (abs-i d))] (set! v (* v (if (> d 0) 1.0443 0.9576))))
+    (dotimes [k (mw m 9)] (set! top (max-i top (load8 (+ (peaks-at m) k)))))
+    (clamp-i (min-i (i32 v) (/ 25000 top)) 40 200)))
+
+;; ---- pieces of talk: 0 media | 1 in | 2 out | 3 score | 4 1 = its picture is black --------------------------------------------------
+;; scenes: 0 first piece | 1 last piece | 2 score | 3 which stretch of the recordings | 4 1 taken, 2 too long now, 3 all black | 5 length
+;; G words: 220 pieces | 221 scenes | 222 it went by talk | 223, 224 a video, and a time in it (spot!) | 225..228 the last look (black-at?)
+(defn sg [(i : I32) (k : I32)] : I32 (load32 (+ (seg-base) (+ (* i 32) (* k 4)))))
+(defn sg! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (seg-base) (+ (* i 32) (* k 4))) v))
+(defn sc [(i : I32) (k : I32)] : I32 (load32 (+ (scene-base) (+ (* i 32) (* k 4)))))
+(defn sc! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (scene-base) (+ (* i 32) (* k 4))) v))
+(defn piece-add! [(m : I32) (in : I32) (out : I32) (score : I32)] : Unit
+  (when (< (gi 220) 16384)
+    (let [i (gi 220)] (sg! i 0 m) (sg! i 1 in) (sg! i 2 out) (sg! i 3 score) (sg! i 4 0) (gi! 220 (+ i 1)))))
+;; talk from step a to step b (not in it): how far it stands out, and how much like speech it comes and goes. 0..100
+(defn talk-score [(m : I32) (a0 : I32) (b0 : I32)] : I32
+  (let [on 0 sum 0]
+    (loop [k a0] (when (< k b0) (when (over-line? m k) (inc! on) (set! sum (+ sum (- (load8 (+ (talk-at m) k)) 64)))) (recur (+ k 1))))
+    (let [full (/ (* 100 on) (max-i 1 (- b0 a0)))]
+      (+ (min-i 60 (/ sum (max-i 1 on))) (cond (< full 25) 0 (< full 45) 20 (< full 92) 40 :else 15)))))
+;; a run of talk, cut at its quietest places when it is longer than `most` steps (0: never)
+(defn run-add! [(m : I32) (a0 : I32) (b0 : I32) (from : I32) (to : I32) (pad : I32) (most : I32)] : Unit
+  (let [st (peak-step m)]
+    (loop [p a0 first 1]
+      (when (< p b0)
+        (let [q (if (or (= most 0) (<= (- b0 p) most)) b0
+                  (loop [k (+ p (/ most 3)) best (+ p most) low 9999]
+                    (if (>= k (+ p most)) best
+                      (let [v (+ (load8 (+ (talk-at m) (- k 1))) (+ (load8 (+ (talk-at m) k)) (load8 (+ (talk-at m) (+ k 1)))))] (if (< v low) (recur (+ k 1) k v) (recur (+ k 1) best low))))))
+              in (max-i from (- (* p st) (if (= first 1) pad 0))) out (min-i to (+ (* q st) (if (= q b0) pad 0)))]
+          (piece-add! m (* 20 (/ (+ in 10) 20)) (* 20 (/ (+ out 10) 20)) (talk-score m p q))
+          (recur q 0))))))
+;; every piece of talk of media m between two times of it. A silence of `gap` ends one; `pad` is left before and after
+(defn talk-find! [(m : I32) (from : I32) (to : I32) (gap : I32) (pad : I32) (least : I32) (most : I32)] : Unit
+  (let [st (peak-step m) end (min-i (mw m 9) (/ (+ to (- st 1)) st))]
+    (loop [k (/ from st) s -1 last -1]
+      (let [on (if (< k end) (talking? m k) (= 1 0)) over (or (>= k end) (> (* (- k last) st) gap))]
+        (when (and (>= s 0) over (not on))
+          (when (>= (* (- (+ last 1) s) st) least) (run-add! m s (+ last 1) from to pad (/ most st))))
+        (when (< k end)
+          (if on (recur (+ k 1) (if (or (< s 0) over) k s) k) (recur (+ k 1) (if over -1 s) last)))))))
+
+;; ---- cut pauses -----------------------------------------------------------------------------------------------------------------
+;; clip i without its silences of over 0.7 s. How much went, in ticks; 0 nothing to cut; -1 nobody talks in it; -2 too many pieces
+(defn pauses-cut! [(i : I32)] : I32
+  (let [m (c i 0) in (c i 1) out (c i 2) s (c i 8) e (c-end i) kept 0]
+    (gi! 220 0) (hear-out! m) (talk-find! m in out 420 120 100 0)
+    (let [n (gi 220)]
+      (dotimes [k n] (set! kept (+ kept (- (sg k 2) (sg k 1)))))
+      (cond
+        (= n 0) -1
+        (< (- (- out in) kept) 200) 0
+        (>= (+ (n-clips) n) (max-clips)) -2
+        :else
+          (let [gone (- (- out in) kept)]
+            (edit!)
+            ;; a title goes with the word it stood on
+            (dotimes [k (n-titles)]
+              (let [x (t k 0)]
+                (cond
+                  (>= x e) (t! k 0 (- x gone))
+                  (> x s) (let [src (+ in (- x s)) y 0] (dotimes [j n] (when (> src (sg j 1)) (set! y (+ y (- (min-i src (sg j 2)) (sg j 1)))))) (t! k 0 (+ s (snap-frame y))))
+                  :else (nop))))
+            (copy! (c-at (+ i n)) (c-at (+ i 1)) (* 64 (- (- (n-clips) i) 1)))
+            (dotimes [j (- n 1)] (copy! (c-at (+ i (+ j 1))) (c-at i) 64))
+            (dotimes [j n]
+              (c! (+ i j) 1 (sg j 1)) (c! (+ i j) 2 (sg j 2))
+              (when (> j 0) (c! (+ i j) 4 0) (c! (+ i j) 6 0))
+              (when (< j (- n 1)) (c! (+ i j) 7 0)))
+            (pj! 0 (+ (n-clips) (- n 1)))
+            (layout!) (select! 1 i)
+            gone)))))
+
+;; ---- the rough cut ----------------------------------------------------------------------------------------------------------------
+(defn usable? [(m : I32)] : Bool (and (= (mw m 0) 1) (= (mw m 1) 1) (= (mw m 7) 0) (> (m-dur m) 600)))
+(defn str-less? [(p : String) (q : String)] : Bool
+  (= 1 (loop [i 0] (let [x (lower (ch p i)) y (lower (ch q i))] (cond (< x y) 1 (> x y) 0 (= x 0) 0 :else (recur (+ i 1)))))))
+;; the videos by name (recorders name them by date), as words at `ord`; how many
+(defn ord [(k : I32)] : I32 (+ (+ (scene-base) 983040) (* 4 k)))
+(defn videos-by-name! [] : I32
+  (let [n 0]
+    (dotimes [m (media-max)]
+      (when (usable? m)
+        (let [k (loop [k n] (if (= k 0) 0 (let [q (load32 (ord (- k 1)))] (if (str-less? (base-name (m-path m)) (base-name (m-path q))) (do (store32! (ord k) q) (recur (- k 1))) k))))]
+          (store32! (ord k) m) (inc! n))))
+    n))
+(defn listen-all [] : I32 (let [r 0] (dotimes [m (media-max)] (when (usable? m) (set! r (+ r (peaks-count m))))) r))
+(defn listen-done [] : I32 (let [r 0] (dotimes [m (media-max)] (when (usable? m) (set! r (+ r (mw m 9))))) r))
+;; one more moment of the first video not heard to its end; 0 when they all are
+(defn listen-step! [] : I32
+  (let [r 0] (dotimes [m (media-max)] (when (and (= r 0) (usable? m)) (when (not (heard? m)) (set! r 1) (peak-make! m (mw m 9))))) r))
+;; pieces less than 4 s apart are one scene, up to `most` ticks of talk
+(defn scenes! [(most : I32) (width : I32)] : Unit
+  (let [n (gi 220) before 0 m0 -1 (sum : F32) 0.0]
+    (gi! 221 0)
+    (dotimes [i n]
+      (let [m (sg i 0) len (- (sg i 2) (sg i 1)) k (- (gi 221) 1)]
+        (when (!= m m0) (when (>= m0 0) (set! before (+ before (m-dur m0)))) (set! m0 m))
+        (if (if (< k 0) (= 1 0) (and (= (sg (sc k 0) 0) m) (< (- (sg i 1) (sg (sc k 1) 2)) 2400) (<= (+ (sc k 5) len) most)))
+          (do (sc! k 1 i) (set! sum (+ sum (* (f32 (sg i 3)) (f32 len)))) (sc! k 5 (+ (sc k 5) len)))
+          (when (< (gi 221) 16384)
+            (inc! k) (gi! 221 (+ k 1)) (sc! k 0 i) (sc! k 1 i) (sc! k 3 (/ (+ before (sg i 1)) (max-i 1 width))) (sc! k 4 0) (sc! k 5 len)
+            (set! sum (* (f32 (sg i 3)) (f32 len)))))
+        ;; how good its talk is; more for an exchange than for one line, and for something long enough to follow
+        (sc! k 2 (+ (i32 (/ sum (f32 (max-i 1 (sc k 5))))) (+ (* 6 (min-i 5 (- (sc k 1) (sc k 0)))) (if (>= (sc k 5) 2400) 10 0))))))))
+;; Is there nothing to see? 32 by 18 points of a slot's picture
+(defn slot-black? [(s : I32)] : Bool
+  (let [rgba (= (sl s 4) 3) lit 0]
+    (dotimes [y 18]
+      (dotimes [x 32]
+        (let [q (+ (sl s 7) (+ (* (sl s 8) (/ (* (sl s 6) (+ (* 2 y) 1)) 36)) (* (if rgba 4 1) (/ (* (sl s 5) (+ (* 2 x) 1)) 64))))]
+          (when (> (if rgba (max-i (load8 q) (max-i (load8 (+ q 1)) (load8 (+ q 2)))) (load8 q)) 40) (inc! lit)))))
+    (< lit 12)))                                                    ; of 576: a mouse pointer or a clock may still be there
+;; And in video m at tick t? A recorder that loses the game goes on with a black picture, and people talk on. Reading up to t can take a
+;; second, for a recorder may write a whole picture only every 8. So: the whole one before t and the one after it, a seek each; what they
+;; agree on is so between them, and is remembered (G 225 media + 1 | 226, 227 from, to | 228 black). Only when they don't, or there is none
+;; after t, is t itself read. Nothing is decided from a picture that can't be read
+(defn black-at? [(m : I32) (t : I32)] : Bool
+  (do
+    (sdl-pump)                                                      ; many looks take seconds: Windows must not think it hangs
+    (cond
+      (not (m-system? m)) (black-there? (frame-get m t) 0)
+      (and (= (gi 225) (+ m 1)) (and (>= t (gi 226)) (<= t (gi 227)))) (= (gi 228) 1)
+      :else
+        (let [s (win-near-frame m t) t0 (if (< s 0) t (sl (max-i s 0) 1)) b (if (black-there? s 0) 1 0)]
+          (if (> t0 (- t 600)) (= b 1)
+            (let [s2 (win-near-frame m (min-i (+ t 5400) (- (m-dur m) 1))) t2 (if (< s2 0) 0 (sl (max-i s2 0) 1)) b2 (if (black-there? s2 b) 1 0)]
+              (if (and (> t2 t) (= b b2)) (do (gi! 225 (+ m 1)) (gi! 226 t0) (gi! 227 t2) (gi! 228 b) (= b 1))
+                (black-there? (frame-get m t) b))))))))
+(defn black-there? [(s : I32) (unread : I32)] : Bool (if (< s 0) (= unread 1) (slot-black? s)))
+;; a scene is looked at when its turn has come, not before. Pieces without a picture are left out of it
+(defn scene-look! [(i : I32)] : Unit
+  (let [len 0]
+    (loop [p (sc i 0)]
+      (when (<= p (sc i 1))
+        (if (black-at? (sg p 0) (/ (+ (sg p 1) (sg p 2)) 2)) (sg! p 4 1) (set! len (+ len (- (sg p 2) (sg p 1)))))
+        (recur (+ p 1))))
+    (if (= len 0) (sc! i 4 3) (sc! i 5 len))))
+;; the best scene of every stretch, then the second best, until there is enough. Black ones wait until nothing else is left. Ticks taken
+(defn taken-base [] : I32 (+ (scene-base) 524288))
+(defn taken-at [(stretch : I32)] : I32 (+ (taken-base) (* 4 (clamp-i stretch 0 4095))))        ; how many scenes of it are in
+(defn scenes-pick! [(want : I32)] : I32
+  (do (fill! (taken-base) 0 16384)
+  (loop [have 0 g 0 kind 0]
+    (let [best -1 bs -2147483647]
+      (dotimes [i (gi 221)]
+        (when (= (sc i 4) kind)
+          (let [v (- (sc i 2) (* 1000 (load32 (taken-at (sc i 3)))))] (when (> v bs) (set! bs v) (set! best i)))))
+      (cond
+        (or (>= have (- want 1200)) (> g 4000)) have
+        (< best 0) (if (= kind 0) (recur have (+ g 1) 3) have)
+        (> (+ have (sc best 5)) (+ want (/ want 8))) (do (sc! best 4 2) (recur have (+ g 1) kind))
+        :else
+          (do
+            (if (= kind 0) (scene-look! best) (loop [p (sc best 0)] (when (<= p (sc best 1)) (sg! p 4 0) (recur (+ p 1)))))
+            (if (and (= kind 0) (= (sc best 4) 3)) (recur have (+ g 1) kind)
+              (let [u (taken-at (sc best 3))] (store32! u (+ 1 (load32 u))) (sc! best 4 1) (recur (+ have (sc best 5)) (+ g 1) kind)))))))))
+;; a clip at the end of the film; one that goes on where the last one stopped makes that one longer instead
+(defn rough-lay! [(m : I32) (in : I32) (out : I32)] : Unit
+  (let [n (n-clips) p (- n 1) same (if (> n 0) (= (c (max-i 0 p) 0) m) (= 1 0))]
+    (if (if same (and (<= in (+ (c p 2) 20)) (>= in (c p 1))) (= 1 0)) (do (c! p 2 (max-i out (c p 2))) (layout!))
+      (let [i (raw-clip-in! n m in out)] (when (and (> i 0) (not same)) (c! i 4 300) (layout!))))))
+;; the videos end to end: which one has moment x, and where in it, with room for 4 seconds from there
+(defn spot! [(x : I32) (n : I32)] : Unit
+  (loop [k 0 at0 0]
+    (when (< k n)
+      (let [m (load32 (ord k)) d (m-dur m)]
+        (if (< x (+ at0 d)) (do (gi! 223 m) (gi! 224 (snap-frame (clamp-i (- (- x at0) 1200) 0 (max-i 0 (- d 2400)))))) (recur (+ k 1) (+ at0 d)))))))
+;; nobody talks: 4 seconds from each of `cnt` equal stretches, from its middle, or where it isn't black. look 0: wherever it is
+(defn rough-everywhere! [(n : I32) (all : I32) (cnt : I32) (look : I32)] : Unit
+  (let [gap (/ all cnt)]
+    (dotimes [i cnt]
+      (loop [k 0]
+        (when (< k 3)
+          (spot! (+ (* i gap) (/ (* gap (case k 0 2 1 1 3)) 4)) n)
+          (if (and (= look 1) (black-at? (gi 223) (+ (gi 224) 1200))) (recur (+ k 1))
+            (when (< (n-clips) (max-clips)) (rough-lay! (gi 223) (gi 224) (min-i (+ (gi 224) 2400) (* 20 (/ (m-dur (gi 223)) 20)))))))))))
+;; `secs` seconds from the videos in the bin, after whatever is on the timeline. How many clips; 0 when there is nothing to use.
+;; G 222: 1 it went by talk, 0 there was none and it took a little from everywhere
+(defn rough-cut! [(secs : I32)] : I32
+  (let [want (* 600 (clamp-i secs 5 3600)) n (videos-by-name!) first (n-clips) all 0]
+    (gi! 220 0) (gi! 222 1) (gi! 225 0)
+    (dotimes [k n] (let [m (load32 (ord k))] (set! all (+ all (m-dur m))) (hear-out! m) (when (= (mw m 6) 1) (talk-find! m 0 (m-dur m) 540 150 500 7200))))
+    (if (= n 0) 0
+      (do
+        (edit!)
+        (scenes! (clamp-i (/ want 4) 4800 18000) (/ all (clamp-i (/ want 7200) 3 40)))
+        (let [have (scenes-pick! want)]
+          (if (> have 0)
+            (dotimes [i (gi 221)]
+              (when (= (sc i 4) 1)
+                (loop [p (sc i 0)] (when (<= p (sc i 1)) (when (and (= (sg p 4) 0) (< (n-clips) (max-clips))) (rough-lay! (sg p 0) (sg p 1) (sg p 2))) (recur (+ p 1))))))
+            (let [cnt (clamp-i (/ want 2400) 2 200)]
+              (gi! 222 0)
+              (rough-everywhere! n all cnt 1)
+              (when (= (n-clips) first) (rough-everywhere! n all cnt 0)))))
+        ;; no fade in: the first picture has to be there when the film stands at its start
+        (let [made (- (n-clips) first)]
+          (if (= made 0) (do (edit-drop!) 0)
+            (do (c! (- (n-clips) 1) 7 600) (select! 0 0) made)))))))

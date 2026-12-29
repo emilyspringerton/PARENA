@@ -23,12 +23,13 @@
 ;;   0x0080000  sound mix                     0xF300000  NV12 frame for the H.264 encoder
 ;;   0x00C0000  inflate                       0xF700000  AVI index being written
 ;;   0x0100000  glyph rasteriser              0x0A00000  undo, 64 x 64 KB
-;;   0x0200000  glyph cache                   0x0E00000  sound peaks, 64 x 64 KB
+;;   0x0200000  glyph cache                   0x0E00000  talk found: pieces, scenes; what the microphone sent
 ;;                                            0x1200000  thumbnails, 64 x 16 of 96x54
 ;;                                           0x10000000  POOL: the frame tables of opened AVI files, 32 MB
+;;                                           0x12000000  sound peaks, 64 x 256 KB; 0x13000000 talk levels; 0x14000000 pitch
 
 (module cutforge)
-(native-memory 301989888)
+(native-memory 352321536)
 
 (defn ev-base [] : I32 4096)
 (defn sb-base [] : I32 8192)          ; the string builder (sb-*), 8 KB
@@ -45,7 +46,9 @@
 (defn ras-base [] : I32 1048576)
 (defn gcache-base [] : I32 2097152)
 (defn undo-base [] : I32 10485760)
-(defn peaks-base [] : I32 14680064)
+(defn seg-base [] : I32 14680064)     ; cf_auto.prn: pieces of talk, 16384 of 32 bytes
+(defn scene-base [] : I32 15728640)   ; and scenes, the same
+(defn mic-base [] : I32 16777216)     ; 64 KB of what the microphone sent
 (defn thumbs-base [] : I32 18874368)
 (defn fb-base [] : I32 40894464)
 (defn comp-a [] : I32 74448896)
@@ -63,6 +66,9 @@
 (defn aviidx-max [] : I32 9437184)
 (defn pool-base [] : I32 268435456)
 (defn pool-max [] : I32 33554432)
+(defn peaks-base [] : I32 301989888)
+(defn talk-base [] : I32 318767104)
+(defn pitch-base [] : I32 335544320)
 
 ;; ---- global words ------------------------------------------------------------------------------------------
 (defn gi [(k : I32)] : I32 (load32 (+ (g-base) (shl k 2))))
@@ -128,6 +134,10 @@
 (llvm-extern "declare i32 @SDL_QueueAudio(i32, ptr, i32)")
 (llvm-extern "declare i32 @SDL_GetQueuedAudioSize(i32)")
 (llvm-extern "declare void @SDL_ClearQueuedAudio(i32)")
+(llvm-extern "declare i32 @SDL_DequeueAudio(i32, ptr, i32)")
+(llvm-extern "declare void @SDL_PumpEvents()")
+(llvm-extern "declare void @SDL_CloseAudioDevice(i32)")
+(llvm-extern "declare ptr @SDL_GetPrefPath(ptr, ptr)")
 (llvm-extern "declare ptr @SDL_GetError()")
 (llvm-extern "declare void @SDL_free(ptr)")
 (llvm-extern "declare ptr @SDL_RWFromFile(ptr, ptr)")
@@ -172,6 +182,14 @@
 (defn sdl-audio-queue [(d : I32) (p : String) (n : I32)] : I32 #target {:llvm (inline-llvm "call i32 @SDL_QueueAudio(i32 %d, ptr %p, i32 %n)")})
 (defn sdl-audio-queued [(d : I32)] : I32 #target {:llvm (inline-llvm "call i32 @SDL_GetQueuedAudioSize(i32 %d)")})
 (defn sdl-audio-clear [(d : I32)] : Unit #target {:llvm (inline-llvm "call void @SDL_ClearQueuedAudio(i32 %d)")})
+;; take what the system has for the window, to be dealt with later: a program that does not for 5 seconds is called "not responding"
+(defn sdl-pump [] : Unit #target {:llvm (inline-llvm "call void @SDL_PumpEvents()")})
+;; the microphone Windows calls the default one; what it hears waits in SDL until sdl-mic-read takes it (bytes; returns how many)
+(defn sdl-mic-open [(want : String) (have : String)] : I32 #target {:llvm (inline-llvm "call i32 @SDL_OpenAudioDevice(ptr null, i32 1, ptr %want, ptr %have, i32 0)")})
+(defn sdl-mic-read [(d : I32) (p : String) (n : I32)] : I32 #target {:llvm (inline-llvm "call i32 @SDL_DequeueAudio(i32 %d, ptr %p, i32 %n)")})
+(defn sdl-audio-close [(d : I32)] : Unit #target {:llvm (inline-llvm "call void @SDL_CloseAudioDevice(i32 %d)")})
+;; a folder of the program's own that can always be written, with its last slash; to be freed
+(defn sdl-pref-path [(org : String) (app : String)] : String #target {:llvm (inline-llvm "call ptr @SDL_GetPrefPath(ptr %org, ptr %app)")})
 (defn sdl-error [] : String #target {:llvm (inline-llvm "call ptr @SDL_GetError()")})
 (defn sdl-free [(p : String)] : Unit #target {:llvm (inline-llvm "call void @SDL_free(ptr %p)")})
 
