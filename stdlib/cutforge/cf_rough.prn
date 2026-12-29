@@ -1,0 +1,214 @@
+;; stdlib/cutforge/cf_rough.prn -- CUTFORGE: the rough cut. Out of raw recordings, the parts where something happens, as ordinary clips.
+;;
+;; Founder, 2026-12-28, asked what the editor should do next: "Automatic rough cuts." It looks each video over and leaves out what is dead:
+;;   quiet   where a recording has talk in it, everything but the talk (and what is as loud). A game is never silent, so "quiet" is not a
+;;           number: the loudness of its half seconds falls into two heaps, background and talk, and the line goes between them
+;;   still   where there is no talk to go by (no sound, steady music, only background): stretches of 10 s and more in which the picture stays
+;;           as it was. Talk over a still picture is kept
+;;   black   stretches of 10 s and more with nothing to see (a game that was minimised while the recording went on), talk or no talk
+;; What is left is put on the timeline in the order it was recorded (by the date and time in the files' names when all have one, else in
+;; the order given), with a short fade where one recording ends and the next begins. The clips are clips: every one can be pulled longer,
+;; since the whole recording is still behind it. The recordings are only read. One undo takes all of it back.
+;;
+;; It works in small steps, so that the window stays alive: rough-start!, then rough-step! while G 130 is 1. 2: rough-place! may follow.
+;;
+;; ROUGH, by cells of half a second: how loud (0-99) | 1 = dead | the last picture looked at, 64x36 | the pieces found: media, in, out, free | by cells
+;; again: the picture 0 moves, 1 is still, 2 is black
+;; G words: 130 0 nothing, 1 looking, 2 done | 131 which file of the list | 132 files in the list | 133 0 its sound, 1 its pictures | 134 the cell it is at
+;; 135 its cells | 136 when the last picture was | 137 how far apart the pictures are one can go straight to | 138 pieces | 139 the line between
+;; quiet and loud, 0 = none | 140 cells of the files that are done, 141 of all | 142 pauses shorter than this stay in | 143 pieces before this file | 144 1 = say what is found
+;; 145 date, 146 time in a file's name | 147 what the last two pictures were: 0, 1, 2 as above | 148 the last one was black | 160-223 the list: media numbers
+
+(defn rough-cells [] : I32 258048)                                  ; 35 hours
+(defn rough-loud [] : I32 (rough-base))
+(defn rough-dead [] : I32 (+ (rough-base) 262144))
+(defn rough-pic [] : I32 (+ (rough-base) 520192))
+(defn rough-seen [] : I32 (+ (rough-base) 1048576))
+(defn rough-max [] : I32 32768)
+(defn rp-at [(i : I32)] : I32 (+ (rough-base) (+ 524288 (* i 16))))
+(defn rp [(i : I32) (k : I32)] : I32 (load32 (+ (rp-at i) (shl k 2))))
+(defn rp! [(i : I32) (k : I32) (v : I32)] : Unit (store32! (+ (rp-at i) (shl k 2)) v))
+(defn cell [] : I32 300)
+(defn r-media [] : I32 (gi (+ 160 (gi 131))))
+
+;; ---- how loud -----------------------------------------------------------------------------------------------------------------
+;; `blocks` times 4000 frames of sound from frame at0 (48 kHz): 99 is full scale, each step a decibel, 0 silence
+(defn loudness [(m : I32) (at0 : I32) (blocks : I32)] : I32
+  (let [(e : F64) 0.0 buf (+ (mix-base) 196608)]
+    (dotimes [k blocks]
+      (sound-get! m (+ at0 (* k 4000)) 4000 buf)
+      (dotimes [j 1000] (let [(v : F64) (f64 (s16 (+ buf (* 16 j))))] (set! e (+ e (* v v))))))
+    (loop [d 0 (p : F64) (/ e (* 1000.0 (f64 blocks)))] (if (or (>= p 536870912.0) (>= d 99)) (- 99 d) (recur (+ d 1) (* p 1.2589254))))))
+
+;; the line between background and talk among n cells (a cell under it is quiet), or 0 when there are not two heaps 10 dB apart. It is the
+;; line that parts the cells best (Otsu's). What is 25 dB under the loudest moments counts as just that: a silence must not pull the line down
+(defn quiet-line [(n : I32)] : I32
+  (let [h (tmp-base) top 99 acc 0 (sum : F64) 0.0 (best : F64) 0.0 line 0]
+    (fill! h 0 400)
+    (dotimes [i n] (let [o (+ h (* 4 (min-i 99 (load8 (+ (rough-loud) i)))))] (store32! o (+ 1 (load32 o)))))
+    (set! top (loop [v 99 a (load32 (+ h 396))] (if (or (= v 0) (> (* 100 a) (* 3 n))) v (recur (- v 1) (+ a (load32 (+ h (* 4 (- v 1)))))))))
+    (if (< top 30) 0
+      (let [low (max-i 0 (- top 25))]
+        (dotimes [v low] (store32! (+ h (* 4 low)) (+ (load32 (+ h (* 4 low))) (load32 (+ h (* 4 v))))) (store32! (+ h (* 4 v)) 0))
+        (dotimes [v 100] (set! sum (+ sum (* (f64 v) (f64 (load32 (+ h (* 4 v))))))))
+        (let [(under : F64) 0.0]
+          (dotimes [v 99]
+            (set! acc (+ acc (load32 (+ h (* 4 v))))) (set! under (+ under (* (f64 v) (f64 (load32 (+ h (* 4 v)))))))
+            (when (and (> acc 0) (< acc n))
+              (let [(a : F64) (f64 acc) (b : F64) (f64 (- n acc)) (d : F64) (- (/ (- sum under) b) (/ under a)) (q : F64) (* (* a b) (* d d))]
+                (when (and (> q best) (>= d 10.0)) (set! best q) (set! line (+ v 1)))))))
+        line))))
+
+;; ---- when it was recorded: 14 digits in the name, "2026-12-28 20-45-09.mp4", "PXL_20261228_204509.mp4" ------------------------------------
+(defn stamp? [(s : String)] : I32
+  (let [n (slen s) got 0]
+    (loop [i 0]
+      (when (and (< i n) (= got 0))
+        (when (and (= (ch s i) 50) (or (= i 0) (not (digit? (ch s (max-i 0 (- i 1)))))))
+          (gi! 145 0) (gi! 146 0)
+          (let [d (loop [p i d 0 gap 0]
+                    (let [k (ch s p)]
+                      (cond (>= d 14) d
+                            (digit? k) (do (if (< d 8) (gi! 145 (+ (* 10 (gi 145)) (- k 48))) (gi! 146 (+ (* 10 (gi 146)) (- k 48)))) (recur (+ p 1) (+ d 1) 0))
+                            (or (= gap 1) (not (or (or (= k 32) (= k 45)) (or (= k 95) (= k 46))))) d
+                            :else (recur (+ p 1) d 1))))]
+            (when (and (>= d 14) (= (/ (gi 145) 1000000) 20)) (set! got 1))))
+        (recur (+ i 1))))
+    got))
+(defn digit? [(k : I32)] : Bool (and (>= k 48) (<= k 57)))
+(defn rough-sort! [] : Unit
+  (let [n (gi 132) all 1]
+    (dotimes [i n] (when (= (stamp? (base-name (m-path (gi (+ 160 i))))) 0) (set! all 0)))
+    (when (= all 1)
+      (dotimes [i n]
+        (loop [j i]
+          (when (> j 0)
+            (stamp? (base-name (m-path (gi (+ 160 j)))))
+            (let [d (gi 145) t0 (gi 146) x (gi (+ 160 j))]
+              (stamp? (base-name (m-path (gi (+ 159 j)))))
+              (when (or (< d (gi 145)) (and (= d (gi 145)) (< t0 (gi 146))))
+                (gi! (+ 160 j) (gi (+ 159 j))) (gi! (+ 159 j) x) (recur (- j 1))))))))))
+
+;; ---- looking over ----------------------------------------------------------------------------------------------------------------------
+(defn film? [(m : I32)] : Bool (and (= (mw m 0) 1) (= (mw m 1) 1) (= (mw m 5) 1) (= (mw m 7) 0)))
+(defn on-timeline? [(m : I32)] : Bool (let [r 0] (dotimes [i (n-clips)] (when (= (c i 0) m) (set! r 1))) (= r 1)))
+;; begin with every video that has no clip on the timeline yet; how many there are
+(defn rough-start! [] : I32
+  (do
+    (gi! 132 0) (gi! 140 0) (gi! 141 0) (gi! 138 0) (gi! 142 1200)
+    (dotimes [m (media-max)] (when (and (film? m) (not (on-timeline? m))) (gi! (+ 160 (gi 132)) m) (gi! 132 (+ 1 (gi 132))) (gi! 141 (+ (gi 141) (/ (m-dur m) (cell))))))
+    (rough-sort!)
+    (when (> (gi 132) 0) (gi! 130 1) (rough-file! 0))
+    (gi 132)))
+(defn rough-file! [(i : I32)] : Unit
+  (do (gi! 131 i) (gi! 134 0) (gi! 143 (gi 138)) (gi! 139 0)
+      (if (>= i (gi 132)) (gi! 130 2)
+        (let [n (min-i (rough-cells) (max-i 1 (/ (m-dur (r-media)) (cell))))]
+          (gi! 135 n) (fill! (rough-loud) 0 n) (fill! (rough-dead) 0 n) (fill! (rough-seen) 0 n)
+          (gi! 133 0) (when (= (mw (r-media) 6) 0) (rough-look!))))))
+(defn rough-look! [] : Unit (do (gi! 133 1) (gi! 134 0) (gi! 136 -1) (gi! 137 1200) (gi! 147 0) (gi! 148 0)))
+(defn rough-percent [] : I32
+  (muldiv (+ (gi 140) (/ (+ (gi 134) (if (= (gi 133) 1) (gi 135) 0)) 2)) 100 (max-i 1 (gi 141))))
+(defn rough-step! [] : Unit
+  (when (= (gi 130) 1)
+    (if (= (gi 133) 0) (rough-hear! (r-media)) (rough-see! (r-media)))))
+(defn rough-hear! [(m : I32)] : Unit
+  (let [n (gi 135) a (gi 134) b (min-i n (+ a 8))]
+    (loop [i a] (when (< i b) (store8! (+ (rough-loud) i) (loudness m (* i 24000) 6)) (recur (+ i 1))))
+    (gi! 134 b)
+    (when (>= b n)
+      (gi! 139 (quiet-line n)) (rough-look!))))
+;; one picture against the one before it: what lies between two that are the same is taken to be still. Pictures the file can be entered at are
+;; enough (OBS makes one every eight seconds), and going only to those, a sixth of a second each, is what makes hours of footage bearable
+(defn rough-see! [(m : I32)] : Unit
+  (let [t (* (gi 134) (cell)) s (if (m-system? m) (win-near-frame m t) (frame-get m t)) at0 (if (and (m-system? m) (>= s 0)) (sl (max-i s 0) 1) t) was (gi 136) next (+ at0 (gi 137))]
+    (cond
+      (< s 0) (set! next (+ t 1200))
+      (<= at0 was) (set! next (+ (max-i t was) 1200))                 ; the same one again: ask further on
+      :else
+        (let [black0 (gi 148) far (rough-differs s)]
+          (when (>= was 0)
+            (gi! 147 (if (= (+ black0 (gi 148)) 2) 2 (if (<= far 40) 1 0)))
+            (loop [i (/ was (cell))] (when (< i (min-i (gi 135) (/ at0 (cell)))) (store8! (+ (rough-seen) i) (gi 147)) (recur (+ i 1))))
+            (when (m-system? m) (gi! 137 (max-i 1200 (- at0 was))))
+            (set! next (+ at0 (gi 137))))
+          (gi! 136 at0)))
+    (gi! 134 (max-i (+ (gi 134) 1) (/ (+ (if (> (gi 139) 0) (+ t 6000) next) 299) (cell))))
+    ;; with talk to go by, only a black picture matters, and only where there is talk
+    (when (> (gi 139) 0) (gi! 134 (loop [i (gi 134)] (if (>= i (gi 135)) i (if (>= (load8 (+ (rough-loud) i)) (gi 139)) i (recur (+ i 1)))))))
+    (when (>= (gi 134) (gi 135))
+      (let [n (gi 135)]
+        ;; after the last picture: as before it
+        (loop [i (/ (max-i 0 (gi 136)) (cell))] (when (< i n) (store8! (+ (rough-seen) i) (gi 147)) (recur (+ i 1))))
+        ;; dead by the sound, or, with no talk to go by, by a picture that does not move (a black one does not)
+        (if (> (gi 139) 0) (dotimes [i n] (store8! (+ (rough-dead) i) (if (< (load8 (+ (rough-loud) i)) (gi 139)) 1 0)))
+          (rough-long! 1))
+        (rough-long! 2)
+        (rough-pieces! m)))))
+;; the stretches of 10 s and more in which the picture is `least` or more are dead
+(defn rough-long! [(least : I32)] : Unit
+  (let [n (gi 135)]
+    (loop [i 0 from 0]
+      (when (<= i n)
+        (if (and (< i n) (>= (load8 (+ (rough-seen) (min-i i (- n 1)))) least)) (recur (+ i 1) from)
+          (do (when (>= (- i from) 20) (fill! (+ (rough-dead) from) 1 (- i from))) (recur (+ i 1) (+ i 1))))))))
+;; where the run of cells alike that begins at i ends
+(defn run-end [(i : I32) (n : I32)] : I32 (let [v (load8 (+ (rough-dead) i))] (loop [e (+ i 1)] (if (>= e n) n (if (!= (load8 (+ (rough-dead) e)) v) e (recur (+ e 1)))))))
+;; the slot's picture made 64 by 36 and laid over the last one: how many of a thousand places have changed. G 148: whether it is black, but for a word or two
+(defn rough-differs [(s : I32)] : I32
+  (let [n 0 lit 0]
+    (surface! (comp-b) 64 36 100) (dfill 0 0 64 36 (rgb 0 0 0)) (blit-box s 0 0 64 36 1 256)
+    (dotimes [i 2304]
+      (let [k (load32 (+ (comp-b) (* 4 i))) y (shr (+ (* 77 (col-r k)) (+ (* 151 (col-g k)) (* 28 (col-b k)))) 8) o (+ (rough-pic) i)]
+        (when (> (abs-i (- y (load8 o))) 12) (inc! n)) (when (> y 16) (inc! lit)) (store8! o y)))
+    (gi! 148 (if (< lit 24) 1 0))
+    (/ (* n 1000) 2304)))
+;; the live runs of a file become pieces. Pauses under two seconds stay in; a sound that comes to under a second and a half is a noise, not talk.
+;; Half a second is left before a piece and a little more after it, so that no word is clipped
+(defn rough-pieces! [(m : I32)] : Unit
+  (let [n (gi 135) end (* 20 (/ (m-dur m) 20)) kept 0]
+    (loop [i 0 from -1 to -1 live 0]
+      (let [e (if (< i n) (run-end i n) n) dead (if (< i n) (load8 (+ (rough-dead) (min-i i (- n 1)))) 1) len (- e i)]
+        (cond
+          (and (< i n) (= dead 0)) (recur e (if (< from 0) i from) e (+ live len))
+          (and (< i n) (or (< from 0) (< len 4))) (recur e from to live)
+          :else
+            (do
+              (when (and (>= from 0) (>= live 3) (< (gi 138) (rough-max)))
+                (let [k (gi 138)]
+                  (rp! k 0 m) (rp! k 1 (max-i 0 (- (* from (cell)) 300))) (rp! k 2 (if (>= to n) end (min-i end (+ (* to (cell)) 400)))) (rp! k 3 0)
+                  (when (>= (- (rp k 2) (rp k 1)) (min-len)) (set! kept (+ kept (- (rp k 2) (rp k 1)))) (gi! 138 (+ k 1)))))
+              (when (< i n) (recur e -1 -1 0))))))
+    (when (= (gi 144) 1)
+      (sb0) (sb-str (base-name (m-path m))) (sb-str (if (= (gi 139) 0) ": by the picture" ": by the talk, line ")) (when (> (gi 139) 0) (sb-int (gi 139)))
+      (sb-str ", pieces ") (sb-int (- (gi 138) (gi 143))) (sb-str ", seconds ") (sb-int (/ kept 600)) (sb-str " of ") (sb-int (/ end 600)) (say (sb)))
+    (gi! 140 (+ (gi 140) n))
+    (rough-file! (+ 1 (gi 131)))))
+
+;; ---- onto the timeline -------------------------------------------------------------------------------------------------------------------
+;; join pieces of one file with less than `gap` between them, until there are no more than `room`
+(defn rough-join! [(gap : I32) (room : I32)] : Unit
+  (let [n 0 over (- (gi 138) room)]
+    (dotimes [i (gi 138)]
+      (let [j (max-i 0 (- n 1))]
+        (if (and (> over 0) (> n 0) (= (rp j 0) (rp i 0)) (< (- (rp i 1) (rp j 2)) gap)) (do (rp! j 2 (rp i 2)) (set! over (- over 1)))
+          (do (copy! (rp-at n) (rp-at i) 16) (inc! n)))))
+    (gi! 138 n)))
+;; the pieces, after whatever is on the timeline. A timeline holds 256 clips: when there are more, longer and longer pauses stay in until they fit.
+;; How many clips were put there; 0 changes nothing
+(defn rough-place! [] : I32
+  (let [room (- (max-clips) (n-clips)) n 0]
+    (gi! 130 0)
+    (if (or (= (gi 138) 0) (<= room 0)) 0
+      (do
+        (loop [g 0] (when (and (> (gi 138) room) (< g 100)) (gi! 142 (+ (gi 142) (max-i 300 (/ (gi 142) 8)))) (rough-join! (- (gi 142) 700) room) (recur (+ g 1))))
+        (edit!)
+        (dotimes [i (gi 138)]
+          (let [k (raw-clip-in! (n-clips) (rp i 0) (rp i 1) (rp i 2))]
+            (when (>= k 0)
+              (inc! n)
+              ;; a breath of black where one recording gives way to the next
+              (when (or (= i 0) (!= (rp (max-i 0 (- i 1)) 0) (rp i 0))) (c! k 6 300))
+              (when (or (= i (- (gi 138) 1)) (!= (rp (min-i (+ i 1) (- (rough-max) 1)) 0) (rp i 0))) (c! k 7 300)))))
+        (select! 0 0)
+        n))))

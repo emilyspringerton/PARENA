@@ -6,7 +6,7 @@ name: cutforge
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'cutforge/**']
     paths:
       - 'stdlib/cutforge/**'
       - 'stdlib/video/nle.prn'

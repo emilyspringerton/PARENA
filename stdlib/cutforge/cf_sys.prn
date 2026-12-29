@@ -26,9 +26,10 @@
 ;;   0x0200000  glyph cache                   0x0E00000  sound peaks, 64 x 64 KB
 ;;                                            0x1200000  thumbnails, 64 x 16 of 96x54
 ;;                                           0x10000000  POOL: the frame tables of opened AVI files, 32 MB
+;;                                           0x12000000  ROUGH: what a rough cut knows of a recording, 1.25 MB
 
 (module cutforge)
-(native-memory 301989888)
+(native-memory 303300608)
 
 (defn ev-base [] : I32 4096)
 (defn sb-base [] : I32 8192)          ; the string builder (sb-*), 8 KB
@@ -63,6 +64,7 @@
 (defn aviidx-max [] : I32 9437184)
 (defn pool-base [] : I32 268435456)
 (defn pool-max [] : I32 33554432)
+(defn rough-base [] : I32 301989888)
 
 ;; ---- global words ------------------------------------------------------------------------------------------
 (defn gi [(k : I32)] : I32 (load32 (+ (g-base) (shl k 2))))

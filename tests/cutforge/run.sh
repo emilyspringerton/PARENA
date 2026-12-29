@@ -7,7 +7,7 @@
 # Needs ffmpeg and ffprobe, which make the media and judge the pictures and sound; nothing here compares CUTFORGE only with itself.
 #
 # --script words: import P | open P | save P | press X Y | double X Y | move X Y | release | key SDLKEY | ctrl SDLKEY | type TEXT |
-#                 goto TICKS | size W H SCALE | thumbs | fit | shot P.ppm | show
+#                 goto TICKS | size W H SCALE | thumbs | fit | shot P.ppm | show | looked (a rough cut, to its end)
 set -uo pipefail
 [ $# -ge 1 ] || { echo "usage: run.sh <cutforge>" >&2; exit 2; }
 CF=("$@"); HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -130,6 +130,35 @@ printf 'CUTFORGE 1\nmedia 0 gone.avi\nmedia 1 kids.avi\nclip 0 0 600 100 0 0 0 0
 printf 'show\n' > s.txt; is "a missing file keeps its place" "$(cf --script gone.cut s.txt | grep -c ^clip)" 2
 echo "rubbish" > r.cut; cf --render r.cut r.avi >/dev/null; is "a file that is not a project is refused" "$?" 2
 cf --shot a.cut 1360x840 ui.ppm; is "the window draws" "$(head -c 15 ui.ppm)" "P6 1360 840 255"
+
+echo "== a rough cut"
+# talk (loud) at 5-10, 20-24 and 60-75 s over a hum that never stops; a click at 30 s; the picture goes black at 60 s
+hum() { echo "aevalsrc='(0.01+0.5*($1))*sin(2*PI*300*t)':s=16000:d=$2"; }
+wavy="geq=lum='128+100*sin(X/20+T)':cb=128:cr=128"
+ff -f lavfi -i "nullsrc=s=160x120:r=5:d=80,$wavy" -f lavfi -i "$(hum 'between(t,5,10)+between(t,20,24)+between(t,30,30.4)+between(t,60,75)' 80)" \
+   -vf "drawbox=c=black:t=fill:enable='gte(t,58)'" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p -c:a pcm_s16le "talk 2026-01-02 10-00-00.avi"
+# no sound: moving 0-12, still to 30, moving to 40, still to 45, moving to 50. It is looked at every two seconds, so what is kept begins at 28
+ff -f lavfi -i "nullsrc=s=160x120:r=5:d=12,$wavy,tpad=stop_mode=clone:stop_duration=18" -f lavfi -i "nullsrc=s=160x120:r=5:d=10,$wavy,tpad=stop_mode=clone:stop_duration=5" -f lavfi -i "nullsrc=s=160x120:r=5:d=5,$wavy" \
+   -filter_complex "[0][1][2]concat=n=3" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p "Screen Recording 2026-01-01 235959.avi"
+cksum talk*.avi Screen*.avi > sums.txt
+cf --rough rough.cut "talk 2026-01-02 10-00-00.avi" "Screen Recording 2026-01-01 235959.avi" > rough.txt; is "it says it is done" "$?" 0
+is "still, quiet, black and a click are left out; the older recording comes first" "$(grep ^clip rough.cut | tr '\n' '|')" \
+   "clip 1 0 7600 100 0 0 300 0|clip 1 16500 30000 100 0 0 0 300|clip 0 2700 6400 100 0 0 300 0|clip 0 11700 14800 100 0 0 0 300|"
+is "the recordings are as they were" "$(cksum talk*.avi Screen*.avi)" "$(cat sums.txt)"
+printf 'show\n' > s.txt; is "the rough cut opens like any other project" "$(cf --script rough.cut s.txt | grep -c ^clip)" 4
+cp rough.cut worked.cut; cf --rough worked.cut kids.avi >/dev/null; is "a .cut that is there is not written over" "$? $(cmp worked.cut rough.cut && echo same)" "2 same"
+cf --rough kids.avi talk*.avi >/dev/null; is "nor a video given in its place" "$? $(cf --probe kids.avi | field ticks)" "2 3000"
+cf --render rough.cut rough.avi >/dev/null; is "and renders: as long as its clips" "$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 rough.avi | tr -d '\r')" 1395
+# the button: what is on the timeline stays, one undo takes the rough cut back, and videos already used are not used twice
+printf 'CUTFORGE 1\nmedia 0 kids.avi\nmedia 1 talk 2026-01-02 10-00-00.avi\nclip 0 0 600 100 0 0 0 0\n' > btn.cut
+printf 'size 1360 840 100\npress 400 586\nrelease\nlooked\nshow\npress 400 586\nrelease\nshow\nctrl 122\nshow\n' > s.txt
+is "the button adds to the timeline, once, and undo takes it back" "$(cf --script btn.cut s.txt | grep ^clip | cut -d' ' -f1-4 | tr '\n' '|')" \
+   "clip 0 0 600|clip 1 2700 6400|clip 1 11700 14800|clip 0 0 600|clip 1 2700 6400|clip 1 11700 14800|clip 0 0 600|"
+printf 'size 1360 840 100\npress 400 586\nrelease\nkey 27\nlooked\nshow\n' > s.txt
+is "Escape stops it and nothing has changed" "$(cf --script btn.cut s.txt | grep -c ^clip)" 1
+# 300 stretches of talk do not fit a timeline of 256 clips: pauses stay in, and nothing of the end is lost
+ff -f lavfi -i "color=c=gray:s=32x32:r=1:d=1200" -f lavfi -i "aevalsrc='(0.01+0.5*lt(mod(t,4),1.6))*sin(2*PI*300*t)':s=8000:d=1200" -c:v mjpeg -pix_fmt yuvj420p -c:a pcm_s16le many.avi
+cf --rough many.cut many.avi >/dev/null; is "too many pieces are joined until they fit" "$(grep -c ^clip many.cut) $(tail -1 many.cut | cut -d' ' -f3)" "256 717300"
 
 echo "== the film"
 cf --render a.cut film.avi >/dev/null; is "AVI export says it is done" "$?" 0

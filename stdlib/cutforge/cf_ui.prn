@@ -39,7 +39,7 @@
 
 ;; ---- small parts ---------------------------------------------------------------------------------------------------
 (defn over? [(x : I32) (y : I32) (w : I32) (h : I32)] : Bool (and (>= (gi 60) x) (< (gi 60) (+ x w)) (>= (gi 61) y) (< (gi 61) (+ y h))))
-(defn modal? [] : Bool (or (!= (gi 80) 0) (!= (gi 30) 0)))
+(defn modal? [] : Bool (or (!= (gi 80) 0) (!= (gi 30) 0) (!= (gi 130) 0)))
 (defn hot? [(x : I32) (y : I32) (w : I32) (h : I32)] : Bool (and (over? x y w h) (= (gi 63) 0)))
 ;; a button: ic an icon or 0, label may be "", look 0 bare, 1 raised, 2 main, 3 on, 4 danger. True when pressed
 (defn btn [(x : I32) (y : I32) (w : I32) (h : I32) (ic : I32) (label : String) (look : I32) (on : Bool)] : Bool
@@ -170,9 +170,25 @@
       (changed!))))
 (defn do-open! [] : Unit (when (= (dlg-open) 1) (open-project! (dlg-path 0))))
 (defn do-new! [] : Unit (do (stop!) (project-clear!) (store8! (path-buf) 0) (gi! 50 0) (gi! 71 0) (gi! 84 0) (changed!)))
+;; the rough cut: of every video that is not on the timeline yet, after what is there
+(defn do-rough! [] : Unit
+  (do (stop!) (gi! 144 0)
+      (when (= (rough-start!) 0)
+        (tell! (if (media-any?) "Every video is on the timeline already. Delete its clips to cut it afresh" "Import some videos first")))
+      (redraw!)))
+(defn rough-show! [] : Unit
+  (when (= (gi 130) 2)
+    (let [was (video-end) n (rough-place!)]
+      (if (= n 0) (tell! (if (>= (n-clips) (max-clips)) "The timeline is full: 256 clips" "Nothing to keep was found: it is quiet and still all through"))
+        (do
+          (sb0) (sb-str "Rough cut: ") (sb-int n) (sb-str (if (= n 1) " clip, " " clips, ")) (sb-len-of (- (video-end) was)) (sb-str " out of ") (sb-len-of (* (gi 141) (cell))) (sb-str ". Undo takes it back")
+          (tell! (sb)) (gi! 79 (+ (sdl-ticks) 9000)) (gi! 50 (snap-frame was)) (zoom-fit!)))
+      (changed!))))
+(defn rough-cancel! [] : Unit (when (= (gi 130) 1) (gi! 130 0) (changed!)))
+(defn media-any? [] : Bool (let [r 0] (dotimes [m (media-max)] (when (film? m) (set! r 1))) (= r 1)))
 ;; 1 quit, 2 open, 3 new: at once, or after the question about unsaved work
 (defn leave! [(what : I32)] : Unit
-  (if (= (gi 24) 1) (do (stop!) (gi! 80 what) (redraw!)) (leave-now! what)))
+  (do (rough-cancel!) (if (= (gi 24) 1) (do (stop!) (gi! 80 what) (redraw!)) (leave-now! what))))
 (defn leave-now! [(what : I32)] : Unit (do (gi! 80 0) (case what 1 (gi! 74 1) 2 (do-open!) (do-new!)) (redraw!)))
 (defn do-export! [] : Unit
   (if (= (film-end) 0) (tell! "Put something on the timeline first")
@@ -383,6 +399,7 @@
       (when (btn (+ p 82) by 84 28 6 "Delete" 1 (and live (!= (gi 20) 0))) (delete-selected!) (gi! 78 0) (scroll! (gi 71)) (changed!))
       (when (btn (+ p 172) by 96 28 13 "Dissolve" 1 (and live (> (n-clips) 1))) (do-dissolve!))
       (when (btn (+ p 274) by 72 28 10 "Title" 1 (and live can)) (do-title!))
+      (when (btn (+ p 352) by 86 28 0 "Rough cut" 1 (and live (media-any?))) (do-rough!))
       (when (btn (- w 208) by 30 28 15 "" 0 live) (zoom! (/ (* (gi 70) 3) 4)))
       (when (btn (- w 176) by 30 28 14 "" 0 live) (zoom! (+ 1 (/ (* (gi 70) 4) 3))))
       (when (btn (- w 140) by 126 28 23 "Fit timeline" 1 live) (zoom-fit!)))
@@ -470,13 +487,23 @@
     (let [w 440 h 176 x (/ (- (ww) w) 2) y (/ (- (wh) h) 2)]
       (dfill-a 0 0 (surf-w) (surf-h) (rgb 0 0 0) 130)
       (rrect x y w h 12 (rgb 40 43 50))
-      (if (!= (gi 80) 0)
+      (cond
+        (= (gi 130) 1)
+          (do
+            (text "Looking for the good parts" (+ x 24) (+ y 40) 17 1 (k-text))
+            (sb0) (sb-int (+ 1 (gi 131))) (sb-str " of ") (sb-int (gi 132)) (sb-str ": ") (sb-str (base-name (m-path (r-media))))
+            (text-fit (sb) (+ x 24) (+ y 64) (- w 48) 13 0 (k-dim))
+            (rrect (+ x 24) (+ y 82) (- w 48) 8 4 (rgb 24 26 30)) (rrect (+ x 24) (+ y 82) (max-i 8 (/ (* (- w 48) (rough-percent)) 100)) 8 4 (k-go))
+            (sb0) (sb-int (rough-percent)) (sb-ch 37) (sb-str ". Your recordings are only read") (text (sb) (+ x 24) (+ y 112) 13 0 (k-dim))
+            (when (btn (+ x (- w 112)) (+ y (- h 52)) 88 32 0 "Cancel" 1 (= 1 1)) (rough-cancel!)))
+        (!= (gi 80) 0)
         (do
           (text "Save your changes first?" (+ x 24) (+ y 40) 17 1 (k-text))
           (text "This project has edits that aren't in its file yet." (+ x 24) (+ y 66) 13 0 (k-dim))
           (when (btn (+ x 24) (+ y (- h 52)) 100 32 0 "Don't save" 4 (= 1 1)) (leave-now! (gi 80)))
           (when (btn (+ x (- w 212)) (+ y (- h 52)) 88 32 0 "Cancel" 1 (= 1 1)) (gi! 80 0) (redraw!))
           (when (btn (+ x (- w 116)) (+ y (- h 52)) 92 32 20 "Save" 2 (= 1 1)) (let [k (gi 80)] (when (= (do-save! 0) 1) (leave-now! k)))))
+        :else
         (let [st (gi 30) n (gi 31) all (max-i 1 (gi 32)) p (/ (* n 100) all) ms (- (sdl-ticks) (gi 37))]
           (text (case st 1 "Exporting" 2 "Your film is ready" 4 "Export cancelled" "The export failed") (+ x 24) (+ y 40) 17 1 (k-text))
           (text-fit (base-name (at (msg-buf))) (+ x 24) (+ y 64) (- w 48) 13 0 (k-dim))
@@ -536,7 +563,7 @@
   (do (gi! 91 0) (key-do! key ctrl shift)))
 (defn key-do! [(key : I32) (ctrl : Bool) (shift : Bool)] : Unit
   (cond
-    (modal?) (when (= key 27) (cond (= (gi 30) 1) (export-cancel!) (!= (gi 30) 0) (gi! 30 0) :else (gi! 80 0)) (redraw!))
+    (modal?) (when (= key 27) (cond (= (gi 130) 1) (rough-cancel!) (= (gi 30) 1) (export-cancel!) (!= (gi 30) 0) (gi! 30 0) :else (gi! 80 0)) (redraw!))
     ctrl
       (case key
         122 (do (stop!) (if shift (redo!) (undo!)) (gi! 78 0) (changed!))

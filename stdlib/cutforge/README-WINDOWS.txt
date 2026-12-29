@@ -8,6 +8,10 @@ Windows may say it does not know the program (it is not signed): More info, then
 3. Drag a clip's edges to trim it, its middle to move it. Click the ruler to move the playhead.
 4. Press Export for an MP4.
 
+A rough cut by itself: import your recordings and press Rough cut. It leaves out the quiet parts, the parts where nothing moves and the
+black ones, and puts the rest on the timeline in the order it was recorded. Then change it like any other film: every clip can be
+dragged longer again. Undo takes it all back. An hour of recording takes about a minute.
+
 Space play        S split           Delete remove       T title         D dissolve
 [ ]   trim the clip to the playhead  Left/Right one frame, with Shift one second
 Up/Down from cut to cut              + - zoom           F fit the timeline

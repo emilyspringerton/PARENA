@@ -7,6 +7,7 @@
 ;;   cutforge --window ms                  open the window for so long, say what it found, close
 ;;   cutforge --scout file out secs        look a recording over: pictures every so many seconds on sheets of 36, out-001.jpg ...,
 ;;                                         and out.txt, how loud each second is (0 silent - 99). For choosing what to use of hours of it
+;;   cutforge --rough film.cut file ...    a rough cut of recordings: the parts with something in them, as a project to open and change (cf_rough.prn)
 ;;   cutforge --stamps file ticks          the times Windows gives the pictures from there on
 ;;   cutforge --frame film.cut ticks out.ppm   one picture of the film, 1280x720
 ;;   cutforge --shot film.cut|- WxH out.ppm    a picture of the editor's own window, without a window
@@ -50,7 +51,7 @@
 (defn cli-scout [(argv : String)] : I32
   (let [m (media-open (arg argv 2)) out (arg argv 3) step (* 600 (max-i 1 (atoi (arg argv 4))))]
     (if (< m 0) (do (say-int "cannot read: " m) 1)
-      (let [n (if (= (mw m 5) 1) (/ (+ (m-dur m) (- step 1)) step) 0) buf (+ (mix-base) 196608)]
+      (let [n (if (= (mw m 5) 1) (/ (+ (m-dur m) (- step 1)) step) 0)]
         (jenc-init! 72)
         (dotimes [i n]
           (when (= (mod i 36) 0) (surface! (comp-a) 1920 1080 100) (dfill 0 0 1920 1080 (rgb 0 0 0)))
@@ -65,12 +66,29 @@
             (do
               (sb0) (sb-str (base-name (m-path m))) (sb-str " ticks") (w-int (m-dur m)) (w-int (mw m 3)) (w-int (mw m 4)) (w-line! f)
               (dotimes [s (if (= (mw m 6) 1) (/ (m-dur m) 600) 0)]
-                (let [(e : F64) 0.0]
-                  (dotimes [k 12] (sound-get! m (+ (* s 48000) (* k 4000)) 4000 buf) (dotimes [j 1000] (let [(v : F64) (f64 (s16 (+ buf (* 16 j))))] (set! e (+ e (* v v))))))
-                  ;; 99 is full scale, each step is a decibel (three to a doubling twice over)
-                  (let [v (loop [d 0 (p : F64) (/ e 12000.0)] (if (or (>= p 536870912.0) (>= d 99)) (- 99 d) (recur (+ d 1) (* p 1.2589254))))] (w-int v)))
+                (w-int (loudness m (* s 48000) 12))
                 (when (= (mod s 60) 59) (w-line! f)))
               (w-line! f) (f-close f) (say-int "sheets " (/ (+ n 35) 36)) 0)))))))
+;; never over a file that is there: it may be a cut someone has worked on
+(defn cli-rough [(argv : String)] : I32
+  (let [was (f-open (arg argv 2) "rb")]
+    (cond
+      (or (not (ends? (arg argv 2) ".cut")) (= (ch (arg argv 3) 0) 0)) (do (say "usage: cutforge --rough new.cut recording ...") 2)
+      (not (null? was)) (do (f-close was) (say "that .cut file is there already: give another name") 2)
+      :else
+        (do
+          (loop [i 3]
+            (when (!= (ch (arg argv i) 0) 0)
+              (let [m (media-open (arg argv i))] (when (< m 0) (sb0) (sb-str (base-name (arg argv i))) (sb-str (if (= m -1) ": over 64 files, left out" ": cannot be read, left out")) (say (sb))))
+              (recur (+ i 1))))
+          (gi! 144 1)
+          (rough-start!)
+          (loop [g 0] (when (= (gi 130) 1) (rough-step!) (recur (+ g 1))))
+          (if (= (rough-place!) 0) (do (say "nothing to keep was found") 1)
+            (do
+              (say-int "clips " (n-clips)) (say-int "seconds " (/ (video-end) 600))
+              (when (> (gi 142) 1200) (say-int "to fit 256 clips, pauses stay in up to seconds " (/ (gi 142) 600)))
+              (if (= (project-save! (arg argv 2)) 1) 0 (do (say "cannot write there") 1))))))))
 (defn size-from! [(s : String)] : Unit
   (do (gi! 48 (clamp-i (atoi s) 800 3840)) (gi! 49 (clamp-i (atoi (after-x s)) 500 2160)) (gi! 75 (gi 48)) (gi! 76 (gi 49))))
 (defn cli-open [(argv : String)] : I32 (if (str-eq? (arg argv 2) "-") 0 (project-load! (arg argv 2))))
@@ -101,6 +119,7 @@
           (str-eq? cmd "size") (do (gi! 48 (r-int!)) (gi! 49 (r-int!)) (gi! 77 (max-i 100 (r-int!))) (gi! 75 (unsx-by (gi 48) (gi 77))) (gi! 76 (unsx-by (gi 49) (gi 77))) (gi! 56 0))
           (str-eq? cmd "thumbs") (thumbs-all!)
           (str-eq? cmd "fit") (zoom-fit!)
+          (str-eq? cmd "looked") (do (loop [g 0] (when (= (gi 130) 1) (rough-step!) (recur (+ g 1)))) (rough-show!) (ui!))
           (str-eq? cmd "shot") (do (ui!) (ppm! (r-rest!) (fb-base) (gi 48) (gi 49)) (nop))
           (str-eq? cmd "show")
             (do (say-int "playhead " (gi 50)) (say-int "film " (film-end)) (say-int "undo " (gi 22))
@@ -202,18 +221,21 @@
             (loop [i (if (= (gi 92) 0) 1 16)] (when (and (< i 16) (!= (ch (arg argv i) 0) 0)) (str-set! (+ (aviidx-base) 1950000) (arg argv i) 1000) (dropped! (at (+ (aviidx-base) 1950000))) (recur (+ i 1))))
             (loop [idle 0]
               (when (= (gi 74) 0)
-                (let [busy (or (= (gi 51) 1) (= (gi 30) 1) (= idle 1)) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
+                (let [busy (or (or (= (gi 51) 1) (= (gi 130) 1)) (or (= (gi 30) 1) (= idle 1))) ev (if busy (sdl-poll (at (ev-base))) (sdl-wait (at (ev-base)) 200))]
                   (when (= ev 1) (event! (ev-base)) (loop [g 0] (when (< g 200) (when (= (sdl-poll (at (ev-base))) 1) (event! (ev-base)) (recur (+ g 1))))))
                   (play-tick!)
                   (when (= (gi 30) 1)
                     (let [t0 (sdl-ticks)] (loop [g 0] (when (and (= (gi 30) 1) (< (- (sdl-ticks) t0) 60)) (export-step!) (recur (+ g 1))))) (redraw!))
+                  (when (= (gi 130) 1)
+                    (let [t0 (sdl-ticks)] (loop [g 0] (when (and (= (gi 130) 1) (< (- (sdl-ticks) t0) 60)) (rough-step!) (recur (+ g 1))))) (redraw!))
+                  (when (= (gi 130) 2) (rough-show!))
                   ;; a message going away, a caret blinking
                   (when (= ev 0) (when (or (= (gi 78) 1) (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79)))) (redraw!)))
                   (when (and (!= (gi 79) 0) (> (sdl-ticks) (gi 79))) (gi! 79 0) (redraw!))
                   (when (= (gi 73) 1) (present!))
                   (when (!= (gi 92) 0) (redraw!) (when (> (sdl-ticks) (gi 92)) (say-int "drawn " (gi 93)) (gi! 74 1)))
                   (when (= (gi 51) 1) (sdl-delay 3))
-                  (recur (if (and (= (gi 51) 0) (= (gi 30) 0) (= (gi 62) 0)) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
+                  (recur (if (and (and (= (gi 51) 0) (= (gi 130) 0)) (and (= (gi 30) 0) (= (gi 62) 0))) (let [did (media-idle!)] (when (= did 1) (redraw!)) did) 0)))))
             (project-clear!)
             (sdl-quit)
             0))))))
@@ -228,6 +250,7 @@
         (str-eq? k "--frame") (cli-frame argv)
         (str-eq? k "--shot") (cli-shot argv)
         (str-eq? k "--scout") (cli-scout argv)
+        (str-eq? k "--rough") (cli-rough argv)
         (str-eq? k "--stamps") (do (win-stamps! (arg argv 2) (atoi (arg argv 3))) 0)
         (str-eq? k "--script") (cli-script argv)
         :else (run-window argv)))))

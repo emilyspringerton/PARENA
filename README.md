@@ -572,6 +572,13 @@ make cutforge            # the development build, Linux
 make test-cutforge       # drives the editor with a mouse and keys, exports, and has ffmpeg judge the result
 ```
 
+* **a rough cut by itself** (2026-12-28, `cf_rough.prn`) -- the **Rough cut** button, or `cutforge --rough new.cut recording ...`, looks over
+  recordings and puts the parts with something in them on the timeline as ordinary clips, oldest recording first (by the date and time in the
+  file names). Left out: what is quiet *for that recording* (a line is found between its background and its talk, as a game is never silent),
+  black stretches of 10 s and more, and, where there is no talk to go by, stretches of 10 s and more in which the picture does not change.
+  The recordings are only read, an existing `.cut` is never written over, and one undo takes it back. It knows loudness and movement, not
+  meaning: it does not pick highlights or aim at a length, loud music counts as talk, and quiet play without talk is left out of a recording
+  that has talk in it.
 * **codecs in PARENA** -- JPEG (baseline, both ways), motion JPEG AVI with PCM (both ways), PNG with a streaming inflate, WAV, and an outline
   font rasteriser, so a 12 px label and a 200 px title are the same letters.
 * **codecs from Windows** -- MP4, MOV, MP3 and the rest in, H.264 + AAC MP4 out. This is the operating system's Media Foundation, loaded by
