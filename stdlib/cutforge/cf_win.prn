@@ -76,10 +76,11 @@
     20 "30e22d32eb9ebd43ab7aff412251541d" 21 "c875ab1aefcf1c45ab95ac034b8e1731"     ; AUDIO_BLOCK_ALIGNMENT, AVG_BYTES_PER_SECOND
     22 "7fb5def2fa406447aa33ed4f2d1ff669" 23 "330d996c8ebb7a4785980d5d96fcd88a"     ; AUDIO_BITS_PER_SAMPLE, MF_PD_DURATION
     24 "2cda810f37b57246a8b2a681b17307a3" 25 "d845b808742bfe4a9d53be16d2d5ae4f"     ; ENABLE_ADVANCED_VIDEO_PROCESSING, DISABLE_THROTTLING
-    26 "0ba876ad5c2d0b4eb37564e520137036"                                            ; MF_MT_MPEG2_PROFILE
+    26 "0ba876ad5c2d0b4eb37564e520137036"                                            ; MF_MT_MPEG2_PROFILE (27: none)
+    28 "1a89279c7aede14088e8b22727a024ee"                                            ; LOW_LATENCY
     "00000000000000000000000000000000"))
 (defn gid [(k : I32)] : String (at (+ 98304 (* 16 k))))
-(defn guids! [] : Unit (dotimes [k 28] (unhex! (+ 98304 (* 16 k)) (guid-hex k))))
+(defn guids! [] : Unit (dotimes [k 29] (unhex! (+ 98304 (* 16 k)) (guid-hex k))))
 
 (defn mf-ok? [] : Bool (= (gi 932) 1))
 (defn mf-fn [(k : I32)] : String (gp (+ 900 (* 2 k))))
@@ -102,7 +103,8 @@
   (do (wclear! 40) (if (>= (f-ppp (vt t 7) t (gid key) (wp 40)) 0) (load32 (wx 40)) dflt)))
 
 ;; ---- a source reader: one stream of a file, decoded ---------------------------------------------------------------------
-;; stream: -4 the first video, -3 the first sound. adv 1: let Windows convert what its decoder hands over (10-bit HEVC).
+;; stream: -4 the first video, -3 the first sound. adv 1: let Windows convert what its decoder hands over (10-bit HEVC). 2: a decoder that gives a
+;; picture as soon as it has it, where it would else read a second ahead (MF_LOW_LATENCY); for win-near-frame.
 ;; What was learnt is left at rk: 0 coded w, h | 2 shown w, h | 4 crop x, y | 6 turns | 7 matrix | 8 row step | 9 rate, channels, bits
 (defn rk [(k : I32)] : I32 (load32 (+ (ev-base) (+ 2048 (* 4 k)))))
 (defn rk! [(k : I32) (v : I32)] : Unit (store32! (+ (ev-base) (+ 2048 (* 4 k))) v))
@@ -128,7 +130,7 @@
 (defn rd-open [(path : String) (stream : I32) (adv : I32)] : String
   (do
     (wclear! 1) (wclear! 2) (wclear! 3) (wclear! 4)
-    (when (= adv 1) (f-pi (mf-fn 0) (wp 1) 1) (t-u32! (wget 1) 24 1))
+    (when (> adv 0) (f-pi (mf-fn 0) (wp 1) 1) (t-u32! (wget 1) (if (= adv 1) 24 28) 1))
     (let [hr (f-ppp (mf-fn 4) (w-path! path) (wget 1) (wp 2)) r (wget 2) ok 0]
       (wfree! 1)
       (when (< hr 0) (gi! 933 hr))
@@ -467,10 +469,10 @@
 ;; the picture a file can show soonest near t: the one it starts decoding from. For looking over hours of footage, not for a film. The slot, or -1
 (defn win-near-frame [(m : I32) (t : I32)] : I32
   (let [s 0 got 0]
-    (when (!= (sl s 18) (+ m 1))
+    (when (!= (sl s 18) (+ m 1001))                                 ; a reader of its own kind: win-frame leaves it alone
       (win-video-close! s) (sl! s 0 0)
-      (let [r (rd-video (m-path m))]
-        (when (not (null? r)) (gp! (+ 1040 (* s 32)) r) (sl! s 18 (+ m 1)) (slot-type! s) (sl! s 30 (rk 8)))))
+      (let [quick (rd-open (m-path m) -4 2) r (if (null? quick) (rd-video (m-path m)) quick)]
+        (when (not (null? r)) (gp! (+ 1040 (* s 32)) r) (sl! s 18 (+ m 1001)) (slot-type! s) (sl! s 30 (rk 8)))))
     (if (= (sl s 18) 0) -1
       (do
         (sl! s 0 0) (rd-seek! (sl-reader s) (hns-of t))

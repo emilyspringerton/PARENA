@@ -141,24 +141,45 @@ ff -f lavfi -i "nullsrc=s=160x120:r=5:d=80,$wavy" -f lavfi -i "$(hum 'between(t,
 ff -f lavfi -i "nullsrc=s=160x120:r=5:d=12,$wavy,tpad=stop_mode=clone:stop_duration=18" -f lavfi -i "nullsrc=s=160x120:r=5:d=10,$wavy,tpad=stop_mode=clone:stop_duration=5" -f lavfi -i "nullsrc=s=160x120:r=5:d=5,$wavy" \
    -filter_complex "[0][1][2]concat=n=3" -c:v mjpeg -q:v 4 -pix_fmt yuvj420p "Screen Recording 2026-01-01 235959.avi"
 cksum talk*.avi Screen*.avi > sums.txt
-cf --rough rough.cut "talk 2026-01-02 10-00-00.avi" "Screen Recording 2026-01-01 235959.avi" > rough.txt; is "it says it is done" "$?" 0
+cf --rough rough.cut --quiet 2 --still 10 --parts 0 "talk 2026-01-02 10-00-00.avi" "Screen Recording 2026-01-01 235959.avi" > rough.txt; is "it says it is done" "$?" 0
 is "still, quiet, black and a click are left out; the older recording comes first" "$(grep ^clip rough.cut | tr '\n' '|')" \
    "clip 1 0 7600 100 0 0 300 0|clip 1 16500 30000 100 0 0 0 300|clip 0 2700 6400 100 0 0 300 0|clip 0 11700 14800 100 0 0 0 300|"
 is "the recordings are as they were" "$(cksum talk*.avi Screen*.avi)" "$(cat sums.txt)"
 printf 'show\n' > s.txt; is "the rough cut opens like any other project" "$(cf --script rough.cut s.txt | grep -c ^clip)" 4
-cp rough.cut worked.cut; cf --rough worked.cut kids.avi >/dev/null; is "a .cut that is there is not written over" "$? $(cmp worked.cut rough.cut && echo same)" "2 same"
+cp rough.cut worked.cut; cf --rough worked.cut --parts 0 kids.avi >/dev/null; is "a .cut that is there is not written over" "$? $(cmp worked.cut rough.cut && echo same)" "2 same"
 cf --rough kids.avi talk*.avi >/dev/null; is "nor a video given in its place" "$? $(cf --probe kids.avi | field ticks)" "2 3000"
 cf --render rough.cut rough.avi >/dev/null; is "and renders: as long as its clips" "$(ffprobe -v error -select_streams v -show_entries stream=nb_frames -of csv=p=0 rough.avi | tr -d '\r')" 1395
-# the button: what is on the timeline stays, one undo takes the rough cut back, and videos already used are not used twice
+# the button asks what to leave out (here: quiet too), then cuts. What is on the timeline stays, one undo takes the rough cut back, and videos already used are not used twice
 printf 'CUTFORGE 1\nmedia 0 kids.avi\nmedia 1 talk 2026-01-02 10-00-00.avi\nclip 0 0 600 100 0 0 0 0\n' > btn.cut
-printf 'size 1360 840 100\npress 400 586\nrelease\nlooked\nshow\npress 400 586\nrelease\nshow\nctrl 122\nshow\n' > s.txt
+printf 'size 1360 840 100\npress 400 586\nrelease\npress 786 437\nrelease\npress 829 511\nrelease\nlooked\nshow\npress 400 586\nrelease\nshow\nctrl 122\nshow\n' > s.txt
 is "the button adds to the timeline, once, and undo takes it back" "$(cf --script btn.cut s.txt | grep ^clip | cut -d' ' -f1-4 | tr '\n' '|')" \
    "clip 0 0 600|clip 1 2700 6400|clip 1 11700 14800|clip 0 0 600|clip 1 2700 6400|clip 1 11700 14800|clip 0 0 600|"
-printf 'size 1360 840 100\npress 400 586\nrelease\nkey 27\nlooked\nshow\n' > s.txt
+printf 'size 1360 840 100\npress 400 586\nrelease\nkey 27\nlooked\npress 400 586\nrelease\npress 829 511\nrelease\nkey 27\nlooked\nshow\n' > s.txt
 is "Escape stops it and nothing has changed" "$(cf --script btn.cut s.txt | grep -c ^clip)" 1
 # 300 stretches of talk do not fit a timeline of 256 clips: pauses stay in, and nothing of the end is lost
 ff -f lavfi -i "color=c=gray:s=32x32:r=1:d=1200" -f lavfi -i "aevalsrc='(0.01+0.5*lt(mod(t,4),1.6))*sin(2*PI*300*t)':s=8000:d=1200" -c:v mjpeg -pix_fmt yuvj420p -c:a pcm_s16le many.avi
-cf --rough many.cut many.avi >/dev/null; is "too many pieces are joined until they fit" "$(grep -c ^clip many.cut) $(tail -1 many.cut | cut -d' ' -f3)" "256 717300"
+cf --rough many.cut --quiet 2 --parts 0 many.avi >/dev/null; is "too many pieces are joined until they fit" "$(grep -c ^clip many.cut) $(tail -1 many.cut | cut -d' ' -f3)" "256 717300"
+# as it comes, quiet stays in: only the black end goes
+cf --rough plain.cut --parts 0 "talk 2026-01-02 10-00-00.avi" >/dev/null; is "quiet is kept unless asked" "$(grep ^clip plain.cut)" "clip 0 0 34800 100 0 0 300 300"
+# a loading screen (a painting between bands of stone, a bar low in the middle) at 10-21 s, and at 30-45 s a map that stands just as still: only
+# the loading screen goes, and half a second on either side of it
+move2="geq=lum='128+100*sin(X/20+T*3)':cb=128:cr=128"
+screen() { echo "color=c=0x80746c:s=320x180:r=30:d=11,drawbox=x=0:y=28:w=320:h=124:c=$1:t=fill,drawbox=x=90:y=163:w=140:h=5:c=0x5f7081:t=fill"; }
+ff -f lavfi -i "nullsrc=s=320x180:r=30:d=10,$move2" -f lavfi -i "$(screen 0xd29785)" -f lavfi -i "nullsrc=s=320x180:r=30:d=9,$move2" \
+   -f lavfi -i "color=c=0xc8b070:s=320x180:r=30:d=15,drawbox=x=40:y=30:w=90:h=110:c=0x7a6a30:t=fill" -f lavfi -i "nullsrc=s=320x180:r=30:d=5,$move2" \
+   -filter_complex "[0][1][2][3][4]concat=n=5,format=yuvj420p" -c:v mjpeg -q:v 3 load.avi
+cf --rough load.cut load.avi > load.txt; is "a loading screen is left out, a map is not" "$(grep ^clip load.cut | tr '\n' '|')" "clip 0 0 5700 100 0 0 300 0|clip 0 12900 30000 100 0 0 0 300|"
+is "its list says where and why" "$(grep 'left out' load-01.txt)" "   left out 0:00:09-0:00:21: loading screens 12 s"
+cf --rough keep.cut --loading 0 --parts 0 load.avi >/dev/null; is "or kept, when asked" "$(grep ^clip keep.cut)" "clip 0 0 30000 100 0 0 300 300"
+cf --rough stood.cut --still 12 --parts 0 load.avi >/dev/null; is "standing still for longer than asked goes too" "$(grep -c ^clip stood.cut) $(grep ^clip stood.cut | sed -n 3p | cut -d' ' -f3)" "3 26100"
+cf --rough x.cut --still load.avi >/dev/null; is "a setting without its number is refused" "$? $([ -e x.cut ] && echo written)" "2 "
+# twenty minutes in parts: nothing lost or doubled, none much over five minutes, each ending in a pause, each with its pictures and its list
+cf --rough long.cut --still 0 many.avi > long.txt.out; n="$(field parts < long.txt.out)"
+is "parts: together the whole, in order, and each ends in a pause" "$(cat long-0?.cut | awk '$1=="clip"{ if($3!=at0||$4-$3>225000||(at0>0&&at0%2400<960)) bad++; at0=$4 } END{print at0, bad+0}')" "720000 0"
+is "parts: a project, pictures and a list each, and one list of all" "$n $(ls long-*.cut long-*.jpg long-*.txt | wc -l | tr -d ' ') $(grep -c '^0' long.txt)" "$n $((3*n)) $n"
+is "parts: the pictures are one sheet" "$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 long-01.jpg | tr -d '\r')" "1920,1080"
+is "the whole cut is not cut up for it" "$(grep ^clip long.cut)" "clip 0 0 720000 100 0 0 300 300"
+cp long.cut again.cut; rm long.cut; cf --rough long.cut many.avi >/dev/null; is "parts that are there are not written over" "$? $([ -e long.cut ] && echo written)" "2 "
 
 echo "== the film"
 cf --render a.cut film.avi >/dev/null; is "AVI export says it is done" "$?" 0
@@ -178,6 +199,9 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   is "MP4: size, sound"  "$(cf --probe clip.mp4 | grep -E '^(width|height|sound|system)' | tr '\n' ' ')" "width 1280 height 720 sound 1 system 1 "
   bads=0; why=""; for k in $(seq 40); do o="$(cf --probe clip.mp4)"; r=$?; case "$o" in *"width 1280"*"system 1"*) ;; *) bads=$((bads+1)); why="exit $r: $(echo "$o" | tr '\n' ' ')";; esac; done
   is "an MP4 opens 40 times out of 40" "$bads $why" "0 "
+  # the same loading screen and map in H.264: here the file's own table of frame sizes says where the picture froze
+  ff -i load.avi -vf "scale=out_range=tv" -color_range tv -c:v libx264 -g 250 -pix_fmt yuv420p load.mp4
+  cf --rough load2.cut --parts 0 load.mp4 >/dev/null; is "MP4: a loading screen is left out to the half second, a map is not" "$(grep ^clip load2.cut | tr '\n' '|')" "clip 0 0 5700 100 0 0 300 0|clip 0 12900 30000 100 0 0 0 300|"
   is "MOV: size"         "$(cf --probe hd.mov | grep -E '^(width|height)' | tr '\n' ' ')" "width 1920 height 1080 "
   is "MP3 is a sound"    "$(cf --probe song.mp3 | field kind)" 3
   M=",scale=1280:720:flags=area:in_color_matrix=bt709"

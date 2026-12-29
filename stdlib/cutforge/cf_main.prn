@@ -8,6 +8,7 @@
 ;;   cutforge --scout file out secs        look a recording over: pictures every so many seconds on sheets of 36, out-001.jpg ...,
 ;;                                         and out.txt, how loud each second is (0 silent - 99). For choosing what to use of hours of it
 ;;   cutforge --rough film.cut file ...    a rough cut of recordings: the parts with something in them, as a project to open and change (cf_rough.prn)
+;;                                         --loading s, --still s, --quiet s: from how many seconds on that is left out; --parts min: also in parts (cf_parts.prn)
 ;;   cutforge --stamps file ticks          the times Windows gives the pictures from there on
 ;;   cutforge --frame film.cut ticks out.ppm   one picture of the film, 1280x720
 ;;   cutforge --shot film.cut|- WxH out.ppm    a picture of the editor's own window, without a window
@@ -25,7 +26,7 @@
 (defn atoi [(s : String)] : I32 (loop [i 0 v 0] (let [k (ch s i)] (if (and (>= k 48) (<= k 57)) (recur (+ i 1) (+ (* v 10) (- k 48))) v))))
 (defn after-x [(s : String)] : String (loop [i 0] (if (or (= (ch s i) 0) (= (ch s i) 120)) (ptr+ s (+ i 1)) (recur (+ i 1)))))
 
-(defn state0! [] : Unit (do (gi! 54 0) (gi! 70 60) (gi! 73 1) (gi! 77 100) (gi! 87 -1) (gi! 48 1280) (gi! 49 800) (gi! 75 1280) (gi! 76 800)))
+(defn state0! [] : Unit (do (rough-defaults!) (gi! 54 0) (gi! 70 60) (gi! 73 1) (gi! 77 100) (gi! 87 -1) (gi! 48 1280) (gi! 49 800) (gi! 75 1280) (gi! 76 800)))
 (defn thumbs-all! [] : Unit (loop [g 0] (when (and (= (media-idle!) 1) (< g 200000)) (recur (+ g 1)))))
 
 ;; ---- without a window ------------------------------------------------------------------------------------------------
@@ -43,8 +44,6 @@
           (say-int "rate " (mw m 12)) (say-int "system " (mw m 24)) 0))))
 (defn cli-frame [(argv : String)] : I32
   (if (< (project-load! (arg argv 2)) 0) 2 (do (compose! (atoi (arg argv 3)) (comp-a) 1280 720) (ppm! (arg argv 4) (comp-a) 1280 720))))
-;; h:mm:ss
-(defn sb-clock [(x : I32)] : Unit (let [s (/ x 600)] (sb-int (/ s 3600)) (sb-ch 58) (sb-02 (mod (/ s 60) 60)) (sb-ch 58) (sb-02 (mod s 60))))
 (defn sheet-write! [(out : String) (n : I32)] : Unit
   (do (sb0) (sb-str out) (sb-ch 45) (when (< n 100) (sb-ch 48)) (sb-02 n) (sb-str ".jpg")
     (let [f (f-open (sb) "wb")] (if (null? f) (say "cannot write there") (do (f-write f (out-base) (jpg-encode (comp-a) 1920 1080 (out-base))) (f-close f) (nop))))))
@@ -71,24 +70,50 @@
               (w-line! f) (f-close f) (say-int "sheets " (/ (+ n 35) 36)) 0)))))))
 ;; never over a file that is there: it may be a cut someone has worked on
 (defn cli-rough [(argv : String)] : I32
-  (let [was (f-open (arg argv 2) "rb")]
+  (let [out (at (+ (aviidx-base) 1910000)) first (rough-options! argv 3)]
+    (str-set! (+ (aviidx-base) 1910000) (arg argv 2) 1000)      ; the words of the command line do not last
+    (sb0) (sb-str out)
     (cond
-      (or (not (ends? (arg argv 2) ".cut")) (= (ch (arg argv 3) 0) 0)) (do (say "usage: cutforge --rough new.cut recording ...") 2)
-      (not (null? was)) (do (f-close was) (say "that .cut file is there already: give another name") 2)
+      (or (< first 0) (or (not (ends? out ".cut")) (= (ch (arg argv (max-i 3 first)) 0) 0)))
+        (do (say "usage: cutforge --rough new.cut [--loading seconds] [--still seconds] [--quiet seconds] [--parts minutes] recording ...")
+            (say "leaves out loading screens (from 1 second on), standing still with nobody talking (from 60) and, if asked, quiet (say 2). 0 keeps them")
+            (say "--parts: how long each part is that is also written beside the cut (5). 0 writes none") 2)
+      (there?) (do (say "that .cut file is there already: give another name") 2)
+      (and (> (gi 152) 0) (or (do (sb-part out 1 ".cut") (there?)) (or (do (sb-part out 0 ".txt") (there?)) (or (do (sb-part out 1 ".txt") (there?)) (do (sb-part out 1 ".jpg") (there?))))))
+        (do (say "there are parts of another cut under that name: give another name") 2)
       :else
         (do
-          (loop [i 3]
+          (loop [i first]
             (when (!= (ch (arg argv i) 0) 0)
               (let [m (media-open (arg argv i))] (when (< m 0) (sb0) (sb-str (base-name (arg argv i))) (sb-str (if (= m -1) ": over 64 files, left out" ": cannot be read, left out")) (say (sb))))
               (recur (+ i 1))))
-          (gi! 144 1)
+          (when (= (gi 144) 0) (gi! 144 1))
           (rough-start!)
           (loop [g 0] (when (= (gi 130) 1) (rough-step!) (recur (+ g 1))))
-          (if (= (rough-place!) 0) (do (say "nothing to keep was found") 1)
-            (do
-              (say-int "clips " (n-clips)) (say-int "seconds " (/ (video-end) 600))
-              (when (> (gi 142) 1200) (say-int "to fit 256 clips, pauses stay in up to seconds " (/ (gi 142) 600)))
-              (if (= (project-save! (arg argv 2)) 1) 0 (do (say "cannot write there") 1))))))))
+          (cond
+            (= (gi 138) 0) (do (say "nothing to keep was found") 1)
+            (= (if (> (gi 152) 0) (do (parts-plan!) (parts-write! out)) 1) 0) (do (say "cannot write there") 1)
+            :else
+              (do
+                (when (> (gi 152) 0) (say-int "parts " (gi 158)) (rough-join! 1 0 1))
+                (rough-place!)
+                (say-int "clips " (n-clips)) (say-int "seconds " (/ (video-end) 600))
+                (when (> (gi 142) (max-i 1200 (* 600 (gi 151)))) (say-int "to fit 256 clips, pauses stay in up to seconds " (/ (gi 142) 600)))
+                (if (= (project-save! out) 1) 0 (do (say "cannot write there") 1))))))))
+;; the settings among the arguments from i on; where the recordings begin, or -1
+(defn rough-options! [(argv : String) (i : I32)] : I32
+  (do (rough-defaults!)
+    (loop [i i]
+      (let [k (arg argv i) v (atoi (arg argv (+ i 1)))]
+        (cond
+          (not (and (= (ch k 0) 45) (= (ch k (min-i 1 (slen k))) 45))) i
+          (str-eq? k "--tell") (do (gi! 144 2) (recur (+ i 1)))
+          (not (digit? (ch (arg argv (+ i 1)) 0))) -1
+          (str-eq? k "--loading") (do (gi! 149 v) (recur (+ i 2)))
+          (str-eq? k "--still") (do (gi! 150 v) (recur (+ i 2)))
+          (str-eq? k "--quiet") (do (gi! 151 v) (recur (+ i 2)))
+          (str-eq? k "--parts") (do (gi! 152 (* 36000 (min-i v 600))) (recur (+ i 2)))
+          :else -1)))))
 (defn size-from! [(s : String)] : Unit
   (do (gi! 48 (clamp-i (atoi s) 800 3840)) (gi! 49 (clamp-i (atoi (after-x s)) 500 2160)) (gi! 75 (gi 48)) (gi! 76 (gi 49))))
 (defn cli-open [(argv : String)] : I32 (if (str-eq? (arg argv 2) "-") 0 (project-load! (arg argv 2))))

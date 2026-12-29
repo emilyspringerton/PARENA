@@ -573,12 +573,18 @@ make test-cutforge       # drives the editor with a mouse and keys, exports, and
 ```
 
 * **a rough cut by itself** (2026-12-28, `cf_rough.prn`) -- the **Rough cut** button, or `cutforge --rough new.cut recording ...`, looks over
-  recordings and puts the parts with something in them on the timeline as ordinary clips, oldest recording first (by the date and time in the
-  file names). Left out: what is quiet *for that recording* (a line is found between its background and its talk, as a game is never silent),
-  black stretches of 10 s and more, and, where there is no talk to go by, stretches of 10 s and more in which the picture does not change.
-  The recordings are only read, an existing `.cut` is never written over, and one undo takes it back. It knows loudness and movement, not
-  meaning: it does not pick highlights or aim at a length, loud music counts as talk, and quiet play without talk is left out of a recording
-  that has talk in it.
+  recordings and puts what is worth keeping on the timeline as ordinary clips, oldest recording first (by the date and time in the file names).
+  Left out: **loading screens** (`--loading 1`: from 1 second on), **standing still with nobody talking** (`--still 60`), black stretches of 10 s
+  and more, and, when asked, what is quiet for that recording (`--quiet 2`: pauses from 2 seconds on). 0 keeps them; the button asks the same.
+  The recordings are only read, an existing `.cut` is never written over, and one undo takes it back. An MP4 lists the size of every frame, so
+  where a picture froze is known without decoding it: an hour takes a minute or less.
+* **a long recording in parts** (`cf_parts.prn`) -- `--rough` also writes `new-01.cut`, `.jpg` and `.txt` and so on beside the whole cut: parts of about
+  five minutes (`--parts 5`, 0 writes none), small enough for an AI model to look through. Each is a project of its own, 36 pictures with their
+  times in the recording, and a list of its clips and of what was left out between them, and why. A part ends where something was left out, else at
+  a quiet second. `new.txt` lists the parts.
+* **what a rough cut does not know** -- meaning: it does not pick highlights or aim at a length. A loading screen is known by its look, World of
+  Warcraft's on a 16:9 screen (a painting between two bands of stone); another game's is kept, unless it stands for a minute. A window left open
+  for a minute without a word (a trade, the character screen) counts as standing still. Loud music counts as talk.
 * **codecs in PARENA** -- JPEG (baseline, both ways), motion JPEG AVI with PCM (both ways), PNG with a streaming inflate, WAV, and an outline
   font rasteriser, so a 12 px label and a 200 px title are the same letters.
 * **codecs from Windows** -- MP4, MOV, MP3 and the rest in, H.264 + AAC MP4 out. This is the operating system's Media Foundation, loaded by

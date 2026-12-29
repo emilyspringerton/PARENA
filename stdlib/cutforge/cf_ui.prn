@@ -170,21 +170,37 @@
       (changed!))))
 (defn do-open! [] : Unit (when (= (dlg-open) 1) (open-project! (dlg-path 0))))
 (defn do-new! [] : Unit (do (stop!) (project-clear!) (store8! (path-buf) 0) (gi! 50 0) (gi! 71 0) (gi! 84 0) (changed!)))
-;; the rough cut: of every video that is not on the timeline yet, after what is there
+;; the rough cut: of every video that is not on the timeline yet, after what is there. First the question what to leave out (G 130 = 3)
 (defn do-rough! [] : Unit
   (do (stop!) (gi! 144 0)
-      (when (= (rough-start!) 0)
+      (if (> (rough-start!) 0) (gi! 130 3)
         (tell! (if (media-any?) "Every video is on the timeline already. Delete its clips to cut it afresh" "Import some videos first")))
       (redraw!)))
+(defn sb-long [(secs : I32)] : Unit (if (< secs 60) (do (sb-int secs) (sb-str " s")) (do (sb-int (/ secs 60)) (sb-str " min"))))
+;; one line of it: what, how it stands, and on a click the next choice
+(defn rough-choice [(label : String) (x : I32) (y : I32) (word : I32) (next : I32)] : Unit
+  (do
+    (text label x (+ y 19) 13 0 (k-text))
+    (sb0) (cond (= (gi word) 0) (sb-str "Keep") (= word 149) (sb-str "Leave out") :else (do (sb-str "Leave out from ") (sb-long (gi word))))
+    (when (btn (+ x 212) y 180 28 0 (sb) (if (= (gi word) 0) 1 3) (= 1 1)) (gi! word next) (redraw!))))
+(defn rough-ask! [(x : I32) (y : I32) (w : I32) (h : I32)] : Unit
+  (do
+    (text "Rough cut: what to leave out" (+ x 24) (+ y 40) 17 1 (k-text))
+    (rough-choice "Loading screens" (+ x 24) (+ y 58) 149 (if (= (gi 149) 0) 1 0))
+    (rough-choice "Standing still, nobody talking" (+ x 24) (+ y 94) 150 (case (gi 150) 0 30 30 60 60 120 120 300 0))
+    (rough-choice "Quiet between talk" (+ x 24) (+ y 130) 151 (case (gi 151) 0 2 2 5 5 10 0))
+    (text "Black pictures always go. Your recordings are only read" (+ x 24) (+ y 184) 13 0 (k-dim))
+    (when (btn (+ x (- w 212)) (+ y (- h 52)) 88 32 0 "Cancel" 1 (= 1 1)) (rough-cancel!))
+    (when (btn (+ x (- w 116)) (+ y (- h 52)) 92 32 0 "Cut" 2 (= 1 1)) (rough-start!) (redraw!))))
 (defn rough-show! [] : Unit
   (when (= (gi 130) 2)
     (let [was (video-end) n (rough-place!)]
-      (if (= n 0) (tell! (if (>= (n-clips) (max-clips)) "The timeline is full: 256 clips" "Nothing to keep was found: it is quiet and still all through"))
+      (if (= n 0) (tell! (if (>= (n-clips) (max-clips)) "The timeline is full: 256 clips" "Nothing to keep was found: with these settings all of it is left out"))
         (do
           (sb0) (sb-str "Rough cut: ") (sb-int n) (sb-str (if (= n 1) " clip, " " clips, ")) (sb-len-of (- (video-end) was)) (sb-str " out of ") (sb-len-of (* (gi 141) (cell))) (sb-str ". Undo takes it back")
           (tell! (sb)) (gi! 79 (+ (sdl-ticks) 9000)) (gi! 50 (snap-frame was)) (zoom-fit!)))
       (changed!))))
-(defn rough-cancel! [] : Unit (when (= (gi 130) 1) (gi! 130 0) (changed!)))
+(defn rough-cancel! [] : Unit (when (!= (gi 130) 0) (gi! 130 0) (changed!)))
 (defn media-any? [] : Bool (let [r 0] (dotimes [m (media-max)] (when (film? m) (set! r 1))) (= r 1)))
 ;; 1 quit, 2 open, 3 new: at once, or after the question about unsaved work
 (defn leave! [(what : I32)] : Unit
@@ -484,10 +500,11 @@
 ;; ---- questions and the export, over everything -----------------------------------------------------------------------------------------------------------------
 (defn draw-modal! [] : Unit
   (when (modal?)
-    (let [w 440 h 176 x (/ (- (ww) w) 2) y (/ (- (wh) h) 2)]
+    (let [w 440 h (if (= (gi 130) 3) 254 176) x (/ (- (ww) w) 2) y (/ (- (wh) h) 2)]
       (dfill-a 0 0 (surf-w) (surf-h) (rgb 0 0 0) 130)
       (rrect x y w h 12 (rgb 40 43 50))
       (cond
+        (= (gi 130) 3) (rough-ask! x y w h)
         (= (gi 130) 1)
           (do
             (text "Looking for the good parts" (+ x 24) (+ y 40) 17 1 (k-text))
@@ -563,7 +580,7 @@
   (do (gi! 91 0) (key-do! key ctrl shift)))
 (defn key-do! [(key : I32) (ctrl : Bool) (shift : Bool)] : Unit
   (cond
-    (modal?) (when (= key 27) (cond (= (gi 130) 1) (rough-cancel!) (= (gi 30) 1) (export-cancel!) (!= (gi 30) 0) (gi! 30 0) :else (gi! 80 0)) (redraw!))
+    (modal?) (when (= key 27) (cond (!= (gi 130) 0) (rough-cancel!) (= (gi 30) 1) (export-cancel!) (!= (gi 30) 0) (gi! 30 0) :else (gi! 80 0)) (redraw!))
     ctrl
       (case key
         122 (do (stop!) (if shift (redo!) (undo!)) (gi! 78 0) (changed!))

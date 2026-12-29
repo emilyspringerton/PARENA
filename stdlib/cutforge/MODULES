@@ -12,4 +12,5 @@ stdlib/cutforge/cf_rough.prn
 stdlib/cutforge/cf_comp.prn
 stdlib/cutforge/cf_export.prn
 stdlib/cutforge/cf_ui.prn
+stdlib/cutforge/cf_parts.prn
 stdlib/cutforge/cf_main.prn

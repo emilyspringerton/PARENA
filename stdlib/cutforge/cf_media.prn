@@ -37,7 +37,7 @@
 (defn slot-find [(m : I32) (t : I32)] : I32
   (let [r -1] (dotimes [s (slot-count)] (when (and (= (sl s 0) (+ m 1)) (>= t (sl s 1)) (< t (sl s 2))) (set! r s))) r))
 (defn slots-forget! [(m : I32)] : Unit
-  (dotimes [s (slot-count)] (when (= (sl s 0) (+ m 1)) (sl! s 0 0) (sl! s 3 0)) (when (= (sl s 18) (+ m 1)) (win-video-close! s))))
+  (dotimes [s (slot-count)] (when (= (sl s 0) (+ m 1)) (sl! s 0 0) (sl! s 3 0)) (when (or (= (sl s 18) (+ m 1)) (= (sl s 18) (+ m 1001))) (win-video-close! s))))
 
 ;; ---- scaling and colour -----------------------------------------------------------------------------------------
 ;; one axis: for each of n target pixels starting at `from` of a picture drawn `size` long out of `src` source pixels: the two source

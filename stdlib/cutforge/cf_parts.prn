@@ -1,0 +1,126 @@
+;; stdlib/cutforge/cf_parts.prn -- CUTFORGE: a rough cut in parts, each small enough to be looked through in one go.
+;;
+;; Founder, 2026-12-28, of recordings hours long: "you can cut the video there so that the chunks are small enough to like get into your LLM brain."
+;; So a rough cut from the command line also leaves, beside film.cut:
+;;   film.txt     what there is: every part, how long it is and where in the recordings it lies
+;;   film-01.cut  the first part, a project like any other: its clips go back to the whole recording behind them
+;;   film-01.jpg  36 pictures of it, each with the number of its clip and its time in the recording
+;;   film-01.txt  its clips, by the time in the part and in the recording, and what was left out between them, and why
+;; A part is about G 152 long (rough-defaults!: five minutes). It ends where something was left out anyway: best where a recording ends, then at a
+;; loading screen or where someone stood about, then at a pause. Where nothing was left out for that long, at the quietest second near the end
+
+(defn part-len [(i : I32)] : I32 (- (rp i 2) (rp i 1)))
+(defn part-of [(i : I32)] : I32 (shr (rp i 3) 8))
+;; give every piece the number of its part (word 3, above the file), splitting those that are too long; how many parts
+(defn parts-plan! [] : I32
+  (loop [i 0 part 1]
+    (if (or (>= i (gi 138)) (> part 9999)) (do (gi! 158 (- part 1)) (- part 1))
+      (let [z (part-last! i)]
+        (loop [k i] (when (<= k z) (rp! k 3 (bit-or (bit-and (rp k 3) 255) (shl part 8))) (recur (+ k 1))))
+        (recur (+ z 1) (+ part 1))))))
+;; the last piece of the part that begins with piece i
+(defn part-last! [(i : I32)] : I32
+  (let [most (gi 152) half (/ (gi 152) 2) end (gi 138) rest 0]
+    (loop [k i] (when (and (< k end) (<= rest (* 2 most))) (set! rest (+ rest (part-len k))) (recur (+ k 1))))
+    (if (and (<= rest (+ most (/ most 4))) (<= (- end i) 250)) (- end 1)
+      (loop [j i sum 0 best -1 rank 0]
+        (let [k (min-i j (- end 1)) all (+ sum (part-len k))]
+          (cond
+            (or (>= j end) (>= (- j i) 250)) (if (>= best 0) best (- (min-i j end) 1))
+            (> all most) (if (>= best 0) best (do (part-split! j (max-i 1200 (- (/ (* most 3) 4) sum)) (- most sum)) j))
+            :else
+              (let [r (if (>= all half) (part-border (+ j 1)) 0) better (and (> r 0) (>= r rank))]
+                (recur (+ j 1) all (if better j best) (max-i r rank)))))))))
+;; how good a place it is to end before piece k
+(defn part-border [(k : I32)] : I32
+  (let [n (min-i k (- (gi 138) 1))]
+    (cond (!= (rp n 0) (rp (max-i 0 (- n 1)) 0)) 3 (> (+ (rp n 4) (+ (rp n 5) (rp n 6))) 0) 2 :else 1)))
+;; piece j becomes two, at the quietest second between lo and hi of it
+(defn part-split! [(j : I32) (lo : I32) (hi : I32)] : Unit
+  (let [m (rp j 0) in (rp j 1) at0 hi best 1000]
+    (when (= (mw m 6) 1)
+      (loop [x lo] (when (<= x hi) (let [l (loudness m (* (+ in x) 80) 6)] (when (< l best) (set! best l) (set! at0 (+ x 160)))) (recur (+ x 600)))))
+    (when (and (< (gi 138) (rough-max)) (and (>= at0 (min-len)) (>= (- (part-len j) at0) (min-len))))
+      (copy! (rp-at (+ j 1)) (rp-at j) (* 32 (- (gi 138) j)))
+      (gi! 138 (+ (gi 138) 1))
+      (rp! j 2 (* 20 (/ (+ in at0) 20))) (rp! (+ j 1) 1 (rp j 2)) (fill! (+ (rp-at (+ j 1)) 16) 0 16))))
+
+;; ---- writing them down -------------------------------------------------------------------------------------------------------------------
+;; "film.cut" -> film-07.jpg; part 0: film.txt
+(defn sb-part [(out : String) (part : I32) (what : String)] : Unit
+  (do (sb0) (dotimes [i (max-i 0 (- (slen out) 4))] (sb-ch (ch out i))) (when (> part 0) (sb-ch 45) (sb-02 part)) (sb-str what)))
+(defn sb-clock [(x : I32)] : Unit (let [s (/ x 600)] (sb-int (/ s 3600)) (sb-ch 58) (sb-02 (mod (/ s 60) 60)) (sb-ch 58) (sb-02 (mod s 60))))
+(defn sb-span [(a : I32) (b : I32)] : Unit (do (sb-clock a) (sb-ch 45) (sb-clock b)))
+(defn there? [] : Bool (let [f (f-open (sb) "rb")] (if (null? f) (= 1 0) (do (f-close f) (= 1 1)))))
+;; every part; 1 when all of it could be written
+(defn parts-write! [(out : String)] : I32
+  (let [n (gi 158) ok 1]
+    (jenc-init! 72)
+    (loop [a 0 part 1]
+      (when (and (<= part n) (= ok 1))
+        (let [b (loop [k a] (if (and (< k (gi 138)) (= (part-of (min-i k (- (gi 138) 1))) part)) (recur (+ k 1)) k))]
+          (pj! 0 0) (rough-put! a b)
+          (sb-part out part ".cut") (when (= (project-save! (sb)) 0) (set! ok 0))
+          (when (= ok 1) (set! ok (part-sheet! out part a)))
+          (when (= ok 1) (set! ok (part-list! out part a b)))
+          (when (= (gi 144) 1) (say-int "part written: " part))
+          (recur b (+ part 1)))))
+    (pj! 0 0)
+    (if (= ok 1) (parts-index! out) 0)))
+;; the part is on the timeline: 36 pictures from it, evenly
+(defn part-sheet! [(out : String) (part : I32) (a : I32)] : I32
+  (let [end (video-end)]
+    (surface! (comp-a) 1920 1080 100) (dfill 0 0 1920 1080 (rgb 0 0 0))
+    (dotimes [i 36]
+      (let [x0 (snap-frame (/ (* (+ (* 2 i) 1) (/ end 72)) 1)) k (max-i 0 (clip-at x0)) m (c k 0) t0 (+ (c k 1) (- x0 (c k 8)))
+            near (if (m-system? m) (win-near-frame m t0) -1) at1 (if (>= near 0) (sl (max-i near 0) 1) -1) fits (and (>= at1 (c k 1)) (< at1 (c k 2)))
+            s (if fits near (frame-get m t0)) x (* 320 (mod i 6)) y (* 180 (/ i 6))]
+        (surface! (comp-a) 1920 1080 100)
+        (when (>= s 0) (blit-box s x y 320 180 0 256))
+        (sb0) (sb-int (+ k 1)) (sb-str "  ") (sb-clock (if fits at1 t0))
+        (dfill-a x (+ y 160) (+ x 92) (+ y 180) (rgb 0 0 0) 190) (dtext (sb) (+ x 5) (+ y 175) 14 1 (rgb 255 255 255) 256)))
+    (sb-part out part ".jpg")
+    (let [f (f-open (sb) "wb")]
+      (if (null? f) 0 (let [n (jpg-encode (comp-a) 1920 1080 (out-base)) got (f-write f (out-base) n)] (if (and (= (f-close f) 0) (= got n)) 1 0))))))
+(defn part-list! [(out : String) (part : I32) (a : I32) (b : I32)] : I32
+  (do
+    (sb-part out part ".txt")
+    (let [f (f-open (sb) "wb")]
+      (if (null? f) 0
+        (do
+          (sb0) (sb-str "CUTFORGE rough cut, part ") (sb-int part) (sb-str " of ") (sb-int (gi 158)) (sb-str ": ") (sb-clock (video-end)) (sb-str " long, clips ") (sb-int (- b a)) (w-line! f)
+          (sb-str "clip, in this part, in the recording, recording") (w-line! f)
+          (loop [i a]
+            (when (< i b)
+              (let [k (- i a)]
+                (list-left! f (rp-at i) i)
+                (sb-int (+ k 1)) (sb-str "  ") (sb-span (c k 8) (c-end k)) (sb-str "  ") (sb-span (rp i 1) (rp i 2)) (sb-str "  ") (sb-str (base-name (m-path (rp i 0)))) (w-line! f)
+                (list-tail! f i)
+                (recur (+ i 1)))))
+          (if (= (f-close f) 0) 1 0))))))
+;; what lay before piece i, and what after the last piece of a file
+(defn list-left! [(f : String) (r : I32) (i : I32)] : Unit
+  (let [from (if (and (> i 0) (= (rp (max-i 0 (- i 1)) 0) (rp i 0))) (rp (max-i 0 (- i 1)) 2) 0)]
+    (sb0) (sb-str "   left out ") (sb-span from (rp i 1)) (sb-str ": ") (if (> (sb-why (+ r 16)) 0) (w-line! f) (sb0))))
+(defn list-tail! [(f : String) (i : I32)] : Unit
+  (when (or (= i (- (gi 138) 1)) (!= (rp (min-i (+ i 1) (- (rough-max) 1)) 0) (rp i 0)))
+    (sb0) (sb-str "   left out ") (sb-span (rp i 2) (m-dur (rp i 0))) (sb-str " (the end): ") (if (> (sb-why (rough-tail (bit-and (rp i 3) 255))) 0) (w-line! f) (sb0))))
+(defn parts-index! [(out : String)] : I32
+  (do
+    (sb-part out 0 ".txt")
+    (let [f (f-open (sb) "wb") n (gi 138)]
+      (if (null? f) 0
+        (do
+          (sb0) (sb-str "CUTFORGE rough cut in ") (sb-int (gi 158)) (sb-str " parts. Each has a project (.cut), pictures (.jpg) and a list (.txt)") (w-line! f)
+          (sb-str "part, long, from where in the recordings to where") (w-line! f)
+          (loop [a 0 part 1]
+            (when (<= part (gi 158))
+              (let [long 0 b (loop [k a] (if (and (< k n) (= (part-of (min-i k (- n 1))) part)) (do (set! long (+ long (part-len k))) (recur (+ k 1))) k)) z (max-i a (- b 1))]
+                (sb-02 part) (sb-str "  ") (sb-clock long) (sb-str "  ") (sb-clock (rp a 1)) (sb-str " of ") (sb-str (base-name (m-path (rp a 0)))) (sb-str " - ") (sb-clock (rp z 2))
+                (when (!= (rp z 0) (rp a 0)) (sb-str " of ") (sb-str (base-name (m-path (rp z 0)))))
+                (w-line! f) (recur b (+ part 1)))))
+          (fill! (rx 8) 0 16)
+          (dotimes [i n] (dotimes [k 4] (store32! (+ (rx 8) (* 4 k)) (+ (load32 (+ (rx 8) (* 4 k))) (rp i (+ 4 k))))))
+          (dotimes [i (gi 132)] (dotimes [k 4] (store32! (+ (rx 8) (* 4 k)) (+ (load32 (+ (rx 8) (* 4 k))) (load32 (+ (rough-tail i) (* 4 k)))))))
+          (sb-str "left out in all: ") (when (= (sb-why (rx 8)) 0) (sb-str "nothing")) (sb-str "; of ") (sb-clock (* (gi 141) (cell))) (w-line! f)
+          (if (= (f-close f) 0) 1 0))))))
