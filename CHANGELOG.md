@@ -1,3 +1,8 @@
+## 2026-12-29
+- feat(shankpit): **a controller where there is something to choose** (`stdlib/shankpit/pad_rules.prn`; founder: "can we work on making all the menues and the cards etc work with the controller? especially the D
+  pad"): which key a button is on each of seventeen screens, how a held D-pad repeats, when the stick is a push, where the light on the cards, the shelf and the storeys starts and goes, and how long they have to
+  have been up before a thumb may take one. Played by SHANKPIT `apps/lobby/src/pad_menu.c`; tested there (`make test-pad-menu`).
+
 ## 2026-12-28
 - feat(shankpit): **the rules and words of SNUGPIT** (`stdlib/shankpit/bigo_cozy_rules.prn`, `bigo_cozy_words.prn`; founder: "adding COZYPIT or whatever its called to shankpit native", "gatherable trade goods and crafting"): 84 goods, 51 recipes, ten trades, rocks, fish, crops, prices, orders, five neighbours and what they say, six projects. Played by SHANKPIT `packages/simulation/bigo_cozy.c`.
 - feat(goldenband): `biped_gait.prn`: how a two-legged robot with a tail is driven: gaits by speed, a cadence that keeps the clip's feet with the ground, feet turned into a curve (`gbb-toe-in`), the lean into it (`gbb-bank`), legs under it before it pushes itself up (`gbb-rise-tuck`), and when it hands over from getting up to going. `tree_dyn.prn`: the ground takes light parts as gently as they need (a tail tip was fired off it now and then). `make test-goldenband`: 2505 checks. Consumer: GOLDENBAND `gbiped.c`, SHANKPIT's raptors.

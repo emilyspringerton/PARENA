@@ -1,0 +1,173 @@
+;; stdlib/shankpit/pad_rules.prn -- a controller where there is something to choose: the menus, the cards, the shops, the phone.
+;;
+;; Founder 2026-12-29: "can we work on making all the menues and the cards etc work with the controller? especially the D pad". Until then
+;; a pad walked and shot, and stopped at the first menu. Everything on the screen had a key already, so a button here is one of those
+;; keys: which, depends on what is in front. Where a key is a number (the second card), the D-pad moves a light from one to the next and A
+;; takes the one it is on.
+;;
+;; The host (SHANKPIT/apps/lobby/src/pad_menu.c, pad_host.h) says which screen is in front, sends the key as the keyboard would, and draws
+;; the light. Two things it holds to:
+;;   a button that meant something in a menu is no jump and no shot when the menu goes, until it has been let go of (pad-key not 0)
+;;   what comes up in the middle of a fight is not taken by a thumb that was jumping (pad-takes)
+;;
+;; Buttons are SDL's numbers. A key is its letter in ASCII, 13 Enter, 27 Escape, 8 Backspace, 127 Delete, 9 Tab; from 1001 on see below.
+;; Everything is I32 and total: no state, no allocation. Retune here and `make regen-pad-rules`.
+(module shankpit/pad-rules)
+(export pad-play pad-list pad-front pad-cards pad-end pad-shop pad-lift pad-snug pad-runs pad-player pad-words pad-text pad-bind
+        pad-wait pad-phone pad-web pad-again pad-screens
+        pad-code-up pad-code-down pad-code-left pad-code-right pad-code-page-up pad-code-page-down pad-code-take pad-code-chapter-back
+        pad-code-chapter-on pad-code-next-gun pad-code-last-gun pad-code-camera pad-code-do
+        pad-dir pad-key pad-stick-moves pad-stick-dir pad-repeat-ms pad-takes pad-light-start pad-light-move
+        pad-front-down pad-front-up)
+
+;; ---- what is in front ----------------------------------------------------------------------------------------------------------
+(defn pad-play [] : I32 0)        ;; nothing: you walk about
+(defn pad-list [] : I32 1)        ;; lines or tiles with one lit: the arrows, Enter, Escape
+(defn pad-front [] : I32 2)       ;; the first page of the menu: there is nothing behind it
+(defn pad-cards [] : I32 3)       ;; a power, a part, an ultimate: one of three, and no way round it
+(defn pad-end [] : I32 4)         ;; the run is over: another, watch it, back
+(defn pad-shop [] : I32 5)        ;; what is on the shelf, and the door
+(defn pad-lift [] : I32 6)        ;; the storeys. You stand in it: the sticks are still yours
+(defn pad-snug [] : I32 7)        ;; SNUGPIT's bench, counter, bag: lines, and pages
+(defn pad-runs [] : I32 8)        ;; the shelf of runs
+(defn pad-player [] : I32 9)      ;; a run being watched
+(defn pad-words [] : I32 10)      ;; somebody speaks: on with it
+(defn pad-text [] : I32 11)       ;; something is being typed
+(defn pad-bind [] : I32 12)       ;; the list of keys
+(defn pad-wait [] : I32 13)       ;; and it waits for one: only the way out
+(defn pad-phone [] : I32 14)
+(defn pad-web [] : I32 15)        ;; the browser on it
+(defn pad-again [] : I32 16)      ;; a match is over: another one
+(defn pad-screens [] : I32 17)
+
+(defn pad-code-up [] : I32 1001)
+(defn pad-code-down [] : I32 1002)
+(defn pad-code-left [] : I32 1003)
+(defn pad-code-right [] : I32 1004)
+(defn pad-code-page-up [] : I32 1005)
+(defn pad-code-page-down [] : I32 1006)
+(defn pad-code-take [] : I32 1010)            ;; the one that is lit
+(defn pad-code-chapter-back [] : I32 1011)
+(defn pad-code-chapter-on [] : I32 1012)
+(defn pad-code-last-gun [] : I32 1013)
+(defn pad-code-next-gun [] : I32 1014)
+(defn pad-code-camera [] : I32 1015)          ;; first person, third person
+(defn pad-code-do [] : I32 1016)              ;; what the words on the screen offer; if they offer nothing, what Y does anyway
+
+;; ---- the buttons: 0 A, 1 B, 2 X, 3 Y, 4 back, 6 start, 7 and 8 the sticks pressed, 9 and 10 the shoulders, 11..14 the D-pad -----
+;; 1 up, 2 down, 3 left, 4 right; 0 it is not the D-pad
+(defn pad-dir [(b : I32)] : I32 (if (and (>= b 11) (<= b 14)) (- b 10) 0))
+(defn pad-arrow [(b : I32)] : I32 (if (> (pad-dir b) 0) (+ 1000 (pad-dir b)) 0))
+
+;; While you play: the D-pad has the guns on its left and right, the ultimate over them (Q), the scent under them (that one the host
+;; reads itself, it is held; in SNUGPIT, snug 1, there is neither gun nor scent: your bag is there). Back is the phone, start the menu.
+(defn pad-key-play [(b : I32) (snug : I32)] : I32
+  (case b
+    3 (pad-code-do)
+    4 112
+    6 27
+    8 (pad-code-camera)
+    10 101
+    11 113
+    12 (if (= snug 1) 98 0)
+    13 (if (= snug 1) 0 (pad-code-last-gun))
+    14 (if (= snug 1) 0 (pad-code-next-gun))
+    0))
+(defn pad-key-list [(b : I32)] : I32
+  (case b 0 13 1 27 6 27 9 (pad-code-page-up) 10 (pad-code-page-down) (pad-arrow b)))
+(defn pad-key-front [(b : I32)] : I32 (case b 0 13 6 13 (pad-arrow b)))
+;; no way round the cards, but the menu is over them
+(defn pad-key-cards [(b : I32)] : I32 (case b 0 (pad-code-take) 6 27 (pad-arrow b)))
+(defn pad-key-end [(b : I32)] : I32 (case b 0 (pad-code-take) 1 27 6 (pad-code-take) (pad-arrow b)))
+(defn pad-key-lift [(b : I32)] : I32 (case b 0 (pad-code-take) 4 112 6 27 11 (pad-code-up) 12 (pad-code-down) 0))
+;; X is all of it, as R is; the shoulders turn the pages, and so do left and right
+(defn pad-key-snug [(b : I32)] : I32
+  (case b 0 101 1 27 2 114 4 27 6 27 9 (pad-code-left) 10 (pad-code-right) (pad-arrow b)))
+;; X the star, Y the bin (twice, as with the key), the shoulders STORY and ARCADE
+(defn pad-key-runs [(b : I32)] : I32
+  (case b 0 13 1 27 2 115 3 127 6 13 9 9 10 9 (pad-arrow b)))
+;; X over the quiet, Y the chapters; back the HUD, a stick pressed the camera or the sound
+(defn pad-key-player [(b : I32)] : I32
+  (case b 0 (pad-code-take) 1 27 2 13 3 118 4 104 6 32 7 109 8 99 9 (pad-code-chapter-back) 10 (pad-code-chapter-on) (pad-arrow b)))
+(defn pad-key-words [(b : I32)] : I32 (case b 0 32 1 32 2 32 3 32 6 27 0))
+(defn pad-key-text [(b : I32)] : I32 (case b 0 13 1 27 6 27 0))
+(defn pad-key-bind [(b : I32)] : I32
+  (case b 0 13 1 27 2 8 6 27 9 (pad-code-page-up) 10 (pad-code-page-down) (pad-arrow b)))
+(defn pad-key-phone [(b : I32)] : I32 (case b 0 13 1 8 4 27 6 27 (pad-arrow b)))
+(defn pad-key-again [(b : I32)] : I32 (case b 0 114 6 27 0))
+
+;; what this button is, on this screen; 0: nothing, and the game may have it
+(defn pad-key [(screen : I32) (b : I32) (snug : I32)] : I32
+  (case screen
+    0 (pad-key-play b snug)
+    1 (pad-key-list b)
+    2 (pad-key-front b)
+    3 (pad-key-cards b)
+    4 (pad-key-end b)
+    5 (pad-key-end b)
+    6 (pad-key-lift b)
+    7 (pad-key-snug b)
+    8 (pad-key-runs b)
+    9 (pad-key-player b)
+    10 (pad-key-words b)
+    11 (pad-key-text b)
+    12 (pad-key-bind b)
+    13 (if (or (= b 1) (= b 6)) 27 0)
+    14 (pad-key-phone b)
+    15 (pad-key-list b)
+    16 (pad-key-again b)
+    0))
+
+;; ---- the left stick is a D-pad where the D-pad is one --------------------------------------------------------------------------
+(defn pad-stick-moves [(screen : I32)] : I32
+  (case screen 0 0 6 0 10 0 11 0 13 0 16 0 1))
+(defn pad-abs [(n : I32)] : I32 (if (< n 0) (- 0 n) n))
+;; which way it points, thousandths of its throw, y down: a good push to go there, and well back again before it is over, so that a thumb
+;; which trembles at the edge is one step. was: what it said last
+(defn pad-stick-dir [(x : I32) (y : I32) (was : I32)] : I32
+  (let [ax (pad-abs x) ay (pad-abs y)
+        flat (>= ax ay) far_ (if (>= ax ay) ax ay)
+        to (if flat (if (< x 0) 3 4) (if (< y 0) 1 2))]
+    (if (>= far_ 600) (if (and (> was 0) (< (pad-abs (- ax ay)) 180)) was to)
+      (if (and (> was 0) (>= far_ 350)) was 0))))
+;; held down it goes on: once, then after a while, then at a run. n: how often it has gone already
+(defn pad-repeat-ms [(n : I32)] : I32 (if (<= n 0) 400 (if (< n 6) 130 75)))
+
+;; ---- the light -----------------------------------------------------------------------------------------------------------------
+;; is it taken? The button went down when they had been up for so long: as for a finger (touch-card-wait-ms), and the end of a run a
+;; little longer, because that is where thumbs are busiest
+(defn pad-takes [(screen : I32) (up_for_ms : I32)] : I32
+  (if (>= up_for_ms (case screen 3 350 4 700 5 200 0)) 1 0))
+;; where it is when they come up: the middle of three, so that each is one press away; the first of the buttons at the end; the storey you
+;; are on (at)
+(defn pad-light-start [(screen : I32) (n : I32) (at : I32)] : I32
+  (case screen 3 (/ n 2) 6 at 0))
+;; and where it goes. n of them, dir as pad-dir. Cards and buttons lie in a row, round and round; in a shop the last one is the door,
+;; under the shelf; storeys stand over each other, the highest number on top, and end where they end
+(defn pad-light-row [(at : I32) (n : I32) (dir : I32)] : I32
+  (if (<= n 0) 0 (case dir 3 (mod (+ (- at 1) n) n) 4 (mod (+ at 1) n) at)))
+(defn pad-light-shop [(at : I32) (n : I32) (dir : I32)] : I32
+  (let [door (- n 1)]
+    (if (= at door) (if (= dir 1) (/ door 2) at)
+      (if (= dir 2) door (pad-light-row at door dir)))))
+(defn pad-light-lift [(at : I32) (n : I32) (dir : I32)] : I32
+  (case dir 1 (if (< at (- n 1)) (+ at 1) at) 2 (if (> at 0) (- at 1) 0) at))
+(defn pad-light-move [(screen : I32) (at : I32) (n : I32) (dir : I32)] : I32
+  (case screen 5 (pad-light-shop at n dir) 6 (pad-light-lift at n dir) (pad-light-row at n dir)))
+
+;; ---- the first page ------------------------------------------------------------------------------------------------------------
+;; SETTINGS is a button in the corner under the languages, and the arrows went past it. tiles: STORY and the row under it; langs languages,
+;; cols to a row, numbered on from the tiles; SETTINGS is the one after those. pad-front-down: 1 if this step goes to it instead of where
+;; ui/lang's lang-nav says: up from STORY, down out of the last column, and on to the right of the last one there is
+(defn pad-front-down [(sel : I32) (tiles : I32) (langs : I32) (cols : I32) (dx : I32) (dy : I32)] : I32
+  (let [l (- sel tiles) under (+ (- sel tiles) cols)]
+    (if (= sel 0) (if (< dy 0) 1 0)
+      (if (< l 0) 0
+        (if (and (> dx 0) (= l (- langs 1))) 1
+          (if (and (> dy 0) (and (>= under langs) (= (mod l cols) (- cols 1)))) 1 0))))))
+;; and from there: up and left to the languages, down to STORY
+(defn pad-front-up [(tiles : I32) (langs : I32) (cols : I32) (dx : I32) (dy : I32)] : I32
+  (if (> dy 0) 0
+    (if (< dx 0) (+ tiles (- langs 1))
+      (if (< dy 0) (+ tiles (- (* (/ langs cols) cols) 1))
+        (+ tiles langs)))))
