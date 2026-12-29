@@ -188,7 +188,7 @@ end
 -- ---- your own mind ------------------------------------------------------------------------------------------------------------------------------------------
 local was = ns.peek().plan[1].quest.id; ok(cmd("skip"):find("Across the Water", 1, true), "skip names it"); settle(ns); ok(not ns.peek().plan[1], "and it is gone"); ok(ns.peek().ui.main.text:find("Nothing left", 1, true), "nothing left, it says")
 cmd("undo"); settle(ns); eq(ns.peek().plan[1] and ns.peek().plan[1].quest.id, was, "undo brings it back")
-ok(cmd("nonsense"):find("/ursa skip", 1, true), "help"); cmd("size 3"); eq(env.UrsaFrame.scale, 1.25, "size"); cmd(""); eq(env.UrsaFrame.shown, false, "hidden"); cmd(""); eq(env.UrsaFrame.shown, true, "and back")
+ok(cmd("nonsense"):find("/ursa skip", 1, true), "help"); cmd("size 3"); eq(env.UrsaFrame.scale, 1.25, "size"); cmd("size 6"); eq(env.UrsaFrame.scale, 2, "up to twice as big"); cmd("size 2"); cmd(""); eq(env.UrsaFrame.shown, false, "hidden"); cmd(""); eq(env.UrsaFrame.shown, true, "and back")
 do  -- two names, one inside the other
     local e = { id = 116, title = "Fen Cleaning", objectives = { { text = "Marsh Boar slain: 8/8", type = "monster", finished = true, done = 8, need = 8 }, { text = "Marsh Boar Elder slain: 2/6", type = "monster", done = 2, need = 6 } } }
     BEASTS[15] = { "Marsh Boar Elder", 1, 0, { { 60, 50 } } }; QUESTS[116] = { "Fen Cleaning", 1, 1, 1, { 1, 11 }, 1, 100 }
@@ -196,6 +196,17 @@ do  -- two names, one inside the other
     local S = ns.sky({ lib = lib, rules = G, world = function(_, x, y) return 1, 5000 - 1000 * y, 3000 - 1000 * x end, race = 2, class = 4, faction = "H" })
     local q = S.logged(e, { level = 1, n = 4500, w = 2500, c = 1 }); ok(real and #q.steps == 2 and q.steps[1].name == "Marsh Boar Elder" and q.steps[1].left == 4, "a name inside another name is not mistaken for it")
     QUESTS[116] = nil
+end
+do  -- drag the corner
+    local f, g, x, y, spot = env.UrsaFrame, ns.peek().ui.grip, 500, 500, nil
+    f.GetLeft, f.GetTop, f.GetHeight = function() return 400 / f.scale end, function() return 700 / f.scale end, function() return 145 end
+    f.SetPoint = function(_, ...) spot = { ... } end
+    env.GetCursorPosition = function() return x, y end; env.UIParent.GetEffectiveScale = function() return 0.5 end
+    g.scripts.OnMouseDown(g); x, y = 500 + 145, 500 - 72.5; pass(0.1); eq(f.scale, 2, "drag the corner out by its own size: twice as big")
+    ok(spot[1] == "TOPLEFT" and spot[4] == 200 and spot[5] == 350, "and the top left corner stays where it was")
+    x, y = 5000, -5000; pass(0.1); eq(f.scale, 3, "not without end"); x, y = 0, 5000; pass(0.1); eq(f.scale, 0.6, "nor to nothing")
+    x, y = 500 + 72.5, 500 - 36.25; pass(0.1); eq(f.scale, 1.5, "and to anything in between"); g.scripts.OnMouseUp(g); x, y = 900, 100; pass(0.1); eq(f.scale, 1.5, "until you let go")
+    ok(env.UrsaDB.scale == 1.5 and env.UrsaDB.left == 400 and env.UrsaDB.top == 700, "it is kept for the next time")
 end
 -- the arrow: something due west of him, him looking north, then west
 accept(114); W.log[1].complete = true; W.log[1].obj = {}; W.map, W.x, W.y = 78, 0.6, 0.5; W.facing = 0; fire("QUEST_LOG_UPDATE"); settle(ns); pass(0.3)
@@ -205,7 +216,7 @@ W.map = nil; pass(0.3); ok(u.where.text:find("cannot see", 1, true), "inside, it
 
 -- ---- the next character, and no database -------------------------------------------------------------------------------------------------------------------------
 fire("PLAYER_LOGOUT"); saved = env.UrsaDB; W.done, W.log, W.level, W.xp, W.map, W.x, W.y = {}, {}, 1, 0, 77, 0.5, 0.3, 0.5
-ns = boot(false); fire("PLAYER_LOGIN"); ok(out[1] and out[1]:find("QuestieDB", 1, true), "without QuestieDB it says what it cannot do"); settle(ns); eq(#ns.peek().plan, 0, "and has no plan of its own")
+ns = boot(false); fire("PLAYER_LOGIN"); eq(env.UrsaFrame.scale, 1.5, "and is as big the next time"); ok(out[1] and out[1]:find("QuestieDB", 1, true), "without QuestieDB it says what it cannot do"); settle(ns); eq(#ns.peek().plan, 0, "and has no plan of its own")
 accept(101); W.log[1].obj[1].finished, W.log[1].complete = true, true; fire("QUEST_LOG_UPDATE"); settle(ns)
 local p = ns.peek().plan[1]; ok(p and p.stop.kind == 3 and p.stop.name == "Ada", "but where another character handed a quest in, it still knows")
 accept(102); fire("QUEST_LOG_UPDATE"); settle(ns); ok(ns.peek().ui.foot.text:find("1 in your log I cannot place", 1, true), "and it owns up to the others")

@@ -3,7 +3,7 @@
 -- the four after it, and how fast you are going.
 --
 -- /ursa   show or hide      /ursa skip, undo   leave a quest out, take it back      /ursa list   the next stops in chat
--- /ursa levels   how long each level took, on every character that Ursa watched     /ursa size 1-3
+-- /ursa levels   how long each level took, on every character that Ursa watched     /ursa size 1-6, or drag the corner at the bottom right
 --
 -- Every stop in the panel can be clicked. Pointing at one shows its quest as Questie tells it, what it is worth and where it is; a click keeps that open and turns
 -- the arrow to it (your pick, until you took or did it, or click it again); a right-click opens the map there, with Questie's icons for it pulsing. What Questie
@@ -32,7 +32,7 @@ end
 local function F(key, ...) return string.format(L(key), ...) end
 if not G then print("|cffff5555" .. F("MISSING", ADDON) .. "|r"); return end
 
-local SHOWN, AGAIN, SCALES = 5, 10, { 0.85, 1, 1.25 }
+local SHOWN, AGAIN, SCALES = 5, 10, { 0.85, 1, 1.25, 1.5, 1.75, 2 }
 local db, char, sky, why = nil, nil, nil, nil
 local me = { level = 1, done = {}, log = {}, room = 0, mounted = 0 }
 local now_plan, job, stale, since, lost, keep = {}, nil, true, 0, 0, 0
@@ -448,6 +448,50 @@ local function tip(owner, p)
     t:AddLine(L("TIP_MAP"), 0.6, 0.6, 0.6)
     t:Show()
 end
+-- how big it is (db.scale) and where: its top left corner in UIParent's units (db.left, db.top), so that it grows down and to the right and not about
+local SMALLEST, BIGGEST = 0.6, 3
+local function scale_now() return db.scale or SCALES[db.size] or 1 end
+local function remember_place()
+    local left, top = ui.frame:GetLeft(), ui.frame:GetTop()
+    if left and top then db.left, db.top = left * scale_now(), top * scale_now() end
+end
+local function apply_size()
+    local f, s = ui.frame, scale_now()
+    if f.SetScale then f:SetScale(s) end
+    if db.left and db.top then f:ClearAllPoints(); f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", db.left / s, db.top / s) end
+end
+local function resize(s)
+    db.scale = math.floor(math.max(SMALLEST, math.min(BIGGEST, s)) * 100 + 0.5) / 100
+    apply_size()
+end
+local function make_grip(f)
+    local g = CreateFrame("Button", nil, f)
+    g:SetSize(16, 16)
+    g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    local function stop() g:SetScript("OnUpdate", nil) end
+    g:SetScript("OnMouseDown", function()
+        if not GetCursorPosition then return end
+        remember_place()
+        local unit = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+        local x0, y0 = GetCursorPosition()
+        local s0 = scale_now()
+        local w, h = WIDTH * s0, (f:GetHeight() or 130) * s0
+        g:SetScript("OnUpdate", function()
+            local x, y = GetCursorPosition()
+            -- how far along the panel's own diagonal the mouse has gone
+            local s = s0 * (w * (w + (x - x0) / unit) + h * (h - (y - y0) / unit)) / (w * w + h * h)
+            if math.abs(s - scale_now()) >= 0.01 then resize(s) end
+        end)
+    end)
+    g:SetScript("OnMouseUp", stop)
+    g:SetScript("OnHide", stop)
+    g:SetScript("OnEnter", function(s) if GameTooltip then GameTooltip:SetOwner(s, "ANCHOR_RIGHT"); GameTooltip:ClearLines(); GameTooltip:AddLine(L("TIP_SIZE")); GameTooltip:Show() end end)
+    g:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return g
+end
 -- a button over stop i of the list; the panel can still be dragged by it
 local function hit(f, i, top, height)
     local b = CreateFrame("Button", nil, f)
@@ -457,7 +501,7 @@ local function hit(f, i, top, height)
     b:RegisterForDrag("LeftButton")
     if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD") end
     b:SetScript("OnDragStart", function() f:StartMoving() end)
-    b:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
+    b:SetScript("OnDragStop", function() f:StopMovingOrSizing(); remember_place() end)
     b:SetScript("OnEnter", function(s) tip(s, shown()[i]) end)
     b:SetScript("OnLeave", function() tipped = nil; if GameTooltip then GameTooltip:Hide() end end)
     b:SetScript("OnClick", function(_, button)
@@ -476,7 +520,7 @@ local function make_ui()
     if f.SetClampedToScreen then f:SetClampedToScreen(true) end
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(s) s:StartMoving() end)
-    f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing() end)
+    f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing(); remember_place() end)
     local bg = f:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(f)
     if bg.SetColorTexture then bg:SetColorTexture(0.02, 0.03, 0.08, 0.62) else bg:SetTexture(0.02, 0.03, 0.08, 0.62) end
@@ -495,7 +539,8 @@ local function make_ui()
     ui.hits[1] = hit(f, 1, -4, 48)
     for i = 2, SHOWN do ui.hits[i] = hit(f, i, -54 - 13 * (i - 2), 13) end
     ui.foot = text(f, "GameFontDisableSmall", WIDTH - 16); ui.foot:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -60 - 13 * (SHOWN - 1))
-    if f.SetScale then f:SetScale(SCALES[db.size] or 1) end
+    ui.grip = make_grip(f)
+    apply_size()
     if db.hidden then f:Hide() end
 end
 function draw_list()
@@ -678,9 +723,9 @@ SLASH_URSA1 = "/ursa"
 SlashCmdList["URSA"] = function(msg)
     if not char then return end
     msg = (msg or ""):match("^%s*(.-)%s*$"):lower()
-    local size = tonumber(msg:match("^size%s+([123])$"))
+    local size = tonumber(msg:match("^size%s+([1-6])$"))
     if trails[msg] then toggle(msg); return end
-    if size then db.size = size; if ui and ui.frame.SetScale then ui.frame:SetScale(SCALES[size]) end return end
+    if size then if ui then remember_place(); resize(SCALES[size]) end return end
     (cmds[msg] or function() print(L("HELP")) end)()
 end
 ns.peek = function() return { plan = now_plan, shown = shown(), pin = pin, me = me, sky = sky, lost = lost, ui = ui, busy = job ~= nil } end      -- for tests

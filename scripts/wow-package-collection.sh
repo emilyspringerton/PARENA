@@ -432,7 +432,7 @@ IN GAME
   /fortune          Völva: today's fortune again (a new one opens at every login)
   /saga              Saga of Fools: joke achievements, earned and still to come
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
-  /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-3
+  /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-6 (or drag the corner)
   /junk              Nidhogg: the button that drops junk, one stack a press; at a vendor it sells it. Never a weapon
   /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
   /ursa bag          Ursa Minor: the six hidden quests for the Cozy Sleeping Bag, from level 14; /sleepingbag again, steps
