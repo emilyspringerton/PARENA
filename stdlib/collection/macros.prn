@@ -35,7 +35,7 @@
 ;; Four long ones (DruHeal, DruRejuv, ShaHeal, ShaShock) leave out a `nodead` or two on shift and ctrl, to stay under 255 characters.
 
 (module collection/macros)
-(export macro-set macro-heal-set macro-set-for macro-classes)
+(export macro-set macro-heal-set macro-set-for macro-all-for macro-classes)
 
 (defn macro-classes [] : Any (lua/array "PALADIN" "PRIEST" "MAGE" "SHAMAN" "DRUID" "WARRIOR" "ROGUE" "HUNTER" "WARLOCK"))
 
@@ -347,3 +347,14 @@
 ;; The set for a class in a role (macrosync.prn's ms-role): 1 is the healer set, anything else the levelling set.
 (defn macro-set-for [(class : String) (role : I32)] : Any
   (if (= role 1) (macro-heal-set class) (macro-set class)))
+
+;; Every macro of a class, what /ascend loads: the set of the role, then what the other set has besides. Where both have a name, the role's counts.
+(defn macro-len [(t : Any)] : I32 (lua/call-fn (lua/global "table.getn") t))
+(defn macro-has [(set : Any) (name : Any) (i : I32)] : I32
+  (if (> i (macro-len set)) 0 (if (= (lua/aget (lua/aget set i) 1) name) 1 (macro-has set name (+ i 1)))))
+(defn macro-join [(out : Any) (more : Any) (i : I32)] : Any
+  (if (> i (macro-len more)) out
+    (do (if (= (macro-has out (lua/aget (lua/aget more i) 1) 1) 0) (lua/aset! out (+ (macro-len out) 1) (lua/aget more i)) 0)
+        (macro-join out more (+ i 1)))))
+(defn macro-all-for [(class : String) (role : I32)] : Any
+  (macro-join (macro-set-for class role) (macro-set-for class (if (= role 1) 0 1)) 1))

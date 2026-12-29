@@ -9,26 +9,24 @@
 ;; What /ascend decides (the host does only the client calls):
 ;;   * MANAGED macros are the ones MacroSync created, remembered per character in db.managed[name] = 1. A macro
 ;;     the player made is never edited or deleted, even when it has the same name (that is a COLLISION, reported).
-;;   * Each macro in the set is LOADED (created or brought up to date) when every spell line resolved, or DORMANT
-;;     when the character does not know a spell it needs yet -- then it is not loaded, and an old managed copy is
-;;     pruned, so no macro ever casts nothing.
-;;   * KEPT: a managed macro that is no longer in the set stays as it is and is named (founder, 2026-12-28: "I need to ensure that my macros
-;;     still work, but we're adding new macros"). The spec's "/ascend prunes removed managed macros" is given up for that.
-;;   * PRUNED: only when /ascend healer or /ascend leveling changes the role: the macros of the set that is left, to make room.
-;;   * Slots: the client's own MAX_CHARACTER_MACROS is the limit (never assumed); creates that would not fit are
+;;   * ALL of a class's macros are one set (macros.prn's macro-all-for), the healer's too (founder, 2026-12-28, level 14: "Why can't I have all
+;;     my macros?", "it needs to just be slash ascend").
+;;   * A macro is made when it is USABLE: it does something with the spells this character knows. The others WAIT and are named; the next
+;;     /ascend makes them once the spell is learned. That keeps the slots free at a low level.
+;;   * Nothing is ever deleted. A managed macro that is in no set any more is KEPT as it is and named (founder, 2026-12-28: "I need to ensure
+;;     that my macros still work, but we're adding new macros"). The spec's "/ascend prunes removed managed macros" is given up for that.;;   * Slots: the client's own MAX_CHARACTER_MACROS is the limit (never assumed); creates that would not fit are
 ;;     refused and reported, never forced.
-;;   * ROLE: which of the class's sets this character uses, 0 levelling or 1 healer. /ascend healer and /ascend
-;;     leveling change it; a plain /ascend keeps it.
-;;   * ADD: /ascend add makes the set's macros that are not there yet and does nothing else: no prune, no edit, no change of role. A word after
+;;   * ROLE: where the levelling and the healer set have a macro of the same name, whose it is: 0 levelling, 1 healer. /ascend healer and
+;;     /ascend leveling change it; a plain /ascend keeps it.;;   * ADD: /ascend add makes the set's macros that are not there yet and does nothing else: no edit, no change of role. A word after
 ;;     it takes only the macros with that word in their name ("/ascend add rot").
 ;; db = { managed = {[name] = 1}, ascends, role, v }
 ;;
 ;; MacroSync's REFLUX types sit just above the Collection's 2000-2999 block (ids.prn), at 3000-3009:
-;;   3000 ascended   a = macros loaded, b = macros pruned, c = macros dormant
+;;   3000 ascended   a = macros loaded, b = macros pruned (always 0 since 2026-12-28), c = macros with a choice not learned yet
 ;;   3001 refused    a = reason (1 in combat, 2 no macro API, 3 slots full), b = macros it could not place, c = 0
 
 (module collection/macrosync)
-(export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-prune-list ms-kept-list ms-fits ms-ascended! ms-refused!
+(export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-kept-list ms-usable ms-fits ms-ascended! ms-refused!
         ms-haiku-count ms-haiku ms-role ms-set-role! ms-role-of ms-wanted)
 
 (defn ms-first-type [] : I32 3000)
@@ -57,21 +55,20 @@
 (defn ms-adopt! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name 1) 1))
 (defn ms-forget! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name (lua/nil)) 1))
 
-;; Managed names that are not in `keep` ({[name] = 1}), those in `left` (the set of the role that is given up, empty when it stays) with want 1,
-;; the others with want 0. An array, sorted.
-(defn ms-gone-walk [(managed : Any) (keep : Any) (left : Any) (want : I32) (k : Any) (out : Any)] : Any
+;; Does a macro do something yet? `choices` spells it names, `unlearned` of them unknown; a cast sequence (seq 1) needs them all, because the
+;; game waits at a spell it cannot cast. One without a spell choice always does. 1/0
+(defn ms-usable [(choices : I32) (unlearned : I32) (seq : I32)] : I32
+  (if (or (= unlearned 0) (and (= seq 0) (< unlearned choices))) 1 0))
+
+;; Managed names that are not in `keep` ({[name] = 1}): in no set any more, they stay. An array, sorted.
+(defn ms-kept-walk [(managed : Any) (keep : Any) (k : Any) (out : Any)] : Any
   (let [nk (lua/call-fn (lua/global "next") managed k)]
     (if (lua/nil? nk) out
-      (do (if (and (lua/nil? (lua/aget keep nk)) (= want (if (lua/nil? (lua/aget left nk)) 0 1)))
-              (lua/aset! out (+ (lua/call-fn (lua/global "table.getn") out) 1) nk) 0)
-          (ms-gone-walk managed keep left want nk out)))))
-(defn ms-gone [(db : Any) (keep : Any) (left : Any) (want : I32)] : Any
-  (let [out (ms-gone-walk (lua/get db "managed") keep left want (lua/nil) (lua/array))]
+      (do (if (lua/nil? (lua/aget keep nk)) (lua/aset! out (+ (lua/call-fn (lua/global "table.getn") out) 1) nk) 0)
+          (ms-kept-walk managed keep nk out)))))
+(defn ms-kept-list [(db : Any) (keep : Any)] : Any
+  (let [out (ms-kept-walk (lua/get db "managed") keep (lua/nil) (lua/array))]
     (do (lua/call-fn (lua/global "table.sort") out) out)))
-;; the macros a change of role deletes, and the ones that are in no set any more and stay
-(defn ms-prune-list [(db : Any) (keep : Any) (left : Any)] : Any (ms-gone db keep left 1))
-(defn ms-kept-list [(db : Any) (keep : Any) (left : Any)] : Any (ms-gone db keep left 0))
-
 ;; Can `want` more macros be created when `used` of `max` slots are taken? 1/0. max < 0 = the client did not say.
 (defn ms-fits [(used : I32) (max : I32) (want : I32)] : I32
   (if (< max 0) 0 (if (<= (+ used want) max) 1 0)))
@@ -85,9 +82,9 @@
   (do (reflux-dispatch (+ (ms-first-type) 1) reason count 0) reason))
 
 ;; Haiku: every moment MacroSync speaks has a few, in the catalogue as H_<moment>_<n> (three lines split by "/").
-;;   ascend 1 (all loaded)  pruned 2  dormant 3  collision 4  combat 5  noapi 6  full 7  notclass 8  toolong 9
+;;   ascend 1 (all loaded)  2 is free (pruned, given up)  dormant 3  collision 4  combat 5  noapi 6  full 7  notclass 8  toolong 9
 (defn ms-haiku-count [(moment : I32)] : I32
-  (if (= moment 1) 3 (if (= moment 2) 2 (if (= moment 3) 2 (if (= moment 4) 1 (if (= moment 5) 2
+  (if (= moment 1) 3 (if (= moment 2) 0 (if (= moment 3) 2 (if (= moment 4) 1 (if (= moment 5) 2
     (if (= moment 6) 1 (if (= moment 7) 1 (if (= moment 8) 1 (if (= moment 9) 1 0))))))))))
 
 (defn ms-haiku [(moment : I32) (seed : I32)] : I32

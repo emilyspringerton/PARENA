@@ -42,7 +42,7 @@ local function session(w)
     env.UnitClass = function() return w.class:sub(1, 1) .. w.class:sub(2):lower(), w.class end
     env.InCombatLockdown = function() return w.combat end
     env.MAX_CHARACTER_MACROS = not w.unnamed_limit and w.max or nil
-    env.C_Spell = { GetSpellInfo = function(name) if w.known[name] then return { name = name } end end }
+    env.C_Spell = { GetSpellInfo = function(name) if w.known[name] or w.all then return { name = name } end end }
     local function all() local t = {}; for _, m in ipairs(w.account) do t[#t + 1] = m end; for _, m in ipairs(w.char) do t[#t + 1] = m end; return t end
     env.GetNumMacros = function() return #w.account, #w.char end
     env.GetMacroIndexByName = function(name) for i, m in ipairs(all()) do if m.name == name then return i end end return 0 end
@@ -86,53 +86,49 @@ end
 local function names(list) local t = {}; for _, m in ipairs(list) do t[#t + 1] = m.name end; return table.concat(t, ",") end
 local function find(list, name) for _, m in ipairs(list) do if m.name == name then return m end end end
 
--- ===== a level-1 paladin on a classic-named client: EVERY macro is written, learned or not =================
+-- ===== a level-1 paladin: every macro there is a spell for, of the levelling and the healer set ==============
 local w = world("PALADIN", { "Holy Light", "Seal of Righteousness", "Devotion Aura", "Judgement" })
 w.account = { { name = "MyMount", body = "/cast Swift Brown Steed" } }
 w.char = { { name = "PalStun", body = "/say my own stun macro" } }
 local s = session(w)
 local out = s.ascend("preview")
-has(out, "would write 15, prune 0;", "preview counts what /ascend would do (16 in the set, one name is the player's)")
+has(out, "would write 6 and remove none", "preview counts what /ascend would do")
 eq(#w.char, 1, "and changes nothing")
 out = s.ascend()
-eq(#w.char, 16, "all fifteen written beside the player's own macro, with nothing learned past level 1")
-eq(names(w.char), "PalStun,PalJudge,PalSeal,PalHeal,PalBigHeal,PalBubble,PalBubHearth,PalLoH,PalBless,PalBoP,PalFreedom,PalCleanse,PalAura,PalTaunt,PalExo,PalMount",
-   "in the set's order")
+eq(names(w.char), "PalStun,PalJudge,PalSeal,PalHeal,PalBigHeal,PalAura,PalSelf", "what a level 1 paladin can use, beside the player's own macro")
 eq(find(w.char, "PalJudge").body, "#showtooltip\n/startattack\n/cast Judgement", "the known spelling is chosen")
 eq(find(w.char, "PalHeal").body:find("Holy Light", 1, true) ~= nil, true, "Flash of Light unknown, Holy Light known: Holy Light")
-eq(find(w.char, "PalLoH").body, "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] Lay on Hands",
-   "an unlearned spell is written by its first name, ready for the day it is learned")
 eq(find(w.char, "PalSeal").body, "#showtooltip\n/cast [mod:shift] Seal of the Crusader; Seal of Righteousness",
    "one choice unlearned, the other known: both resolve")
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "the player's own macro is untouched")
 eq(names(w.account), "MyMount", "account macros are untouched")
-has(out, "15 written, 0 pruned;", "summary line")
-has(out, "not learned yet (already on your list, they work once learned): ", "unlearned spells are listed")
-has(out, "PalLoH (Lay on Hands)", "by macro and spell")
+has(out, "6 written; you have 7 now. None was removed", "summary line")
+has(out, "come with their spells (type /ascend again once you have learned them): PalBubble, ", "the ones without a spell are listed")
+has(out, "part of it waits for a spell: PalSeal (Seal of the Crusader)", "and a part that waits, by macro and spell")
 local lines = 0
 for _, l in ipairs(w.out) do if l:find("|cff8c6b27", 1, true) then lines = lines + 1 end end
 eq(lines >= 6, true, "the ascend and the not-learned haiku print, three lines each")
 eq(s.env.MacroSyncDB.managed.PalJudge, 1, "MacroSync remembers what it manages")
 eq(s.env.MacroSyncDB.managed.PalStun, nil, "but not the player's own")
+eq(s.env.MacroSyncDB.managed.PalLoH, nil, "nor one it has not made yet")
 
--- ===== later: spells learned -- the choices upgrade; a macro dropped from the set is kept =================
+-- ===== later: spells learned -- their macros come and the choices upgrade; a macro in no set any more is kept =
 w.saved.MacroSyncDB = s.env.MacroSyncDB
 for _, sp in ipairs({ "Hammer of Justice", "Seal of the Crusader", "Retribution Aura", "Flash of Light", "Lay on Hands" }) do w.known[sp] = true end
 w.char[#w.char + 1] = { name = "PalOldOne", body = "/cast Old Spell" }
 w.saved.MacroSyncDB.managed.PalOldOne = 1          -- a macro an older set had
 s = session(w)
 out = s.ascend()
-eq(find(w.char, "PalOldOne").body, "/cast Old Spell", "a managed macro no longer in the set stays as it is")
+eq(find(w.char, "PalLoH").body, "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] Lay on Hands", "a spell learned brings its macro")
+eq(find(w.char, "PalOldOne").body, "/cast Old Spell", "a managed macro in no set any more stays as it is")
 has(out, "kept (older, not in the set any more): PalOldOne", "and is named")
-has(out, " 0 pruned;", "nothing is pruned")
 eq(find(w.char, "PalHeal").body:find("Flash of Light", 1, true) ~= nil, true, "PalHeal upgraded to Flash of Light")
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "a name collision leaves the player's macro alone")
 has(out, "left alone (your own macro has the name): PalStun", "and says so")
 local before = names(w.char)
 out = s.ascend()
-has(out, "0 written, 0 pruned", "a second /ascend has nothing to do")
+has(out, ": 0 written;", "a second /ascend has nothing to do")
 eq(names(w.char), before, "and changes nothing")
-
 -- ===== a retail-named client chooses the other spelling ==================================================
 local r = world("PALADIN", { "Judgment", "Holy Light" })
 s = session(r)
@@ -148,6 +144,7 @@ eq(#c.char, 0, "nothing changes in combat")
 eq(out:find("no macro may change in war", 1, true) ~= nil or out:find("will not move in fights", 1, true) ~= nil, true, "and a combat haiku says so")
 
 local f = world("PALADIN", { "Judgement", "Holy Light", "Devotion Aura" })
+f.all = true
 for i = 1, 17 do f.char[i] = { name = "Mine" .. i, body = "/wave" } end
 s = session(f)
 out = s.ascend()
@@ -170,36 +167,43 @@ eq(#k.char, 0, "and nothing is written")
 local pr = world("PRIEST", { "Smite", "Lesser Heal", "Power Word: Fortitude", "Shoot" })
 s = session(pr)
 out = s.ascend()
-eq(#pr.char, 16, "a level-1 priest gets all sixteen, learned or not")
+for _, n in ipairs({ "PriSmite", "PriHeal", "PriBigHeal", "PriFort", "PriWand", "PriSelf" }) do eq(find(pr.char, n) ~= nil, true, "a level-1 priest has " .. n) end
+for _, n in ipairs({ "PriShield", "PriSWP", "PriFlay", "PriRez" }) do eq(find(pr.char, n), nil, "and not yet " .. n) end
 eq(find(pr.char, "PriHeal").body:find("Lesser Heal", 1, true) ~= nil, true, "the quick heal falls back to Lesser Heal")
 eq(find(pr.char, "PriBigHeal").body:find("Lesser Heal", 1, true) ~= nil, true, "so does the big heal, until a bigger one is known")
 eq(find(pr.char, "PriWand").body, "#showtooltip\n/cast !Shoot", "the wand keeps its no-toggle !")
-has(out, "16 written, 0 pruned; 11 use spells you have not learned yet", "and is told which wait on learning")
-eq(find(pr.char, "PriShield").body:find("Power Word: Shield", 1, true) ~= nil, true, "the shield macro is there before the shield is learned")
+local had = #pr.char
 pr.known["Greater Heal"], pr.known["Power Word: Shield"] = true, true
 pr.saved.MacroSyncDB = s.env.MacroSyncDB
 s = session(pr)
 s.ascend()
 eq(find(pr.char, "PriBigHeal").body:find("Greater Heal", 1, true) ~= nil, true, "learning Greater Heal upgrades the big heal")
-eq(#pr.char, 16, "and nothing is duplicated")
+eq(find(pr.char, "PriShield").body:find("Power Word: Shield", 1, true) ~= nil, true, "and Shield brings its macro")
+eq(#pr.char, had + 1, "and nothing is duplicated")
 
--- ===== mage, shaman, druid: every set is complete on a fresh character, and choices pick the best known ======
+-- ===== mage, shaman, druid ...: what a fresh character gets, and choices pick the best known; with every spell, every macro ======
 for _, case in ipairs({
-    { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor" },
-    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 15 },
-    { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild", 18 },
-    { "WARRIOR", { "Heroic Strike", "Battle Stance", "Battle Shout", "Charge" }, "WarStrike", "Heroic Strike" },
-    { "ROGUE", { "Sinister Strike", "Stealth", "Eviscerate" }, "RogSinister", "Sinister Strike" },
-    { "WARLOCK", { "Shadow Bolt", "Demon Skin", "Summon Imp" }, "LokArmor", "Demon Skin" },
-    { "HUNTER", { "Auto Shot", "Raptor Strike", "Aspect of the Monkey", "Track Beasts" }, "HunAspect", "Aspect of the Monkey" },
+    { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor", 16 },
+    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 25 },
+    { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild", 28 },
+    { "WARRIOR", { "Heroic Strike", "Battle Stance", "Battle Shout", "Charge" }, "WarStrike", "Heroic Strike", 16 },
+    { "ROGUE", { "Sinister Strike", "Stealth", "Eviscerate" }, "RogSinister", "Sinister Strike", 16 },
+    { "WARLOCK", { "Shadow Bolt", "Demon Skin", "Summon Imp" }, "LokArmor", "Demon Skin", 16 },
+    { "HUNTER", { "Auto Shot", "Raptor Strike", "Aspect of the Monkey", "Track Beasts" }, "HunAspect", "Aspect of the Monkey", 16 },
 }) do
     local cw = world(case[1], case[2])
     s = session(cw)
     out = s.ascend()
-    eq(#cw.char, case[5] or 16, case[1] .. ": the whole set (or every slot) written on a fresh character")
     eq(find(cw.char, case[3]).body:find(case[4], 1, true) ~= nil, true, case[1] .. ": " .. case[3] .. " uses the known " .. case[4])
+    eq(#cw.char < 14, true, case[1] .. ": a fresh character gets few macros, " .. #cw.char)
+    for _, m in ipairs(cw.char) do eq(m.body:find("/castsequence", 1, true), nil, case[1] .. ": no rotation before its spells: " .. m.name) end
+    local aw = world(case[1], {})
+    aw.all, aw.max = true, 40
+    s = session(aw)
+    s.ascend()
+    eq(#aw.char, case[5], case[1] .. ": with every spell, every macro of both sets")
     local named = true
-    for _, m in ipairs(cw.char) do if #m.name > 16 then named = false end end
+    for _, m in ipairs(aw.char) do if #m.name > 16 then named = false end end
     eq(named, true, case[1] .. ": every name fits the macro frame's 16 characters")
 end
 local dr = world("DRUID", {})
@@ -207,6 +211,15 @@ s = session(dr)
 s.ascend("healer")
 eq(find(dr.char, "DruCaster").body, "/cancelform", "a macro with no spell choice is written as is")
 
+do  -- the founder's shaman: level 14, Searing Totem not learned yet
+    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock", "Flame Shock", "Healing Wave", "Rockbiter Weapon", "Flametongue Weapon", "Stoneskin Totem",
+                                 "Earthbind Totem", "Lightning Shield", "Purge", "Ancestral Spirit" })
+    s = session(sw)
+    out = s.ascend()
+    eq(names(sw.char), "ShaBolt,ShaShock,ShaKick,ShaPurge,ShaHeal,ShaWeapon,ShaShield,ShaEarth,ShaRotShock,ShaRotShield,ShaRotLong,ShaQuickHeal,ShaSelf,ShaRez,ShaEarthTotem",
+       "a level 14 shaman: all she can use, with the rotations and the heals, by one /ascend")
+    eq(out:find("no slot free", 1, true), nil, "and they fit")
+end
 -- ===== a caster's level 1 macro: swing and cast at the mouse's enemy, else the target, else a friend's target; first in the set
 local HIT = "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n"
 local CHAIN = "[@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] "
@@ -249,8 +262,8 @@ do  -- the shaman's three rotations: the auto attack first, then the spells in t
     eq(#long, 255, "ShaRotLong: just fits")
 end
 
-do  -- /ascend add: what is there stays as it is, also what a sync would prune or bring up to date
-    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock" })
+do  -- /ascend add: what is there stays as it is, also what a sync would bring up to date
+    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock", "Lightning Shield" })
     sw.char = { { name = "ShaBolt", body = "old bolt" }, { name = "ShaChain", body = "old chain" }, { name = "Mine", body = "/wave" }, { name = "ShaKick", body = "my own kick" } }
     sw.saved.MacroSyncDB = { managed = { ShaBolt = 1, ShaChain = 1 }, ascends = 1, role = 0, v = 1 }
     s = session(sw)
@@ -263,31 +276,26 @@ do  -- /ascend add: what is there stays as it is, also what a sync would prune o
     eq(names(sw.char), "ShaBolt,ShaChain,Mine,ShaKick,ShaRotShock,ShaRotShield,ShaRotLong", "add with a word adds only the macros with it in their name")
     eq(old(), was, "and leaves every other macro as it was")
     has(out, "added 3: ShaRotShock, ShaRotShield, ShaRotLong. 0 you already had", "and says so")
-    has(out, "ShaRotShield (Lightning Shield)", "and names a spell that is not learned yet")
     eq(s.env.MacroSyncDB.managed.ShaRotShock, 1, "an added macro is managed like the others")
     out = s.ascend("add rot")
     has(out, "added 0. 3 you already had", "adding again does nothing")
     eq(#sw.char, 7, "and makes no second copy")
     out = s.ascend("add")
-    eq(#sw.char, 17, "add without a word adds the rest of the set")
+    eq(names(sw.char), "ShaBolt,ShaChain,Mine,ShaKick,ShaRotShock,ShaRotShield,ShaRotLong,ShaShock,ShaShield", "add without a word adds the rest that is usable")
     eq(old(), was, "and still leaves the others as they were")
     has(out, "left alone (your own macro has the name): ShaKick", "a name of the player's own is reported")
     out = s.ascend("add %w")
     has(out, "Nothing changed", "a word no macro has is told, and is not a pattern")
-    sw.combat = true; sw.char[17] = nil; s.ascend("add"); eq(#sw.char, 16, "nothing is added in combat"); sw.combat = false
+    sw.combat = true; sw.char[9] = nil; s.ascend("add"); eq(#sw.char, 8, "nothing is added in combat"); sw.combat = false
     s.ascend()
     eq(find(sw.char, "ShaChain").body, "old chain", "a plain /ascend keeps a macro the set no longer has")
     eq(find(sw.char, "ShaBolt").body ~= "old bolt", true, "and brings the set's own up to date")
-    out = s.ascend("healer preview")
-    eq(out:find("pruned: [^\n]*ShaChain"), nil, "a change of role would not prune it either")
-    sw.max = 40; s.env.MAX_CHARACTER_MACROS = 40
     s.ascend("healer")
-    eq(find(sw.char, "ShaChain").body, "old chain", "and does not")
-    eq(find(sw.char, "Mine").body, "/wave", "nor the player's own")
-    eq(find(sw.char, "ShaRotShock"), nil, "only the macros of the set that is left")
-    s.ascend("leveling")
-    eq(find(sw.char, "ShaRotShock") ~= nil and find(sw.char, "ShaChain") ~= nil, true, "and going back brings those again")
-    local hw = world("PRIEST", { "Smite" })
+    eq(find(sw.char, "ShaChain").body, "old chain", "a change of role keeps it too")
+    eq(find(sw.char, "Mine").body, "/wave", "and the player's own")
+    eq(find(sw.char, "ShaRotShock") ~= nil, true, "and the levelling macros")
+    sw.known["Lightning Shield"] = nil
+    out = s.ascend("add"); has(out, "come with their spells", "add tells what waits")    local hw = world("PRIEST", { "Smite" })
     s = session(hw); s.ascend("healer"); s.ascend("add")
     eq(s.env.MacroSyncDB.role, 1, "add keeps the role")
 end
@@ -347,38 +355,39 @@ for _, class in ipairs(classes) do
     eq(len_ok, true, class .. ": every body fits 255 characters")
 end
 
--- ===== the healer set: /ascend healer switches, plain /ascend stays, /ascend leveling goes back ==============
-local hp = world("PRIEST", { "Smite", "Lesser Heal", "Renew", "Shoot" })
+-- ===== the healer set: /ascend healer makes its version count where both sets have a name; nothing goes away ====
+local hp = world("PRIEST", {})
+hp.all, hp.max = true, 40
 hp.char = { { name = "MyWave", body = "/wave" } }
 s = session(hp); s.ascend()
-local levelling = names(hp.char)
+local both = names(hp.char)
+eq(find(hp.char, "PriSWP") ~= nil and find(hp.char, "PriSelf") ~= nil, true, "a plain /ascend loads the levelling and the healer macros")
+local usual = find(hp.char, "PriRenew").body
 out = s.ascend("healer preview")
-eq(names(hp.char), levelling, "healer preview changes nothing")
+eq(names(hp.char), both, "healer preview changes nothing")
 s.ascend("preview")
-has(table.concat(hp.out, "\n"), "would write 0, prune 0", "and does not switch the role either")
+has(table.concat(hp.out, "\n"), "would write 0 and remove none", "and does not switch the role either")
 out = s.ascend("healer")
-eq(#hp.char, 17, "sixteen healer macros beside the player's own")
-eq(find(hp.char, "MyWave").body, "/wave", "which is untouched")
-eq(find(hp.char, "PriSWP"), nil, "the levelling-only macros are pruned")
-eq(find(hp.char, "PriHeal").body, "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] Lesser Heal", "mouseover, friendly target, yourself")
-eq(find(hp.char, "PriSelf").body, "#showtooltip\n/cast [@player] Lesser Heal", "the self heal ignores the mouse")
+eq(names(hp.char), both, "/ascend healer removes nothing and adds nothing: they were all there")
+eq(find(hp.char, "MyWave").body, "/wave", "and the player's own is untouched")
+eq(find(hp.char, "PriHeal").body, "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] Flash Heal", "mouseover, friendly target, yourself")
+eq(find(hp.char, "PriSelf").body, "#showtooltip\n/cast [@player] Flash Heal", "the self heal ignores the mouse")
 eq(find(hp.char, "PriRez").body, "#showtooltip\n/cast [@mouseover,help,dead][help,dead] Resurrection", "the resurrection wants a dead friend")
-has(out, "16 in the set", "the summary counts the healer set")
 hp.saved.MacroSyncDB = s.env.MacroSyncDB
 s = session(hp)
 out = s.ascend()
-has(out, "0 written, 0 pruned", "a plain /ascend next session keeps the healer set")
+has(out, ": 0 written;", "a plain /ascend next session keeps the healer's versions")
 s.ascend("leveling")
-eq(find(hp.char, "PriSWP") ~= nil and find(hp.char, "PriSelf") == nil, true, "/ascend leveling goes back")
-eq(#hp.char, 17, "with nothing left over")
+eq(names(hp.char), both, "/ascend leveling goes back, with nothing lost")
+eq(find(hp.char, "PriRenew").body, usual, "to the usual versions")
 hp.combat = true; s.ascend("healer"); hp.combat = false
 eq(s.env.MacroSyncDB.role, 0, "a switch refused in combat is not remembered")
 local hw = world("WARRIOR", { "Heroic Strike" })
 s = session(hw); s.ascend()
+local wn = names(hw.char)
 out = s.ascend("healer")
 has(out, "Nothing changed", "a warrior is told there is no healer set")
-eq(#hw.char, 16, "and keeps every macro")
-eq(s.env.MacroSyncDB.role, 0, "and the levelling role")
+eq(names(hw.char), wn, "and keeps every macro")eq(s.env.MacroSyncDB.role, 0, "and the levelling role")
 out = s.ascend("nonsense")
 has(out, "/ascend healer", "an unknown word prints the help")
 local HS = s.env.RefluxCore.modules["collection/macros"]
@@ -397,7 +406,7 @@ end
 
 -- ===== a client that names no slot limit (WoW Forever has no MAX_CHARACTER_MACROS): it is asked, not guessed ====
 local nl = world("DRUID", { "Wrath" })
-nl.unnamed_limit = true
+nl.unnamed_limit, nl.all = true, true
 s = session(nl)
 out = s.ascend()
 eq(#nl.char, 18, "macros are written until the client refuses")
@@ -429,7 +438,7 @@ for key, text in pairs(ns.catalogue.enUS) do
         count = count + 1
     end
 end
-eq(count, 14, "fourteen haiku")
+eq(count, 12, "twelve haiku")
 
 print(string.format("macrosync: %d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

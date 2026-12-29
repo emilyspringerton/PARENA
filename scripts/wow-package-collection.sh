@@ -454,7 +454,7 @@ IN GAME
   /kin               Kinfolk: everybody with your last name, a card each; /kin <last name> for another family
   /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
   /ursa bag          Ursa Minor: the six hidden quests for the Cozy Sleeping Bag, from level 14; /sleepingbag again, steps
-  /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend add only adds; /ascend preview changes nothing
+  /ascend            MacroSync: every macro you have the spells for; /ascend healer for mouseover heals; /ascend add only adds; /ascend preview changes nothing
   Each character is learned the first time you log it in; the bank is learned each time you open it,
   mail each time you open the mailbox.
 
