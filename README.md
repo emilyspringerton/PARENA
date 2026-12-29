@@ -577,7 +577,7 @@ make test-cutforge       # drives the editor with a mouse and keys, exports, and
   Left out: **loading screens** (`--loading 1`: from 1 second on), **standing still with nobody talking** (`--still 60`), black stretches of 10 s
   and more, and, when asked, what is quiet for that recording (`--quiet 2`: pauses from 2 seconds on). 0 keeps them; the button asks the same.
   The recordings are only read, an existing `.cut` is never written over, and one undo takes it back. An MP4 lists the size of every frame, so
-  where a picture froze is known without decoding it: an hour takes a minute or less.
+  where a picture froze is known without decoding it: an hour takes one to two minutes.
 * **a long recording in parts** (`cf_parts.prn`) -- `--rough` also writes `new-01.cut`, `.jpg` and `.txt` and so on beside the whole cut: parts of about
   five minutes (`--parts 5`, 0 writes none), small enough for an AI model to look through. Each is a project of its own, 36 pictures with their
   times in the recording, and a list of its clips and of what was left out between them, and why. A part ends where something was left out, else at
