@@ -111,6 +111,13 @@
 
 ;; SHAMAN -- shocks, heals, weapons, shields and one macro per totem element. Shift and ctrl pick the other spells of
 ;; the same kind, so twelve macros cover what sixteen did (see each body); ShaKick interrupts.
+;; Three ROTATIONS, one press a spell, for a low level shaman (founder: "a cast rotation for Shaman, like at a low level"): all let go of a dead
+;; target and start the auto attack like ShaBolt, and begin again with a new target or after the fight. The game does not skip in a sequence: it
+;; waits at a spell that is out of reach, on cooldown or not learned (Earth Shock, Lightning Shield).
+;;   ShaRotShock  Lightning Bolt, Earth Shock, Lightning Bolt, Lightning Bolt
+;;   ShaRotShield Lightning Bolt, Lightning Shield, Earth Shock, Lightning Bolt, Lightning Bolt
+;;   ShaRotLong   Lightning Bolt, Lightning Bolt, Lightning Shield, Lightning Bolt, Earth Shock, Lightning Bolt, Lightning Bolt; it leaves out
+;;                three `nodead` and the spaces between the spells, to be 255 characters
 (defn macro-shaman [] : Any
   (lua/array
     (lua/array "ShaBolt" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [mod:shift,@mouseover,harm,nodead][mod:shift] {Chain Lightning|Lightning Bolt}; [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Lightning Bolt}")
@@ -124,7 +131,10 @@
     (lua/array "ShaEarth" "#showtooltip\n/cast [mod:shift] {Earthbind Totem}; [mod:ctrl] {Tremor Totem|Earthbind Totem}; {Stoneskin Totem|Strength of Earth Totem}")
     (lua/array "ShaFire" "#showtooltip\n/cast [mod:shift] {Fire Nova Totem|Searing Totem}; [mod:ctrl] {Magma Totem|Searing Totem}; {Searing Totem}")
     (lua/array "ShaWater" "#showtooltip\n/cast [mod:shift] {Mana Spring Totem|Healing Stream Totem}; [mod:ctrl] {Poison Cleansing Totem|Healing Stream Totem}; {Healing Stream Totem}")
-    (lua/array "ShaAir" "#showtooltip\n/cast [mod:ctrl,nocombat] {Ghost Wolf}; [mod:shift] {Grounding Totem|Windfury Totem}; {Windfury Totem|Grace of Air Totem|Ghost Wolf}")))
+    (lua/array "ShaAir" "#showtooltip\n/cast [mod:ctrl,nocombat] {Ghost Wolf}; [mod:shift] {Grounding Totem|Windfury Totem}; {Windfury Totem|Grace of Air Totem|Ghost Wolf}")
+    (lua/array "ShaRotShock" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Lightning Bolt}, {Earth Shock}, Lightning Bolt, Lightning Bolt")
+    (lua/array "ShaRotShield" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Lightning Bolt}, {Lightning Shield}, {Earth Shock}, Lightning Bolt, Lightning Bolt")
+    (lua/array "ShaRotLong" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm][]\n/castsequence [@mouseover,harm,nodead][harm][@targettarget,harm][]reset=target/combat {Lightning Bolt},Lightning Bolt,{Lightning Shield},Lightning Bolt,{Earth Shock},Lightning Bolt,Lightning Bolt")))
 
 ;; DRUID -- heals, cures and buffs (they leave a form first), caster damage and roots, then cat and bear: each form
 ;; macro shifts into its form when you are not in it. Twenty macros: on a client with fewer slots the last ones are

@@ -185,7 +185,7 @@ eq(#pr.char, 16, "and nothing is duplicated")
 -- ===== mage, shaman, druid: every set is complete on a fresh character, and choices pick the best known ======
 for _, case in ipairs({
     { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor" },
-    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 12 },
+    { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 15 },
     { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild", 18 },
     { "WARRIOR", { "Heroic Strike", "Battle Stance", "Battle Shout", "Charge" }, "WarStrike", "Heroic Strike" },
     { "ROGUE", { "Sinister Strike", "Stealth", "Eviscerate" }, "RogSinister", "Sinister Strike" },
@@ -232,6 +232,53 @@ do  -- the shaman's shock is treated like the bolt, in both sets
     eq(#body <= 255, true, "ShaShock: fits")
     s.ascend("healer")
     eq(find(sw.char, "ShaShock").body, HIT .. "/cast " .. CHAIN .. "Earth Shock", "ShaShock: the healer set's does too")
+end
+
+do  -- the shaman's three rotations: the auto attack first, then the spells in their order
+    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock", "Lightning Shield" })
+    s = session(sw); s.ascend()
+    local SEQ = "/castsequence " .. CHAIN .. "reset=target/combat "
+    for _, c in ipairs({ { "ShaRotShock", "Lightning Bolt, Earth Shock, Lightning Bolt, Lightning Bolt" },
+                         { "ShaRotShield", "Lightning Bolt, Lightning Shield, Earth Shock, Lightning Bolt, Lightning Bolt" } }) do
+        eq(find(sw.char, c[1]).body, HIT .. SEQ .. c[2], c[1] .. ": auto attack, then the rotation")
+    end
+    local long = find(sw.char, "ShaRotLong").body
+    eq(long, "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm][]\n/castsequence [@mouseover,harm,nodead][harm][@targettarget,harm][]reset=target/combat "
+        .. "Lightning Bolt,Lightning Bolt,Lightning Shield,Lightning Bolt,Earth Shock,Lightning Bolt,Lightning Bolt", "ShaRotLong: auto attack, then the seven")
+    eq(#long, 255, "ShaRotLong: just fits")
+end
+
+do  -- /ascend add: what is there stays as it is, also what a sync would prune or bring up to date
+    local sw = world("SHAMAN", { "Lightning Bolt", "Earth Shock" })
+    sw.char = { { name = "ShaBolt", body = "old bolt" }, { name = "ShaChain", body = "old chain" }, { name = "Mine", body = "/wave" }, { name = "ShaKick", body = "my own kick" } }
+    sw.saved.MacroSyncDB = { managed = { ShaBolt = 1, ShaChain = 1 }, ascends = 1, role = 0, v = 1 }
+    s = session(sw)
+    local function old() return find(sw.char, "ShaBolt").body .. "," .. find(sw.char, "ShaChain").body .. "," .. find(sw.char, "Mine").body .. "," .. find(sw.char, "ShaKick").body end
+    local was = old()
+    out = s.ascend("add rot preview")
+    has(out, "would add 3: ShaRotShock, ShaRotShield, ShaRotLong", "add preview says what it would add")
+    eq(#sw.char, 4, "and adds nothing")
+    out = s.ascend("add ROT")
+    eq(names(sw.char), "ShaBolt,ShaChain,Mine,ShaKick,ShaRotShock,ShaRotShield,ShaRotLong", "add with a word adds only the macros with it in their name")
+    eq(old(), was, "and leaves every other macro as it was")
+    has(out, "added 3: ShaRotShock, ShaRotShield, ShaRotLong. 0 you already had", "and says so")
+    has(out, "ShaRotShield (Lightning Shield)", "and names a spell that is not learned yet")
+    eq(s.env.MacroSyncDB.managed.ShaRotShock, 1, "an added macro is managed like the others")
+    out = s.ascend("add rot")
+    has(out, "added 0. 3 you already had", "adding again does nothing")
+    eq(#sw.char, 7, "and makes no second copy")
+    out = s.ascend("add")
+    eq(#sw.char, 17, "add without a word adds the rest of the set")
+    eq(old(), was, "and still leaves the others as they were")
+    has(out, "left alone (your own macro has the name): ShaKick", "a name of the player's own is reported")
+    out = s.ascend("add %w")
+    has(out, "Nothing changed", "a word no macro has is told, and is not a pattern")
+    sw.combat = true; sw.char[17] = nil; s.ascend("add"); eq(#sw.char, 16, "nothing is added in combat"); sw.combat = false
+    s.ascend()
+    eq(find(sw.char, "ShaChain"), nil, "a plain /ascend still syncs: it prunes what the set no longer has")
+    local hw = world("PRIEST", { "Smite" })
+    s = session(hw); s.ascend("healer"); s.ascend("add")
+    eq(s.env.MacroSyncDB.role, 1, "add keeps the role")
 end
 
 -- a friendly spell with a mouseover goes on to the friendly target and then to yourself, on every modifier (raising the dead aside)
@@ -283,7 +330,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, ({ SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
+    eq(#set, ({ SHAMAN = 15, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")

@@ -5,7 +5,11 @@
 local _, ns = ...
 local enUS = {
     HELP = "/ascend -- load your class's macros, prune removed ones   /ascend preview -- see what it would do",
-    HELP2 = "/ascend healer -- mouseover heals (priest, paladin, shaman, druid)   /ascend leveling -- back to the usual set   add preview to look first",
+    HELP2 = "/ascend healer -- mouseover heals (priest, paladin, shaman, druid)   /ascend leveling -- back to the usual set   put preview after either to look first",
+    HELP3 = "/ascend add -- only add the macros you do not have yet, change and remove nothing   /ascend add rot -- only those with rot in the name",
+    ADDED = "%s: added %d%s. %d you already had. Nothing was changed or removed.",
+    ADDPREVIEW = "%s (preview, nothing changed): would add %d%s. %d you already have.",
+    NOADD = "%s: no macro in your set has \"%s\" in its name. Nothing changed.",
     NOHEAL = "%s: there is a healer set for priests, paladins, shamans and druids only. Nothing changed.",
     SUMMARY = "%s: %d in the set -- %d written, %d pruned; %d use spells you have not learned yet (they work once you do).",
     PREVIEW = "%s (preview, nothing changed): would write %d, prune %d; %d use spells not learned yet.",

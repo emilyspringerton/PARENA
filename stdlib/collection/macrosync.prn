@@ -17,6 +17,8 @@
 ;;     refused and reported, never forced.
 ;;   * ROLE: which of the class's sets this character uses, 0 levelling or 1 healer. /ascend healer and /ascend
 ;;     leveling change it; a plain /ascend keeps it.
+;;   * ADD: /ascend add makes the set's macros that are not there yet and does nothing else: no prune, no edit, no change of role. A word after
+;;     it takes only the macros with that word in their name ("/ascend add rot").
 ;; db = { managed = {[name] = 1}, ascends, role, v }
 ;;
 ;; MacroSync's REFLUX types sit just above the Collection's 2000-2999 block (ids.prn), at 3000-3009:
@@ -25,7 +27,7 @@
 
 (module collection/macrosync)
 (export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-prune-list ms-fits ms-ascended! ms-refused!
-        ms-haiku-count ms-haiku ms-role ms-set-role! ms-role-of)
+        ms-haiku-count ms-haiku ms-role ms-set-role! ms-role-of ms-wanted)
 
 (defn ms-first-type [] : I32 3000)
 
@@ -43,6 +45,11 @@
 (defn ms-role-of [(word : String)] : I32
   (if (= word "healer") 1 (if (= word "heal") 1 (if (= word "heals") 1 (if (= word "healing") 1
     (if (= word "leveling") 0 (if (= word "levelling") 0 (if (= word "level") 0 -1))))))))
+
+;; Does `/ascend add <word>` mean this macro? 1/0. No word means every one; capitals do not matter, and the word is plain text, not a pattern.
+(defn ms-wanted [(name : String) (word : String)] : I32
+  (if (= word "") 1
+    (if (lua/nil? (lua/call-fn (lua/global "string.find") (lua/call-fn (lua/global "string.lower") name) (lua/call-fn (lua/global "string.lower") word) 1 1)) 0 1)))
 
 (defn ms-managed [(db : Any) (name : String)] : I32 (if (lua/nil? (lua/aget (lua/get db "managed") name)) 0 1))
 (defn ms-adopt! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name 1) 1))

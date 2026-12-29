@@ -5,6 +5,8 @@
 -- /ascend preview  what /ascend would do, changing nothing
 -- /ascend healer   use the healer set from now on (mouseover heals), and load it; /ascend leveling goes back
 -- /ascend healer preview   what that switch would do, changing nothing
+-- /ascend add [word]       only make the macros that are not there yet (with that word in their name): nothing is edited or pruned
+-- /ascend add [word] preview   what that would make
 --
 -- Client calls (retail-lineage; none probed on Forever yet, each feature-tested):
 --   InCombatLockdown (macros cannot change in combat), GetNumMacros, GetMacroIndexByName, GetMacroBody,
@@ -71,7 +73,8 @@ local function resolve(template)
     return body, unlearned
 end
 
-local function ascend(preview, role)
+-- add: nil for a sync; for /ascend add the word a macro's name must hold ("" = any)
+local function ascend(preview, role, add)
     if not db then return end
     if InCombatLockdown and InCombatLockdown() then haiku(5); M.msRefused_(1, 0); return end
     if not (CreateMacro and EditMacro and DeleteMacro and GetMacroIndexByName and GetNumMacros) then
@@ -81,7 +84,7 @@ local function ascend(preview, role)
     role = role or M.msRole(db)
     local set = SETS.macroSetFor(class or "", role)
     if #set == 0 and role == 1 then print(string.format(L("NOHEAL"), ADDON)); return end   -- nothing is pruned for it
-    if not preview then M.msSetRole_(db, role) end
+    if not preview and not add then M.msSetRole_(db, role) end
     -- MACROSYNC_LIMIT (package time, 0 = the whole set): keep only the first N of the class set;
     -- MACROSYNC_CLASS_LIMITS ("SHAMAN=12,MAGE=6") overrides it for the classes it names. Macros past the cap that
     -- MacroSync wrote earlier are pruned like any removed macro.
@@ -92,6 +95,13 @@ local function ascend(preview, role)
         set = cut
     end
     if #set == 0 then haiku(8) end
+    if add then
+        local some = {}
+        for _, m in ipairs(set) do if M.msWanted(m[1], add) == 1 then some[#some + 1] = m end end
+        if #some == 0 and #set > 0 then print(string.format(L("NOADD"), ADDON, add)) end
+        if #some == 0 then return end
+        set = some
+    end
 
     local keep, ready, dormant = {}, {}, {}
     for _, m in ipairs(set) do
@@ -101,8 +111,8 @@ local function ascend(preview, role)
         if #unlearned > 0 then dormant[#dormant + 1] = m[1] .. " (" .. table.concat(unlearned, ", ") .. ")" end
     end
 
-    local pruned, loaded, collided, full, short = {}, {}, {}, {}, {}
-    for _, name in ipairs(M.msPruneList(db, keep)) do
+    local pruned, loaded, collided, full, short, there = {}, {}, {}, {}, {}, {}
+    for _, name in ipairs(add and {} or M.msPruneList(db, keep)) do
         pruned[#pruned + 1] = name
         if not preview then
             local idx = GetMacroIndexByName(name)
@@ -116,6 +126,8 @@ local function ascend(preview, role)
         local idx = GetMacroIndexByName(name) or 0
         if idx > 0 and M.msManaged(db, name) == 0 then
             collided[#collided + 1] = name
+        elseif idx > 0 and add then
+            there[#there + 1] = name
         elseif idx > 0 then
             if GetMacroBody(idx) ~= body then
                 if not preview then EditMacro(idx, name, ICON, body) end
@@ -142,12 +154,15 @@ local function ascend(preview, role)
                 end
             end
         end
-        if not preview and idx and idx > 0 and M.msManaged(db, name) == 1 and GetMacroBody(idx) ~= body then
+        if not preview and idx and idx > 0 and there[#there] ~= name and M.msManaged(db, name) == 1 and GetMacroBody(idx) ~= body then
             short[#short + 1] = name
         end
     end
 
-    if preview then
+    if add then
+        if not preview then M.msAscended_(db, #loaded, 0, #dormant) end
+        print(string.format(L(preview and "ADDPREVIEW" or "ADDED"), ADDON, #loaded, #loaded > 0 and ": " .. table.concat(loaded, ", ") or "", #there))
+    elseif preview then
         print(string.format(L("PREVIEW"), ADDON, #loaded, #pruned, #dormant))
     else
         M.msAscended_(db, #loaded, #pruned, #dormant)
@@ -179,5 +194,8 @@ SlashCmdList["MACROSYNC"] = function(msg)
     elseif msg == "preview" then ascend(true)
     elseif role >= 0 and rest == "" then ascend(false, role)
     elseif role >= 0 and rest == "preview" then ascend(true, role)
-    else print(L("HELP")); print(L("HELP2")) end
+    elseif word == "add" then
+        local preview = rest == "preview" or rest:match("%spreview$") ~= nil
+        ascend(preview, nil, preview and rest:gsub("%s*preview$", "") or rest)
+    else print(L("HELP")); print(L("HELP2")); print(L("HELP3")) end
 end
