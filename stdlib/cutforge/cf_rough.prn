@@ -24,7 +24,7 @@
 ;; straight to | 138 pieces | 139 the line between quiet and loud, 0 = none | 140 cells of the files that are done, 141 of all | 142 pauses shorter than
 ;; this stay in | 143 pieces before this file | 144 1 = say what is found | 145 date, 146 time in a file's name | 147 what the last two pictures were:
 ;; as above | 148 the last one was black, 153 a loading screen | 149-151 the settings above | 152 how long a part is, 158 parts (cf_parts.prn) | 154 the file
-;; tells the size of its frames | 155-157 reading that, 156 also: which cell was looked at | 160-223 the list: media numbers
+;; tells the size of its frames | 155-157 reading that, 156 also: which cell was looked at, 157 also: a frame that did not change stands out by its size | 160-223 the list: media numbers
 
 (defn rough-defaults! [] : Unit (do (gi! 149 1) (gi! 150 60) (gi! 151 0) (gi! 152 180000)))
 (defn rough-cells [] : I32 258048)                                  ; 35 hours
@@ -174,7 +174,7 @@
       (if (>= i (gi 132)) (gi! 130 2)
         (let [n (min-i (rough-cells) (max-i 1 (/ (m-dur (r-media)) (cell))))]
           (gi! 135 n) (fill! (rough-loud) 0 n) (fill! (rough-dead) 0 n) (fill! (rough-seen) 0 n) (fill! (rough-size) 0 n) (fill! (rough-tail i) 0 16)
-          (gi! 154 (rough-table! (r-media)))
+          (gi! 154 (rough-table! (r-media))) (gi! 157 (if (>= (rough-usual 0 n) 40) 1 0))
           (gi! 133 0) (when (or (= (mw (r-media) 6) 0) (= (gi 151) 0)) (rough-heard!))))))
 (defn rough-heard! [] : Unit (do (gi! 134 0) (if (and (= (gi 154) 1) (> (gi 149) 0)) (gi! 133 2) (rough-look!))))
 (defn rough-look! [] : Unit (do (gi! 133 1) (gi! 134 0) (gi! 136 -1) (gi! 137 1200) (gi! 147 0) (gi! 148 0) (gi! 153 0)))
@@ -218,7 +218,9 @@
 ;; eight places). Where one look says yes and the next no, the edge between them is found; where the picture stood quite still, one look is enough.
 ;; The game hangs before it shows its loading screen: up to ten seconds of that go with it, if nothing moved at all
 (defn frozen? [(i : I32)] : Bool (<= (load8 (+ (rough-size) i)) 10))
-(defn stiff? [(a : I32) (b : I32)] : Bool (let [r 1] (loop [i a] (when (< i b) (when (> (load8 (+ (rough-size) i)) 2) (set! r 0)) (recur (+ i 1)))) (= r 1)))
+;; nothing at all moved. The size of a frame can tell only where the others are much bigger (G 157: 2.5 KB and more): in a small, smooth picture
+;; moving costs as little as standing
+(defn stiff? [(a : I32) (b : I32)] : Bool (let [r (gi 157)] (loop [i a] (when (< i b) (when (> (load8 (+ (rough-size) i)) 2) (set! r 0)) (recur (+ i 1)))) (= r 1)))
 (defn rough-loads! [(m : I32)] : Unit
   (let [n (gi 135) i (loop [i (gi 134)] (if (>= i n) n (if (frozen? i) i (recur (+ i 1)))))
         e (loop [e i] (if (>= e n) n (if (or (frozen? e) (and (> e i) (frozen? (min-i (+ e 1) (- n 1))))) (recur (+ e 1)) e))) gap (max-i 10 (/ (- e i) 8))]
