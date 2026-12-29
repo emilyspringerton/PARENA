@@ -115,15 +115,16 @@ eq(lines >= 6, true, "the ascend and the not-learned haiku print, three lines ea
 eq(s.env.MacroSyncDB.managed.PalJudge, 1, "MacroSync remembers what it manages")
 eq(s.env.MacroSyncDB.managed.PalStun, nil, "but not the player's own")
 
--- ===== later: spells learned -- the choices upgrade; a macro dropped from the set is pruned =================
+-- ===== later: spells learned -- the choices upgrade; a macro dropped from the set is kept =================
 w.saved.MacroSyncDB = s.env.MacroSyncDB
 for _, sp in ipairs({ "Hammer of Justice", "Seal of the Crusader", "Retribution Aura", "Flash of Light", "Lay on Hands" }) do w.known[sp] = true end
 w.char[#w.char + 1] = { name = "PalOldOne", body = "/cast Old Spell" }
 w.saved.MacroSyncDB.managed.PalOldOne = 1          -- a macro an older set had
 s = session(w)
 out = s.ascend()
-eq(find(w.char, "PalOldOne"), nil, "a managed macro no longer in the set is pruned")
-has(out, "pruned: PalOldOne", "and the prune is reported")
+eq(find(w.char, "PalOldOne").body, "/cast Old Spell", "a managed macro no longer in the set stays as it is")
+has(out, "kept (older, not in the set any more): PalOldOne", "and is named")
+has(out, " 0 pruned;", "nothing is pruned")
 eq(find(w.char, "PalHeal").body:find("Flash of Light", 1, true) ~= nil, true, "PalHeal upgraded to Flash of Light")
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "a name collision leaves the player's macro alone")
 has(out, "left alone (your own macro has the name): PalStun", "and says so")
@@ -275,7 +276,17 @@ do  -- /ascend add: what is there stays as it is, also what a sync would prune o
     has(out, "Nothing changed", "a word no macro has is told, and is not a pattern")
     sw.combat = true; sw.char[17] = nil; s.ascend("add"); eq(#sw.char, 16, "nothing is added in combat"); sw.combat = false
     s.ascend()
-    eq(find(sw.char, "ShaChain"), nil, "a plain /ascend still syncs: it prunes what the set no longer has")
+    eq(find(sw.char, "ShaChain").body, "old chain", "a plain /ascend keeps a macro the set no longer has")
+    eq(find(sw.char, "ShaBolt").body ~= "old bolt", true, "and brings the set's own up to date")
+    out = s.ascend("healer preview")
+    eq(out:find("pruned: [^\n]*ShaChain"), nil, "a change of role would not prune it either")
+    sw.max = 40; s.env.MAX_CHARACTER_MACROS = 40
+    s.ascend("healer")
+    eq(find(sw.char, "ShaChain").body, "old chain", "and does not")
+    eq(find(sw.char, "Mine").body, "/wave", "nor the player's own")
+    eq(find(sw.char, "ShaRotShock"), nil, "only the macros of the set that is left")
+    s.ascend("leveling")
+    eq(find(sw.char, "ShaRotShock") ~= nil and find(sw.char, "ShaChain") ~= nil, true, "and going back brings those again")
     local hw = world("PRIEST", { "Smite" })
     s = session(hw); s.ascend("healer"); s.ascend("add")
     eq(s.env.MacroSyncDB.role, 1, "add keeps the role")

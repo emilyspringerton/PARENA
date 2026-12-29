@@ -1,7 +1,8 @@
 -- runtime/wow/macrosync.lua -- MacroSync's host glue. The decisions are PARENA (stdlib/collection/macrosync.prn) and
 -- the macro sets are PARENA (stdlib/collection/macros.prn); this file makes the client calls and speaks in haiku.
 --
--- /ascend          load this character's class set: create or update managed macros, prune removed ones
+-- /ascend          load this character's class set: create or update managed macros. One that is no longer in the set is kept; only a
+--                  change between healer and leveling deletes, and only the macros of the set that is left
 -- /ascend preview  what /ascend would do, changing nothing
 -- /ascend healer   use the healer set from now on (mouseover heals), and load it; /ascend leveling goes back
 -- /ascend healer preview   what that switch would do, changing nothing
@@ -81,13 +82,14 @@ local function ascend(preview, role, add)
         haiku(6); M.msRefused_(2, 0); return
     end
     local _, class = UnitClass("player")
-    role = role or M.msRole(db)
+    local was = M.msRole(db)
+    role = role or was
     local set = SETS.macroSetFor(class or "", role)
     if #set == 0 and role == 1 then print(string.format(L("NOHEAL"), ADDON)); return end   -- nothing is pruned for it
     if not preview and not add then M.msSetRole_(db, role) end
     -- MACROSYNC_LIMIT (package time, 0 = the whole set): keep only the first N of the class set;
     -- MACROSYNC_CLASS_LIMITS ("SHAMAN=12,MAGE=6") overrides it for the classes it names. Macros past the cap that
-    -- MacroSync wrote earlier are pruned like any removed macro.
+    -- MacroSync wrote earlier are kept like any macro that left the set.
     local limit = CLASS_LIMITS[class or ""] or LIMIT
     if limit > 0 and #set > limit then
         local cut = {}
@@ -112,7 +114,12 @@ local function ascend(preview, role, add)
     end
 
     local pruned, loaded, collided, full, short, there = {}, {}, {}, {}, {}, {}
-    for _, name in ipairs(add and {} or M.msPruneList(db, keep)) do
+    local left, kept = {}, {}
+    if role ~= was then for _, m in ipairs(SETS.macroSetFor(class or "", was)) do left[m[1]] = 1 end end
+    for _, name in ipairs(add and {} or M.msKeptList(db, keep, left)) do
+        if (GetMacroIndexByName(name) or 0) > 0 then kept[#kept + 1] = name end
+    end
+    for _, name in ipairs(add and {} or M.msPruneList(db, keep, left)) do
         pruned[#pruned + 1] = name
         if not preview then
             local idx = GetMacroIndexByName(name)
@@ -170,6 +177,7 @@ local function ascend(preview, role, add)
         print(string.format(L("SUMMARY"), ADDON, #ready, #loaded, #pruned, #dormant))
     end
     if #pruned > 0 then if not preview then haiku(2) end print("  " .. L("PRUNED") .. table.concat(pruned, ", ")) end
+    if #kept > 0 then print("  " .. L("KEPT") .. table.concat(kept, ", ")) end
     if #dormant > 0 then if not preview then haiku(3) end print("  " .. L("DORMANT") .. table.concat(dormant, ", ")) end
     if #collided > 0 then haiku(4); print("  " .. L("COLLIDED") .. table.concat(collided, ", ")) end
     if #full > 0 then haiku(7); M.msRefused_(3, #full); print("  " .. L("FULL") .. table.concat(full, ", ")) end

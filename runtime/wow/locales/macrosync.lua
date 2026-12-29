@@ -4,7 +4,7 @@
 -- 3 spells not learned yet (the macros are written anyway), 4 name collision, 5 in combat, 6 no macro API, 7 slots full, 8 no set for this class, 9 too long.
 local _, ns = ...
 local enUS = {
-    HELP = "/ascend -- load your class's macros, prune removed ones   /ascend preview -- see what it would do",
+    HELP = "/ascend -- load your class's macros; it keeps the ones you have   /ascend preview -- see what it would do",
     HELP2 = "/ascend healer -- mouseover heals (priest, paladin, shaman, druid)   /ascend leveling -- back to the usual set   put preview after either to look first",
     HELP3 = "/ascend add -- only add the macros you do not have yet, change and remove nothing   /ascend add rot -- only those with rot in the name",
     ADDED = "%s: added %d%s. %d you already had. Nothing was changed or removed.",
@@ -13,7 +13,7 @@ local enUS = {
     NOHEAL = "%s: there is a healer set for priests, paladins, shamans and druids only. Nothing changed.",
     SUMMARY = "%s: %d in the set -- %d written, %d pruned; %d use spells you have not learned yet (they work once you do).",
     PREVIEW = "%s (preview, nothing changed): would write %d, prune %d; %d use spells not learned yet.",
-    PRUNED = "pruned: ", DORMANT = "not learned yet (already on your list, they work once learned): ", COLLIDED = "left alone (your own macro has the name): ",
+    KEPT = "kept (older, not in the set any more): ", PRUNED = "pruned: ", DORMANT = "not learned yet (already on your list, they work once learned): ", COLLIDED = "left alone (your own macro has the name): ",
     FULL = "no slot free for: ", TOOLONG = "the client shortened: ",
     H_1_1 = "The Flame wakes again / your macros rise from the ash / ready in your hands",
     H_1_2 = "We ascend as one / each spell falls into its place / the bar remembers",

@@ -227,7 +227,7 @@ wrap collection/macrosync "$ms/macrosync_rules.lua" stdlib/reflux/reflux.prn std
 wrap collection/macros "$ms/macros.lua" stdlib/collection/macros.prn
 cp runtime/wow/locales/macrosync.lua "$ms/locale.lua"
 glue runtime/wow/macrosync.lua "$ms/macrosync.lua" "$M_ADDON" "$M_VAR"
-toc "$ms/$M_ADDON.toc" "MacroSync" "Your class's macros, loaded with /ascend; removed ones are pruned. Speaks in haiku." \
+toc "$ms/$M_ADDON.toc" "MacroSync" "Your class's macros, loaded with /ascend; the ones you have are kept. Speaks in haiku." \
   SavedVariablesPerCharacter "$M_VAR" macrosync_rules.lua macros.lua locale.lua macrosync.lua
 GAMES_BUILT=" $M_ADDON"
 

@@ -12,7 +12,9 @@
 ;;   * Each macro in the set is LOADED (created or brought up to date) when every spell line resolved, or DORMANT
 ;;     when the character does not know a spell it needs yet -- then it is not loaded, and an old managed copy is
 ;;     pruned, so no macro ever casts nothing.
-;;   * PRUNED: a managed macro no longer in the set, or now dormant, is deleted.
+;;   * KEPT: a managed macro that is no longer in the set stays as it is and is named (founder, 2026-12-28: "I need to ensure that my macros
+;;     still work, but we're adding new macros"). The spec's "/ascend prunes removed managed macros" is given up for that.
+;;   * PRUNED: only when /ascend healer or /ascend leveling changes the role: the macros of the set that is left, to make room.
 ;;   * Slots: the client's own MAX_CHARACTER_MACROS is the limit (never assumed); creates that would not fit are
 ;;     refused and reported, never forced.
 ;;   * ROLE: which of the class's sets this character uses, 0 levelling or 1 healer. /ascend healer and /ascend
@@ -26,7 +28,7 @@
 ;;   3001 refused    a = reason (1 in combat, 2 no macro API, 3 slots full), b = macros it could not place, c = 0
 
 (module collection/macrosync)
-(export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-prune-list ms-fits ms-ascended! ms-refused!
+(export ms-init ms-first-type ms-managed ms-adopt! ms-forget! ms-prune-list ms-kept-list ms-fits ms-ascended! ms-refused!
         ms-haiku-count ms-haiku ms-role ms-set-role! ms-role-of ms-wanted)
 
 (defn ms-first-type [] : I32 3000)
@@ -55,16 +57,20 @@
 (defn ms-adopt! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name 1) 1))
 (defn ms-forget! [(db : Any) (name : String)] : I32 (do (lua/aset! (lua/get db "managed") name (lua/nil)) 1))
 
-;; Managed names that are not in `keep` ({[name] = 1}): the macros /ascend deletes. An array, sorted.
-(defn ms-prune-walk [(managed : Any) (keep : Any) (k : Any) (out : Any)] : Any
+;; Managed names that are not in `keep` ({[name] = 1}), those in `left` (the set of the role that is given up, empty when it stays) with want 1,
+;; the others with want 0. An array, sorted.
+(defn ms-gone-walk [(managed : Any) (keep : Any) (left : Any) (want : I32) (k : Any) (out : Any)] : Any
   (let [nk (lua/call-fn (lua/global "next") managed k)]
     (if (lua/nil? nk) out
-      (do (if (lua/nil? (lua/aget keep nk)) (lua/aset! out (+ (lua/call-fn (lua/global "table.getn") out) 1) nk) 0)
-          (ms-prune-walk managed keep nk out)))))
-
-(defn ms-prune-list [(db : Any) (keep : Any)] : Any
-  (let [out (ms-prune-walk (lua/get db "managed") keep (lua/nil) (lua/array))]
+      (do (if (and (lua/nil? (lua/aget keep nk)) (= want (if (lua/nil? (lua/aget left nk)) 0 1)))
+              (lua/aset! out (+ (lua/call-fn (lua/global "table.getn") out) 1) nk) 0)
+          (ms-gone-walk managed keep left want nk out)))))
+(defn ms-gone [(db : Any) (keep : Any) (left : Any) (want : I32)] : Any
+  (let [out (ms-gone-walk (lua/get db "managed") keep left want (lua/nil) (lua/array))]
     (do (lua/call-fn (lua/global "table.sort") out) out)))
+;; the macros a change of role deletes, and the ones that are in no set any more and stay
+(defn ms-prune-list [(db : Any) (keep : Any) (left : Any)] : Any (ms-gone db keep left 1))
+(defn ms-kept-list [(db : Any) (keep : Any) (left : Any)] : Any (ms-gone db keep left 0))
 
 ;; Can `want` more macros be created when `used` of `max` slots are taken? 1/0. max < 0 = the client did not say.
 (defn ms-fits [(used : I32) (max : I32) (want : I32)] : I32
