@@ -8,7 +8,9 @@
 --                                      breathe() called often, so that the caller can spread the work over pictures
 --                                      allowed(id) -> false when Questie itself would not offer that quest now (optional)
 --   S.index(quests per call) -> done?    goes through the whole database once, a piece at a time, and keeps what this character could ever take
---   S.fresh(me, limit) -> quests         what you could take now, as the rules want them
+--   S.fresh(me, limit) -> quests, yours  what you could take now, as the rules want them; and all of them that are for your class alone (q.class), also those
+--                                        that the rules are not asked about (q.only): an elite in it, far over your level, no experience, a place we do not know
+--   S.nearest(quests, me, most) -> quests   the nearest of them, one of each: not the same errand from another giver, nor the one that only sends you to it
 --   S.logged(entry, me) -> quest or nil  one quest of your log: { id, title, level, complete, objectives = { { text, type, done, need, finished } } }
 --   S.xp(id) -> level, experience        S.name(id)
 --   S.index_rewards(items per call) -> done?   who is paid with what; for S.rewards(id) -> item ids or nil      S.item(id) -> name
@@ -17,7 +19,8 @@
 local _, ns = ...
 ns = ns or {}
 
-local CLASS_SORT = { [-61] = true, [-81] = true, [-82] = true, [-141] = true, [-161] = true, [-162] = true, [-261] = true, [-262] = true, [-263] = true }
+-- the headings that the quest log keeps for a class, and whose: a warlock's, a warrior's, a shaman's, a paladin's, a mage's, a rogue's, a hunter's, a priest's, a druid's
+local CLASS_SORT = { [-61] = 256, [-81] = 1, [-82] = 64, [-141] = 2, [-161] = 128, [-162] = 8, [-261] = 4, [-262] = 16, [-263] = 1024 }
 local GUESS = { 8, 6, 5, 1 }          -- how many, when only the quest log would know: kills, drops, things lying about, places
 local MOST_POINTS, MOST_SOURCES = 60, 40
 
@@ -161,6 +164,11 @@ function ns.sky(o)
 
     -- ---- the index ---------------------------------------------------------------------------------------------------
     local ids = nil
+    -- under your class's heading, or for nobody else ("Vile Familiars" is for eight classes: that is not a class quest)
+    function S.class_quest(id)
+        local own = o.class ~= nil and (CLASS_SORT[Q.zoneOrSort(id) or 0] == o.class or Q.requiredClasses(id) == o.class)
+        return own or nil
+    end
     function S.index(n)
         ids = ids or Q.GetAllIds()
         local last = math.min(#ids, S.at + (n or 100))
@@ -169,8 +177,9 @@ function ns.sky(o)
             local sort = Q.zoneOrSort(id) or 0
             if (sort > 0 or CLASS_SORT[sort]) and G.ursaBit(Q.requiredRaces(id), o.race) and G.ursaBit(Q.requiredClasses(id), o.class) then
                 local _, xp = S.xp(id)
-                if xp > 0 and (Q.specialFlags(id) or 0) % 2 == 0 then
-                    S.pool[#S.pool + 1] = { id = id, min = Q.requiredLevel(id) or 0, level = Q.questLevel(id) or 0 }
+                local class = S.class_quest(id)
+                if (xp > 0 or class) and (Q.specialFlags(id) or 0) % 2 == 0 then
+                    S.pool[#S.pool + 1] = { id = id, min = Q.requiredLevel(id) or 0, level = Q.questLevel(id) or 0, xp = xp, class = class }
                 end
             end
         end
@@ -246,12 +255,12 @@ function ns.sky(o)
     -- ---- what you could take -----------------------------------------------------------------------------------------------
     function S.fresh(me, limit)
         if S.cache.level ~= me.level then S.cache = { level = me.level } end
-        local out = {}
+        local out, yours = {}, {}
         for i, p in ipairs(S.pool) do
             if i % 50 == 0 then breathe() end
             if p.min <= me.level then
                 local hard = G.ursaHard(me.level, p.level)
-                if hard > 0 and G.ursaOpen(facts(p.id), me) == 0 and not (me.skip and me.skip[p.id]) and (not o.allowed or o.allowed(p.id)) then
+                if (hard > 0 or p.class) and G.ursaOpen(facts(p.id), me) == 0 and not (me.skip and me.skip[p.id]) and (not o.allowed or o.allowed(p.id)) then
                     local e = S.cache[p.id]
                     if e == nil then
                         breathe()
@@ -263,15 +272,19 @@ function ns.sky(o)
                             local list, elite = targets(p.id, me.level), false
                             for _, t in ipairs(list) do elite = elite or t.elite end
                             local n, w, c = at[1], at[2], at[3]
-                            if not elite then n, w, c = string_of(list, n, w, c, steps, p.id, me, hard) end
-                            if not elite and n and hand_in(p.id, n, w, c, steps) then
+                            local whole = not elite and hard > 0 and p.xp > 0
+                            if whole then n, w, c = string_of(list, n, w, c, steps, p.id, me, hard) end
+                            whole = whole and n and hand_in(p.id, n, w, c, steps)
+                            if whole or p.class then
                                 local level, base = S.xp(p.id)
-                                e = { id = p.id, title = Q.name(p.id), level = level, xp = G.ursaXp(me.level, level, base) + kills_xp(list, me), at = 1, steps = steps }
+                                e = { id = p.id, title = Q.name(p.id), level = level, xp = G.ursaXp(me.level, level, base) + kills_xp(list, me), at = 1, steps = steps,
+                                      class = p.class, only = not whole or nil }
                             end
                         end
                         S.cache[p.id] = e
                     end
-                    if e then out[#out + 1] = e end
+                    if e and not e.only then out[#out + 1] = e end
+                    if e and e.class then yours[#yours + 1] = e end
                 end
             end
         end
@@ -284,6 +297,21 @@ function ns.sky(o)
             end
             table.sort(out, function(a, b) if worth[a] ~= worth[b] then return worth[a] > worth[b] end return a.id < b.id end)
             for i = #out, limit + 1, -1 do out[i] = nil end
+        end
+        return out, yours
+    end
+    function S.nearest(list, me, most)
+        local way, sorted, out = {}, {}, {}
+        for i, q in ipairs(list) do local s = q.steps[q.at]; way[q] = G.ursaWay(me.n, me.w, me.c, s.n, s.w, s.c, me.mounted or 0); sorted[i] = q end
+        table.sort(sorted, function(a, b)
+            if (a.xp > 0) ~= (b.xp > 0) then return a.xp > 0 end
+            if way[a] ~= way[b] then return way[a] < way[b] end
+            return a.id < b.id
+        end)
+        for _, q in ipairs(sorted) do
+            local again = #out >= most
+            for _, k in ipairs(out) do again = again or k.title == q.title or facts(q.id).crumb == k.id or facts(k.id).crumb == q.id end
+            if not again then out[#out + 1] = q end
         end
         return out
     end
@@ -311,7 +339,7 @@ function ns.sky(o)
     function S.logged(e, me)
         if not Q.Exists(e.id) then return nil end
         local level, base = S.xp(e.id)
-        local q = { id = e.id, title = e.title or Q.name(e.id), level = level, xp = G.ursaXp(me.level, level, base), at = 1, steps = {}, logged = true }
+        local q = { id = e.id, title = e.title or Q.name(e.id), level = level, xp = G.ursaXp(me.level, level, base), at = 1, steps = {}, logged = true, class = S.class_quest(e.id) }
         local n, w, c = me.n, me.w, me.c
         if not e.complete then
             local list, todo = targets(e.id, me.level), {}

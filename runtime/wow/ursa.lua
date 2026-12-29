@@ -9,6 +9,9 @@
 -- the arrow to it (your pick, until you took or did it, or click it again); a right-click opens the map there, with Questie's icons for it pulsing. What Questie
 -- would not offer you (hidden by you or by it, or already done) Ursa does not send you to. Without Questie the same clicks work with what QuestieDB knows.
 --
+-- Quests for your class alone are in your class's colour, and the two nearest are always in the list, below what the rules chose: they are worth a spell or a
+-- totem and not experience, so by the rules alone they fall off it.
+--
 -- Rewards: which things comes from QuestieDB (its items know their quests); how many, the money, and what is certain rather than a choice, from the client, which
 -- may have to ask the server first: then the tooltip is drawn again when the answer comes (QUEST_DATA_LOAD_RESULT).
 --
@@ -40,6 +43,7 @@ local ready = false
 local ui = nil
 local trails = {}
 local pin = nil      -- the stop you clicked, as in now_plan
+local yours, YOURS = {}, 2      -- the class quests that must be in the list, as in now_plan; and how many at most
 local session = { xp = 0, last = nil, max = nil, at = 0 }
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -269,9 +273,19 @@ local function hold(qs)
 end
 -- what the panel shows: your pick first, then the plan without it
 local function shown()
-    if not pin then return now_plan end
     local list = { pin }
     for _, p in ipairs(now_plan) do if #list < SHOWN and not same(p, pin) then list[#list + 1] = p end end
+    -- a class quest that is not in it takes the place of the last thing that is not one
+    for _, y in ipairs(yours) do
+        local there = false
+        for _, p in ipairs(list) do there = there or p.quest.id == y.quest.id end
+        if not there then
+            if #list >= SHOWN then
+                for i = #list, 2, -1 do if not list[i].quest.class then table.remove(list, i); break end end
+            end
+            if #list < SHOWN then list[#list + 1] = y end
+        end
+    end
     return list
 end
 
@@ -281,7 +295,7 @@ local function work_out()
         sky.ready = true
     end
     local c, n, w = here()
-    if not c then ready = true; now_plan = {}; return end
+    if not c then ready = true; now_plan, yours = {}, {}; return end
     me.c, me.n, me.w = c, n, w
     me.level = UnitLevel and UnitLevel("player") or 1
     me.mounted = IsMounted and IsMounted() and 1 or 0
@@ -291,7 +305,7 @@ local function work_out()
     for _, e in ipairs(entries) do me.log[e.id] = true end
     me.room = log_size() - #entries
     local errand = trail_plan()
-    if errand then hold(nil); now_plan, lost, ready, keep = errand, 0, true, 0; return end
+    if errand then hold(nil); now_plan, yours, lost, ready, keep = errand, {}, 0, true, 0; return end
     for _, e in ipairs(entries) do
         if not char.skip[e.id] then
             local q = sky and sky.logged(e, me) or remembered(e)
@@ -299,7 +313,15 @@ local function work_out()
         end
         breathe()
     end
-    if sky then for _, q in ipairs(sky.fresh(me, 30)) do qs[#qs + 1] = q end end
+    local class = {}
+    for _, q in ipairs(qs) do if q.class then class[#class + 1] = q end end
+    if sky then
+        local fresh, own = sky.fresh(me, 30)
+        for _, q in ipairs(fresh) do qs[#qs + 1] = q end
+        for _, q in ipairs(own) do class[#class + 1] = q end
+        class = sky.nearest(class, me, YOURS)
+    end
+    for i, q in ipairs(class) do class[i] = { quest = q, stop = q.steps[q.at] } end
     breathe()
     local ats, out, at_me = G.ursaStart_(qs, {}, 1), {}, me
     for k = 1, SHOWN do
@@ -312,7 +334,7 @@ local function work_out()
     local plan = {}
     for i, p in ipairs(out) do plan[i] = { quest = qs[p.q], stop = qs[p.q].steps[p.at] } end
     hold(qs)
-    now_plan, lost, ready = plan, unknown, true
+    now_plan, yours, lost, ready = plan, class, unknown, true
     keep = plan[1] and plan[1].quest.id or 0
 end
 
@@ -342,6 +364,13 @@ local function what(p)
     local name = s.name or s.text or q.title or "?"
     if s.need and s.need > 1 then name = name .. "  " .. (s.done or 0) .. "/" .. s.need end
     return F(key, name), F("FORQ", q.title or "?")
+end
+-- a class quest in the class's colour, a little lighter: a shaman's blue is hard to read on the dark
+local function tint(p, words)
+    if not p.quest.class then return words end
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[me.token or ""] or { r = 0.4, g = 0.7, b = 1 }
+    local function part(v) return math.floor((v * 0.7 + 0.3) * 255 + 0.5) end
+    return string.format("|cff%02x%02x%02x%s|r", part(c.r), part(c.g), part(c.b), words)
 end
 local function duration(secs)
     local m = math.floor(secs / 60)
@@ -440,6 +469,7 @@ local function tip(owner, p)
     local worth = q.xp and q.xp > 0 and F("TIP_XP", q.xp) or nil
     if q.level and q.level > 0 then worth = F("TIP_LEVEL", q.level) .. (worth and "  ·  " .. worth or "") end
     if worth then t:AddLine(worth, 0.55, 0.85, 1) end
+    if q.class then t:AddLine(tint(p, F("TIP_CLASS", me.class_name or "?"))) end
     add_rewards(t, q.id)
     local bits = { place_name(s) or L("NOWHERE") }
     bits[2] = distance(s)
@@ -549,20 +579,20 @@ function draw_list()
     local p = list[1]
     if p then
         local a, b = what(p)
-        ui.main:SetText(a); ui.sub:SetText(b)
+        ui.main:SetText(tint(p, a)); ui.sub:SetText(b)
     else
         ui.arrow:Hide()
         ui.main:SetText(ready and (here() and L("NOTHING") or L("NO_POS")) or L("READING")); ui.sub:SetText(ready and here() and L("NOTHING_HINT") or ""); ui.where:SetText("")
     end
     for i, b in ipairs(ui.hits) do local n = list[i]; if n and not n.a then b:Show() else b:Hide() end end
-    for i, r in ipairs(ui.rows) do local n = list[i + 1]; r:SetText(n and F("THEN", (what(n))) or "") end
+    for i, r in ipairs(ui.rows) do local n = list[i + 1]; r:SetText(n and tint(n, F("THEN", (what(n)))) or "") end
     local foot = footer()
     ui.foot:SetText(foot)
     local _, lines = foot:gsub("\n", "")
     ui.frame:SetHeight(60 + 13 * (SHOWN - 1) + 14 * (lines + 1) + 4)
 end
 function draw_arrow()
-    local p = pin or now_plan[1]
+    local p = shown()[1]
     if not (ui and p) then return end
     local c, n, w = here()
     if not c then ui.arrow:Hide(); ui.where:SetText(L("NO_POS")); return end
@@ -617,7 +647,8 @@ function on.PLAYER_LOGIN()
     local lib, msg = nil, nil
     if GetLibQuestieDB then lib, msg = GetLibQuestieDB(7, ADDON) end
     if lib then
-        local _, _, class = UnitClass("player")
+        local class
+        me.class_name, me.token, class = UnitClass("player")
         local _, _, race = UnitRace("player")
         local side = UnitFactionGroup("player")
         me.class = 2 ^ ((class or 1) - 1)
@@ -678,7 +709,7 @@ cmds[""] = function()
     if ui then if db.hidden then ui.frame:Hide() else ui.frame:Show(); stale = true end end
 end
 function cmds.skip()
-    local p = pin or now_plan[1]
+    local p = shown()[1]
     if not p then print(F("NONE_NOW", ADDON)); return end
     if p.a then print(F("TRAIL_SKIP", ADDON, char.trail or "?")); return end
     char.skip[p.quest.id] = true
@@ -697,7 +728,7 @@ function cmds.undo()
 end
 function cmds.list()
     print(F("LIST_HEAD", ADDON))
-    for i, p in ipairs(shown()) do local a, b = what(p); print(F("LIST_ROW", i, a, b)) end
+    for i, p in ipairs(shown()) do local a, b = what(p); print(F("LIST_ROW", i, tint(p, a), b)) end
 end
 function cmds.levels()
     local names, any = {}, false

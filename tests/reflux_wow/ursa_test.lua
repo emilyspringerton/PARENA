@@ -34,7 +34,7 @@ local function database()
     Q.objectives = field(QUESTS, function(q) return q[5] and { [q[5][1]] = { { q[5][2], nil, 0 } } } or {} end)
     local function more(k, d) return field(QUESTS, function(q) local v = q[8] and q[8][k]; if v == nil then return d end return v end) end
     Q.preQuestSingle, Q.exclusiveTo, Q.requiredClasses, Q.specialFlags, Q.zoneOrSort, Q.requiredSkill = more("single"), more("excl"), more("classes", 0), more("special", 0), more("sort", 7), more("skill")
-    Q.requiredSpell, Q.nextQuestInChain = more("x", 0), more("x", 0)
+    Q.requiredSpell, Q.nextQuestInChain, Q.breadcrumbForQuestId = more("x", 0), more("x", 0), more("crumb", 0)
     local function creature(id, f, g) if PEOPLE[id] then return f(PEOPLE[id]) elseif BEASTS[id] then return g(BEASTS[id]) end end
     local N = { name = function(id) return creature(id, function(p) return p[1] end, function(b) return b[1] end) end,
         spawns = function(id) return creature(id, function(p) return spawns({ { p[2], p[3] } }, p[5]) end, function(b) return spawns(b[4]) end) end,
@@ -313,6 +313,39 @@ do
     t = hover(n, 1); ok(#errors == 1 and t:find(n.peek().shown[1].quest.title, 1, true), "an error in Questie is reported, and our own words stand in")
     env.Questie.started = false; ok(offered(n, 101) or offered(n, 102), "while Questie loads nothing is held back")
     ok(n.failed == nil, "nothing went wrong underneath: " .. tostring(n.failed))
+
+    -- class quests: in their own colour and always in the list, but not put first
+    do
+        local function find(n, q) for k, x in ipairs(n.peek().shown) do if x.quest.id == q then return k, x end end end
+        local function text_of(n, k) return k == 1 and n.peek().ui.main.text or n.peek().ui.rows[k - 1].text end
+        n = start(true); local before = {}; for k, x in ipairs(n.peek().shown) do before[k] = x.quest.id .. ":" .. x.stop.kind end
+        ok(not text_of(n, 1):find("|c", 1, true) and not text_of(n, 2):find("|c", 1, true), "an ordinary quest has no colour of its own")
+        local mine = { classes = 4, sort = -261 }
+        QUESTS[120] = { "Tame Old Grim", 1, 3, 3, { 1, 13 }, 3, 10, mine }                          -- an elite, far off, worth nothing: never by the rules
+        QUESTS[121] = { "Tame Old Grim", 1, 1, 5, nil, 5, 900, mine }                               -- the same from another giver, over the sea
+        QUESTS[122] = { "Go and See Cato", 1, 1, 5, nil, 3, 900, { classes = 4, sort = -261, x = 0, crumb = 120 } }      -- only sends you to it
+        QUESTS[123] = { "The Far Hunt", 1, 9, 5, { 1, 11 }, 5, 0, mine }                            -- far over his level, and no experience known
+        QUESTS[124] = { "Hunters of Old", 30, 30, 1, nil, 1, 900, mine }                            -- not yet
+        QUESTS[125] = { "A Hunter Again", 1, 1, 1, nil, 1, 0, { classes = 4, sort = -261, special = 1 } }      -- again and again
+        QUESTS[126] = { "Everybody but Priests", 1, 1, 3, { 1, 13 }, 3, 10, { classes = 1495 } }    -- eight classes: not a class quest
+        n = start(true); env.RAID_CLASS_COLORS = { HUNTER = { r = 0.67, g = 0.83, b = 0.45 } }; fire("QUEST_LOG_UPDATE"); settle(n)
+        local k, x = find(n, 120); local far = find(n, 123)
+        ok(k and far and #n.peek().shown == 5, "the class quests are in the list, and it is no longer for it"); ok(k and k > 1, "but not first")
+        ok(before[1] == n.peek().shown[1].quest.id .. ":" .. n.peek().shown[1].stop.kind and before[3] == n.peek().shown[3].quest.id .. ":" .. n.peek().shown[3].stop.kind, "what the rules chose stays above them")
+        ok(not find(n, 121) and not find(n, 122) and not find(n, 124) and not find(n, 125) and not find(n, 126), "not the same one twice, nor one that sends you there, nor what is not yet or not his")
+        if k then
+            eq(text_of(n, k), "|cffc4e19dthen  Take: Tame Old Grim|r", "in the hunter's colour"); ok(hover(n, k):find("Hunter quest", 1, true), "and pointing at it says so: " .. hover(n, k))
+            ok(cmd("list"):find("|cffc4e19dTake: Tame Old Grim|r", 1, true), "in chat too")
+            click(n, k); ok(n.peek().shown[1].quest.id == 120 and n.peek().ui.main.text:find("^|cffc4e19d") and find(n, 123), "it can be picked, and the other stays"); click(n, 1)
+            for j, y in ipairs(n.peek().shown) do if not y.quest.class then click(n, j); break end end
+            ok(n.peek().pin and find(n, 120) and find(n, 123), "with something else picked they are still there"); click(n, 1)
+            accept(120); fire("QUEST_LOG_UPDATE"); settle(n); k, x = find(n, 120); ok(k and x.stop.kind == 2 and text_of(n, k):find("|cff", 1, true), "and once it is taken"); W.log = {}
+            W.max = 0; fire("QUEST_LOG_UPDATE"); settle(n); eq(n.peek().shown[1] and n.peek().shown[1].quest.id, 120, "with a full log and nothing else to do it is all there is"); ok(n.peek().ui.where.text and n.peek().ui.where.text:find(" yd", 1, true), "and the arrow knows it")
+            cmd("skip"); settle(n); ok(not find(n, 120), "skip leaves it out"); W.max = nil
+        end
+        for q = 120, 126 do QUESTS[q] = nil end
+        ok(n.failed == nil, "nothing went wrong underneath: " .. tostring(n.failed))
+    end
 
     -- QuestieDB alone
     pinned, opened = nil, nil; n = start(false); t = hover(n, 1)
