@@ -168,7 +168,7 @@ screen() { echo "color=c=0x80746c:s=320x180:r=30:d=11,drawbox=x=0:y=28:w=320:h=1
 ff -f lavfi -i "nullsrc=s=320x180:r=30:d=10,$move2" -f lavfi -i "$(screen 0xd29785)" -f lavfi -i "nullsrc=s=320x180:r=30:d=9,$move2" \
    -f lavfi -i "color=c=0xc8b070:s=320x180:r=30:d=15,drawbox=x=40:y=30:w=90:h=110:c=0x7a6a30:t=fill" -f lavfi -i "nullsrc=s=320x180:r=30:d=5,$move2" \
    -filter_complex "[0][1][2][3][4]concat=n=5,format=yuvj420p" -c:v mjpeg -q:v 3 load.avi
-cf --rough load.cut load.avi > load.txt; is "a loading screen is left out, a map is not" "$(grep ^clip load.cut | tr '\n' '|')" "clip 0 0 5700 100 0 0 300 0|clip 0 12900 30000 100 0 0 0 300|"
+cf --rough load.cut load.avi > /dev/null; is "a loading screen is left out, a map is not" "$(grep ^clip load.cut | tr '\n' '|')" "clip 0 0 5700 100 0 0 300 0|clip 0 12900 30000 100 0 0 0 300|"
 is "its list says where and why" "$(grep 'left out' load-01.txt)" "   left out 0:00:09-0:00:21: loading screens 12 s"
 cf --rough keep.cut --loading 0 --parts 0 load.avi >/dev/null; is "or kept, when asked" "$(grep ^clip keep.cut)" "clip 0 0 30000 100 0 0 300 300"
 cf --rough stood.cut --still 12 --parts 0 load.avi >/dev/null; is "standing still for longer than asked goes too" "$(grep -c ^clip stood.cut) $(grep ^clip stood.cut | sed -n 3p | cut -d' ' -f3)" "3 26100"
