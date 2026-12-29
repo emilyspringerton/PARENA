@@ -9,6 +9,9 @@
 -- the arrow to it (your pick, until you took or did it, or click it again); a right-click opens the map there, with Questie's icons for it pulsing. What Questie
 -- would not offer you (hidden by you or by it, or already done) Ursa does not send you to. Without Questie the same clicks work with what QuestieDB knows.
 --
+-- Rewards: which things comes from QuestieDB (its items know their quests); how many, the money, and what is certain rather than a choice, from the client, which
+-- may have to ask the server first: then the tooltip is drawn again when the answer comes (QUEST_DATA_LOAD_RESULT).
+--
 -- /ursa <trail>   a plug-in's errand takes the arrow until it is done (Ursa.trail, below; Ursa Minor brings `bag`)
 --
 -- It works the answer out again when something happened (a quest taken, done or handed in, a level) and every ten seconds, a few thousandths of a second
@@ -154,6 +157,52 @@ local function allowed(id)
     local ok, yes = pcall(m.IsDoable, id)
     return not ok or yes ~= false
 end
+
+local asked, tipped = {}, nil
+local function count_of(f, id) if not f then return 0 end local ok, n = pcall(f, id); return ok and tonumber(n) or 0 end
+local function ask(id)
+    if asked[id] then return end
+    asked[id] = true
+    if C_QuestLog and C_QuestLog.RequestLoadQuestByID then pcall(C_QuestLog.RequestLoadQuestByID, id) end
+    if HaveQuestRewardData and C_TaskQuest and C_TaskQuest.RequestPreloadRewardData and not HaveQuestRewardData(id) then pcall(C_TaskQuest.RequestPreloadRewardData, id) end
+end
+-- "[icon] Boar Hunter's Cape x2  (Back, Cloth)"
+local function item_line(id, name, count)
+    local info, instant = C_Item and C_Item.GetItemInfo or GetItemInfo, C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local real, quality, kind, slot, icon, _ = nil, nil, nil, nil, nil, nil
+    if info then real, _, quality = info(id) end
+    if instant then _, _, kind, slot, icon = instant(id) end
+    name = real or name or (sky and sky.item(id)) or "?"
+    local colour = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+    if colour and colour.hex then name = colour.hex .. name .. "|r" end
+    if count and count > 1 then name = name .. " x" .. count end
+    slot = slot and slot ~= "" and _G[slot] or nil
+    if slot and slot ~= "" then name = name .. "  (" .. slot .. (kind and kind ~= "" and ", " .. kind or "") .. ")" end
+    return "  " .. (icon and "|T" .. icon .. ":14|t " or "") .. name
+end
+local function add_rewards(t, id)
+    ask(id)
+    local sure, choice, has = {}, {}, {}
+    for i = 1, math.min(10, count_of(GetNumQuestLogRewards, id)) do
+        local ok, name, _, n, _, _, item = pcall(GetQuestLogRewardInfo, i, id)
+        if ok and item then has[item] = true; sure[#sure + 1] = item_line(item, name, n) end
+    end
+    for _, item in ipairs(sky and sky.rewards(id) or {}) do if not has[item] then choice[#choice + 1] = item_line(item) end end
+    local options, money = count_of(GetNumQuestLogChoices, id), count_of(GetQuestLogRewardMoney, id)
+    local coins = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString or GetCoinTextureString
+    if money > 0 and coins then table.insert(sure, 1, "  " .. coins(money)) end
+    local function part(head, lines)
+        if not lines[1] then return end
+        t:AddLine(L(head), 1, 0.82, 0)
+        for _, l in ipairs(lines) do t:AddLine(l, 1, 1, 1) end
+    end
+    part("TIP_GET", sure)
+    -- the client has not said how many you may choose from: then we do not say that you may
+    if choice[1] then part(options > 1 and "TIP_CHOOSE" or "TIP_REWARDS", choice)
+    elseif sky and not sky.paid then t:AddLine(L("TIP_READING"), 0.6, 0.6, 0.6)
+    elseif options > 0 then part("TIP_REWARDS", { "  " .. F("TIP_CHOICE", options) }) end
+end
+
 local popup = nil      -- the quest whose details we opened
 local function show_details(id)
     local m = questie("HandleSetHyperlink", "TryShowQuestTooltip")
@@ -161,6 +210,7 @@ local function show_details(id)
     local link = "questie:" .. id .. ":0"
     if not try(m.TryShowQuestTooltip, link) then return end
     if not ItemRefTooltip:IsShown() then try(m.TryShowQuestTooltip, link) end      -- it was open on this very quest, and a second time closes it
+    if ItemRefTooltip:IsShown() then ItemRefTooltip:AddLine(" "); add_rewards(ItemRefTooltip, id); ItemRefTooltip:Show() end
     if ItemRefTooltip.SetPadding then ItemRefTooltip:SetPadding(16, 0) end
     popup = id
 end
@@ -377,6 +427,7 @@ end
 local function tip(owner, p)
     if not (p and GameTooltip) or p.a then return end
     local t, q, s = GameTooltip, p.quest, p.stop
+    tipped = { owner = owner, p = p }
     t:SetOwner(owner, "ANCHOR_RIGHT")
     t:ClearLines()
     local m = questie("QuestieLink", "CreateQuestTooltip")
@@ -389,6 +440,7 @@ local function tip(owner, p)
     local worth = q.xp and q.xp > 0 and F("TIP_XP", q.xp) or nil
     if q.level and q.level > 0 then worth = F("TIP_LEVEL", q.level) .. (worth and "  ·  " .. worth or "") end
     if worth then t:AddLine(worth, 0.55, 0.85, 1) end
+    add_rewards(t, q.id)
     local bits = { place_name(s) or L("NOWHERE") }
     bits[2] = distance(s)
     t:AddLine(F("TIP_WHERE", table.concat(bits, "  ·  ")), 0.55, 0.85, 1)
@@ -407,8 +459,9 @@ local function hit(f, i, top, height)
     b:SetScript("OnDragStart", function() f:StartMoving() end)
     b:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
     b:SetScript("OnEnter", function(s) tip(s, shown()[i]) end)
-    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    b:SetScript("OnLeave", function() tipped = nil; if GameTooltip then GameTooltip:Hide() end end)
     b:SetScript("OnClick", function(_, button)
+        tipped = nil
         if GameTooltip then GameTooltip:Hide() end      -- the list moves under the mouse
         if button == "RightButton" then open_map(shown()[i]) else pick(shown()[i]) end
     end)
@@ -550,6 +603,7 @@ function on.PLAYER_LEVEL_UP(level)
 end
 function on.TRAINER_SHOW() if char then char.trainer = nil end end
 on.PLAYER_XP_UPDATE = gained
+function on.QUEST_DATA_LOAD_RESULT(id) if tipped and tipped.p.quest.id == id then tip(tipped.owner, tipped.p) end end
 local function again() stale = true end
 for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA" }) do on[e] = again end
 
@@ -562,6 +616,10 @@ ev:SetScript("OnUpdate", function(_, dt)
     dt = dt or 0
     since = since + dt; acc = acc + dt; slow = slow + dt
     if run_job() then draw_list() end
+    if not job and sky and sky.ready and not sky.paid then      -- the rewards, two thousandths of a second to a picture, when there is nothing better to do
+        local t0 = debugprofilestop and debugprofilestop()
+        repeat local done = sky.index_rewards(5) until done or not t0 or debugprofilestop() - t0 > 2
+    end
     if acc >= 0.1 then acc = 0; draw_arrow() end
     if slow >= 2 then slow = 0; ui.foot:SetText(footer()) end
 end)

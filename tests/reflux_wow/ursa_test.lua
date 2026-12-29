@@ -45,7 +45,9 @@ local function database()
     local db = {}
     for id, q in pairs(QUESTS) do db[id] = { q[3], q[7] } end
     return { Quest = Q, Npc = N, Object = { name = function(id) return THINGS[id][1] end, spawns = function(id) return spawns(THINGS[id][2]) end },
-        Item = { name = function() return "Wolf Tooth" end, npcDrops = function(id) return id == 31 and { 12 } or nil end, objectDrops = function() end, vendors = function() end },
+        -- things that pay: a cape and boots to choose from, and a purse that comes with it, for every quest but 102
+        Item = { GetAllIds = function() return { 31, 41, 42, 43 } end, GetRaw = function(id, k) if k ~= "questRewards" or id < 41 then return nil end local o = {}; for q in pairs(QUESTS) do if q ~= 102 then o[#o + 1] = q end end return o end,
+                 name = function(id) return ({ [41] = "Fen Cape", [42] = "Fen Boots", [43] = "Fen Purse" })[id] or "Wolf Tooth" end, npcDrops = function(id) return id == 31 and { 12 } or nil end, objectDrops = function() end, vendors = function() end },
         Enum = { raceMaskById = { [2] = 2 } },
         Support = { Get = function(k) if k == "QuestXP" then return { db = db } end
             return { private = { areaIdToUiMapId = "return { [7] = 77, [8] = 78 }", areaIdToUiMapIdOverride = "return {}" } } end } }
@@ -213,6 +215,7 @@ ok(ns.failed == nil, "nothing went wrong underneath: " .. tostring(ns.failed))
 do
     local function tooltip() local t = widget("tooltip"); t.lines, t.shown = {}, false
         t.ClearLines = function(s) s.lines = {} end; t.AddLine = function(s, x) s.lines[#s.lines + 1] = x end; t.NumLines = function(s) return #s.lines end; t.IsShown = function(s) return s.shown end; return t end
+    local asked, loaded = {}, true
     local opened, pulsed, pinned, hidden, errors, fighting, drawn = nil, nil, nil, { [103] = true }, {}, false, true
     local function start(with_questie)
         W.done, W.log, W.level, W.xp, W.map, W.x, W.y, W.facing, saved = {}, {}, 1, 0, 77, 0.5, 0.51, 0, nil
@@ -224,13 +227,20 @@ do
         env.C_Map.OpenWorldMap = function(m) opened = m end
         env.C_Map.SetUserWaypoint = function(p) pinned = p end
         env.UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { m, x, y } end }
+        asked = {}
+        env.C_QuestLog.RequestLoadQuestByID = function(q) asked[#asked + 1] = q end
+        env.GetNumQuestLogRewards = function() return loaded and 1 or 0 end; env.GetNumQuestLogChoices = function() return loaded and 2 or 0 end
+        env.GetQuestLogRewardInfo = function() return "Fen Purse", 134, 3, 1, true, 43 end
+        env.GetQuestLogRewardMoney = function() return loaded and 150 or 0 end; env.GetCoinTextureString = function(m) return m .. " copper" end
+        env.GetItemInfoInstant = function(x) return x, "Armor", "Cloth", x == 41 and "INVTYPE_CLOAK" or "INVTYPE_NON_EQUIP_IGNORE", 900 + x end; env.INVTYPE_CLOAK = "Back"
+        env.GetItemInfo = function(x) if x == 41 then return "Fen Cape", "link", 2 end end; env.ITEM_QUALITY_COLORS = { [2] = { hex = "|cff1eff00" } }
         if with_questie then
             local last = nil
             local M = { QuestieDB = { IsDoable = function(id) return not hidden[id] end },
                 QuestieLink = { CreateQuestTooltip = function(_, link, t) t:AddLine("Questie on " .. link:match("^questie:(%d+):")) end },
                 HandleSetHyperlink = { TryShowQuestTooltip = function(link)      -- as Questie does it: the same quest twice closes it
                     local id = tonumber(link:match("^questie:(%d+):")); if not env.ItemRefTooltip.shown then last = nil end
-                    env.ItemRefTooltip.shown = last ~= id; last = last ~= id and id or nil; env.ItemRefTooltip.quest = id; return true end },
+                    env.ItemRefTooltip:ClearLines(); env.ItemRefTooltip.shown = last ~= id; last = last ~= id and id or nil; env.ItemRefTooltip.quest = id; return true end },
                 QuestieCompat = { OpenWorldMap = function(m) opened = "questie " .. m; return true end },
                 QuestieMap = { GetFramesForQuest = function(_, id) return drawn and { icon = id } or {} end }, MapIconFlash = { Pulse = function(f) pulsed = f.icon end } }
             env.Questie = { started = true }
@@ -252,9 +262,18 @@ do
     local t = hover(n, i)
     ok(t:find("Questie on " .. id, 1, true), "pointing at it shows Questie's page: " .. t); ok(t:find("Quest level %d") and t:find("xp", 1, true), "and what it is worth")
     ok(t:find(("The Fen %.1f, %.1f"):format(giver[2], giver[3]), 1, true) and t:find(" yd", 1, true), "and where its giver stands: " .. t)
-    n.peek().ui.hits[i].scripts.OnLeave(); eq(env.GameTooltip.shown, false, "until you point elsewhere")
+    -- what it pays
+    pass(1); t = hover(n, i)
+    ok(t:find("You get:\n  150 copper\n  |T943:14|t Fen Purse x3", 1, true), "the money, and what comes with it: " .. t)
+    ok(t:find("Choose one:\n  |T941:14|t |cff1eff00Fen Cape|r  (Back, Cloth)\n  |T942:14|t Fen Boots", 1, true), "and what there is to choose, with where it is worn"); eq(select(2, t:gsub("Fen Purse", "")), 1, "nothing twice")
+    eq(asked[1], id, "it asked the client for it"); local times = #asked; hover(n, i); eq(#asked, times, "once")
+    loaded = false; t = hover(n, i); ok(t:find("Rewards:", 1, true) and not t:find("Choose one", 1, true), "before the client knows, it does not say that you may choose")
+    loaded = true; env.GameTooltip.lines = {}; fire("QUEST_DATA_LOAD_RESULT", id + 1000, true); eq(#env.GameTooltip.lines, 0, "an answer about another quest changes nothing")
+    fire("QUEST_DATA_LOAD_RESULT", id, true); ok(table.concat(env.GameTooltip.lines, "\n"):find("Choose one:", 1, true), "the answer draws it again")
+    n.peek().ui.hits[i].scripts.OnLeave(); env.GameTooltip.lines = {}; fire("QUEST_DATA_LOAD_RESULT", id, true); eq(#env.GameTooltip.lines, 0, "not once you point elsewhere")
+    eq(env.GameTooltip.shown, false, "until you point elsewhere")
     local said = click(n, i)
-    ok(env.ItemRefTooltip.shown and env.ItemRefTooltip.quest == id, "a click keeps Questie's page open"); ok(said:find("The Fen", 1, true), "and says where: " .. said)
+    ok(env.ItemRefTooltip.shown and env.ItemRefTooltip.quest == id, "a click keeps Questie's page open"); ok(table.concat(env.ItemRefTooltip.lines, "\n"):find("Fen Cape", 1, true), "with the rewards on it"); ok(said:find("The Fen", 1, true), "and says where: " .. said)
     eq(n.peek().shown[1].quest.id, id, "it is on top now"); ok(n.peek().ui.main.text:find(QUESTS[id][1], 1, true) and n.peek().ui.where.text:find("your pick", 1, true) or n.peek().ui.where.text:find("here", 1, true), "with the arrow on it: " .. n.peek().ui.where.text)
     local seen = 0; for _, x in ipairs(n.peek().shown) do if x.quest.id == id and x.stop.kind == 1 then seen = seen + 1 end end; eq(seen, 1, "and not a second time below"); ok(#n.peek().shown <= 5, "and the list no longer than it was")
     pass(25); settle(n); eq(n.peek().shown[1].quest.id, id, "it stays, however often the plan is worked out again")

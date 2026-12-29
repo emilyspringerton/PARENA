@@ -11,6 +11,7 @@
 --   S.fresh(me, limit) -> quests         what you could take now, as the rules want them
 --   S.logged(entry, me) -> quest or nil  one quest of your log: { id, title, level, complete, objectives = { { text, type, done, need, finished } } }
 --   S.xp(id) -> level, experience        S.name(id)
+--   S.index_rewards(items per call) -> done?   who is paid with what; for S.rewards(id) -> item ids or nil      S.item(id) -> name
 --   S.place(stop) -> map, x, y           where a stop is on its zone's map (0 to 1), or nil
 
 local _, ns = ...
@@ -176,6 +177,23 @@ function ns.sky(o)
         S.at = last
         return last >= #ids
     end
+
+    -- The database knows of an item which quests pay with it, not the other way round: go through the items once. GetRaw keeps nothing of what it reads
+    -- (24,000 items: 11 KB against 7 MB through I.questRewards, measured on QuestieDB 1.1.17).
+    local items, item_at, pays = nil, 0, {}
+    local read = I.GetRaw and function(id) return I.GetRaw(id, "questRewards") end or I.questRewards
+    function S.index_rewards(n)
+        items = items or (I.GetAllIds and read and I.GetAllIds()) or {}
+        local last = math.min(#items, item_at + (n or 100))
+        for i = item_at + 1, last do
+            for _, q in ipairs(read(items[i]) or {}) do pays[q] = pays[q] or {}; table.insert(pays[q], items[i]) end
+        end
+        item_at = last
+        S.paid = last >= #items
+        return S.paid
+    end
+    function S.rewards(id) return pays[id] end
+    function S.item(id) return I.name(id) end
 
     local function some(v) if v == 0 or (type(v) == "table" and next(v) == nil) then return nil end return v end
     local function facts(id)
