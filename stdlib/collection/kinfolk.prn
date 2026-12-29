@@ -1,0 +1,46 @@
+;; stdlib/collection/kinfolk.prn -- Kinfolk, everybody with your last name on one page (founder, 2026-12-28: "see all of the ones that have the ... last name, I need
+;; like an infographic that just quickly shows me which one is which"). What to believe when several add-ons know the same character, and who stands where.
+;;
+;;   who     {first, last, class, race, sex, level, zone, gold, played, seen, at = {field -> when that was so}}
+;;   news    the same fields, any of them missing, and seen: when somebody wrote it down
+;; Nothing here calls WoW. The host is runtime/wow/kinfolk.lua.
+
+(module collection/kinfolk)
+(export kin-init kin-take! kin-know! kin-before kin-cols kin-ago)
+
+(defn kin-init [(db : Any)] : Any
+  (do (if (lua/nil? (lua/get db "chars")) (lua/set! db "chars" (lua/obj)) 0)
+      (lua/set! db "v" 1)
+      db))
+(defn kin-or0 [(v : Any)] : I32 (if (lua/nil? v) 0 v))
+
+;; one field: the newer word stands, and silence is not news
+(defn kin-take! [(who : Any) (news : Any) (key : String)] : I32
+  (let [v (lua/aget news key) at (lua/get who "at") t (kin-or0 (lua/get news "seen"))]
+    (if (lua/nil? v) 0
+      (if (and (not (lua/nil? (lua/aget who key))) (< t (kin-or0 (lua/aget at key)))) 0
+        (do (lua/aset! who key v) (lua/aset! at key t) 1)))))
+;; everything in the news. A level only ever goes up, whoever says so
+(defn kin-know! [(who : Any) (news : Any)] : Any
+  (do (if (lua/nil? (lua/get who "at")) (lua/set! who "at" (lua/obj)) 0)
+      (kin-take! who news "class") (kin-take! who news "race") (kin-take! who news "sex") (kin-take! who news "zone") (kin-take! who news "gold") (kin-take! who news "played")
+      (if (> (kin-or0 (lua/get news "level")) (kin-or0 (lua/get who "level"))) (lua/set! who "level" (lua/get news "level")) 0)
+      (if (> (kin-or0 (lua/get news "seen")) (kin-or0 (lua/get who "seen"))) (lua/set! who "seen" (lua/get news "seen")) 0)
+      who))
+
+;; the highest level first; among equals one class stands together; then by name
+(defn kin-word-before [(a : Any) (b : Any)] : Bool (< (lua/call-fn (lua/global "tostring") a) (lua/call-fn (lua/global "tostring") b)))
+(defn kin-before [(a : Any) (b : Any)] : Bool
+  (let [la (kin-or0 (lua/get a "level")) lb (kin-or0 (lua/get b "level"))]
+    (if (not (= la lb)) (> la lb)
+      (if (not (= (lua/get a "class") (lua/get b "class"))) (kin-word-before (lua/get a "class") (lua/get b "class"))
+        (kin-word-before (lua/get a "first") (lua/get b "first"))))))
+
+;; how many cards to a row
+(defn kin-cols [(n : I32)] : I32 (if (<= n 3) (if (< n 1) 1 n) (if (= n 4) 2 (if (<= n 6) 3 (if (<= n 12) 4 (if (<= n 20) 5 6))))))
+
+;; seconds -> {how many, of what}: 0 just now, 1 minutes, 2 hours, 3 days
+(defn kin-ago [(secs : I32)] : Any
+  (if (< secs 120) (lua/array 0 0)
+    (if (< secs 7200) (lua/array (/ secs 60) 1)
+      (if (< secs 172800) (lua/array (/ secs 3600) 2) (lua/array (/ secs 86400) 3)))))

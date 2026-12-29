@@ -15,6 +15,7 @@
 #   AddOns/WowBaby            Wow Baby, the auction house scanner: one Sync button that scans, then saves  -- /wowbaby
 #   AddOns/UrsaMinor          Ursa Minor, a plug-in for Ursa: the way to the Cozy Sleeping Bag  -- /ursa bag, /sleepingbag
 #   AddOns/Nidhogg            Nidhogg, one button that drops junk (grey, never a weapon)  -- /junk
+#   AddOns/Kinfolk            Kinfolk, everybody with one last name on a page of cards  -- /kin
 #   reader/                   read-journal.sh: journal files -> eventstore NDJSON, after logout
 #
 # Every .lua module is `parena build` output; the only hand-written Lua is host glue in runtime/wow/.
@@ -370,6 +371,22 @@ printf '<Bindings>\n  <Binding name="CLICK %sButton:LeftButton" category="ADDONS
 toc "$nh/$N_ADDON.toc" "Nidhogg" "One button that drops the junk in your bags, the cheapest first, and sells it at a vendor. Never a weapon. /junk" \
   SavedVariables "$N_VAR" nidhogg_rules.lua locale.lua nidhogg.lua
 
+# Kinfolk: everybody with one last name, a card each. It reads three other addons' tables if they are there.
+K_ADDON="${KINFOLK_ADDON:-Kinfolk}"
+K_VAR="${KINFOLK_VAR:-KinfolkDB}"
+for n in "$K_ADDON" "$K_VAR"; do
+  case "$n" in [A-Za-z_]*) ;; *) die "'$n' is not a Lua/addon name" ;; esac
+  case "$n" in *[!A-Za-z0-9_]*) die "'$n' is not a Lua/addon name" ;; esac
+done
+kf="$OUT/AddOns/$K_ADDON"
+mkdir -p "$kf"
+wrap collection/kinfolk "$kf/kinfolk_rules.lua" stdlib/collection/kinfolk.prn
+cp runtime/wow/locales/kinfolk.lua "$kf/locale.lua"
+glue runtime/wow/kinfolk.lua "$kf/kinfolk.lua" "$K_ADDON" "$K_VAR"
+toc "$kf/$K_ADDON.toc" "Kinfolk" "Every character with the same last name on one page of cards, to see which one is which. /kin" \
+  SavedVariables "$K_VAR" kinfolk_rules.lua locale.lua kinfolk.lua
+sed -i -e "s/^## Dependencies: RefluxCore\$/&\n## OptionalDeps: CharacterLedger, $B_ADDON, $F_ADDON/" "$kf/$K_ADDON.toc"
+
 # CollectionHub, built LAST: its registry is read back from every addon this package just built -- each one's
 # .toc (title, notes, where it saves) and code (its SLASH_ commands) -- so the window never drifts from the build.
 luastr() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
@@ -434,6 +451,7 @@ IN GAME
   /utc               Dagr: the date and time in UTC, in chat; /utc hide, /utc show, /utc size 1-3 for the clock on screen
   /ursa              Ursa: what to do next for the fastest level, with an arrow; /ursa skip, undo, list, levels, size 1-6 (or drag the corner)
   /junk              Nidhogg: the button that drops junk, one stack a press; at a vendor it sells it. Never a weapon
+  /kin               Kinfolk: everybody with your last name, a card each; /kin <last name> for another family
   /wowbaby           Wow Baby: the auction house scanner and its Sync button; /wowbaby sync, status, hide, show
   /ursa bag          Ursa Minor: the six hidden quests for the Cozy Sleeping Bag, from level 14; /sleepingbag again, steps
   /ascend            MacroSync: load your class's macros; /ascend healer for mouseover heals; /ascend preview changes nothing

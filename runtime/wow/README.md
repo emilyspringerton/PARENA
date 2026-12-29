@@ -10,6 +10,7 @@ Build all of it: `WOW_INTERFACE=16001 COLLECTION_CLIENT_OUT=<dir> bash scripts/w
 | Wow Baby (`/wowbaby`) | auction house scanner, one Sync button | works in the real game: two full scans saved 2026-12-28 (07:29 and 07:57 UTC, Horde, about 7,400 items and 290,000 lots each), read into URD with no line refused. See bug 3 |
 | Nidhogg (`/junk`) | a press drops one grey stack, never a weapon; sells them all at a vendor | installed 2026-12-27; no report from the real game yet |
 | MacroSync (`/ascend`), Dagr (`/utc`) | macros by class, with a healer set, a level 1 attack macro first for casters; a UTC clock | installed; the healer set's spell names are not checked in the game |
+| Kinfolk (`/kin`, `/kin <last name>`) | everybody with one last name on a page of cards: class, level, race, place, money, gear | installed 2026-12-28, not seen in the game yet; right on a copy of the real saved files. Race and place come from the Character Board, which knows first names only: where two characters share one, they stay blank until each is played once |
 | Fafnir's Bed, Andvari's Map, Character Ledger and Board | bags and gear across characters, a map, the character list | in use. See bug 2 |
 
 ## Known bugs
