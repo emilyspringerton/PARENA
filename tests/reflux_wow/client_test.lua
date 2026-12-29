@@ -38,7 +38,8 @@ local function session(world, saved)
     end
     env._G = env
     env.time = function() return world.now end
-    env.UnitName = function(u) return world.name end
+    env.UnitName = function(u) return world.name, world.surname end      -- WoW Forever: the surname is the second value
+    if world.timers then env.C_Timer = { After = function(_, fn) world.timers[#world.timers + 1] = fn end } end
     env.GetRealmName = function() return world.realm end
     env.GetMoney = function() return world.money end
     env.NUM_BAG_SLOTS = world.no_bag_globals and nil or 4
@@ -278,6 +279,80 @@ s.fire("PLAYER_LOGIN")
 out = s.slash("FAFNIRSBED", "")
 has(out, "bags not read on this client", "a missing bag API is reported")
 eq(saved.FafnirsBedDB.chars["Brokkr-Forever"].loc.bags[2770], 7, "and the last real read is kept")
+
+-- full names: characters who share a first name are different characters ---------------------------------------
+local function forever(first, surname, saved_db, ledger, ore)
+    world.name, world.surname, world.realm, world.api = first, surname, "", "c_container"
+    world.bags = { [0] = { item(2770, "Copper Ore", ore) } }
+    world.money, world.now, world.mail, world.gear = ore, world.now + 100, {}, {}
+    local f = session(world, { FafnirsBedDB = saved_db, CharacterLedgerDB = ledger })
+    f.load("RefluxCore"); f.load("FafnirsBed")
+    f.fire("ADDON_LOADED", "FafnirsBed")
+    return f
+end
+local function keys(db) local t = {}; for k in pairs(db.chars) do t[#t + 1] = k end; table.sort(t); return table.concat(t, ", ") end
+local function old(ore, seen) return { gold = ore, seen = seen, loc = { bags = { [2770] = ore }, mail = {} } } end
+
+local db = {}
+for i, surname in ipairs({ "Ost", "Vig", "Ask" }) do local f = forever("Ymir", surname, db, nil, i); f.fire("PLAYER_LOGIN"); db = f.env.FafnirsBedDB end
+eq(keys(db), "Ymir Ask, Ymir Ost, Ymir Vig", "three characters called Ymir are three records")
+eq(db.chars["Ymir Ost"].loc.bags[2770], 1, "and the first one's bags are still his")
+s = forever("Ymir", "Ask", db, nil, 3); s.fire("PLAYER_LOGIN")
+has(s.slash("FAFNIRSBED", "2770"), "net 6  (Ymir Ask 3, Ymir Ost 1, Ymir Vig 2)", "/fafnir names each of them")
+
+-- a parcel to one of them, typed carelessly, is cleared when HE opens his mailbox, not when another Ymir does
+world.outbox, world.outbox_money = { item(2589, "Linen Cloth", 5) }, 0
+s.env.SendMail(" ymir  ost ", "", ""); s.fire("MAIL_SEND_SUCCESS"); world.outbox = nil
+eq(db.post["Ymir Ost"] and db.post["Ymir Ost"][1].from, "Ymir Ask", "in flight to Ymir Ost, from Ymir Ask")
+s.fire("MAIL_INBOX_UPDATE")
+eq(next(db.post["Ymir Ost"]) ~= nil, true, "Ymir Ask opening his mailbox leaves it in flight")
+s = forever("Ymir", "Ost", db, nil, 1); s.fire("PLAYER_LOGIN"); s.fire("MAIL_INBOX_UPDATE")
+eq(next(db.post["Ymir Ost"]), nil, "Ymir Ost opening his clears it")
+
+-- records from before full names, with Character Ledger there: each goes to the one of that name seen last
+local ledger = { chars = { a = { name = "Ymir Ost", seen = 500 }, b = { name = "Ymir Vig", seen = 400 }, c = { name = "Tyr Handless", seen = 90 } } }
+db = { chars = { Ymir = old(40, 501), Tyr = old(7, 91), Baldr = old(9, 80), ["Ymir-Old Realm"] = old(5, 10) }, names = {}, v = 1 }
+s = forever("Ymir", "Vig", db, ledger, 3)
+eq(keys(db), "Baldr, Tyr Handless, Ymir Ost, Ymir-Old Realm", "the shared record is Ymir Ost's, though Ymir Vig is the one logging in")
+s.fire("PLAYER_LOGIN")
+eq(keys(db), "Baldr, Tyr Handless, Ymir Ost, Ymir Vig, Ymir-Old Realm", "Ymir Vig gets a record of his own")
+eq(db.chars["Ymir Ost"].loc.bags[2770], 40, "and Ymir Ost keeps what was his")
+s = forever("Baldr", "Breidablik", db, ledger, 4); s.fire("PLAYER_LOGIN")
+eq(keys(db), "Baldr Breidablik, Tyr Handless, Ymir Ost, Ymir Vig, Ymir-Old Realm", "one the ledger never saw is claimed at the next login")
+eq(db.chars["Baldr Breidablik"].loc.bags[2770], 4, "and holds what he has now")
+
+-- a character may have no surname: his record stays his when another of that first name logs in
+db = {}
+s = forever("Loki", nil, db, nil, 1); s.fire("PLAYER_LOGIN"); db = s.env.FafnirsBedDB
+s = forever("Loki", "Laufey", db, { chars = { a = { name = "Loki Laufey", seen = 5 } } }, 2); s.fire("PLAYER_LOGIN")
+eq(keys(db), "Loki, Loki Laufey", "Loki without a surname and Loki Laufey are two")
+
+-- a surname that comes late must not leave a record under the first name
+world.timers = {}
+s = forever("Ymir", nil, {}, nil, 2); s.fire("PLAYER_LOGIN"); s.fire("BAG_UPDATE_DELAYED")
+eq(keys(s.env.FafnirsBedDB), "", "nobody is recorded while the surname may still come")
+world.surname = "Urd"; world.timers[1]()
+eq(keys(s.env.FafnirsBedDB), "Ymir Urd", "then the full name is")
+world.surname = nil; s.fire("BAG_UPDATE_DELAYED")
+eq(keys(s.env.FafnirsBedDB), "Ymir Urd", "and it is kept for the session, should the client stop giving it")
+world.timers = {}
+s = forever("Loki", nil, {}, nil, 2); s.fire("PLAYER_LOGIN"); world.timers[1]()
+eq(keys(s.env.FafnirsBedDB), "Loki", "with no surname after that, the first name is the name")
+world.timers = nil
+
+-- the record seen last wins if both names have one (an older copy of the add-on ran in between)
+db = { chars = { Ymir = old(8, 900), ["Ymir Ost"] = old(3, 700), Dagr = old(8, 100), ["Dagr Delling"] = old(3, 700) }, names = {}, v = 1 }
+db.chars["Ymir Ost"].full, db.chars["Dagr Delling"].full = 1, 1
+s = forever("Embla", "Ash", db, { chars = { a = { name = "Ymir Ost", seen = 800 }, b = { name = "Dagr Delling", seen = 800 } } }, 1)
+eq(keys(db) .. " " .. db.chars["Ymir Ost"].gold .. " " .. db.chars["Dagr Delling"].gold, "Dagr Delling, Ymir Ost 8 3", "the newer of the two stays")
+
+-- with a realm the key is "First Last-Realm", and only this realm's records move
+world.name, world.surname, world.realm = "Ymir", "Ost", "Forever"
+s = session(world, { FafnirsBedDB = { chars = { ["Ymir-Forever"] = old(8, 90), ["Ymir-Elsewhere"] = old(3, 95) }, names = {}, v = 1 },
+                     CharacterLedgerDB = { chars = { a = { name = "Ymir Ost", seen = 90 } } } })
+s.load("RefluxCore"); s.load("FafnirsBed"); s.fire("ADDON_LOADED", "FafnirsBed"); s.fire("PLAYER_LOGIN")
+eq(keys(s.env.FafnirsBedDB), "Ymir Ost-Forever, Ymir-Elsewhere", "another realm's record is left alone")
+world.surname = nil
 
 -- the reader, from the package, over the files the client would have written -------------------------------
 local function ser(v, ind)

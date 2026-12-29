@@ -13,6 +13,8 @@
 --     (and /fafnir says so) rather than read with guessed ids.
 --   Equipped: GetInventoryItemID/GetInventoryItemLink over INVSLOT_FIRST_EQUIPPED..INVSLOT_LAST_EQUIPPED.
 --   Mail: GetInboxNumItems/GetInboxItem, ATTACHMENTS_MAX_RECEIVE -- only while the mailbox is open.
+--   Full names: UnitName("player") gives the surname as its SECOND value on WoW Forever (seen there: 45 of the founder's
+--     characters, through Character Ledger). A client without surnames gives nil, and the first name is the name.
 -- None of the bag/bank/mail forms above is confirmed on WoW Forever yet; that is what the in-game probe and
 -- the first real run settle.
 
@@ -28,12 +30,36 @@ end
 local db = nil
 local unreadable = {}          -- location -> why it could not be read on this client
 
-local function character()
-    local name = UnitName and UnitName("player")
+local function realm_part()
     local realm = GetRealmName and GetRealmName()
-    if not name or name == "" then return nil end
-    if realm and realm ~= "" then return name .. "-" .. realm end
-    return name
+    return realm and realm ~= "" and ("-" .. realm) or ""
+end
+
+-- The key everything is kept under: the FULL name. Characters who share a first name are different characters (the
+-- founder has five who share one; under the first name alone four of them were missing). A surname that is only late must
+-- not file this character under the first name, so without one nobody is named until `settled` (a few seconds in),
+-- and once seen it is kept: a session is one character.
+local full_name, settled = nil, false
+local function character()
+    local first, surname = nil, nil
+    if UnitName then first, surname = UnitName("player") end
+    if not first or first == "" then return nil end
+    if surname and surname ~= "" then full_name = first .. " " .. surname end
+    if not full_name and not settled then return nil end
+    return (full_name or first) .. realm_part(), first .. realm_part()
+end
+
+-- Records from before full names. Character Ledger, if it is installed, knows every full name and when it was last
+-- seen, so each record goes to whoever wrote it last; one nobody knows goes to the next of that first name to log in.
+local function adopt_old_records()
+    local known = {}
+    local ledger = type(CharacterLedgerDB) == "table" and CharacterLedgerDB.chars
+    for _, c in pairs(type(ledger) == "table" and ledger or {}) do
+        if type(c) == "table" and type(c.name) == "string" and type(c.seen) == "number" then
+            known[c.name] = math.max(known[c.name] or 0, c.seen)
+        end
+    end
+    I.invAdopt(db, known, realm_part())
 end
 
 local function num_slots(bag)
@@ -154,11 +180,9 @@ local parcel = nil
 local function recipient_key(to)
     to = (to or ""):match("^%s*(.-)%s*$")
     if to == "" then return nil end
-    if to:byte(1) and to:byte(1) < 128 then to = to:sub(1, 1):upper() .. to:sub(2) end   -- names are capitalised
-    if to:find("-", 1, true) then return to end
-    local realm = GetRealmName and GetRealmName()
-    if realm and realm ~= "" then return to .. "-" .. realm end
-    return to
+    local name, realm = to:match("^([^-]+)(%-.+)$")
+    name = (name or to):gsub("%s+", " "):gsub("^%l", string.upper):gsub(" %l", string.upper)   -- names are capitalised
+    return name .. (realm or realm_part())
 end
 
 local function read_parcel(to)
@@ -221,6 +245,12 @@ local function scan_gold()
     if db and who and GetMoney then I.invSetGold(db, who, GetMoney(), time()) end
 end
 
+local function login_scan()
+    local who, first = character()
+    if db and who then I.invRename(db, first, who) end
+    scan_bags(); scan_gold(); scan_equipped(false)
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
@@ -240,11 +270,14 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         if arg1 == ADDON then
             _G[VAR] = I.invInit(_G[VAR] or {})
             db = _G[VAR]
+            adopt_old_records()          -- here, before Character Ledger marks today's character as the last one seen
         end
     elseif event == "PLAYER_LOGIN" then
-        scan_bags(); scan_gold(); scan_equipped(false)
+        local later = C_Timer and C_Timer.After
+        settled = not later
+        login_scan()
         -- the bags are often not loaded at login yet; look again once the world is up
-        if C_Timer and C_Timer.After then C_Timer.After(3, function() scan_bags(); scan_gold(); scan_equipped(false) end) end
+        if later then later(3, function() settled = true; login_scan() end) end
     elseif event == "BAG_UPDATE_DELAYED" then
         scan_bags(); if bank_open then scan_bank() end
     elseif event == "PLAYER_MONEY" then

@@ -152,6 +152,8 @@ wrap collection/inventory "$f/inventory.lua" stdlib/reflux/reflux.prn stdlib/col
 glue runtime/wow/fafnirs_bed.lua "$f/fafnirs_bed.lua" "$F_ADDON" "$F_VAR"
 toc "$f/$F_ADDON.toc" "Fafnir's Bed" "Every bag, bank and mailbox on the account in one hoard: net inventory and who has what. /fafnir" \
   SavedVariables "$F_VAR" inventory.lua fafnirs_bed.lua
+# Loaded after Character Ledger, when that is installed: it has the full names for records from before 2026-12-28.
+sed -i 's/^## Dependencies: RefluxCore$/&\n## OptionalDeps: CharacterLedger/' "$OUT/AddOns/$F_ADDON/$F_ADDON.toc"
 
 # Self Found: every transaction, and whether each character is still self-found (founder, 2026-11-17). Account-wide
 # so /sf shows every character. The doctrine is stdlib/collection/selffound.prn.

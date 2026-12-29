@@ -5,7 +5,9 @@
 ;; The model, in one account-wide SavedVariables table (## SavedVariables: FafnirsBedDB):
 ;;   db.chars[character] = { gold = copper, seen = time, loc = { bags = {[itemID] = n}, bank = {...}, mail = {...},
 ;;                                                                  equipped = {...} },
-;;                           slots = {[inventorySlotId] = itemID} }   -- slots: what is worn where (1 head .. 19 tabard)
+;;                           slots = {[inventorySlotId] = itemID},    -- slots: what is worn where (1 head .. 19 tabard)
+;;                           full = 1 }                               -- written under the full name (see "Full names")
+;;                         `character` is the full name, "First Last", then "-Realm" when the client gives a realm.
 ;;   db.names[itemID]    = the item's name, as last seen in a link (for search)
 ;;   db.post[recipient][n] = { from = sender, at = time, copper = n, items = {[itemID] = n} }: mail IN FLIGHT,
 ;;                           sent by one of your characters and not yet seen in the recipient's mailbox. It is
@@ -28,7 +30,7 @@
 
 (module collection/inventory)
 (export inv-init inv-character inv-location-code inv-apply-snapshot inv-set-slots inv-set-gold inv-net inv-who inv-gold-total
-        inv-find inv-remember-name inv-totals inv-post inv-post-arrived)
+        inv-find inv-remember-name inv-totals inv-post inv-post-arrived inv-rename inv-adopt)
 
 (defn inv-zero [(v : Any)] : Any (if (lua/nil? v) 0 v))
 
@@ -47,7 +49,75 @@
           (lua/aset! (lua/get db "chars") character (lua/obj "gold" 0 "seen" now "loc" (lua/obj)))
           0)
       (lua/set! (lua/aget (lua/get db "chars") character) "seen" now)
+      (lua/set! (lua/aget (lua/get db "chars") character) "full" 1)
       (lua/aget (lua/get db "chars") character)))
+
+;; ---- Full names ---------------------------------------------------------------------------------------------------
+;; Until 2026-12-28 a character was keyed by the first name alone, so everyone who shared one shared a single record and
+;; each login overwrote it: of five characters with one first name, four were missing. Such a record holds what its LAST visitor
+;; had. It is given to that character when somebody knows who it was (inv-adopt), else to the next one of that first
+;; name to log in (inv-rename). A record marked `full` is never touched: a character may have one word for a name.
+
+;; Move the record under `old` to `new`. Nothing to do when `old` has none, is `full`, or is the same key. If `new` has a
+;; record already, the one seen last stays. Returns 1 when `old` is gone.
+(defn inv-rename [(db : Any) (old : String) (new : String)] : I32
+  (let [chars (lua/get db "chars")
+        was (lua/aget chars old)
+        have (lua/aget chars new)]
+    (if (= old new) 0
+        (if (lua/nil? was) 0
+            (if (lua/nil? (lua/get was "full"))
+                (do (if (lua/nil? have)
+                        (lua/aset! chars new was)
+                        (if (> (lua/get was "seen") (lua/get have "seen")) (lua/aset! chars new was) 0))
+                    (lua/set! (lua/aget chars new) "full" 1)
+                    (lua/aset! chars old (lua/nil))
+                    1)
+                0)))))
+
+;; Of `known` ({[full name] = when last seen}), the one seen last whose first name is `first`; nil when nobody's is.
+(defn inv-owner [(known : Any) (k : Any) (first : String) (best : Any)] : Any
+  (let [nk (inv-next known k)]
+    (if (lua/nil? nk)
+        best
+        (if (= (lua/call-fn (lua/global "string.match") nk "^(%S+) ") first)
+            (if (lua/nil? best)
+                (inv-owner known nk first nk)
+                (inv-owner known nk first (if (> (lua/aget known nk) (lua/aget known best)) nk best)))
+            (inv-owner known nk first best)))))
+
+;; The name in a key of this realm ("" or "-Realm"): "Ymir-Forever" gives "Ymir". nil for a key of another realm.
+(defn inv-key-name [(key : String) (realm : String)] : Any
+  (let [at (lua/call-fn (lua/global "string.find") key "-" 1 true)]
+    (if (lua/nil? at)
+        (if (= realm "") key (lua/nil))
+        (if (= (lua/call-fn (lua/global "string.sub") key at) realm)
+            (lua/call-fn (lua/global "string.sub") key 1 (- at 1))
+            (lua/nil)))))
+
+;; The keys to move, listed first: a table must not gain keys while `next` walks it.
+(defn inv-old-keys [(chars : Any) (k : Any) (out : Any) (n : I32)] : Any
+  (let [nk (inv-next chars k)]
+    (if (lua/nil? nk)
+        out
+        (if (lua/nil? (lua/get (lua/aget chars nk) "full"))
+            (do (lua/aset! out (+ n 1) nk) (inv-old-keys chars nk out (+ n 1)))
+            (inv-old-keys chars nk out n)))))
+
+(defn inv-adopt-walk [(db : Any) (known : Any) (realm : String) (keys : Any) (i : I32) (n : I32)] : I32
+  (let [key (lua/aget keys i)]
+    (if (lua/nil? key)
+        n
+        (let [first (inv-key-name key realm)
+              owner (if (lua/nil? first) (lua/nil) (inv-owner known (lua/nil) first (lua/nil)))]
+          (if (lua/nil? owner)
+              (inv-adopt-walk db known realm keys (+ i 1) n)
+              (inv-adopt-walk db known realm keys (+ i 1)
+                              (+ n (inv-rename db key (lua/call-fn (lua/global "string.format") "%s%s" owner realm)))))))))
+
+;; Give every first-name record to the character `known` says it is. Returns how many moved.
+(defn inv-adopt [(db : Any) (known : Any) (realm : String)] : I32
+  (inv-adopt-walk db known realm (inv-old-keys (lua/get db "chars") (lua/nil) (lua/array) 0) 1 0))
 
 (defn inv-location-code [(loc : String)] : I32
   (if (= loc "bags") 1 (if (= loc "bank") 2 (if (= loc "mail") 3 (if (= loc "equipped") 4 0)))))
