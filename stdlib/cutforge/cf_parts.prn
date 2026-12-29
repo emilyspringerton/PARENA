@@ -35,11 +35,11 @@
 (defn part-border [(k : I32)] : I32
   (let [n (min-i k (- (gi 138) 1))]
     (cond (!= (rp n 0) (rp (max-i 0 (- n 1)) 0)) 3 (> (+ (rp n 4) (+ (rp n 5) (rp n 6))) 0) 2 :else 1)))
-;; piece j becomes two, at the quietest second between lo and hi of it
+;; piece j becomes two, at the quietest second between lo and hi of it, the last of them where several are as quiet
 (defn part-split! [(j : I32) (lo : I32) (hi : I32)] : Unit
   (let [m (rp j 0) in (rp j 1) at0 hi best 1000]
     (when (= (mw m 6) 1)
-      (loop [x lo] (when (<= x hi) (let [l (loudness m (* (+ in x) 80) 6)] (when (< l best) (set! best l) (set! at0 (+ x 160)))) (recur (+ x 600)))))
+      (loop [x lo] (when (<= x hi) (let [l (loudness m (* (+ in x) 80) 6)] (when (<= l best) (set! best l) (set! at0 (+ x 160)))) (recur (+ x 600)))))
     (when (and (< (gi 138) (rough-max)) (and (>= at0 (min-len)) (>= (- (part-len j) at0) (min-len))))
       (copy! (rp-at (+ j 1)) (rp-at j) (* 32 (- (gi 138) j)))
       (gi! 138 (+ (gi 138) 1))

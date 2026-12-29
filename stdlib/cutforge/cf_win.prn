@@ -318,7 +318,8 @@
             (if (= (sl s 0) (+ m 1)) s -1)))))))
 
 ;; ---- sound: 8 readers, each with 262144 stereo frames behind and ahead of where it is -------------------------------------------------
-;; words: 0 media+1 | 1 last used | 2 reader | 4 first frame held | 5 how many | 6 ended | 7 rate | 8 channels | 9 bits
+;; words: 0 media+1 | 1 last used | 2 reader | 4 first frame held | 5 how many | 6 ended | 7 rate | 8 channels | 9 bits | 10 it failed
+;; G 159: 1 while a file is looked over (loudness): one reader does all of it, however much it jumps about, and one that failed is opened afresh
 (defn aw [(a : I32) (k : I32)] : I32 (gi (+ 1400 (+ (* a 16) k))))
 (defn aw! [(a : I32) (k : I32) (v : I32)] : Unit (gi! (+ 1400 (+ (* a 16) k)) v))
 (defn aud-reader [(a : I32)] : String (gp (+ 1402 (* a 16))))
@@ -344,6 +345,7 @@
             (aw! a 5 (+ (aw a 5) n)))
           (sample-done!))
         (wfree! 12))
+    3 (do (aw! a 6 1) (aw! a 10 1))
     (aw! a 6 1)))
 (defn win-frames! [(m : I32) (p : I32) (n : I32) (dst : I32)] : Unit
   (let [a -1 old 0]
@@ -352,13 +354,13 @@
       (when (< (aw i 1) (aw old 1)) (set! old i))
       (when (and (= (aw i 0) (+ m 1)) (>= (aw i 5) 0) (>= p (aw i 4)) (<= p (+ (aw i 4) (+ (aw i 5) (if (= (aw i 6) 1) 2000000000 (aw i 7)))))) (set! a i)))
     (when (< a 0)
-      (set! a old)
+      (set! a (if (= (gi 159) 1) 0 old))
       (when (!= (aw a 0) (+ m 1))
         (aud-close! a)
         (let [r (rd-open (m-path m) -3 0)]
-          (when (not (null? r)) (gp! (+ 1402 (* a 16)) r) (aw! a 0 (+ m 1)) (aw! a 7 (rk 9)) (aw! a 8 (rk 10)) (aw! a 9 (rk 11)))))
+          (when (not (null? r)) (gp! (+ 1402 (* a 16)) r) (aw! a 10 0) (aw! a 0 (+ m 1)) (aw! a 7 (rk 9)) (aw! a 8 (rk 10)) (aw! a 9 (rk 11)))))
       (when (= (aw a 0) (+ m 1))
-        (aw! a 5 -1) (aw! a 6 0)
+        (aw! a 4 p) (aw! a 5 -1) (aw! a 6 0)                         ; 4 too: going back, the old place would look like enough
         (let [(to : I64) (+ (/ (* (i64 p) 10000000) (i64 (max-i 1 (aw a 7)))) (i64 (mw m 26)))] (rd-seek! (aud-reader a) (if (< to 0) (i64 0) to)))))
     (when (= (aw a 0) (+ m 1))
       (gi! 16 (+ 1 (gi 16))) (aw! a 1 (gi 16))
@@ -367,7 +369,8 @@
           (aud-more! a p) (recur (+ g 1))))
       (when (and (= (aw a 6) 1) (= (aw a 5) -1)) (aw! a 4 p) (aw! a 5 0))
       (let [from (max-i p (aw a 4)) to (min-i (+ p n) (+ (aw a 4) (aw a 5)))]
-        (when (> to from) (copy! (+ dst (* 4 (- from p))) (+ (aud-buf a) (* 4 (- from (aw a 4)))) (* 4 (- to from))))))))
+        (when (> to from) (copy! (+ dst (* 4 (- from p))) (+ (aud-buf a) (* 4 (- from (aw a 4)))) (* 4 (- to from)))))
+      (when (and (= (gi 159) 1) (= (aw a 10) 1)) (aud-close! a)))))
 
 ;; ---- writing an MP4: H.264 and AAC ----------------------------------------------------------------------------------------------------------
 ;; G 940 sink writer | 942 1 = open | 943 w | 944 h | 945 video stream | 946 sound stream | 947 failed

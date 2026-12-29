@@ -45,9 +45,11 @@
 ;; `blocks` times 4000 frames of sound from frame at0 (48 kHz): 99 is full scale, each step a decibel, 0 silence
 (defn loudness [(m : I32) (at0 : I32) (blocks : I32)] : I32
   (let [(e : F64) 0.0 buf (+ (mix-base) 196608)]
+    (gi! 159 1)
     (dotimes [k blocks]
       (sound-get! m (+ at0 (* k 4000)) 4000 buf)
       (dotimes [j 1000] (let [(v : F64) (f64 (s16 (+ buf (* 16 j))))] (set! e (+ e (* v v))))))
+    (gi! 159 0)
     (loop [d 0 (p : F64) (/ e (* 1000.0 (f64 blocks)))] (if (or (>= p 536870912.0) (>= d 99)) (- 99 d) (recur (+ d 1) (* p 1.2589254))))))
 
 ;; the line between background and talk among n cells, those of them that were listened to (a cell under it is quiet), or 0 when there are not two heaps 10 dB apart. It is the

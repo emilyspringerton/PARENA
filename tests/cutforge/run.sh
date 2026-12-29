@@ -199,6 +199,9 @@ if ff -f lavfi -i "color=c=gray:s=64x64:d=1:r=30" -c:v libx264 -pix_fmt yuv420p 
   is "MP4: size, sound"  "$(cf --probe clip.mp4 | grep -E '^(width|height|sound|system)' | tr '\n' ' ')" "width 1280 height 720 sound 1 system 1 "
   bads=0; why=""; for k in $(seq 40); do o="$(cf --probe clip.mp4)"; r=$?; case "$o" in *"width 1280"*"system 1"*) ;; *) bads=$((bads+1)); why="exit $r: $(echo "$o" | tr '\n' ' ')";; esac; done
   is "an MP4 opens 40 times out of 40" "$bads $why" "0 "
+  # the sound is listened to up to its end first, and then again from earlier on, for the quiet places to end a part at: going back must not give silence
+  ff -i many.avi -vf scale=64:64 -c:v libx264 -pix_fmt yuv420p -ar 48000 -c:a aac many.mp4
+  cf --rough back.cut many.mp4 >/dev/null; is "MP4: parts end in a pause (sound, after going back)" "$(cat back-0?.cut | awk '$1=="clip"{ if($3!=at0||(at0>0&&at0%2400<960)) bad++; at0=$4; n++ } END{print (n>3), (at0>=719000), bad+0}')" "1 1 0"
   # the same loading screen and map in H.264: here the file's own table of frame sizes says where the picture froze
   ff -i load.avi -vf "scale=out_range=tv" -color_range tv -c:v libx264 -g 250 -pix_fmt yuv420p load.mp4
   cf --rough load2.cut --parts 0 load.mp4 >/dev/null; is "MP4: a loading screen is left out to the half second, a map is not" "$(grep ^clip load2.cut | tr '\n' '|')" "clip 0 0 5700 100 0 0 300 0|clip 0 12900 30000 100 0 0 0 300|"
