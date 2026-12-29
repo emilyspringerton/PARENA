@@ -24,7 +24,7 @@
 ;; straight to | 138 pieces | 139 the line between quiet and loud, 0 = none | 140 cells of the files that are done, 141 of all | 142 pauses shorter than
 ;; this stay in | 143 pieces before this file | 144 1 = say what is found | 145 date, 146 time in a file's name | 147 what the last two pictures were:
 ;; as above | 148 the last one was black, 153 a loading screen | 149-151 the settings above | 152 how long a part is, 158 parts (cf_parts.prn) | 154 the file
-;; tells the size of its frames | 155-157 reading that | 160-223 the list: media numbers
+;; tells the size of its frames | 155-157 reading that, 156 also: which cell was looked at | 160-223 the list: media numbers
 
 (defn rough-defaults! [] : Unit (do (gi! 149 1) (gi! 150 60) (gi! 151 0) (gi! 152 180000)))
 (defn rough-cells [] : I32 258048)                                  ; 35 hours
@@ -215,8 +215,10 @@
   (loop [i (max-i 0 a)] (when (< i (min-i b (gi 135))) (when (!= (seen i) 3) (store8! (+ (rough-seen) i) v)) (recur (+ i 1)))))
 
 ;; the next stretch in which the file spends next to nothing on its frames: is it a loading screen? It is looked at every five seconds (a long one at
-;; eight places), and what of it looks like one is one. So is the piece right beside that: the game hangs before it shows its loading screen
+;; eight places). Where one look says yes and the next no, the edge between them is found; where the picture stood quite still, one look is enough.
+;; The game hangs before it shows its loading screen: up to ten seconds of that go with it, if nothing moved at all
 (defn frozen? [(i : I32)] : Bool (<= (load8 (+ (rough-size) i)) 10))
+(defn stiff? [(a : I32) (b : I32)] : Bool (let [r 1] (loop [i a] (when (< i b) (when (> (load8 (+ (rough-size) i)) 2) (set! r 0)) (recur (+ i 1)))) (= r 1)))
 (defn rough-loads! [(m : I32)] : Unit
   (let [n (gi 135) i (loop [i (gi 134)] (if (>= i n) n (if (frozen? i) i (recur (+ i 1)))))
         e (loop [e i] (if (>= e n) n (if (or (frozen? e) (and (> e i) (frozen? (min-i (+ e 1) (- n 1))))) (recur (+ e 1)) e))) gap (max-i 10 (/ (- e i) 8))]
@@ -224,16 +226,27 @@
       (do
         (gi! 134 e)
         (when (>= (- e i) 2)
-          (loop [a i was 0]
-            (when (< a e)
-              (let [b (min-i e (+ a gap)) is (if (loading-at? m (* (cell) a) (* (cell) b)) 1 0)]
-                (when (= is 1) (seen! a b 3) (when (and (= was 0) (<= gap 20)) (seen! (max-i i (- a gap)) a 3)))
-                (when (and (= is 0) (and (= was 1) (<= gap 20))) (seen! a b 3))
-                (recur b is)))))))))
-;; a picture from between a and b: is it a loading screen? One the file can be entered at will do, when there is one
-(defn loading-at? [(m : I32) (a : I32) (b : I32)] : Bool
-  (let [t (/ (+ a b) 2) near (if (and (m-system? m) (>= (- b a) 1500)) (win-near-frame m t) -1) s (if (and (>= near 0) (and (>= (sl (max-i near 0) 1) a) (< (sl (max-i near 0) 1) b))) near (frame-get m t))]
-    (if (< s 0) (= 1 0) (do (rough-small! s) (rough-stone?)))))
+          (loop [a i at0 i was -1]
+            (if (< a e)
+              (let [b (min-i e (+ a gap)) is (loading-at? m a b) at1 (gi 156)
+                    first (if (>= was 0) was (if (stiff? i at1) is (loading-at? m i (+ i 1))))]
+                (rough-between! m i at0 first at1 is)
+                (recur b at1 is))
+              (rough-between! m i at0 was e (if (stiff? at0 e) was (loading-at? m (- e 1) e))))))))))
+;; two looks, at cells a and b of a stretch that begins at i
+(defn rough-between! [(m : I32) (i : I32) (a : I32) (first : I32) (b : I32) (then : I32)] : Unit
+  (cond
+    (and (= first 1) (= then 1)) (seen! a b 3)
+    (and (= first 0) (= then 0)) (nop)
+    :else
+      (let [hang (max-i i (- b 20))]
+        (if (and (= then 1) (and (<= (- b a) 20) (stiff? hang b))) (seen! hang b 3)
+          (rough-edge! m (* (cell) a) (* (cell) b) first)))))
+;; a picture from between cells a and b: 1 when it is a loading screen. G 156: its cell. One the file can be entered at will do, when there is one
+(defn loading-at? [(m : I32) (a : I32) (b : I32)] : I32
+  (let [t (* (cell) (/ (+ a b) 2)) near (if (and (m-system? m) (>= (- b a) 5)) (win-near-frame m t) -1) at1 (if (>= near 0) (/ (sl (max-i near 0) 1) (cell)) -1) fits (and (>= at1 a) (< at1 b)) s (if fits near (frame-get m t))]
+    (gi! 156 (if fits at1 (/ t (cell))))
+    (if (< s 0) 0 (do (rough-small! s) (if (rough-stone?) 1 0)))))
 ;; the slot's picture, 64 by 36
 (defn rough-small! [(s : I32)] : Unit (do (surface! (comp-b) 64 36 100) (dfill 0 0 64 36 (rgb 0 0 0)) (blit-box s 0 0 64 36 1 256)))
 ;; World of Warcraft's loading screens, as a wide screen shows them: a painting between two bands of grey stone, a bar low in the middle. Is the
