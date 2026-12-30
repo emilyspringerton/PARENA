@@ -1,3 +1,8 @@
+## 2026-12-30
+- feat(shankpit): `clothes_rules.prn`: what THE BIG O's clothes do in BIG_O (founder: "can we make that work please", and "yes" to clothes that do something): when a change of clothes shakes The Men off, who passes
+  for staff at the university, how its guards look round. Six phrases in thirteen languages in `words.prn`, and the letters they needed in `ui/glyphs.prn` (`tools/ui_glyphs_gen.py`). Played by SHANKPIT
+  `packages/simulation/bigo_clothes.c`; tested there (`make test-bigo-story`, `test-bigo-campus-life`, `test-lang`).
+
 ## 2026-12-29
 - fix(collection): **Fafnir's Bed keeps characters apart by their full names** (`stdlib/collection/inventory.prn`, `runtime/wow/fafnirs_bed.lua`; founder: "fix the add-on so it stops hiding 9 of the characters"). It took the first name alone, so five characters with the same one shared a record and four were missing. WoW Forever gives the surname as the second value of `UnitName("player")`. Records from before go to the character of that first name Character Ledger saw last (`inv-adopt`), else to the next one to log in (`inv-rename`). Mail in flight is now cleared when its recipient opens the mailbox; it was filed under the full name and looked for under the first. Tests: `tests/reflux_wow/client_test.lua`, and a replay of the founder's save (36 records moved, none lost). In the game since 2026-12-28: three characters who share a first name have a record each, worn gear with it.
 - feat(shankpit): **a controller where there is something to choose** (`stdlib/shankpit/pad_rules.prn`; founder: "can we work on making all the menues and the cards etc work with the controller? especially the D

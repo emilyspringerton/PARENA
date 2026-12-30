@@ -1,0 +1,35 @@
+;; stdlib/shankpit/clothes_rules.prn -- what THE BIG O's clothes do (the phone's WARDROBE).
+;;
+;; Founder 2026-12-30: "on the phone there is one to change clothes can we make that work please", and to "do you want the clothes to do
+;; something": yes. Two things:
+;;   The Men look for somebody in the clothes they saw. Out of their sight, in something they have not seen today, you are somebody else
+;;   At the university whoever has a smock or overalls on works there. What he takes while no guard looks is not missed
+;; Nobody forgets before tomorrow: what they have seen you in while they were after you is no use until you have slept.
+;;
+;; The host (SHANKPIT/packages/simulation/bigo_clothes.c) knows who sees you and keeps what they have seen. Clothes: 0 his own coat 1 a suit
+;; 2 a lab smock 3 a janitor's overalls 4 field gear. Everything is I32 and total: no state, no allocation. Retune here and `make regen-clothes-rules`.
+(module shankpit/clothes-rules)
+(export clothes-count clothes-staff clothes-unseen-ms clothes-change clothes-take clothes-turned clothes-front-pct clothes-near-u)
+
+(defn clothes-count [] : I32 5)
+;; they let you alone in it down there, as they do whoever works there
+(defn clothes-staff [(wears : I32)] : I32 (if (or (= wears 2) (= wears 3)) 1 0))
+
+;; nobody has had you in sight for so long: nobody sees you change
+(defn clothes-unseen-ms [] : I32 2000)
+;; you change. hunted: somebody is after you; since: ms since any of them saw you; known: they have seen you in the new ones today
+;; 0 nothing comes of it   1 they have lost you   2 they saw you do it   3 they know these too
+(defn clothes-change [(hunted : I32) (since : I32) (known : I32)] : I32
+  (cond ((= hunted 0) 0) ((< since (clothes-unseen-ms)) 2) ((= known 1) 3) (true 1)))
+;; you help yourself in the vault. staff: clothes-staff of what you have on; seen: a guard looks at you; known: as above. 1 nobody minds   0 they all do
+(defn clothes-take [(staff : I32) (seen : I32) (known : I32)] : I32
+  (if (and (= staff 1) (and (= seen 0) (= known 0))) 1 0))
+
+;; the guards by the vault look round: how far each (n) is turned from his post just now, degrees. Ten seconds at it and six the other way. One
+;; of the four stands with his face to the gold, two with their backs to it: 7.5 s from one to the next keeps it so that those two are back at their posts
+;; while he looks away, and there are some five seconds in every sixteen (SHANKPIT `make test-bigo-campus-life` measures them). t: ms, any clock that goes on
+(defn clothes-turned [(t : I32) (n : I32)] : I32
+  (if (< (mod (+ (/ t 100) (* n 75)) 160) 100) 0 180))
+;; what a guard sees: what is in front of him (the cosine, percent), and who stands next to him whichever way he looks
+(defn clothes-front-pct [] : I32 15)
+(defn clothes-near-u [] : I32 5)
