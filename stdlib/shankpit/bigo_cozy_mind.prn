@@ -1,0 +1,75 @@
+;; shankpit/bigo-cozy-mind -- SNUGPIT's neighbours: who they are, and the numbers of what goes round among them.
+;;
+;; Founder, 2026-12-31: "Start with the neighbors. Let's make it really robust ... program a lot of different interactions" / "We need to have emergent
+;; behavior. So how can we have little things that can lead to emergent behavior?" / "give them each their own personalities" / "you kind of wonder if
+;; they're like a real player or not" / "Give them some life."
+;;
+;; Seven small rules and no script (SHANKPIT/docs2/specs/BIGO_COZY.md): needs, things, news, crazes, tunes, fondness, you. The host that keeps the state and
+;; walks them about is SHANKPIT/packages/simulation/bigo_cozy_folk.c. First made for GF's cozy branch (gf/cozy/cz_mind.prn).
+;; i: BARNABY 0, CLOVER 1, PEBBLE 2, MABEL 3, FIDGET 4. Integers in and out, no state.
+(module shankpit/bigo-cozy-mind)
+(export snug-m-trait snug-m-kind snug-m-good snug-m-uses snug-m-makes snug-m-likes snug-m-craze0 snug-m-level snug-m-chapter-at snug-m-day-most snug-m-grow snug-m-score
+        snug-m-long snug-m-tell snug-m-worth snug-m-warmer snug-m-over snug-m-craze-catch snug-m-tune-catch snug-m-differ snug-m-bowls snug-m-feast snug-m-easy)
+
+;; how fast he gets 0 hungry 1 lonely 2 restless 3 tired 4 curious (per cent); 5 how long he hesitates, ms; 6 how often he thinks better of it, in 400; 7 how often he
+;; is miles away, per cent; 8 his pace, tenths of a unit a second; 9 how often he looks at you; 10 how jumpy he is; 11 how he tells a story: 0 as it was, 1 one more, 2 twice as many
+(defn snug-m-trait [(i : I32) (k : I32)] : I32
+  (case i
+    0 (case k 0 70 1 60 2 80 3 170 4 50 5 1500 6 1 7 17 8 50 9 22 10 0 0)
+    1 (case k 0 100 1 90 2 150 3 60 4 70 5 450 6 5 7 4 8 100 9 45 10 30 0)
+    2 (case k 0 90 1 130 2 80 3 60 4 180 5 260 6 15 7 6 8 78 9 80 10 45 1)
+    3 (case k 0 60 1 120 2 130 3 80 4 60 5 700 6 4 7 3 8 70 9 60 10 6 0)
+    (case k 0 120 1 80 2 170 3 30 4 140 5 170 6 22 7 11 8 110 9 30 10 24 2)))
+
+;; ---- what they have on them, ten kinds. 0 shells 1 fluff 2 wood 3 fish 4 glass and bits 5 pumpkins 6 sunflowers 7 what grows 8 trinkets 9 moonfish; -1 something else
+(defn snug-m-good [(kind : I32)] : I32 (case kind 0 0 1 1 2 2 3 21 4 3 5 29 6 28 7 27 8 32 25))
+(defn snug-m-kind [(g : I32)] : I32
+  (if (= g 0) 0 (if (= g 1) 1 (if (or (= g 2) (or (= g 9) (= g 11))) 2 (if (or (= g 33) (= g 34)) 2 (if (= g 25) 9 (if (and (>= g 21) (<= g 26)) 3 (if (or (= g 3) (= g 20)) 4 (if (and (>= g 14) (<= g 19)) 4 (if (and (>= g 35) (<= g 40)) 4 (if (= g 29) 5 (if (= g 28) 6 (if (or (= g 27) (or (= g 5) (or (= g 6) (= g 8)))) 7 (if (or (= g 30) (= g 31)) 7 (if (= g 32) 8 (if (and (>= g 52) (<= g 63)) 8 (if (and (>= g 69) (<= g 73)) 8 (if (>= g 82) 8 -1))))))))))))))))))
+;; what he can always use. Barnaby wood, Clover fluff to sow, Pebble trinkets, Mabel whatever goes in a pot, Fidget wood and bits
+(defn snug-m-uses [(i : I32) (kind : I32)] : I32
+  (case i 0 (if (= kind 2) 1 0) 1 (if (= kind 1) 1 0) 2 (if (= kind 8) 1 0) 3 (if (or (or (= kind 3) (= kind 5)) (or (= kind 7) (= kind 9))) 1 0) (if (or (= kind 2) (= kind 4)) 1 0)))
+;; what comes of his work
+(defn snug-m-grown [(k : I32)] : I32 (case k 0 6 1 5 7))
+(defn snug-m-makes [(i : I32) (roll : I32)] : I32 (case i 0 3 1 (snug-m-grown (- roll (* 5 (/ roll 5)))) 2 0 3 -1 8))
+(defn snug-m-bowls [(kind : I32)] : I32 (if (= kind 5) 4 3))
+(defn snug-m-feast [] : I32 7)              ;; so many bowls, and she rings the bell
+;; a craze he may ask you for: what anybody finds without a trade
+(defn snug-m-easy [(g : I32) (day : I32)] : I32 (if (<= g 6) 1 (if (= g 8) 1 (if (or (= g 21) (= g 22)) 1 (if (and (and (>= g 27) (<= g 29)) (>= day 4)) 1 0)))))
+
+;; ---- who likes whom, at first; and how fondness goes
+(defn snug-m-likes [(i : I32) (j : I32)] : I32
+  (case (+ (* i 5) j) 1 46 2 34 3 40 4 26 5 40 7 30 8 34 9 22 10 40 11 34 13 44 14 48 15 44 16 40 17 46 19 36 20 24 21 24 22 50 23 40 0))
+(defn snug-m-warmer [(now : I32) (by : I32) (roll : I32)] : I32 (if (> by 0) (/ (+ (* by (- 104 now)) roll) 70) by))      ;; the fonder, the slower
+(defn snug-m-heart [] : I32 52)          ;; how fond of the four others anybody can be on the whole, by morning: more for one is less for the rest
+(defn snug-m-craze0 [(i : I32)] : I32 (case i 0 21 1 27 2 0 3 29 32))
+(defn snug-m-level [(bond : I32)] : I32 (if (>= bond 700) 4 (if (>= bond 450) 3 (if (>= bond 250) 2 (if (>= bond 90) 1 0)))))
+(defn snug-m-chapter-at [(told : I32)] : I32 (case told 0 120 1 300 2 480 720))
+(defn snug-m-day-most [] : I32 95)          ;; no more than so much fonder of you in one day
+
+;; ---- 1: needs. how much need k grows in a second, times a hundred
+(defn snug-m-base [(k : I32)] : I32 (case k 0 4 1 6 2 7 3 3 6))
+(defn snug-m-grow [(i : I32) (k : I32)] : I32 (* (snug-m-base k) (snug-m-trait i k)))
+;; how much he feels like it. 0 stand about 1 his own work 2 the pot 4 a rest 5 look at something 6 come and see you (x: how far you are) 7 a dandelion 8 water a bed 9 bring you something 13 toast at the fire; 3, somebody else: x is how much that one draws him
+(defn snug-m-starving [(hungry : I32)] : I32 (if (> hungry 760) 320 0))
+(defn snug-m-score [(act : I32) (i : I32) (hungry : I32) (lonely : I32) (restless : I32) (tired : I32) (curious : I32) (bond : I32) (bowls : I32) (x : I32)] : I32
+  (case act 0 130 1 (+ (/ (* 9 restless) 10) (if (and (= i 3) (= bowls 0)) 200 0)) 2 (if (> bowls 0) (+ (+ 40 hungry) (snug-m-starving hungry)) -999) 3 (+ (/ (* 7 lonely) 10) (/ x 2)) 4 (- tired 60) 5 (/ (* 7 curious) 10)
+      6 (- (/ (+ (+ (* 5 lonely) (* 4 curious)) (* 3 bond)) 10) (* 2 x)) 7 (+ 60 (/ curious 2)) 8 (+ 260 restless) 9 (+ 120 (/ bond 2)) 13 (- (+ hungry (snug-m-starving hungry)) (if (> bowls 0) 400 120)) -999))
+;; and how long it takes him, ms; roll 0..999
+(defn snug-m-long [(act : I32) (roll : I32)] : I32
+  (case act 0 (+ 1500 (* 5 roll)) 1 (+ 7000 (* 9 roll)) 2 (+ 4000 (* 4 roll)) 4 (+ 9000 (* 14 roll)) 5 (+ 3500 (* 5 roll)) 6 (+ 4000 (* 7 roll)) 7 500 8 900 9 700 13 (+ 5000 (* 4 roll)) 14 2300 2000))
+
+;; ---- 3: news. verbs: 1 caught 2 gave 4 hugged trees 5 kicked dandelions 7 dug up 8 made soup 9 built a trinket 10 found 11 picked 12 danced 13 went out together 14 differed 15 made up 16 a new tune 17 asleep standing up 18 watered 19 sang 20 made 21 sent off an order
+(defn snug-m-grows [(verb : I32) (n : I32)] : I32 (if (and (> n 0) (or (or (= verb 1) (= verb 4)) (or (= verb 5) (= verb 10)))) 1 0))
+(defn snug-m-most [(n : I32)] : I32 (if (> n 60) 60 n))
+(defn snug-m-taller [(how : I32) (n : I32)] : I32 (case how 1 (+ n 1) 2 (* n 2) n))
+(defn snug-m-tell [(i : I32) (verb : I32) (n : I32)] : I32
+  (if (= (snug-m-grows verb n) 1) (snug-m-most (snug-m-taller (snug-m-trait i 11) n)) n))
+;; what is worth remembering: the newest, and better still with you in it, or out of the ordinary
+(defn snug-m-worth [(id : I32) (you : I32) (verb : I32) (n : I32)] : I32 (if (= id 0) 0 (+ id (+ (if (= you 1) 60 0) (+ (if (>= verb 12) 16 0) (if (> n 10) 20 (* 2 n)))))))
+
+;; ---- 4 and 5: crazes and tunes. What is caught wears off, and nobody catches the same one twice running: so they come in waves
+(defn snug-m-lasts [(i : I32)] : I32 (case i 0 4 1 3 2 2 3 3 1))
+(defn snug-m-over [(i : I32) (days : I32)] : I32 (if (> days (snug-m-lasts i)) 1 0))      ;; Barnaby stays with a thing; Fidget is through with it by Thursday
+(defn snug-m-craze-catch [] : I32 20)       ;; in 1000, each time they speak; more from somebody he is fond of, less from somebody he is not
+(defn snug-m-tune-catch [] : I32 7)
+(defn snug-m-differ [] : I32 30)            ;; two who are both mad, and not about the same thing

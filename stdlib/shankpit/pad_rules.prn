@@ -63,6 +63,7 @@
 ;; reads itself, it is held; in SNUGPIT, snug 1, there is neither gun nor scent: your bag is there). Back is the phone, start the menu.
 (defn pad-key-play [(b : I32) (snug : I32)] : I32
   (case b
+    2 (if (= snug 1) 51 0)                         ;; in SNUGPIT, while a neighbour talks to you: left, right and X are 1, 2 and 3
     3 (pad-code-do)
     4 112
     6 27
@@ -70,8 +71,8 @@
     10 101
     11 113
     12 (if (= snug 1) 98 0)
-    13 (if (= snug 1) 0 (pad-code-last-gun))
-    14 (if (= snug 1) 0 (pad-code-next-gun))
+    13 (if (= snug 1) 49 (pad-code-last-gun))
+    14 (if (= snug 1) 50 (pad-code-next-gun))
     0))
 (defn pad-key-list [(b : I32)] : I32
   (case b 0 13 1 27 6 27 9 (pad-code-page-up) 10 (pad-code-page-down) (pad-arrow b)))
