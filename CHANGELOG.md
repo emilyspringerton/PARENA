@@ -1,4 +1,7 @@
 ## 2026-12-30
+- feat(shankpit): **the lab under Newell University** (founder: "can we add a high security lab mission?", "make a whole lab facility underground", "there should be multiple underground floors"): four floor plans under the vault in
+  `tools/campus_plans.py` / `bigo_campus_plans.prn`; `lab_rules.prn`: sealed doors, passes, cameras, guards' rounds, how fast one is noticed; the mission BELOW THE VAULT and the order the missions come in (`job-order`) in `story_jobs.prn`; 41 phrases in
+  thirteen languages, and their letters. Played by SHANKPIT `packages/simulation/bigo_lab.c`; tested there (`make test-bigo-lab`, `test-bigo-campus`, `test-lang`).
 - feat(shankpit): `clothes_rules.prn`: what THE BIG O's clothes do in BIG_O (founder: "can we make that work please", and "yes" to clothes that do something): when a change of clothes shakes The Men off, who passes
   for staff at the university, how its guards look round. Six phrases in thirteen languages in `words.prn`, and the letters they needed in `ui/glyphs.prn` (`tools/ui_glyphs_gen.py`). Played by SHANKPIT
   `packages/simulation/bigo_clothes.c`; tested there (`make test-bigo-story`, `test-bigo-campus-life`, `test-lang`).

@@ -1,0 +1,108 @@
+;; stdlib/shankpit/lab_rules.prn -- THE LAB: four floors under the vault of NEWELL UNIVERSITY, and what it takes to get down there and out again.
+;;
+;; Founder 2026-12-30: "can we add a high security lab mission? maybe make one of the university areas (the lab) high security and you have to sneak in",
+;; "make a whole lab facility underground", "there should be multiple underground floors". The floors themselves are drawn in tools/campus_plans.py:
+;;   -2 B2 SECURITY   -3 B3 WET LABORATORIES   -4 B4 THE VATS   -5 B5 THE QUIET ROOM
+;; Every floor's stair down is at the other end from the one you came by. Five doors are shut and want a pass; whoever works there opens them as he goes
+;; through, and you may go through behind him. Guards look round and walk about, cameras turn. Being looked at fills the eye; when it is full they shoot.
+;; In a smock or overalls (clothes_rules.prn) nobody on B2 and B3 minds unless you stand before him; further down they look twice. Nobody who works there creeps.
+;;
+;; The host is SHANKPIT packages/simulation/bigo_lab.c. Cells are the plan's; yaw: 0 south 90 east 180 north 270 west. I32 and total; no state.
+(module shankpit/lab-rules)
+(export lab-doors lab-door lab-passes lab-pass lab-hint lab-cameras lab-camera lab-camera-deg lab-camera-cos lab-camera-reach
+        lab-posts lab-post lab-post-ms lab-rate lab-camera-rate lab-calm lab-calm-ms lab-full lab-stars lab-quiet lab-missed-ms lab-near-u lab-prize-xp)
+
+;; ---- the doors that are shut. what: 0 storey 1, 2 its first cell (two wide) 3 it runs along u (0) or v (1) 4 the pass it wants
+(defn lab-doors [] : I32 5)
+(defn lab-door [(k : I32) (what : I32)] : I32
+  (case k
+    0 (case what 0 -1 1 11 2 27 3 0 4 1 0)
+    1 (case what 0 -2 1 27 2 4 3 0 4 1 0)
+    2 (case what 0 -3 1 11 2 27 3 0 4 2 0)
+    3 (case what 0 -4 1 27 2 4 3 0 4 3 0)
+    4 (case what 0 -5 1 26 2 16 3 1 4 3 0)
+    0))
+;; ---- what lies about. n: 1 to 3 the passes, 4 the box. what: 0 storey 1, 2 cell 3 how high, tenths of a unit
+(defn lab-passes [] : I32 3)
+(defn lab-pass [(n : I32) (what : I32)] : I32
+  (case n
+    1 (case what 0 2 1 17 2 5 3 33 0)
+    2 (case what 0 -3 1 34 2 26 3 30 0)
+    3 (case what 0 -4 1 22 2 14 3 30 0)
+    4 (case what 0 -5 1 19 2 17 3 31 0)
+    0))
+;; what the door says to somebody who has not got it
+(defn lab-hint [(level : I32)] : String
+  (case level 1 "SEALED. SOMEBODY UP IN LABORATORIES HAS A PASS" 2 "SEALED. THE OFFICE ON THIS FLOOR HAS A PASS" 3 "SEALED. THE CONTROL ROOM ON B4 HAS A PASS" ""))
+
+;; ---- cameras. what: 0 storey 1, 2 cell 3 the middle of its sweep 4 how far to either side
+(defn lab-cameras [] : I32 11)
+(defn lab-camera [(k : I32) (what : I32)] : I32
+  (case k
+    0 (case what 0 -2 1 1 2 1 3 45 4 38 0)
+    1 (case what 0 -2 1 30 2 5 3 350 4 55 0)
+    2 (case what 0 -2 1 12 2 20 3 300 4 34 0)
+    3 (case what 0 -3 1 28 2 1 3 315 4 40 0)
+    4 (case what 0 -3 1 1 2 13 3 90 4 24 0)
+    5 (case what 0 -3 1 26 2 22 3 290 4 40 0)
+    6 (case what 0 -4 1 1 2 1 3 45 4 38 0)
+    7 (case what 0 -4 1 38 2 30 3 225 4 38 0)
+    8 (case what 0 -5 1 38 2 30 3 225 4 36 0)
+    9 (case what 0 -5 1 1 2 1 3 45 4 36 0)
+    10 (case what 0 -5 1 14 2 13 3 45 4 40 0)
+    0))
+;; where it points just now, degrees from the middle of its sweep: across in five seconds, a second's rest at either end
+(defn lab-camera-deg [(k : I32) (t : I32)] : I32
+  (let [s (mod (+ (/ t 10) (* k 370)) 1200) w (lab-camera k 4)]
+    (cond ((< s 500) (- (/ (* s (* 2 w)) 500) w)) ((< s 600) w) ((< s 1100) (- w (/ (* (- s 600) (* 2 w)) 500))) (true (- 0 w)))))
+(defn lab-camera-cos [] : I32 91)       ;; percent: half of what it sees is 24 degrees
+(defn lab-camera-reach [] : I32 44)
+
+;; ---- the guards. what: 0 storey 1, 2 cell 3 which way he looks 4: 1 he walks from here to the next one in the list and back, 2 he is that next one, 0 he stands
+(defn lab-posts [] : I32 21)
+(defn lab-post [(k : I32) (what : I32)] : I32
+  (case k
+    0 (case what 0 -2 1 3 2 17 3 90 4 1 0)
+    1 (case what 0 -2 1 37 2 18 3 270 4 2 0)
+    2 (case what 0 -2 1 37 2 6 3 0 4 1 0)
+    3 (case what 0 -2 1 26 2 20 3 0 4 2 0)
+    4 (case what 0 -2 1 19 2 10 3 0 4 0 0)
+    5 (case what 0 -3 1 2 2 13 3 90 4 1 0)
+    6 (case what 0 -3 1 37 2 16 3 270 4 2 0)
+    7 (case what 0 -3 1 13 2 2 3 0 4 1 0)
+    8 (case what 0 -3 1 14 2 25 3 180 4 2 0)
+    9 (case what 0 -3 1 33 2 24 3 270 4 0 0)
+    10 (case what 0 -4 1 12 2 26 3 180 4 1 0)
+    11 (case what 0 -4 1 12 2 3 3 0 4 2 0)
+    12 (case what 0 -4 1 27 2 29 3 180 4 1 0)
+    13 (case what 0 -4 1 27 2 7 3 0 4 2 0)
+    14 (case what 0 -4 1 19 2 16 3 180 4 0 0)
+    15 (case what 0 -5 1 4 2 5 3 90 4 1 0)
+    16 (case what 0 -5 1 34 2 5 3 270 4 2 0)
+    17 (case what 0 -5 1 35 2 28 3 270 4 1 0)
+    18 (case what 0 -5 1 3 2 27 3 90 4 2 0)
+    19 (case what 0 -5 1 28 2 11 3 0 4 1 0)
+    20 (case what 0 -5 1 11 2 23 3 180 4 2 0)
+    0))
+(defn lab-post-ms [(roll : I32)] : I32 (+ 3200 (* roll 24)))
+
+;; ---- being looked at -------------------------------------------------------------------------------------------------------------------------------------------
+(defn lab-full [] : I32 1000)
+;; how fast the eye fills while a guard has you before him, a second. staff: a smock or overalls they have not been told about; dist: units
+(defn lab-rate [(staff : I32) (storey : I32) (dist : I32) (creeps : I32)] : I32
+  (if (or (= staff 0) (= creeps 1))
+    (/ (* (cond ((< dist 14) 1700) ((< dist 30) 950) (true 520)) (if (= creeps 1) 60 100)) 100)
+    (if (>= storey -3) (if (< dist 8) 190 0) (cond ((< dist 13) 520) ((< dist 30) 240) (true 60)))))
+(defn lab-camera-rate [(staff : I32) (storey : I32) (creeps : I32)] : I32
+  (if (or (= staff 0) (= creeps 1)) (if (= creeps 1) 420 700) (if (>= storey -3) 0 260)))
+;; and how fast it empties, once nobody has for so long
+(defn lab-calm [] : I32 240)
+(defn lab-calm-ms [] : I32 900)
+;; what being seen is worth in wrenches: 0 the eye is full, 1 they have found the box gone
+(defn lab-stars [(what : I32)] : I32 (if (= what 0) 2 3))
+;; a blade from behind, or the hammer: nobody hears (weapons by number: 0 the knife 5 the katana 8 the hammer)
+(defn lab-quiet [(weapon : I32)] : I32 (if (or (= weapon 0) (or (= weapon 5) (= weapon 8))) 1 0))
+;; you have the box, and nobody saw: so long until somebody looks in
+(defn lab-missed-ms [] : I32 45000)
+(defn lab-near-u [] : I32 6)
+(defn lab-prize-xp [] : I32 400)        ;; ARCADE: there is nobody to bring it to, it is worth so much to you

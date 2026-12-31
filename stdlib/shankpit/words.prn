@@ -1702,9 +1702,95 @@
       "有警卫在看，等一下" "有警衛在看，等一下" "警備員が見ている。待て" "경비원이 보고 있다. 기다려라" "ยามกำลังมอง รอก่อน" "LÍNH GÁC ĐANG NHÌN. CHỜ ĐÃ" "PENJAGA SEDANG MELIHAT. TUNGGU" "पहरेदार देख रहा है। रुको")
     752 (say-in l "TAKE THE GOLD: NOBODY LOOKS" "TOMA EL ORO: NADIE MIRA" "PRENDS L'OR : PERSONNE NE REGARDE" "NIMM DAS GOLD: NIEMAND SCHAUT" "PEGUE O OURO: NINGUÉM OLHA"
       "拿走金子：没人在看" "拿走金子：沒人在看" "金を取れ：誰も見ていない" "금을 챙겨라: 아무도 안 본다" "หยิบทองไป: ไม่มีใครมอง" "LẤY VÀNG ĐI: KHÔNG AI NHÌN" "AMBIL EMASNYA: TAK ADA YANG LIHAT" "सोना ले लो: कोई नहीं देख रहा")
+    ;; ---- the lab under the university, and BELOW THE VAULT (bigo_lab.c, story_jobs.prn)
+    753 (say-in l "BELOW THE VAULT" "BAJO LA BÓVEDA" "SOUS LA CHAMBRE FORTE" "UNTER DEM TRESOR" "ABAIXO DO COFRE"
+      "金库之下" "金庫之下" "金庫の下" "금고 아래" "ใต้ห้องนิรภัย" "BÊN DƯỚI HẦM BẠC" "DI BAWAH RUANG BESI" "तिजोरी के नीचे")
+    754 (say-in l "TAKE THE BOX TO THE DOOR" "LLEVA LA CAJA A LA PUERTA" "PORTE LA BOÎTE À LA PORTE" "BRING DIE KISTE ZUR TÜR" "LEVE A CAIXA ATÉ A PORTA"
+      "把盒子送到那扇门" "把盒子送到那扇門" "箱を扉まで届けろ" "상자를 문까지 가져가라" "นำกล่องไปที่ประตู" "MANG CHIẾC HỘP ĐẾN CÁNH CỬA" "BAWA KOTAKNYA KE PINTU" "डिब्बा दरवाज़े तक ले जाओ")
+    755 (say-in l "FIND A PASS IN LABORATORIES" "BUSCA UN PASE EN LABORATORIOS" "TROUVE UN PASSE AUX LABORATOIRES" "FINDE EINEN AUSWEIS IN DEN LABOREN" "ACHE UM PASSE NOS LABORATÓRIOS"
+      "去实验室找一张通行证" "去實驗室找一張通行證" "研究室で通行証を探せ" "연구실에서 출입증을 찾아라" "หาบัตรผ่านในห้องแล็บ" "TÌM THẺ RA VÀO Ở PHÒNG THÍ NGHIỆM" "CARI KARTU AKSES DI LABORATORIUM" "प्रयोगशालाओं में पास ढूँढो")
+    756 (say-in l "GO DOWN THROUGH THE VAULT" "BAJA POR LA BÓVEDA" "DESCENDS PAR LA CHAMBRE FORTE" "GEH DURCH DEN TRESOR NACH UNTEN" "DESÇA PELO COFRE"
+      "从金库下去" "從金庫下去" "金庫を抜けて下へ" "금고를 지나 내려가라" "ลงไปทางห้องนิรภัย" "ĐI XUỐNG QUA HẦM BẠC" "TURUN LEWAT RUANG BESI" "तिजोरी से नीचे जाओ")
+    757 (say-in l "GET THE PASS ON B3" "CONSIGUE EL PASE DE B3" "PRENDS LE PASSE AU B3" "HOL DEN AUSWEIS AUF B3" "PEGUE O PASSE NO B3"
+      "拿到 B3 的通行证" "拿到 B3 的通行證" "B3で通行証を取れ" "B3에서 출입증을 챙겨라" "เอาบัตรผ่านที่ B3" "LẤY THẺ Ở B3" "AMBIL KARTU DI B3" "B3 पर पास लो")
+    758 (say-in l "GET THE PASS ON B4" "CONSIGUE EL PASE DE B4" "PRENDS LE PASSE AU B4" "HOL DEN AUSWEIS AUF B4" "PEGUE O PASSE NO B4"
+      "拿到 B4 的通行证" "拿到 B4 的通行證" "B4で通行証を取れ" "B4에서 출입증을 챙겨라" "เอาบัตรผ่านที่ B4" "LẤY THẺ Ở B4" "AMBIL KARTU DI B4" "B4 पर पास लो")
+    759 (say-in l "GET THE BOX FROM B5" "SACA LA CAJA DE B5" "PRENDS LA BOÎTE AU B5" "HOL DIE KISTE AUS B5" "PEGUE A CAIXA NO B5"
+      "从 B5 拿走盒子" "從 B5 拿走盒子" "B5から箱を取れ" "B5에서 상자를 가져와라" "เอากล่องจาก B5" "LẤY CHIẾC HỘP Ở B5" "AMBIL KOTAK DARI B5" "B5 से डिब्बा लो")
+    760 (say-in l "GET OUT OF THE UNIVERSITY" "SAL DE LA UNIVERSIDAD" "SORS DE L'UNIVERSITÉ" "VERLASS DIE UNIVERSITÄT" "SAIA DA UNIVERSIDADE"
+      "离开大学" "離開大學" "大学から脱出しろ" "대학에서 빠져나가라" "ออกจากมหาวิทยาลัย" "RA KHỎI TRƯỜNG ĐẠI HỌC" "KELUAR DARI UNIVERSITAS" "विश्वविद्यालय से निकलो")
+    761 (say-in l "THE UNIVERSITY HAS A VAULT." "LA UNIVERSIDAD TIENE UNA BÓVEDA." "L'UNIVERSITÉ A UNE CHAMBRE FORTE." "DIE UNIVERSITÄT HAT EINEN TRESOR." "A UNIVERSIDADE TEM UM COFRE."
+      "大学里有一座金库。" "大學裡有一座金庫。" "大学には金庫がある。" "대학에는 금고가 있어." "มหาวิทยาลัยมีห้องนิรภัย" "TRƯỜNG ĐẠI HỌC CÓ MỘT HẦM BẠC." "UNIVERSITAS ITU PUNYA RUANG BESI." "विश्वविद्यालय में एक तिजोरी है।")
+    762 (say-in l "THE FLOOR OF IT IS SOMEBODY'S CEILING." "SU SUELO ES EL TECHO DE ALGUIEN." "SON SOL EST LE PLAFOND DE QUELQU'UN." "SEIN BODEN IST JEMANDES DECKE." "O CHÃO DELE É O TETO DE ALGUÉM."
+      "它的地板是别人的天花板。" "它的地板是別人的天花板。" "その床は誰かの天井。" "그 바닥은 누군가의 천장이야." "พื้นของมันคือเพดานของใครบางคน" "SÀN CỦA NÓ LÀ TRẦN NHÀ CỦA AI ĐÓ." "LANTAINYA ADALAH LANGIT-LANGIT SESEORANG." "उसका फ़र्श किसी की छत है।")
+    763 (say-in l "IN THE LAST ROOM THERE IS A BOX. IT IS COLD. BRING IT." "EN LA ÚLTIMA SALA HAY UNA CAJA. ESTÁ FRÍA. TRÁELA." "DANS LA DERNIÈRE PIÈCE, IL Y A UNE BOÎTE. ELLE EST FROIDE. APPORTE-LA." "IM LETZTEN RAUM STEHT EINE KISTE. SIE IST KALT. BRING SIE." "NA ÚLTIMA SALA HÁ UMA CAIXA. ESTÁ FRIA. TRAGA."
+      "最后一个房间里有个盒子。它是冷的。带来。" "最後一個房間裡有個盒子。它是冷的。帶來。" "一番奥の部屋に箱がある。冷たい。持ってきて。" "마지막 방에 상자가 있어. 차가워. 가져와." "ห้องสุดท้ายมีกล่องใบหนึ่ง มันเย็น เอามา" "Ở CĂN PHÒNG CUỐI CÓ MỘT CHIẾC HỘP. NÓ LẠNH. MANG NÓ VỀ." "DI RUANG TERAKHIR ADA KOTAK. DINGIN. BAWA KEMARI." "आख़िरी कमरे में एक डिब्बा है। ठंडा है। ले आओ।")
+    764 (say-in l "DRESS LIKE YOU WORK THERE." "VÍSTETE COMO SI TRABAJARAS ALLÍ." "HABILLE-TOI COMME SI TU Y TRAVAILLAIS." "ZIEH DICH AN, ALS WÜRDEST DU DORT ARBEITEN." "VISTA-SE COMO QUEM TRABALHA LÁ."
+      "穿得像在那儿上班。" "穿得像在那裡上班。" "そこで働いている格好をして。" "거기서 일하는 사람처럼 입어." "แต่งตัวให้เหมือนคนที่ทำงานที่นั่น" "ĂN MẶC NHƯ NGƯỜI LÀM Ở ĐÓ." "BERPAKAIANLAH SEPERTI KARYAWAN DI SANA." "ऐसे कपड़े पहनो जैसे वहीं काम करते हो।")
+    765 (say-in l "THAT IS NOT MY NAME ON IT. GOOD." "ESE NO ES MI NOMBRE. BIEN." "CE N'EST PAS MON NOM. BIEN." "DA STEHT NICHT MEIN NAME. GUT." "ESSE NÃO É O MEU NOME. ÓTIMO."
+      "上面不是我的名字。很好。" "上面不是我的名字。很好。" "俺の名前じゃない。いいね。" "내 이름이 아니네. 좋아." "ไม่ใช่ชื่อฉัน ดีแล้ว" "KHÔNG PHẢI TÊN TÔI. TỐT." "BUKAN NAMAKU. BAGUS." "इस पर मेरा नाम नहीं है। बढ़िया।")
+    766 (say-in l "THEY COUNT WHO GOES DOWN." "CUENTAN A LOS QUE BAJAN." "ILS COMPTENT CEUX QUI DESCENDENT." "SIE ZÄHLEN, WER HINUNTERGEHT." "ELES CONTAM QUEM DESCE."
+      "他们数下去的人。" "他們數下去的人。" "降りる者は数えられている。" "내려가는 사람은 세고 있어." "พวกเขานับคนที่ลงไป" "HỌ ĐẾM NGƯỜI ĐI XUỐNG." "MEREKA MENGHITUNG YANG TURUN." "वे नीचे जाने वालों को गिनते हैं।")
+    767 (say-in l "NOBODY COUNTS WHO COMES UP." "NADIE CUENTA A LOS QUE SUBEN." "PERSONNE NE COMPTE CEUX QUI REMONTENT." "NIEMAND ZÄHLT, WER HERAUFKOMMT." "NINGUÉM CONTA QUEM SOBE."
+      "没人数上来的人。" "沒人數上來的人。" "上がってくる者は誰も数えない。" "올라오는 사람은 아무도 세지 않아." "ไม่มีใครนับคนที่ขึ้นมา" "KHÔNG AI ĐẾM NGƯỜI ĐI LÊN." "TAK ADA YANG MENGHITUNG YANG NAIK." "ऊपर आने वालों को कोई नहीं गिनता।")
+    ""))
+(defn words-page-24 [(i : I32) (l : I32)] : String
+  (case i
+    768 (say-in l "IT'S WARM." "ESTÁ CALIENTE." "ELLE EST TIÈDE." "SIE IST WARM." "ESTÁ MORNA."
+      "它是热的。" "它是熱的。" "温かい。" "따뜻해." "มันอุ่น" "NÓ ẤM." "HANGAT." "यह गर्म है।")
+    769 (say-in l "SHE SAID COLD." "ELLA DIJO FRÍA." "ELLE AVAIT DIT FROIDE." "SIE SAGTE KALT." "ELA DISSE FRIA."
+      "她说是冷的。" "她說是冷的。" "冷たいと言っていたのに。" "차갑다고 했는데." "เธอบอกว่าเย็น" "CÔ ẤY BẢO LẠNH." "KATANYA DINGIN." "उसने ठंडा कहा था।")
+    770 (say-in l "ONE BOX SHORT. CLOSE THE STAIRS." "FALTA UNA CAJA. CIERREN LAS ESCALERAS." "IL MANQUE UNE BOÎTE. FERMEZ LES ESCALIERS." "EINE KISTE FEHLT. SCHLIESST DIE TREPPEN." "FALTA UMA CAIXA. FECHEM AS ESCADAS."
+      "少了一个盒子。封锁楼梯。" "少了一個盒子。封鎖樓梯。" "箱が一つ足りない。階段を塞げ。" "상자 하나가 없다. 계단을 막아." "กล่องหายไปหนึ่งใบ ปิดบันได" "THIẾU MỘT HỘP. CHẶN CẦU THANG." "KURANG SATU KOTAK. TUTUP TANGGA." "एक डिब्बा कम है। सीढ़ियाँ बंद करो।")
+    771 (say-in l "YOU ARE NOT ON THE LIST. YOU ARE ON THE OTHER LIST." "NO ESTÁS EN LA LISTA. ESTÁS EN LA OTRA LISTA." "TU N'ES PAS SUR LA LISTE. TU ES SUR L'AUTRE LISTE." "DU STEHST NICHT AUF DER LISTE. DU STEHST AUF DER ANDEREN." "VOCÊ NÃO ESTÁ NA LISTA. ESTÁ NA OUTRA LISTA."
+      "你不在名单上。你在另一张名单上。" "你不在名單上。你在另一張名單上。" "お前は名簿にない。もう一つの名簿にある。" "넌 명단에 없다. 다른 명단에 있지." "คุณไม่อยู่ในรายชื่อ คุณอยู่ในอีกรายชื่อหนึ่ง" "BẠN KHÔNG CÓ TRONG DANH SÁCH. BẠN Ở DANH SÁCH KIA." "KAU TIDAK ADA DI DAFTAR. KAU ADA DI DAFTAR YANG SATUNYA." "तुम सूची में नहीं हो। तुम दूसरी सूची में हो।")
+    772 (say-in l "IT IS WARM." "ESTÁ CALIENTE." "ELLE EST TIÈDE." "SIE IST WARM." "ESTÁ MORNA."
+      "是热的。" "是熱的。" "温かいな。" "따뜻하군." "มันอุ่นอยู่" "NÓ CÒN ẤM." "INI HANGAT." "यह गर्म है।")
+    773 (say-in l "THEN IT HAS NOTICED YOU." "ENTONCES SE HA FIJADO EN TI." "ALORS ELLE T'A REMARQUÉ." "DANN HAT SIE DICH BEMERKT." "ENTÃO ELA NOTOU VOCÊ."
+      "那么它注意到你了。" "那麼它注意到你了。" "ならば、お前に気づいている。" "그럼 너를 알아챈 거다." "งั้นมันก็สังเกตเห็นคุณแล้ว" "VẬY LÀ NÓ ĐÃ ĐỂ Ý ĐẾN BẠN." "BERARTI IA SUDAH MENYADARIMU." "तो उसने तुम्हें देख लिया है।")
+    774 (say-in l "THERE IS NO FLOOR UNDER THE VAULT." "NO HAY NINGÚN PISO BAJO LA BÓVEDA." "IL N'Y A PAS D'ÉTAGE SOUS LA CHAMBRE FORTE." "UNTER DEM TRESOR GIBT ES KEIN STOCKWERK." "NÃO HÁ ANDAR NENHUM ABAIXO DO COFRE."
+      "金库下面没有楼层。" "金庫下面沒有樓層。" "金庫の下に階など無い。" "금고 아래에는 층이 없다." "ใต้ห้องนิรภัยไม่มีชั้นใดอยู่" "KHÔNG CÓ TẦNG NÀO DƯỚI HẦM BẠC." "TIDAK ADA LANTAI DI BAWAH RUANG BESI." "तिजोरी के नीचे कोई मंज़िल नहीं है।")
+    775 (say-in l "THERE'S NOTHING IN IT." "NO HAY NADA DENTRO." "IL N'Y A RIEN DEDANS." "ES IST NICHTS DRIN." "NÃO TEM NADA DENTRO."
+      "里面什么都没有。" "裡面什麼都沒有。" "中には何もない。" "안에 아무것도 없어." "ข้างในไม่มีอะไรเลย" "BÊN TRONG CHẲNG CÓ GÌ." "TAK ADA APA-APA DI DALAMNYA." "इसमें कुछ नहीं है।")
+    776 (say-in l "IT'S STILL WARM." "SIGUE CALIENTE." "ELLE EST ENCORE TIÈDE." "SIE IST IMMER NOCH WARM." "AINDA ESTÁ MORNA."
+      "它还是热的。" "它還是熱的。" "まだ温かい。" "아직도 따뜻해." "มันยังอุ่นอยู่" "NÓ VẪN ẤM." "MASIH HANGAT." "यह अब भी गर्म है।")
+    777 (say-in l "SEALED. SOMEBODY UP IN LABORATORIES HAS A PASS" "SELLADA. ARRIBA, EN LABORATORIOS, ALGUIEN TIENE UN PASE" "SCELLÉE. QUELQU'UN AUX LABORATOIRES A UN PASSE" "VERSIEGELT. OBEN IN DEN LABOREN HAT JEMAND EINEN AUSWEIS" "LACRADA. ALGUÉM NOS LABORATÓRIOS TEM UM PASSE"
+      "已封锁。楼上实验室有人有通行证" "已封鎖。樓上實驗室有人有通行證" "封鎖中。上の研究室の誰かが通行証を持っている" "봉쇄됨. 위층 연구실의 누군가가 출입증을 갖고 있다" "ปิดผนึก คนในห้องแล็บชั้นบนมีบัตรผ่าน" "ĐÃ NIÊM PHONG. AI ĐÓ Ở PHÒNG THÍ NGHIỆM TRÊN KIA CÓ THẺ" "DISEGEL. SESEORANG DI LABORATORIUM ATAS PUNYA KARTU" "सील बंद। ऊपर प्रयोगशालाओं में किसी के पास पास है")
+    778 (say-in l "SEALED. THE OFFICE ON THIS FLOOR HAS A PASS" "SELLADA. HAY UN PASE EN LA OFICINA DE ESTE PISO" "SCELLÉE. IL Y A UN PASSE AU BUREAU DE CET ÉTAGE" "VERSIEGELT. IM BÜRO AUF DIESEM STOCK LIEGT EIN AUSWEIS" "LACRADA. HÁ UM PASSE NO ESCRITÓRIO DESTE ANDAR"
+      "已封锁。这层的办公室里有通行证" "已封鎖。這層的辦公室裡有通行證" "封鎖中。この階の事務室に通行証がある" "봉쇄됨. 이 층 사무실에 출입증이 있다" "ปิดผนึก มีบัตรผ่านในห้องทำงานชั้นนี้" "ĐÃ NIÊM PHONG. VĂN PHÒNG TẦNG NÀY CÓ THẺ" "DISEGEL. ADA KARTU DI KANTOR LANTAI INI" "सील बंद। इस मंज़िल के दफ़्तर में पास है")
+    779 (say-in l "SEALED. THE CONTROL ROOM ON B4 HAS A PASS" "SELLADA. HAY UN PASE EN LA SALA DE CONTROL DE B4" "SCELLÉE. IL Y A UN PASSE EN SALLE DE CONTRÔLE AU B4" "VERSIEGELT. IM KONTROLLRAUM AUF B4 LIEGT EIN AUSWEIS" "LACRADA. HÁ UM PASSE NA SALA DE CONTROLE DO B4"
+      "已封锁。B4 控制室里有通行证" "已封鎖。B4 控制室裡有通行證" "封鎖中。B4の制御室に通行証がある" "봉쇄됨. B4 제어실에 출입증이 있다" "ปิดผนึก มีบัตรผ่านในห้องควบคุมที่ B4" "ĐÃ NIÊM PHONG. PHÒNG ĐIỀU KHIỂN Ở B4 CÓ THẺ" "DISEGEL. ADA KARTU DI RUANG KENDALI B4" "सील बंद। B4 के कंट्रोल रूम में पास है")
+    780 (say-in l "TAKE THE BOX" "TOMA LA CAJA" "PRENDS LA BOÎTE" "NIMM DIE KISTE" "PEGUE A CAIXA"
+      "拿走盒子" "拿走盒子" "箱を取る" "상자를 챙겨라" "หยิบกล่อง" "LẤY CHIẾC HỘP" "AMBIL KOTAKNYA" "डिब्बा लो")
+    781 (say-in l "TAKE THE PASS" "TOMA EL PASE" "PRENDS LE PASSE" "NIMM DEN AUSWEIS" "PEGUE O PASSE"
+      "拿走通行证" "拿走通行證" "通行証を取る" "출입증을 챙겨라" "หยิบบัตรผ่าน" "LẤY THẺ" "AMBIL KARTUNYA" "पास लो")
+    782 (say-in l "PASS 1: THE DOOR IN THE VAULT" "PASE 1: LA PUERTA DE LA BÓVEDA" "PASSE 1 : LA PORTE DE LA CHAMBRE FORTE" "AUSWEIS 1: DIE TÜR IM TRESOR" "PASSE 1: A PORTA NO COFRE"
+      "通行证 1：金库里的门" "通行證 1：金庫裡的門" "通行証1：金庫の扉" "출입증 1: 금고의 문" "บัตร 1: ประตูในห้องนิรภัย" "THẺ 1: CÁNH CỬA TRONG HẦM BẠC" "KARTU 1: PINTU DI RUANG BESI" "पास 1: तिजोरी का दरवाज़ा")
+    783 (say-in l "PASS 2: DOWN TO B4" "PASE 2: BAJA A B4" "PASSE 2 : DESCENDS AU B4" "AUSWEIS 2: HINUNTER NACH B4" "PASSE 2: DESÇA AO B4"
+      "通行证 2：下到 B4" "通行證 2：下到 B4" "通行証2：B4へ降りろ" "출입증 2: B4로 내려가라" "บัตร 2: ลงไป B4" "THẺ 2: XUỐNG B4" "KARTU 2: TURUN KE B4" "पास 2: नीचे B4 तक")
+    784 (say-in l "PASS 3: B5, AND THE QUIET ROOM" "PASE 3: B5 Y LA SALA SILENCIOSA" "PASSE 3 : B5 ET LA SALLE DU SILENCE" "AUSWEIS 3: B5 UND DER STILLE RAUM" "PASSE 3: B5 E A SALA SILENCIOSA"
+      "通行证 3：B5 与静室" "通行證 3：B5 與靜室" "通行証3：B5と静かな部屋" "출입증 3: B5와 고요한 방" "บัตร 3: B5 และห้องเงียบ" "THẺ 3: B5 VÀ CĂN PHÒNG TĨNH LẶNG" "KARTU 3: B5 DAN RUANG SUNYI" "पास 3: B5 और शांत कमरा")
+    785 (say-in l "THEY KNOW YOU ARE HERE" "SABEN QUE ESTÁS AQUÍ" "ILS SAVENT QUE TU ES LÀ" "SIE WISSEN, DASS DU HIER BIST" "ELES SABEM QUE VOCÊ ESTÁ AQUI"
+      "他们知道你在这里了" "他們知道你在這裡了" "居場所を知られた" "네가 여기 있는 걸 안다" "พวกมันรู้ว่าคุณอยู่ที่นี่" "CHÚNG BIẾT BẠN Ở ĐÂY" "MEREKA TAHU KAU DI SINI" "उन्हें पता है तुम यहाँ हो")
+    786 (say-in l "THEY HAVE LOOKED IN THE QUIET ROOM" "HAN MIRADO EN LA SALA SILENCIOSA" "ILS ONT REGARDÉ DANS LA SALLE DU SILENCE" "SIE HABEN IN DEN STILLEN RAUM GESEHEN" "ELES OLHARAM NA SALA SILENCIOSA"
+      "他们去看过静室了" "他們去看過靜室了" "静かな部屋を見られた" "고요한 방을 들여다봤다" "พวกมันเข้าไปดูห้องเงียบแล้ว" "CHÚNG ĐÃ NGÓ VÀO CĂN PHÒNG TĨNH LẶNG" "MEREKA SUDAH MEMERIKSA RUANG SUNYI" "उन्होंने शांत कमरे में झाँक लिया है")
+    787 (say-in l "A GUARD IS LOOKING AT YOU" "UN GUARDIA TE ESTÁ MIRANDO" "UN GARDE TE REGARDE" "EIN WÄCHTER SIEHT DICH AN" "UM GUARDA ESTÁ OLHANDO PARA VOCÊ"
+      "有警卫在看你" "有警衛在看你" "警備員が見ている" "경비원이 너를 보고 있다" "ยามกำลังมองคุณ" "LÍNH GÁC ĐANG NHÌN BẠN" "PENJAGA MELIHATMU" "एक गार्ड तुम्हें देख रहा है")
+    788 (say-in l "A CAMERA SEES YOU" "UNA CÁMARA TE VE" "UNE CAMÉRA TE VOIT" "EINE KAMERA SIEHT DICH" "UMA CÂMERA VÊ VOCÊ"
+      "摄像头看到你了" "攝影機看到你了" "カメラに映っている" "카메라에 찍히고 있다" "กล้องเห็นคุณ" "CAMERA THẤY BẠN" "KAMERA MELIHATMU" "कैमरा तुम्हें देख रहा है")
+    789 (say-in l "HIDE, OR CHANGE YOUR CLOTHES" "ESCÓNDETE O CÁMBIATE DE ROPA" "CACHE-TOI OU CHANGE DE VÊTEMENTS" "VERSTECK DICH ODER ZIEH DICH UM" "ESCONDA-SE OU TROQUE DE ROUPA"
+      "躲起来，或者换身衣服" "躲起來，或者換身衣服" "隠れるか、着替えろ" "숨거나 옷을 갈아입어라" "ซ่อนตัว หรือเปลี่ยนชุด" "TRỐN ĐI, HOẶC THAY QUẦN ÁO" "SEMBUNYI, ATAU GANTI PAKAIAN" "छिपो, या कपड़े बदलो")
+    790 (say-in l "B2 SECURITY" "B2 SEGURIDAD" "B2 SÉCURITÉ" "B2 SICHERHEIT" "B2 SEGURANÇA"
+      "B2 安保" "B2 保全" "B2 警備" "B2 보안" "B2 รักษาความปลอดภัย" "B2 AN NINH" "B2 KEAMANAN" "B2 सुरक्षा")
+    791 (say-in l "B3 WET LABORATORIES" "B3 LABORATORIOS" "B3 LABORATOIRES" "B3 LABORE" "B3 LABORATÓRIOS"
+      "B3 实验室" "B3 實驗室" "B3 実験室" "B3 실험실" "B3 ห้องแล็บ" "B3 PHÒNG THÍ NGHIỆM" "B3 LABORATORIUM" "B3 प्रयोगशालाएँ")
+    792 (say-in l "B4 THE VATS" "B4 LOS TANQUES" "B4 LES CUVES" "B4 DIE TANKS" "B4 OS TANQUES"
+      "B4 培养槽" "B4 培養槽" "B4 培養槽" "B4 배양조" "B4 ถังเพาะ" "B4 BỂ NUÔI" "B4 TANGKI" "B4 टंकियाँ")
+    793 (say-in l "B5 THE QUIET ROOM" "B5 LA SALA SILENCIOSA" "B5 LA SALLE DU SILENCE" "B5 DER STILLE RAUM" "B5 A SALA SILENCIOSA"
+      "B5 静室" "B5 靜室" "B5 静かな部屋" "B5 고요한 방" "B5 ห้องเงียบ" "B5 PHÒNG TĨNH LẶNG" "B5 RUANG SUNYI" "B5 शांत कमरा")
     ""))
 
-(defn words-count [] : I32 753)
+(defn words-count [] : I32 794)
 (defn words-get [(i : I32) (l : I32)] : String
   (case (/ i 32)
     0 (words-page-0 i l)
@@ -1731,4 +1817,5 @@
     21 (words-page-21 i l)
     22 (words-page-22 i l)
     23 (words-page-23 i l)
+    24 (words-page-24 i l)
     ""))

@@ -18,6 +18,7 @@
 (defn campus-busy-pct [(kind : I32) (house : I32) (storey : I32) (minute : I32)] : I32
   (cond
     ((= kind 12) 100)
+    ((and (= house 0) (< storey -1)) (cond ((= kind 9) (case storey -3 34 -4 12 -5 10 0)) ((= kind 1) (if (= storey -4) 0 60)) (true 8)))      ;; the lab under the vault never closes: at a bench, at a desk, anything else
     ((= kind 10) (if (= (campus-open minute) 1) 100 0))
     ((= (campus-open minute) 0) (if (and (= house 1) (<= kind 1)) 9 2))
     ((= kind 11) (if (= (campus-lecture minute) 1) 100 0))

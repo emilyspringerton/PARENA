@@ -73,8 +73,8 @@ class F:
 def house(n, name, i, j, w, d, lo, hi, front): HOUSES[n] = dict(name=name, i=i, j=j, w=w, d=d, lo=lo, hi=hi, front=front)
 def plan(n, s, f): PLANS[(n, s)] = f.rows()
 
-# ---- 0 THE HELIX: 40 x 32, the vault and nine storeys. The court is x 14..25, y 10..19; the lifts stand either side of it --------------------------------------
-house(0, 'THE HELIX', 58, 10, 40, 32, -1, 9, 2)
+# ---- 0 THE HELIX: 40 x 32, four floors that are on no plan of the building, the vault, and nine storeys. The court is x 14..25, y 10..19; the lifts stand either side of it --------------------------------------
+house(0, 'THE HELIX', 58, 10, 40, 32, -5, 9, 2)
 LIFTS = []       # (house, i, j, gate, bank): the middle of each shaft in cells of its house; which side its gate is on; which bank it is of
 def bank(f, x, y, n, gate):
     """n lifts in a row down the page, 4 cells deep and 2n + 2 long, their gates to the right (1) or to the left (-1)"""
@@ -137,7 +137,56 @@ f.stamp(30, 12, ['Y.Y.Y', '.....', 'Y.a.Y', '.....', 'Y.Y.Y'])                 #
 f.stamp(15, 24, ['V..V..V..V', '..........', 'q.q.q.q.q.']); f.stamp(3, 22, ['CCCCC', '.....', 'CCCCC', '.....', 'CCCCC']); f.stamp(31, 24, ['x.x.x', '.....', 'x.x.x'])
 f.room(1 - 1, 0, 8, 7); f.door(8, 3, 2, True); f.stamp(2, 2, ['x.x.x', '.....', '..a..'])
 f.lamps(6, 5, 3, 3)
+f.fill(2, 27, 13, 30, '#'); f.fill(3, 28, 9, 30, 'o'); f.fill(10, 28, 12, 30, '.'); f.door(11, 27)      # and behind a door that is always shut, a stair down
 plan(0, -1, f)
+# ---- under the vault: THE LAB. Founder 2026-12-30: "make a whole lab facility underground", "there should be multiple underground floors". Four floors; the
+# stair down is always at the other end from the one you came by, so each has to be crossed. Doors that ask for a pass, cameras, who walks where: lab_rules.prn
+def under(fill='`'):
+    f = F(40, 32, fill); f.room(0, 0, 39, 31); return f
+def foot_sw(f): f.fill(3, 28, 9, 30, '>'); f.hwall(3, 10, 27); f.vwall(10, 27, 30)                    # you come down here, in the south west ...
+def foot_ne(f): f.fill(30, 1, 36, 3, '<'); f.hwall(29, 36, 4); f.vwall(29, 1, 4)                      # ... or in the north east
+def head_sw(f): f.fill(2, 27, 13, 30, '#'); f.fill(3, 28, 9, 30, 'o'); f.fill(10, 28, 12, 30, '`'); f.door(11, 27)      # and go on down there
+def head_ne(f): f.fill(25, 1, 38, 4, '#'); f.fill(30, 1, 36, 3, 'o'); f.fill(26, 1, 29, 3, '`'); f.door(27, 4)
+def desk(f, x, y): f.put(x, y, 'd'); f.put(x + 1, y, 'd'); f.put(x, y + 1, 'c')
+# B2, security: a hall where they look at you, lockers, the glass office they look out of, a store with shelves to keep behind
+f = under(); foot_sw(f); head_ne(f)
+f.hwall(1, 13, 19); f.door(5, 19); f.hwall(4, 9, 22, 'k'); f.put(3, 24, 'H'); f.put(8, 24, 'H'); f.hwall(6, 9, 25, 'e')
+f.room(13, 19, 25, 31); f.door(13, 23, 2, True); f.door(25, 28, 2, True); f.door(18, 19)
+for y in (22, 28): f.hwall(16, 22, y, 'b')
+f.hwall(16, 22, 25, 'e')
+f.room(13, 7, 25, 16, '%'); f.door(18, 16); f.door(20, 7)
+for x in (15, 21): desk(f, x, 9); desk(f, x, 12)
+f.hwall(17, 20, 14, 'C')
+for y in (3, 9, 12, 15): f.hwall(3, 9, y, 'C')
+f.hwall(13, 21, 3, 'e')
+for x, y0, y1 in ((28, 7, 11), (31, 6, 9), (34, 8, 13), (28, 14, 17), (31, 12, 16), (35, 16, 19)): f.vwall(x, y0, y1, 'b')
+f.room(28, 21, 39, 31); f.door(31, 21); desk(f, 30, 24); desk(f, 34, 24); f.hwall(30, 36, 29, 'b'); f.put(37, 24, 'p')
+f.lamps(6, 5, 2, 2); plan(0, -2, f)
+# B3, the wet laboratories: rooms of glass with a corridor round each, and the office of whoever runs them
+f = under(); foot_ne(f); head_sw(f)
+for x, y in ((3, 4), (15, 4), (3, 14), (15, 14)): f.room(x, y, x + 9, y + 8, '%')
+f.door(6, 12); f.door(12, 8, 2, True); f.door(18, 12); f.door(20, 4); f.door(6, 14); f.door(12, 18, 2, True); f.door(18, 22); f.door(20, 14)
+f.hwall(5, 9, 6, 'q'); f.hwall(5, 9, 9, 'q'); f.put(10, 10, 'M')
+f.hwall(17, 21, 7, 'q'); f.hwall(17, 19, 10, 'q'); f.put(22, 9, 'M'); f.put(22, 10, 'M')
+f.hwall(5, 9, 16, 'q'); f.hwall(5, 9, 19, 'q'); f.put(10, 21, 'M')
+f.put(17, 16, 'V'); f.put(19, 16, 'V'); f.put(22, 17, 'V'); f.hwall(17, 21, 19, 'q')
+f.room(27, 7, 36, 14); f.door(30, 14); f.door(27, 10, 2, True); f.vwall(29, 9, 12, 'C'); f.vwall(32, 9, 12, 'C'); f.vwall(34, 9, 12, 'C')
+f.room(27, 20, 39, 31); f.door(27, 23, 2, True); f.door(32, 20); f.hwall(29, 30, 22, 'b'); f.hwall(35, 37, 22, 'b'); desk(f, 33, 26); f.put(37, 29, 'p'); f.hwall(29, 31, 29, 's'); f.put(30, 28, 't')
+f.hwall(16, 23, 25, 'e'); f.vwall(38, 8, 12, 'b'); f.hwall(30, 35, 17, 'C'); f.hwall(16, 23, 28, 'C')
+f.lamps(6, 5, 2, 2); plan(0, -3, f)
+# B4, the vats: a hall full of them, with the room they are run from in the middle
+f = under(','); foot_sw(f); head_ne(f)
+f.grid(4, 4, 10, 24, 3, 4, 'V'); f.grid(29, 8, 36, 28, 3, 4, 'V'); f.grid(14, 3, 22, 3, 4, 4, 'V'); f.grid(14, 25, 24, 29, 5, 4, 'V')
+f.room(14, 9, 25, 20, '%'); f.door(14, 14, 2, True); f.door(25, 14, 2, True); f.hwall(17, 22, 11, 'C'); f.hwall(17, 22, 18, 'C'); desk(f, 17, 14); desk(f, 21, 14)
+f.hwall(16, 21, 6, 'M'); f.hwall(16, 21, 23, 'M')
+f.lamps(7, 6, 2, 2); plan(0, -4, f)
+# B5, the quiet room: a ring in a ring, open at opposite ends, and what they keep in the middle
+f = under('.'); foot_ne(f)
+f.room(6, 7, 33, 27); f.door(6, 16, 2, True); f.room(13, 12, 26, 22); f.door(26, 16, 2, True); f.fill(14, 13, 25, 21, ';')
+f.hwall(10, 14, 3, 'C'); f.hwall(18, 24, 3, 'C'); f.vwall(3, 8, 12, 'b'); f.vwall(3, 21, 25, 'b'); f.vwall(36, 8, 12, 'C'); f.vwall(36, 18, 23, 'C'); f.hwall(9, 13, 29, 'C'); f.hwall(18, 24, 29, 'C')
+f.hwall(10, 14, 9, 'q'); f.hwall(20, 25, 9, 'q'); f.hwall(10, 14, 25, 'q'); f.hwall(20, 25, 25, 'q'); f.vwall(30, 10, 12, 'b'); f.vwall(30, 22, 24, 'b'); f.vwall(9, 12, 13, 'M'); f.vwall(9, 20, 21, 'M')
+f.put(16, 14, 'V'); f.put(16, 20, 'V'); f.put(23, 14, 'V'); f.put(23, 20, 'V'); f.put(19, 17, 't')
+f.lamps(7, 6, 2, 2); plan(0, -5, f)
 
 f = stairs(helix(), 1)                                                        # the gallery over the lobby
 f.fill(18, 21, 21, 28, 'o')
@@ -366,9 +415,9 @@ def write(path):
     names = []
     for (h, s), rows in sorted(PLANS.items()):
         H = HOUSES[h]; assert len(rows) == H['d'] and all(len(r) == H['w'] for r in rows), (h, s)
-        fn = 'cp-%d-%s' % (h, 'b' if s < 0 else s); names.append((h, s, fn))
+        fn = 'cp-%d-%s' % (h, 'b%d' % -s if s < 0 else s); names.append((h, s, fn))
         out.append(';; %s, storey %d\n(defn %s [(j : I32)] : String\n  (case j\n%s\n    ""))\n' % (H['name'], s, fn, '\n'.join('    %d "%s"' % (k, r) for k, r in enumerate(rows))))
-    out.append(';; row j of storey s of house h, west to east; "" there is none\n(defn campus-row [(h : I32) (s : I32) (j : I32)] : String\n  (case (+ (* 16 h) (+ s 1))\n%s\n    ""))\n' % '\n'.join('    %d (%s j)' % (16 * h + s + 1, fn) for h, s, fn in names))
+    out.append(';; row j of storey s of house h, west to east; "" there is none\n(defn campus-row [(h : I32) (s : I32) (j : I32)] : String\n  (case (+ (* 16 h) (+ s 5))\n%s\n    ""))\n' % '\n'.join('    %d (%s j)' % (16 * h + s + 5, fn) for h, s, fn in names))
     out.append(';; houses, and of each: 0, 1 its north-west corner in cells of the campus, 2, 3 its size in cells, 4, 5 its storeys from .. up to (not with), 6 the side its door is on: 0 north 1 east 2 south 3 west\n(defn campus-houses [] : I32 %d)\n(defn campus-house [(h : I32) (what : I32)] : I32\n  (case h\n%s\n    0))\n' % (len(HOUSES), '\n'.join('    %d (case what 0 %d 1 %d 2 %d 3 %d 4 %d 5 %d 6 %d 0)' % (n, H['i'], H['j'], H['w'], H['d'], H['lo'], H['hi'], H['front']) for n, H in sorted(HOUSES.items()))))
     out.append('(defn campus-house-name [(h : I32)] : String\n  (case h\n%s\n    ""))\n' % '\n'.join('    %d "%s"' % (n, H['name']) for n, H in sorted(HOUSES.items())))
     out.append(';; the lifts, and of each: 0 its house, 1, 2 the middle of its shaft in cells of the house, 3 the side its gate is on along u (1 or -1), 4 its bank\n(defn campus-lifts [] : I32 %d)\n(defn campus-lift [(k : I32) (what : I32)] : I32\n  (case k\n%s\n    0))\n' % (len(LIFTS), '\n'.join('    %d (case what %s 0)' % (k, ' '.join('%d %s' % (e, v if v >= 0 else '(- 0 %d)' % -v) for e, v in enumerate(l))) for k, l in enumerate(LIFTS))))

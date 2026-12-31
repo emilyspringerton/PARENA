@@ -39,6 +39,10 @@
 (defn campus-wall-pm [(house : I32) (storey : I32) (ch : I32)] : I32
   (case house
     0 (case storey
+        -5 (case ch 0 330 1 320 420)
+        -4 (case ch 0 150 1 196 200)
+        -3 (case ch 0 800 1 850 860)
+        -2 (case ch 0 640 1 690 720)
         -1 (case ch 0 250 1 262 300)
         0 (case ch 0 300 1 236 210)
         1 (case ch 0 880 1 860 820)
@@ -60,6 +64,10 @@
 (defn campus-lamp-pm [(house : I32) (storey : I32) (ch : I32)] : I32
   (case house
     0 (case storey
+        -5 (case ch 0 760 1 700 2 1000 330)
+        -4 (case ch 0 360 1 900 2 700 180)
+        -3 (case ch 0 820 1 980 2 1000 420)
+        -2 (case ch 0 900 1 960 2 1000 340)
         -1 (case ch 0 620 1 700 2 860 240)
         0 (case ch 0 1000 1 880 2 700 330)
         2 (case ch 0 820 1 960 2 1000 460)
@@ -74,7 +82,7 @@
     (case ch 0 1000 1 890 2 700 400)))
 (defn campus-storey-name [(house : I32) (storey : I32)] : String
   (case house
-    0 (case storey -1 "THE VAULT" 0 "THE LOBBY" 1 "THE GALLERY" 2 "LABORATORIES" 3 "LECTURES" 4 "FACULTY" 5 "THE GAMING LOUNGE" 6 "THE RING" 7 "THE SKY ROOM" 8 "THE GLASS ROOM" "")
+    0 (case storey -5 "B5 THE QUIET ROOM" -4 "B4 THE VATS" -3 "B3 WET LABORATORIES" -2 "B2 SECURITY" -1 "THE VAULT" 0 "THE LOBBY" 1 "THE GALLERY" 2 "LABORATORIES" 3 "LECTURES" 4 "FACULTY" 5 "THE GAMING LOUNGE" 6 "THE RING" 7 "THE SKY ROOM" 8 "THE GLASS ROOM" "")
     1 (case storey 0 "READING ROOM" 1 "THE STACKS" 2 "RARE BOOKS" "")
     2 (case storey 0 "THE GREAT HALL" 1 "THE LONG BAR" "")
     3 (case storey 0 "SEA AND FOREST" 1 "TEA IN THE TREES" "")
