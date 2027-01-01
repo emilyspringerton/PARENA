@@ -92,11 +92,11 @@ w.account = { { name = "MyMount", body = "/cast Swift Brown Steed" } }
 w.char = { { name = "PalStun", body = "/say my own stun macro" } }
 local s = session(w)
 local out = s.ascend("preview")
-has(out, "would write 15, prune 0;", "preview counts what /ascend would do (16 in the set, one name is the player's)")
+has(out, "would write 16, prune 0;", "preview counts what /ascend would do (17 in the set, one name is the player's)")
 eq(#w.char, 1, "and changes nothing")
 out = s.ascend()
-eq(#w.char, 16, "all fifteen written beside the player's own macro, with nothing learned past level 1")
-eq(names(w.char), "PalStun,PalJudge,PalSeal,PalHeal,PalBigHeal,PalBubble,PalBubHearth,PalLoH,PalBless,PalBoP,PalFreedom,PalCleanse,PalAura,PalTaunt,PalExo,PalMount",
+eq(#w.char, 17, "all sixteen written beside the player's own macro, with nothing learned past level 1")
+eq(names(w.char), "PalStun,PalJudge,PalConsec,PalSeal,PalHeal,PalBigHeal,PalBubble,PalBubHearth,PalLoH,PalBless,PalBoP,PalFreedom,PalCleanse,PalAura,PalTaunt,PalExo,PalMount",
    "in the set's order")
 eq(find(w.char, "PalJudge").body, "#showtooltip\n/startattack\n/cast Judgement", "the known spelling is chosen")
 eq(find(w.char, "PalHeal").body:find("Holy Light", 1, true) ~= nil, true, "Flash of Light unknown, Holy Light known: Holy Light")
@@ -106,7 +106,8 @@ eq(find(w.char, "PalSeal").body, "#showtooltip\n/cast [mod:shift] Seal of the Cr
    "one choice unlearned, the other known: both resolve")
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "the player's own macro is untouched")
 eq(names(w.account), "MyMount", "account macros are untouched")
-has(out, "15 written, 0 pruned;", "summary line")
+has(out, "16 written, 0 pruned;", "summary line")
+eq(find(w.char, "PalConsec").body, "#showtooltip\n/startattack\n/cast Consecration", "Consecration waits for level 20")
 has(out, "not learned yet (already on your list, they work once learned): ", "unlearned spells are listed")
 has(out, "PalLoH (Lay on Hands)", "by macro and spell")
 local lines = 0
@@ -283,7 +284,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, ({ SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
+    eq(#set, ({ PALADIN = 17, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")

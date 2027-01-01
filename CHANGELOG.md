@@ -1,5 +1,7 @@
 ## 2027-01-01
 
+- feat(collection): MacroSync's paladin set gains **PalConsec**, Consecration with auto attack (founder: "I need to add Consecration and Flash of Light"). Flash of Light needed no new macro: PalHeal already
+  takes it over Holy Light once learned, at the next `/ascend`.
 - feat(shankpit): `bigo_skate_rules.prn`: **SNUGPIT's skateboard** (founder: "can we bring skateboarding to SHANKPIT?", "ollie grind kickflip is enough"): how fast it rolls on what, hills, turning, the ollie,
   when a kickflip is caught, which edges can be ground and for how long, the words, and the slab it is ridden on. `pad_rules.prn`: in SNUGPIT RB is the board. Played by SHANKPIT
   `packages/simulation/bigo_skate.c`; tested there (`make test-bigo-skate`, `test-pad-menu`).
