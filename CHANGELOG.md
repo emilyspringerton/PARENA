@@ -1,5 +1,8 @@
 ## 2027-01-01
 
+- feat(shankpit): `bigo_skate_rules.prn`: **SNUGPIT's skateboard** (founder: "can we bring skateboarding to SHANKPIT?", "ollie grind kickflip is enough"): how fast it rolls on what, hills, turning, the ollie,
+  when a kickflip is caught, which edges can be ground and for how long, the words, and the slab it is ridden on. `pad_rules.prn`: in SNUGPIT RB is the board. Played by SHANKPIT
+  `packages/simulation/bigo_skate.c`; tested there (`make test-bigo-skate`, `test-pad-menu`).
 - feat(arcade): **the cabinets make their own sound** (founder: "ok fill in the gaps"). `stdlib/arcade/cab_sound.prn`: a synthesizer for a level module, 48 voices (sine, triangle, saw, square,
   noise through a low, high or band pass, glides, fades, swells, a side) and 12 beds that go on, no libm, no allocation; `level-audio` gives a host S16 frames. `scripts/test_cab_sound.sh` measures it
   (pitch, decay, pan, filters, ceiling; needs LLVM 18 and node). `sp_level_sound.prn` is the page's recipes; `bp_level_sound.prn` and `br_level_sound.prn` are new, and only read the games: no rule changed.

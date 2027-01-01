@@ -68,7 +68,7 @@
     4 112
     6 27
     8 (pad-code-camera)
-    10 101
+    10 (if (= snug 1) 104 101)                     ;; E; in SNUGPIT, where Y does all there is to do, the skateboard, on and off
     11 113
     12 (if (= snug 1) 98 0)
     13 (if (= snug 1) 49 (pad-code-last-gun))
