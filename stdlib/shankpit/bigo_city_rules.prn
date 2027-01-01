@@ -41,7 +41,7 @@
         bigo-kind-start bigo-kind-highway-pct bigo-kind-bend-pm bigo-kind-plan bigo-kind-house bigo-kind-siding bigo-kind-roof bigo-kind-tree bigo-kind-street-trees bigo-prop-tree-gap bigo-kind-lawn bigo-kind-tint-pm bigo-kind-hour
         bigo-office-story bigo-office-storeys bigo-office-names bigo-office-name bigo-office-need-u bigo-pane-tint
         bigo-shops bigo-shop-name bigo-shop-style bigo-shop-pick bigo-shop-loot bigo-plaza-open bigo-plaza-diner-pct bigo-shop-wall-pm
-        bigo-arcade-game bigo-arcade-near
+        bigo-arcade-game bigo-arcade-near bigo-arcade-opens bigo-arcade-map-blocks bigo-arcade-map-most
         bigo-kind-icon bigo-kind-label bigo-name-first bigo-name-last bigo-name-firsts bigo-name-lasts)
 
 ;; ---- the grid ------------------------------------------------------------------------------------------------
@@ -477,6 +477,13 @@
 ;; before a machine, near enough to play it. Hundredths of a unit: across from its middle, and out from its screen
 (defn bigo-arcade-near [(across : I32) (out : I32)] : I32
   (if (and (and (> across -215) (< across 215)) (and (> out -60) (< out 520))) 1 0))
+;; A row has one shop open to a side; here is one more. In the story's own city (its seed, kind 0) the nearest arcade with its door open was
+;; twelve blocks from your house and the one four blocks away was shut. Founder 2027-01-01: "ok fill in the gaps". shop: which of the block's
+(defn bigo-arcade-opens [(seed : I32) (kind : I32) (bx : I32) (bz : I32) (shop : I32)] : I32
+  (if (and (and (= seed 18520) (= kind 0)) (and (and (= bx 0) (= bz -4)) (= shop 2))) 1 0))
+;; the map marks the ones with an open door so many blocks round you, and at most so many of them; the nearest stays on its rim
+(defn bigo-arcade-map-blocks [] : I32 6)
+(defn bigo-arcade-map-most [] : I32 8)
 ;; how many of a plaza's shops are open, and how many plazas in a hundred have a diner or a burger bar of their own out by the road
 (defn bigo-plaza-open [] : I32 2)
 (defn bigo-plaza-diner-pct [] : I32 64)

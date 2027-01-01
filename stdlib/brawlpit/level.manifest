@@ -29,7 +29,9 @@ src stdlib/brawlpit/bp_main.prn
 src stdlib/gfd/term_font.prn
 src stdlib/reflux/reflux.prn
 src stdlib/reflux/cursor.prn
+src stdlib/arcade/cab_sound.prn
 src stdlib/brawlpit/bp_level.prn
+src stdlib/brawlpit/bp_level_sound.prn
 
 export level_api i()
 export level_enter i()
@@ -47,6 +49,10 @@ export level_fb_h i()
 export level_asset_addr i(i)
 export level_asset_set v(ii)
 export level_lost_rows i()
+export level_pad v(iiiiiii)
+export level_audio i(i)
+export level_touch i(i)
+export level_key_at i(ii)
 
 import env.reflux_host_dispatch v(iiii)
 import env.reflux_host_total_dispatched i()

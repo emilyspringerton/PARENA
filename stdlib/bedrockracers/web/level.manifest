@@ -28,7 +28,9 @@ src stdlib/bedrockracers/web/br_main.prn
 src stdlib/gfd/term_font.prn
 src stdlib/reflux/cursor.prn
 src stdlib/arcade/cab_level.prn
+src stdlib/arcade/cab_sound.prn
 src stdlib/bedrockracers/web/br_level.prn
+src stdlib/bedrockracers/web/br_level_sound.prn
 
 export level_api i()
 export level_enter i()
@@ -51,5 +53,8 @@ export level_button v(ii)
 export level_wheel v(i)
 export level_wants_lock i()
 export level_pad v(iiiiiii)
+export level_audio i(i)
+export level_touch i(i)
+export level_key_at i(ii)
 
 import env.reflux_host_total_dispatched i()

@@ -1,3 +1,11 @@
+## 2027-01-01
+
+- feat(arcade): **the cabinets make their own sound** (founder: "ok fill in the gaps"). `stdlib/arcade/cab_sound.prn`: a synthesizer for a level module, 48 voices (sine, triangle, saw, square,
+  noise through a low, high or band pass, glides, fades, swells, a side) and 12 beds that go on, no libm, no allocation; `level-audio` gives a host S16 frames. `scripts/test_cab_sound.sh` measures it
+  (pitch, decay, pan, filters, ceiling; needs LLVM 18 and node). `sp_level_sound.prn` is the page's recipes; `bp_level_sound.prn` and `br_level_sound.prn` are new, and only read the games: no rule changed.
+- feat(arcade): `level-touch` and `level-key-at`: what the glass's buttons are to each game. BRAWLPIT's level takes a controller. `touch_rules.prn`: the two buttons at the edge; `pad_rules.prn`: a trigger as a button;
+  `bigo_city_rules.prn`: the arcade near STORY's home, how far the map looks for one. Tested in SHANKPIT (`test-arcade-aot`, `test-android-touch`, `test-bigo-arcade`).
+
 ## 2026-12-31
 
 - feat(arcade): **shankpit-460 and Bedrock Racers as SHANKPIT levels**, for the machines in the city's arcades (founder 2026-12-31: "we can make it so that the games actually work").

@@ -18,7 +18,7 @@
         pad-code-up pad-code-down pad-code-left pad-code-right pad-code-page-up pad-code-page-down pad-code-take pad-code-chapter-back
         pad-code-chapter-on pad-code-next-gun pad-code-last-gun pad-code-camera pad-code-do
         pad-dir pad-key pad-stick-moves pad-stick-dir pad-repeat-ms pad-takes pad-light-start pad-light-move
-        pad-front-down pad-front-up)
+        pad-front-down pad-front-up pad-trigger-button)
 
 ;; ---- what is in front ----------------------------------------------------------------------------------------------------------
 (defn pad-play [] : I32 0)        ;; nothing: you walk about
@@ -172,3 +172,6 @@
     (if (< dx 0) (+ tiles (- langs 1))
       (if (< dy 0) (+ tiles (- (* (/ langs cols) cols) 1))
         (+ tiles langs)))))
+
+;; For a cabinet's game (stdlib/arcade/cab_level.prn): a pad's trigger is a button as well, for a game that waits for a press: from a quarter of the way down (thousandths)
+(defn pad-trigger-button [(pulled : I32)] : I32 (if (> pulled 250) 1 0))

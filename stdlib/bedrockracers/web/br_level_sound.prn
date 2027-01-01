@@ -1,0 +1,99 @@
+;; stdlib/bedrockracers/web/br_level_sound.prn -- Bedrock Racers on a cabinet, to listen to, and under a pair of thumbs.
+;;
+;; Founder 2027-01-01: "ok fill in the gaps". The engine never posted a sound (g-snd-head is there and nobody uses it) and its ticks are
+;; replayed to the bit, so this only reads: the motor is the car you look at, and what happens once is what is not as it was the last time.
+;; The samples are stdlib/arcade/cab_sound.prn's.
+
+(defn hr-phase [] : I32 8) (defn hr-count [] : I32 9) (defn hr-picks [] : I32 10) (defn hr-goals [] : I32 11) (defn hr-hit [] : I32 12) (defn hr-holder [] : I32 13)
+(defn hr-catches [] : I32 14) (defn hr-throws [] : I32 15) (defn hr-steals [] : I32 16) (defn hr-fires [] : I32 17) (defn hr-down [] : I32 18) (defn hr-boost [] : I32 19)
+(defn hr-hold [] : I32 20) (defn hr-extra [] : I32 21) (defn hr-rev [] : I32 22)
+
+(defn hr-me [] : I32 (clamp-i (gi (g-view-slot)) 0 11))
+(defn hr-sum [(k : I32)] : I32
+  (loop [s 0 n 0] (if (>= s 12) n (recur (+ s 1) (+ n (if (= (c-active s) 0) 0 (case k 0 (c-catches s) 1 (c-throws s) 2 (c-steals s) (c-fires s))))))))
+;; from the camera: which side, and how near (1 here, a half at `half`)
+(defn hr-side [(x : F32) (y : F32) (z : F32)] : F32
+  (let [(dx : F32) (- x (gf (g-cam-x))) (dy : F32) (- y (gf (g-cam-y))) (dz : F32) (- z (gf (g-cam-z)))]
+    (so-clamp (/ (+ (+ (* dx (gf (g-cam-rx))) (* dy (gf (g-cam-ry)))) (* dz (gf (g-cam-rz)))) (+ 12.0 (len3 dx dy dz))) -0.9 0.9)))
+(defn hr-near [(x : F32) (y : F32) (z : F32) (half : F32)] : F32
+  (let [(q : F32) (/ (len3 (- x (gf (g-cam-x))) (- y (gf (g-cam-y))) (- z (gf (g-cam-z)))) half)] (/ 1.0 (+ 1.0 (* q q)))))
+(defn hr-speed [(s : I32)] : F32 (len3 (c-vx s) (c-vy s) (c-vz s)))
+;; the nearest of the others that is moving, or -1
+(defn hr-other [] : I32
+  (loop [s 0 best -1 (most : F32) 0.02]
+    (if (>= s 12) best
+        (let [(g : F32) (if (or (= s (hr-me)) (= (c-active s) 0)) 0.0 (hr-near (c-x s) (c-y s) (c-z s) 60.0))]
+          (if (> g most) (recur (+ s 1) s g) (recur (+ s 1) best most))))))
+
+;; electric: a low saw that climbs with the speed, in five falling gears, duller when you lift off
+(defn hr-pitch [(v : F32) (thr : F32)] : F32
+  (let [(g : F32) (/ v 34.0) (in : F32) (- g (floor g))] (+ (+ 52.0 (* 0.55 v)) (+ (* 30.0 in) (* 9.0 (fabs thr))))))
+(defn hr-motor! [(bed : I32) (s : I32) (gain : F32) (pan : F32)] : Unit
+  (let [(v : F32) (hr-speed s) (thr : F32) (c-in-thr s)]
+    (do (so-bed! bed (* gain (+ 0.35 (+ (* 0.45 (fabs thr)) (* 0.2 (so-min 1.0 (/ v 120.0)))))) (hr-pitch v thr) pan 0.06)
+        (so-bed-tone! bed (+ 260.0 (+ (* 700.0 (fabs thr)) (* 5.0 v)))))))
+(defn hr-beds! [(on : Bool)] : Unit
+  (if (not on) (dotimes [k 6] (so-bed! k 0.0 0.0 0.0 0.12))
+      (let [s (hr-me) (v : F32) (hr-speed s) o (hr-other) (air : F32) (if (= (c-attached s) 0) 1.0 0.55)]
+        (do
+          (hr-motor! 0 s 0.15 0.0)
+          (if (< o 0) (so-bed! 1 0.0 0.0 0.0 0.2) (hr-motor! 1 o (* 0.16 (hr-near (c-x o) (c-y o) (c-z o) 42.0)) (hr-side (c-x o) (c-y o) (c-z o))))
+          (so-bed! 2 (* (* 0.10 air) (so-min 1.0 (* 0.0001 (* v v)))) (+ 500.0 (* 9.0 v)) 0.0 0.2)                       ; the air
+          (so-bed! 3 (if (and (!= (c-in-boost s) 0) (> (c-boost-fx s) 0.02)) 0.20 0.0) 900.0 0.0 0.05)                    ; the boost
+          (so-bed! 4 (* 0.10 (so-min 1.0 (* 0.06 (fabs (c-slip s))))) 2100.0 0.0 0.05)                                    ; tyres
+          (so-bed! 5 (if (= (b-holder) s) 0.035 0.0) 110.0 0.0 0.08)))))                                                  ; the magnet has the ball
+
+(defn hr-ball! [] : Unit
+  (let [(x : F32) (b-x) (y : F32) (b-y) (z : F32) (b-z) (g : F32) (* 1.2 (hr-near x y z 90.0)) (pan : F32) (hr-side x y z) (h : F32) (so-clamp (/ (len3 (b-vx) (b-vy) (b-vz)) 110.0) 0.25 1.0) mine (= (b-holder) (hr-me))]
+    (cond
+      (> (hr-sum 2) (so (hr-steals))) (do (so-tone! 900.0 220.0 0.16 (* 0.14 g) pan 3 0.0) (so-hiss! 0.08 (* 0.2 g) pan 2600.0 7))
+      (> (hr-sum 0) (so (hr-catches))) (do (so-tone! 180.0 360.0 0.09 (* (if mine 0.24 0.16) g) pan 2 0.0) (so-tone! 720.0 724.0 0.10 (* (if mine 0.10 0.05) g) pan 1 0.05) (so-hiss! 0.02 (* 0.25 g) pan 3000.0 6))
+      (> (hr-sum 1) (so (hr-throws))) (do (so-tone! 420.0 90.0 0.22 (* 0.26 g) pan 1 0.0) (so-start! 7 700.0 2600.0 0.22 (* 0.2 g) pan 0.02 0.0))
+      (> (b-hit-t) (so (hr-hit))) (do (so-tone! (+ 150.0 (* 60.0 h)) 52.0 (+ 0.1 (* 0.16 h)) (* (* 0.36 h) g) pan 1 0.0) (so-hiss! 0.05 (* (* 0.22 h) g) pan 1500.0 5))
+      :else unit)))
+(defn hr-goals-all [] : I32 (+ (+ (gi (g-score)) (gi (+ (g-score) 1))) (+ (gi (+ (g-score) 2)) (gi (+ (g-score) 3)))))
+(defn hr-chord! [(a : F32) (b : F32) (c : F32) (g : F32) (long : F32)] : Unit
+  (do (so-tone! a (* 1.003 a) 0.16 g -0.2 2 0.0) (so-tone! b (* 1.003 b) 0.16 g 0.0 2 0.11) (so-tone! c (* 1.003 c) long g 0.2 2 0.22)))
+(defn hr-goal! [] : Unit      ; yours goes up, theirs goes down, and the tower booms for everybody
+  (let [ours (= (c-team (hr-me)) (gi (g-banner-team)))]
+    (do (so-tone! 90.0 28.0 1.1 0.34 0.0 1 0.0) (so-wash! 1.6 0.34 0.0 2400.0 260.0 0.03 0.0)
+        (if ours (hr-chord! 523.0 659.0 1047.0 0.10 0.9) (hr-chord! 392.0 330.0 262.0 0.07 0.6)))))
+(defn hr-second [] : I32 (let [c (gi (g-countdown))] (if (<= c 0) 0 (max-i 1 (/ (+ (* c 2) 124) 125)))))
+(defn hr-whistle! [(was : I32) (now : I32)] : Unit
+  (when (!= was now)
+    (if (= now 0) (do (so-tone! 880.0 884.0 0.5 0.11 0.0 2 0.0) (so-tone! 1760.0 1766.0 0.4 0.04 0.0 1 0.0)) (so-tone! 440.0 441.0 0.14 0.10 0.0 2 0.0))))
+(defn hr-car! [] : Unit
+  (let [s (hr-me) down (c-attached s) boost (b2i (and (!= (c-in-boost s) 0) (> (c-boost-fx s) 0.02)))]
+    (do
+      (when (and (!= down 0) (= (so (hr-down)) 0)) (let [(h : F32) (so-clamp (* 0.012 (hr-speed s)) 0.2 1.0)] (do (so-tone! 130.0 46.0 0.14 (* 0.26 h) 0.0 1 0.0) (so-hiss! 0.06 (* 0.16 h) 0.0 900.0 5))))
+      (when (> boost (so (hr-boost))) (do (so-tone! 90.0 300.0 0.3 0.10 0.0 3 0.0) (so-wash! 0.4 0.22 0.0 600.0 2600.0 0.06 0.0)))
+      (so! (hr-down) down) (so! (hr-boost) boost))))
+
+(defn cab-sound-start! [] : Unit
+  (do (so-bed-new! 0 (so-motor) 60.0 1.2) (so-bed-new! 1 (so-motor) 60.0 1.2) (so-bed-new! 2 (so-band) 600.0 0.7) (so-bed-new! 3 (so-low) 900.0 1.0) (so-bed-new! 4 (so-band) 2100.0 3.0) (so-bed-new! 5 (so-sine) 110.0 1.0)
+      (so! (hr-count) 0) (so! (hr-holder) -1)))
+(defn hr-look! [] : Unit
+  (do (so! (hr-phase) (gi (g-phase))) (so! (hr-count) (hr-second)) (so! (hr-goals) (hr-goals-all)) (so! (hr-hit) (b-hit-t)) (so! (hr-catches) (hr-sum 0)) (so! (hr-throws) (hr-sum 1))
+      (so! (hr-steals) (hr-sum 2)) (so! (hr-fires) (hr-sum 3)) (so! (hr-picks) (+ (gi (g-pick-team)) (* 8 (gi (g-pick-level))))) (so! (hr-extra) (gi (g-overtime))) (so! (hr-hold) (gi (g-ball-cam)))))
+(defn cab-loud [] : F32 1.7)
+(defn cab-sounds! [] : Unit
+  (let [phase (gi (g-phase)) still (or (!= (gi (g-paused)) 0) (!= phase 1)) same (= phase (so (hr-phase)))]
+    (do
+      (cond
+        (not same) (if (= phase 2) (if (= (c-team (hr-me)) (gi (g-winner))) (hr-chord! 659.0 784.0 1319.0 0.11 1.4) (hr-chord! 440.0 349.0 262.0 0.09 1.2)) (so-tone! 660.0 990.0 0.12 0.08 0.0 2 0.0))
+        (and (= phase 0) (!= (so (hr-picks)) (+ (gi (g-pick-team)) (* 8 (gi (g-pick-level)))))) (so-tone! 700.0 760.0 0.04 0.07 0.0 1 0.0)
+        (and (not still) (> (hr-goals-all) (so (hr-goals)))) (hr-goal!)
+        (not still)
+          (do (hr-whistle! (so (hr-count)) (hr-second)) (hr-ball!) (hr-car!)
+              (when (> (hr-sum 3) (so (hr-fires))) (do (so-wash! 1.0 0.28 0.0 400.0 3200.0 0.4 0.0) (so-tone! 140.0 560.0 0.7 0.07 0.0 3 0.0)))
+              (when (> (gi (g-overtime)) (so (hr-extra))) (hr-chord! 587.0 587.0 880.0 0.10 0.8))
+              (when (!= (gi (g-ball-cam)) (so (hr-hold))) (so-tone! 1200.0 1000.0 0.02 0.05 0.0 4 0.0)))
+        :else unit)
+      (hr-beds! (not still))
+      (hr-look!))))
+
+;; thumbs: FIRE is the throttle and GUARD the brake, as a race has them; the rest are the pad's (br_input.prn gather-cmd!)
+(defn level-touch [(k : I32)] : I32
+  (case k 0 (b2i (and (= (gi (g-phase)) 1) (and (= (gi (g-paused)) 0) (= (gi (g-leave-menu)) 0)))) 1 0
+    3 (+ 17 (shl 6 8)) 4 (+ 0 (shl 1 8)) 5 (+ 1 (shl 9 8)) 6 (+ 5 (shl 8 8)) 7 (+ 16 (shl 7 8)) 8 (+ 3 (shl 11 8)) -1))
+(defn level-key-at [(x : I32) (y : I32)] : I32 0)

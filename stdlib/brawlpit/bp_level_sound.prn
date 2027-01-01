@@ -1,0 +1,87 @@
+;; stdlib/brawlpit/bp_level_sound.prn -- BRAWLPIT on a cabinet, to listen to, and under a pair of thumbs.
+;;
+;; Founder 2027-01-01: "ok fill in the gaps". The game never had a sound: nothing in it says that one is due, and its rules are parity-tested
+;; against the C engine, so nothing here is asked of them. This reads the fighters before every block of sound and makes one of what is not as
+;; it was: a jump spent, a swing begun, more damage, a stock less. The samples are stdlib/arcade/cab_sound.prn's.
+
+(defn bs-phase [] : I32 8) (defn bs-count [] : I32 9) (defn bs-cursor [] : I32 10) (defn bs-paused [] : I32 11) (defn bs-picks [] : I32 12) (defn bs-over [] : I32 13)
+(defn bs-crowd [] : I32 14)            ; frames the crowd still roars
+;; six words a fighter: 0 on the ground, 1 jumps left, 2 tenths of damage, 3 stocks, 4 what he is doing, 5 frames left of his swing
+(defn bs-at [(p : I32) (k : I32)] : I32 (+ 16 (+ (* p 6) k)))
+(defn bs-was [(p : I32) (k : I32)] : I32 (so (bs-at p k)))
+(defn bs-swing [(p : I32)] : I32 (max-i (p-attack-timer p) (max-i (p-smash-active-timer p) (p-move-timer p))))
+(defn bs-now [(p : I32) (k : I32)] : I32
+  (case k 0 (p-on-ground p) 1 (p-jumps-remaining p) 2 (i32 (* 10.0 (p-damage-percent p))) 3 (p-stocks p) 4 (p-state p) (bs-swing p)))
+(defn bs-side [(p : I32)] : F32 (so-clamp (/ (- (p-x p) (gf (g-cam-x))) (* 2.0 (so-max 1.0 (gf (g-cam-zoom))))) -0.8 0.8))
+
+(defn bs-hit! [(tenths : I32) (pan : F32)] : Unit      ; the harder, the lower and the longer
+  (let [(h : F32) (so-clamp (/ (f32 tenths) 160.0) 0.15 1.0) (g : F32) (+ 0.10 (* 0.20 h))]
+    (do (so-tone! (- 260.0 (* 120.0 h)) 48.0 (+ 0.10 (* 0.22 h)) (* 1.3 g) pan 1 0.0)
+        (so-hiss! (+ 0.05 (* 0.12 h)) g pan (+ 1100.0 (* 1500.0 h)) 5)
+        (so-hiss! 0.03 (* 0.6 g) pan 3600.0 6)
+        (when (> h 0.6) (so-tone! 420.0 90.0 0.18 (* 0.4 g) pan 4 0.0)))))
+(defn bs-gone! [(pan : F32)] : Unit                      ; out of the picture, and the crowd sees it
+  (do (so-tone! 1500.0 120.0 0.5 0.10 pan 3 0.0) (so-tone! 110.0 28.0 0.9 0.34 pan 1 0.05) (so-wash! 1.1 0.34 pan 2600.0 300.0 0.02 0.05)
+      (so! (bs-crowd) 26000)))
+(defn bs-moved! [(p : I32) (pan : F32)] : Unit
+  (let [ground (p-on-ground p) state (p-state p) was-state (bs-was p 4)]
+    (do
+      (when (< (p-jumps-remaining p) (bs-was p 1)) (if (= ground 0) (so-tone! 300.0 620.0 0.11 0.07 pan 1 0.0) (so-tone! 220.0 480.0 0.12 0.07 pan 1 0.0)))
+      (when (and (!= ground 0) (= (bs-was p 0) 0)) (so-hiss! 0.07 0.10 pan 520.0 5))
+      (when (> (bs-swing p) (+ (bs-was p 5) 1)) (so-start! 7 900.0 2400.0 0.13 0.11 pan 0.03 0.0))
+      (when (!= state was-state)
+        (cond
+          (= state (st-shield)) (so-tone! 520.0 540.0 0.16 0.05 pan 2 0.0)
+          (or (= state (st-upb)) (= state (st-rosie-dash))) (do (so-tone! 240.0 900.0 0.28 0.07 pan 3 0.0) (so-wash! 0.3 0.12 pan 900.0 3000.0 0.1 0.0))
+          (= state (st-glide)) (so-wash! 0.5 0.10 pan 700.0 1600.0 0.2 0.0)
+          (= state (st-wavedash)) (so-start! 7 1800.0 700.0 0.16 0.12 pan 0.0 0.0)
+          (= state (st-respawn)) (do (so-tone! 523.0 525.0 0.14 0.06 pan 1 0.0) (so-tone! 784.0 786.0 0.26 0.06 pan 1 0.1))
+          :else unit)))))
+(defn bs-fighter! [(p : I32)] : Unit
+  (let [(pan : F32) (bs-side p) more (- (bs-now p 2) (bs-was p 2))]
+    (do
+      (if (< (p-stocks p) (bs-was p 3)) (bs-gone! pan)
+          (do (when (> more 0) (bs-hit! more pan)) (when (!= (p-state p) (st-dead)) (bs-moved! p pan)))))))
+(defn bs-look! [] : Unit (dotimes [p 8] (dotimes [k 6] (so! (bs-at p k) (if (= (p-active p) 0) 0 (bs-now p k))))))
+
+(defn bs-step-of [(c : I32)] : I32 (cond (<= c 0) 0 (> c 150) 5 (> c 30) (+ 2 (/ (- c 31) 40)) :else 1))      ; READY 5, 3 2 1 are 4 3 2, GO 1
+(defn bs-count! [(was : I32) (now : I32)] : Unit
+  (when (and (!= was now) (> now 0))
+    (cond (= now 5) (so-tone! 330.0 332.0 0.3 0.08 0.0 2 0.0)
+          (= now 1) (do (so-tone! 880.0 884.0 0.45 0.10 0.0 2 0.0) (so-tone! 1320.0 1324.0 0.45 0.06 0.0 1 0.0))
+          :else (so-tone! 440.0 441.0 0.16 0.10 0.0 2 0.0))))
+(defn bs-won! [] : Unit
+  (do (dotimes [k 4] (so-tone! (case k 0 523.0 1 659.0 2 784.0 1047.0) (case k 0 525.0 1 662.0 2 787.0 1051.0) (if (= k 3) 0.8 0.2) 0.09 0.0 2 (* 0.14 (f32 k)))) (so! (bs-crowd) 60000)))
+
+(defn cab-sound-start! [] : Unit (do (so-bed-new! 0 (so-band) 620.0 1.4) (so-bed-new! 1 (so-band) 1250.0 2.0) (bs-look!)))
+(defn cab-loud [] : F32 2.8)
+(defn cab-sounds! [] : Unit
+  (let [phase (gi (g-phase)) playing (= phase (ph-match)) count (if playing (bs-step-of (gi (g-countdown))) 0)
+        picks (+ (gi (g-step)) (+ (* 8 (gi (g-stage-sel))) (+ (* 64 (gi (g-ai-sel))) (* 512 (+ (p-character-id 0) (* 16 (p-character-id 1)))))))]
+    (do
+      (cond
+        (!= phase (so (bs-phase))) (if (= phase (ph-results)) (bs-won!) (do (so-tone! 660.0 664.0 0.08 0.07 0.0 2 0.0) (so-tone! 990.0 996.0 0.12 0.07 0.0 2 0.06)))
+        (or (!= (gi (g-cursor)) (so (bs-cursor))) (and (= phase (ph-select)) (!= picks (so (bs-picks))))) (so-tone! 700.0 760.0 0.04 0.06 0.0 1 0.0)
+        (!= (gi (g-paused)) (so (bs-paused))) (so-tone! 520.0 (if (= (gi (g-paused)) 0) 700.0 390.0) 0.09 0.07 0.0 2 0.0)
+        :else unit)
+      (bs-count! (so (bs-count)) count)
+      (when (and playing (and (= (so (bs-phase)) phase) (= (gi (g-countdown)) 0)))
+        (dotimes [p 8] (when (!= (p-active p) 0) (bs-fighter! p))))
+      (when (and playing (and (!= (gi (g-match-over)) 0) (= (so (bs-over)) 0))) (do (so-tone! 196.0 98.0 0.9 0.16 0.0 3 0.0) (so! (bs-crowd) 50000)))
+      (so! (bs-crowd) (max-i 0 (- (so (bs-crowd)) 400)))
+      (let [(roar : F32) (if (and playing (= (gi (g-paused)) 0)) (* 0.0000022 (f32 (so (bs-crowd)))) 0.0) (low : F32) (if (and playing (= (gi (g-paused)) 0)) 0.006 0.0)]
+        (do (so-bed! 0 (+ low roar) 0.0 -0.2 0.25) (so-bed! 1 (+ (* 0.5 low) (* 0.7 roar)) 0.0 0.2 0.25)))
+      (so! (bs-phase) phase) (so! (bs-count) count) (so! (bs-cursor) (gi (g-cursor))) (so! (bs-paused) (gi (g-paused))) (so! (bs-picks) picks)
+      (so! (bs-over) (if playing (gi (g-match-over)) 0))
+      (bs-look!))))
+
+;; ---- a controller, and thumbs: what this means is stdlib/arcade/cab_level.prn's to say ---------------------------------------------------
+;; (words 840..847, past the voices.) The game reads its pads itself (read-fighter-input!): the one on the machine is player 2's when two play, and player 1's otherwise
+(defn level-pad [(lx : I32) (ly : I32) (rx : I32) (ry : I32) (lt : I32) (rt : I32) (buttons : I32)] : Unit
+  (do (so! 840 1) (so! 841 lx) (so! 842 ly) (so! 843 rx) (so! 844 ry) (so! 845 lt) (so! 846 rt) (so! 847 buttons)))
+(defn lv-stick [(k : I32)] : F32 (* 0.001 (f32 (so k))))
+(defn lv-pad! [] : Unit (when (!= (so 840) 0) (in-pad! 0 (lv-stick 841) (lv-stick 842) (lv-stick 843) (lv-stick 844) (lv-stick 845) (lv-stick 846) (so 847))))
+(defn level-touch [(k : I32)] : I32
+  (case k 0 (b2i (and (= (gi (g-phase)) (ph-match)) (and (= (gi (g-paused)) 0) (= (gi (g-match-over)) 0)))) 1 0
+    3 (+ 2 (shl 10 8)) 4 (+ 0 (shl 1 8)) 5 (+ 1 (shl 8 8)) 7 (+ 4 (shl 4 8)) -1))
+(defn level-key-at [(x : I32) (y : I32)] : I32 0)

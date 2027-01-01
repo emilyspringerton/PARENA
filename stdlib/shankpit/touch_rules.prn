@@ -30,7 +30,8 @@
         touch-stick-rest-x touch-stick-rest-y touch-stick-radius-px touch-stick-pull-px touch-stick-permille touch-axis-key-down
         touch-look-default touch-look-most touch-look-centi
         touch-race-none touch-race-gas touch-race-brake touch-race-handbrake touch-race-reset touch-race-role
-        touch-race-steer-permille)
+        touch-race-steer-permille
+        touch-corner-x touch-corner-y touch-corner-r touch-corner-at)
 
 (defn touch-region-none [] : I32 0)
 (defn touch-region-move [] : I32 1)
@@ -222,3 +223,20 @@
 (defn touch-race-steer-permille [(axis_permille : I32)] : I32
   (let [a (touch-clamp -1000 1000 axis_permille)]
     (/ (+ a (/ (* a (touch-abs a)) 1000)) 2)))
+
+;; ---- a game at an arcade cabinet (or BRAWLPIT, or the forest) in front of the world --------------------------------------------------------------
+;; The same stick and buttons play it; what each of them is there is the game's to say (stdlib/arcade/cab_level.prn level-touch), and while it is
+;; not being played, in its menus, a tap is a click. Two small ones are the glass's own, one over the other at the edge on the stick's side,
+;; above where that thumb goes: 1 steps back from the machine (there always), 2 pauses the game (while it is played).
+(defn touch-corner-x [(w : I32) (upx : I32) (swap : I32)] : I32 (if (= swap 1) (- w (touch-units-px 30 upx)) (touch-units-px 30 upx)))
+(defn touch-corner-y [(which : I32) (h : I32) (upx : I32)] : I32 (+ (/ h 8) (touch-units-px (if (= which 2) 56 0) upx)))
+(defn touch-corner-r [(upx : I32)] : I32 (touch-units-px 20 upx))
+(defn touch-corner-on [(which : I32) (x : I32) (y : I32) (w : I32) (h : I32) (upx : I32) (swap : I32)] : Bool
+  (let [dx (- x (touch-corner-x w upx swap)) dy (- y (touch-corner-y which h upx)) r (touch-units-px 25 upx)]
+    (if (or (> (touch-abs dx) r) (> (touch-abs dy) r)) false
+      (<= (+ (* dx dx) (* dy dy)) (* r r)))))
+(defn touch-corner-at [(x : I32) (y : I32) (w : I32) (h : I32) (upx : I32) (swap : I32) (played : I32)] : I32
+  (cond
+    ((touch-corner-on 1 x y w h upx swap) 1)
+    ((and (= played 1) (touch-corner-on 2 x y w h upx swap)) 2)
+    (true 0)))

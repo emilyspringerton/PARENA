@@ -1,0 +1,185 @@
+;; stdlib/arcade/cab_sound.prn -- what a cabinet sounds like: a small synthesizer inside the level's own module.
+;;
+;; Founder 2027-01-01: "ok fill in the gaps" (the cabinets were silent).
+;;
+;; On the web these games post what happened and the page makes it out of WebAudio oscillators and filtered noise. A cabinet has no page, so
+;; the module makes the samples itself: the same notes and breaths of noise, no recordings, no allocation. The host asks for so many frames
+;; (level-audio: stereo S16 at 22050 Hz, SHANKPIT's own mixing rate) and plays them as they are.
+;;
+;; A game supplies (cab-sounds!): called before every block, it reads what happened since the last and calls so-tone!, so-hiss!, so-wash!
+;; for what happens once and so-bed! for what goes on (an engine, the surf); and (cab-loud), so that no machine is much louder than another
+;; and all of them are heard after the street outside.
+;;
+;; Everything moves in steps of 32 frames (1.45 ms): when a note starts, its glide and its fade; inside one the loudness is a straight line.
+
+(defn so-base [] : I32 7864320)        ; 0x780000: past the last word of every one of the engines
+(defn so-rate [] : F32 22050.0)
+(defn so-step [] : I32 32)
+(defn so-voices [] : I32 48) (defn so-beds [] : I32 12)
+;; 0 the noise, 1 whose turn it is to be cut off, 2 the events read so far, 3 frames made since the start; 8..63 and 832..1023 the game's own
+(defn so-word [(k : I32)] : I32 (+ (so-base) (shl k 2)))
+(defn so [(k : I32)] : I32 (load32 (so-word k)))
+(defn so! [(k : I32) (v : I32)] : Unit (store32! (so-word k) v))
+(defn sof [(k : I32)] : F32 (loadf32 (so-word k)))
+(defn sof! [(k : I32) (v : F32)] : Unit (storef32! (so-word k) v))
+(defn so-voice [(k : I32)] : I32 (+ (+ (so-base) 256) (shl k 6)))          ; 16 words
+(defn so-bed-at [(k : I32)] : I32 (+ (+ (so-base) 4096) (shl k 6)))
+(defn so-mix-at [] : I32 (+ (so-base) 8192)) (defn so-out-at [] : I32 (+ (so-base) 16384))
+;; a voice: 0 what it is, 1 steps before it starts, 2 steps left, 3 where in the wave, 4 cycles a frame (noise: the filter's), 5 what that is
+;; times every step, 6 how loud, 7 times what every step, 8 left, 9 right, 10 and 11 the filter, 12 steps it still swells, 13 by how much
+;; (a bed: the filter's cycles a frame), 14 the filter's damping
+;; a bed's 1, 2, 5, 7 are what it is on its way to: how loud, cycles a frame, which side, how fast it gets there; 12 is which side now
+(defn so-i [(v : I32) (k : I32)] : I32 (load32 (+ v (shl k 2)))) (defn so-i! [(v : I32) (k : I32) (x : I32)] : Unit (store32! (+ v (shl k 2)) x))
+(defn so-f [(v : I32) (k : I32)] : F32 (loadf32 (+ v (shl k 2)))) (defn so-f! [(v : I32) (k : I32) (x : F32)] : Unit (storef32! (+ v (shl k 2)) x))
+
+(defn so-sine [] : I32 1) (defn so-tri [] : I32 2) (defn so-saw [] : I32 3) (defn so-square [] : I32 4)
+(defn so-low [] : I32 5) (defn so-high [] : I32 6) (defn so-band [] : I32 7)
+(defn so-motor [] : I32 8)            ; a saw through a low pass: a bed only
+
+;; ---- arithmetic, without a libm ------------------------------------------------------------------------------------------------------
+(defn so-sin64 [(x : F64)] : F64      ; -pi/2 .. pi/2 is all it is asked for
+  (let [(q : F64) (* x x)] (* x (+ 1.0 (* q (+ -0.16666666666666666 (* q (+ 0.008333333333333333 (* q (+ -0.0001984126984126984 (* q 0.0000027557319223985893)))))))))))
+(defn so-tan [(x : F32)] : F32        ; 0 .. 1.5
+  (let [(a : F64) (so-sin64 (f64 x)) (b : F64) (so-sin64 (- 1.5707963267948966 (f64 x)))] (f32 (/ a b))))
+(defn so-ln [(x0 : F64)] : F64
+  (loop [(x : F64) x0 (k : F64) 0.0]
+    (if (> x 1.5) (recur (* x 0.5) (+ k 0.6931471805599453))
+        (if (< x 0.75) (recur (* x 2.0) (- k 0.6931471805599453))
+            (let [(z : F64) (/ (- x 1.0) (+ x 1.0)) (q : F64) (* z z)]
+              (+ k (* (* 2.0 z) (+ 1.0 (* q (+ 0.3333333333333333 (* q (+ 0.2 (* q (+ 0.14285714285714285 (* q 0.1111111111111111)))))))))))))))
+(defn so-exp [(x : F64)] : F64
+  (let [(y : F64) (/ x 1024.0)]
+    (loop [i 0 (r : F64) (+ 1.0 (* y (+ 1.0 (* y (+ 0.5 (* y 0.16666666666666666))))))]
+      (if (>= i 10) r (recur (+ i 1) (* r r))))))
+;; what to multiply by n times to come from a to b
+(defn so-each [(a : F32) (b : F32) (n : I32)] : F32 (f32 (so-exp (/ (so-ln (/ (f64 b) (f64 a))) (f64 n)))))
+(defn so-pow2 [(x : F32)] : F32 (f32 (so-exp (* 0.6931471805599453 (f64 x)))))
+(defn so-dice [] : F32
+  (let [s (+ (* (so 0) 1664525) 1013904223)] (do (so! 0 s) (/ (f32 (ushr s 16)) 65536.0))))
+(defn so-clamp [(x : F32) (lo : F32) (hi : F32)] : F32 (if (< x lo) lo (if (> x hi) hi x)))
+(defn so-max [(a : F32) (b : F32)] : F32 (if (> a b) a b)) (defn so-min [(a : F32) (b : F32)] : F32 (if (< a b) a b))
+(defn so-steps [(sec : F32)] : I32 (i32 (+ 0.5 (/ (* sec (so-rate)) 32.0))))
+;; as loud in the middle as at a side
+(defn so-side! [(v : I32) (pan : F32)] : Unit
+  (let [(a : F64) (* 0.7853981633974483 (+ 1.0 (f64 (so-clamp pan -1.0 1.0))))]
+    (do (so-f! v 8 (f32 (so-sin64 (- 1.5707963267948966 a)))) (so-f! v 9 (f32 (so-sin64 a))))))
+
+;; ---- what there is to play -----------------------------------------------------------------------------------------------------------
+;; a free voice; when there is none somebody is cut off, each in his turn
+(defn so-free [] : I32
+  (loop [k 0]
+    (if (>= k (so-voices))
+        (let [t (bit-and (so 1) 15)] (do (so! 1 (+ t 1)) (so-voice (* t 3))))
+        (if (= (so-i (so-voice k) 0) 0) (so-voice k) (recur (+ k 1))))))
+(defn so-start! [(kind : I32) (f0 : F32) (f1 : F32) (dur : F32) (gain : F32) (pan : F32) (rise : F32) (delay : F32)] : Unit
+  (when (> gain 0.0004)
+    (let [v (so-free) n (so-steps dur) up (so-steps rise)]
+      (do
+        (dotimes [k 16] (so-i! v k 0))
+        (so-i! v 1 (so-steps delay)) (so-i! v 2 (if (< n 1) 1 n))
+        (so-f! v 4 (so-clamp (/ f0 (so-rate)) 0.0001 0.45))
+        (so-f! v 5 (so-each f0 f1 (if (< n 1) 1 n)))
+        (so-f! v 6 (if (> up 0) 0.0 gain))
+        (so-f! v 7 (so-each gain 0.0001 (if (< (- n up) 1) 1 (- n up))))
+        (so-side! v pan)
+        (so-i! v 12 up) (when (> up 0) (so-f! v 13 (/ gain (f32 up))))
+        (so-f! v 14 1.0)
+        (so-i! v 0 kind)))))
+;; gain falls away to nothing over dur seconds while f0 goes to f1
+(defn so-tone! [(f0 : F32) (f1 : F32) (dur : F32) (gain : F32) (pan : F32) (kind : I32) (delay : F32)] : Unit (so-start! kind f0 f1 dur gain pan 0.0 delay))
+;; noise is as loud to a hertz here as at a page's 48000 frames a second
+(defn so-hiss! [(dur : F32) (gain : F32) (pan : F32) (cutoff : F32) (kind : I32)] : Unit (so-start! kind cutoff cutoff dur (* gain 0.68) pan 0.0 0.0))
+(defn so-puff! [(dur : F32) (gain : F32) (pan : F32) (cutoff : F32) (kind : I32) (delay : F32)] : Unit (so-start! kind cutoff cutoff dur (* gain 0.68) pan 0.0 delay))
+(defn so-wash! [(dur : F32) (gain : F32) (pan : F32) (hz0 : F32) (hz1 : F32) (rise : F32) (delay : F32)] : Unit (so-start! (so-low) hz0 hz1 dur (* gain 0.68) pan rise delay))
+
+;; what goes on. kind and q once; then how loud, how high, from where, and how soon (seconds)
+(defn so-bed-new! [(k : I32) (kind : I32) (hz : F32) (q : F32)] : Unit
+  (let [v (so-bed-at k) (f : F32) (so-clamp (/ hz (so-rate)) 0.0001 0.45)]
+    (do (dotimes [j 16] (so-i! v j 0)) (so-f! v 4 f) (so-f! v 2 f) (so-f! v 13 0.03) (so-f! v 14 (/ 1.0 q)) (so-f! v 7 0.02) (so-i! v 0 kind))))
+(defn so-bed! [(k : I32) (gain : F32) (hz : F32) (pan : F32) (slow : F32)] : Unit
+  (let [v (so-bed-at k)]
+    (do (so-f! v 1 gain) (when (> hz 0.0) (so-f! v 2 (so-clamp (/ hz (so-rate)) 0.0001 0.45))) (so-f! v 5 (so-clamp pan -1.0 1.0))
+        (so-f! v 7 (so-clamp (/ 32.0 (* slow (so-rate))) 0.0005 1.0)))))
+(defn so-bed-tone! [(k : I32) (hz : F32)] : Unit (so-f! (so-bed-at k) 13 (so-clamp (/ hz (so-rate)) 0.0001 0.45)))      ; the motor's filter
+
+;; nothing is playing; what the game has on is on its way from silence again
+(defn so-hush! [] : Unit
+  (do (dotimes [k (so-voices)] (so-i! (so-voice k) 0 0))
+      (dotimes [k (so-beds)] (do (so-f! (so-bed-at k) 6 0.0) (so-f! (so-bed-at k) 1 0.0)))))
+(defn so-reset! [(seed : I32)] : Unit
+  (do (dotimes [k 2048] (so! k 0)) (so! 0 (bit-or seed 1))))
+
+;; ---- making it -----------------------------------------------------------------------------------------------------------------------
+;; the corner of a saw or a square, rounded off over the frame it falls in, so that high notes do not whistle
+(defn so-corner [(p : F32) (d : F32)] : F32
+  (cond (< p d) (let [(t : F32) (/ p d)] (- (- (+ t t) (* t t)) 1.0))
+        (> p (- 1.0 d)) (let [(t : F32) (/ (- p 1.0) d)] (+ (+ (* t t) (+ t t)) 1.0))
+        :else 0.0))
+(defn so-wrap [(p : F32)] : F32 (if (>= p 1.0) (- p 1.0) p))
+(defn so-wave [(kind : I32) (p : F32) (d : F32)] : F32
+  (cond
+    (= kind 1) (let [(x : F32) (- 1.0 (* 2.0 p)) (y : F32) (* (* 4.0 x) (- 1.0 (fabs x)))] (+ y (* 0.225 (- (* y (fabs y)) y))))
+    (= kind 2) (let [(q : F32) (so-wrap (+ p 0.25))] (- 1.0 (* 4.0 (fabs (- q 0.5)))))
+    (= kind 4) (+ (if (< p 0.5) 1.0 -1.0) (- (so-corner p d) (so-corner (so-wrap (+ p 0.5)) d)))
+    :else (- (- (* 2.0 p) 1.0) (so-corner p d))))
+(defn so-add! [(at : I32) (l : F32) (r : F32)] : Unit
+  (do (storef32! at (+ (loadf32 at) l)) (storef32! (+ at 4) (+ (loadf32 (+ at 4)) r))))
+(defn so-tone-step! [(v : I32) (at : I32) (g0 : F32) (g1 : F32)] : Unit
+  (let [kind (so-i v 0) (d : F32) (so-f v 4) (l : F32) (so-f v 8) (r : F32) (so-f v 9) (dg : F32) (* 0.03125 (- g1 g0))]
+    (loop [i 0 (p : F32) (so-f v 3) (g : F32) g0]
+      (if (>= i 32) (so-f! v 3 p)
+          (let [(x : F32) (* g (so-wave kind p d))]
+            (do (so-add! (+ at (shl i 3)) (* x l) (* x r))
+                (recur (+ i 1) (so-wrap (+ p d)) (+ g dg))))))))
+;; a state variable filter (trapezoidal): low, high and band from the same two numbers, steady however its frequency moves
+(defn so-noise-step! [(v : I32) (at : I32) (g0 : F32) (g1 : F32)] : Unit
+  (let [kind (so-i v 0) (w : F32) (so-tan (* 3.1415927 (if (= kind 8) (so-f v 13) (so-f v 4)))) (k : F32) (so-f v 14) (a1 : F32) (/ 1.0 (+ 1.0 (* w (+ w k)))) (a2 : F32) (* w a1) (a3 : F32) (* w a2)
+        (l : F32) (so-f v 8) (r : F32) (so-f v 9) (dg : F32) (* 0.03125 (- g1 g0)) (d : F32) (so-f v 4)]
+    (loop [i 0 (s1 : F32) (so-f v 10) (s2 : F32) (so-f v 11) (g : F32) g0 (p : F32) (so-f v 3)]
+      (if (>= i 32) (do (so-f! v 10 s1) (so-f! v 11 s2) (so-f! v 3 p))
+          (let [(x : F32) (if (= kind 8) (so-wave 3 p d) (- (* 2.0 (so-dice)) 1.0))
+                (v3 : F32) (- x s2) (v1 : F32) (+ (* a1 s1) (* a2 v3)) (v2 : F32) (+ s2 (+ (* a2 s1) (* a3 v3)))
+                (y : F32) (* g (cond (= kind 6) (- (- x (* k v1)) v2) (= kind 7) (* k v1) :else v2))]
+            (do (so-add! (+ at (shl i 3)) (* y l) (* y r))
+                (recur (+ i 1) (- (* 2.0 v1) s1) (- (* 2.0 v2) s2) (+ g dg) (if (= kind 8) (so-wrap (+ p d)) p))))))))
+(defn so-sound-step! [(v : I32) (at : I32) (g0 : F32) (g1 : F32)] : Unit
+  (if (< (so-i v 0) 5) (so-tone-step! v at g0 g1) (so-noise-step! v at g0 g1)))
+
+(defn so-voice-step! [(v : I32) (at : I32)] : Unit
+  (if (> (so-i v 1) 0) (so-i! v 1 (- (so-i v 1) 1))
+      (let [(g : F32) (so-f v 6) swells (> (so-i v 12) 0) (to : F32) (if swells (+ g (so-f v 13)) (* g (so-f v 7)))]
+        (do
+          (so-sound-step! v at g to)
+          (when swells (so-i! v 12 (- (so-i v 12) 1)))
+          (so-f! v 6 to)
+          (so-f! v 4 (so-clamp (* (so-f v 4) (so-f v 5)) 0.0001 0.45))
+          (so-i! v 2 (- (so-i v 2) 1))
+          (when (<= (so-i v 2) 0) (so-i! v 0 0))))))
+(defn so-bed-step! [(v : I32) (at : I32)] : Unit
+  (let [(s : F32) (so-f v 7) (g : F32) (so-f v 6) (to : F32) (+ g (* s (- (so-f v 1) g)))]
+    (when (or (> to 0.0002) (> (so-f v 1) 0.0002))
+      (do
+        (so-f! v 4 (+ (so-f v 4) (* s (- (so-f v 2) (so-f v 4)))))
+        (so-f! v 12 (+ (so-f v 12) (* s (- (so-f v 5) (so-f v 12))))) (so-side! v (so-f v 12))
+        (so-sound-step! v at g to)))
+    (so-f! v 6 to)))
+
+;; loud things lean on the ceiling instead of hitting it
+(defn so-16 [(x : F32)] : I32
+  (let [(a : F32) (fabs x) (y : F32) (if (< a 0.6) a (- 1.0 (/ 0.16 (- a 0.2)))) q (i32 (* 32000.0 y))] (if (< x 0.0) (- 0 q) q)))
+
+;; n frames, in whole steps, at most 1024: where they are
+(defn level-audio [(n : I32)] : I32
+  (let [steps (shr (if (> n 1024) 1024 (if (< n 0) 0 n)) 5)]
+    (do
+      (cab-sounds!)
+      (dotimes [i (* steps 64)] (storef32! (+ (so-mix-at) (shl i 2)) 0.0))
+      (dotimes [s steps]
+        (let [at (+ (so-mix-at) (shl s 8))]
+          (do (dotimes [k (so-voices)] (when (!= (so-i (so-voice k) 0) 0) (so-voice-step! (so-voice k) at)))
+              (dotimes [k (so-beds)] (when (!= (so-i (so-bed-at k) 0) 0) (so-bed-step! (so-bed-at k) at))))))
+      (dotimes [i (* steps 32)]
+        (let [at (+ (so-mix-at) (shl i 3))]
+          (store32! (+ (so-out-at) (shl i 2)) (bit-or (bit-and (so-16 (* (cab-loud) (loadf32 at))) 65535) (shl (so-16 (* (cab-loud) (loadf32 (+ at 4)))) 16)))))
+      (so! 3 (+ (so 3) (* steps 32)))
+      (so-out-at))))

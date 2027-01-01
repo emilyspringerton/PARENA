@@ -11,7 +11,15 @@
 ;; to themselves (the host offers its movement instead of a pointer while it says 1), and level_pad is a controller.
 ;;
 ;; The engines tick every 16 ms and the host calls level-tick 60 times a second, so a tick here owes 16.666 ms and pays in whole steps.
-;; Nothing is dispatched into REFLUX, no network is asked for, and there is no sound: the host plays none of a level's yet.
+;; Nothing is dispatched into REFLUX and no network is asked for. What it sounds like is stdlib/arcade/cab_sound.prn and, of each game, its
+;; own (sp_level_sound.prn, br_level_sound.prn, GF's ar_level_sound.prn): cab-sound-start!, cab-sounds!.
+;;
+;; Fingers (every cabinet, BRAWLPIT too, which has this file's exports in bp_level_sound.prn). The host draws SHANKPIT's own stick and
+;; buttons over the picture while (level-touch 0) is 1, and asks what each is here. level-touch: 0 is it being played now (else a tap is a
+;; click), 1 does a drag turn you, 3..8 what FIRE, JUMP, CROUCH, USE, GUARD and RELOAD (stdlib/shankpit/touch_rules.prn) are: -1 nothing
+;; and not drawn, or in the low byte a pad's button (0..15, 16 and 17 its triggers) or from 32 a key, and in the next the sign on it:
+;; 0 aim, 1 up, 2 down, 3 hand, 4 shield, 5 round again, 6 go, 7 stop, 8 lightning, 9 magnet, 10 star, 11 eye.
+;; level-key-at: the key of what is drawn at a point of the picture and can be tapped while you play, or 0.
 
 ;; spare words at the end of the input region (the pads end at +1536)
 (defn cab-word [(k : I32)] : I32 (+ (+ (ctl-base) 3072) (shl k 2)))
@@ -34,7 +42,9 @@
   (let [s (cb (cb-seed))]
     (dotimes [k 32] (cb! k 0))
     (cb! (cb-seed) s)
+    (so-reset! s)
     (cab-enter!)
+    (cab-sound-start!)
     0))
 
 (defn level-tick [] : Unit
@@ -65,7 +75,7 @@
 (defn level-wants-lock [] : I32 (b2i (cab-captive?)))
 
 ;; you step back from the machine, or the window loses you: nothing is held, and a game against machines waits
-(defn level-blur [] : Unit (do (in-clear-keys!) (end-input-tick!) (cab-let-go!)))
+(defn level-blur [] : Unit (do (in-clear-keys!) (end-input-tick!) (cb! 24 0) (in-pad-gone! 0) (so-hush!) (cab-let-go!)))
 
 (defn level-fb-addr [] : I32 (fb-base))
 (defn level-fb-w [] : I32 640)

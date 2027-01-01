@@ -21,8 +21,7 @@
 ;;            pause menu, so coming back with Shift+M never drops the player straight into a fight.
 ;;
 ;; State lives in the G region's spare words (200-204; the game uses 0-61 and the F64 clock at 128-129).
-;; Deferred, named: gamepad (bp-pad, F32 sticks), hats, and the hat-name buffer -- the SHANKPIT host
-;; forwards keyboard + pointer only in T0.
+;; Deferred, named: hats, and the hat-name buffer. Its sounds, its controller and what a thumb on the glass is to it: bp_level_sound.prn.
 
 (defn level-id [] : I32 1)                 ; level id 1 = BRAWLPIT (contract: action payload a)
 (defn act-level-hidden [] : I32 1002)      ; REFLUX_ACTION_LEVEL_HIDDEN      (reflux_runtime.h)
@@ -49,6 +48,8 @@
     (gi! (g-lv-phase) (gi (g-phase)))
     (gi! (g-lv-pause-due) 0)
     (gi! (g-lv-roster) 0)
+    (so-reset! (gi (g-lv-seed)))
+    (cab-sound-start!)
     0))
 
 (defn level-seed [(s : I32)] : Unit (gi! (g-lv-seed) s))
@@ -94,6 +95,7 @@
   (let [before (gi (g-phase))]
     (gi! (g-lv-ticks) (+ (gi (g-lv-ticks)) 1))
     (gi! (g-ticker) (lv-clock-ms))
+    (lv-pad!)
     (step-once!)
     (gi! (g-lv-phase) (gi (g-phase)))
     (lv-announce! before)
@@ -151,6 +153,7 @@
 (defn level-blur [] : Unit
   (do (in-clear-keys!)
       (end-input-tick!)
+      (so! 840 0) (in-pad-gone! 0) (so-hush!)
       (in-pointer! (pointer-x) (pointer-y) 0)))
 
 ;; ---- memory the host reads and writes ----------------------------------------------------------------

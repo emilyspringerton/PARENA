@@ -1,0 +1,7 @@
+name cab_sound_test
+entry stdlib/arcade/cab_sound_test.prn
+src stdlib/arcade/cab_sound.prn
+src stdlib/arcade/cab_sound_test.prn
+export level_audio i(i)
+export test_start v()
+export test_play v(i)

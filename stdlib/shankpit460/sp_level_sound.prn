@@ -1,0 +1,41 @@
+;; stdlib/shankpit460/sp_level_sound.prn -- shankpit-460 on a cabinet, to listen to: the page's sounds (sp_host.prn play-sound!, number for
+;; number), made by stdlib/arcade/cab_sound.prn instead of by a browser. What happened is in the engine's own ring (sp_fx.prn).
+
+(defn cab-sound! [(id : I32) (gain0 : F32) (pan : F32) (pitch : F32)] : Unit
+  (let [g (* gain0 0.22)]
+    (cond
+      (= id 0) (do (so-tone! (* 190.0 pitch) 55.0 0.13 g pan 1 0.0) (so-hiss! 0.06 (* g 0.7) pan 1800.0 5))
+      (= id 1) (do (so-tone! (* 240.0 pitch) 90.0 0.07 (* g 0.8) pan 2 0.0) (so-hiss! 0.04 (* g 0.5) pan 2600.0 5))
+      (= id 2) (do (so-hiss! 0.2 g pan 900.0 5) (so-tone! (* 120.0 pitch) 40.0 0.18 g pan 1 0.0))
+      (= id 3) (do (so-tone! (* 150.0 pitch) 38.0 0.34 g pan 1 0.0) (so-hiss! 0.12 (* g 0.8) pan 1400.0 5))
+      (= id 4) (so-tone! (* 700.0 pitch) 180.0 0.16 (* g 0.7) pan 3 0.0)
+      (= id 5) (do (so-tone! 900.0 700.0 0.03 (* g 0.5) pan 4 0.0) (so-tone! 700.0 500.0 0.03 (* g 0.5) pan 4 0.28))
+      (= id 6) (so-hiss! 0.14 (* g 0.7) pan 2200.0 6)
+      (= id 7) (so-tone! 220.0 880.0 0.28 (* g 0.6) pan 1 0.0)
+      (= id 8) (so-tone! 1200.0 1000.0 0.018 (* g 0.5) pan 4 0.0)
+      (= id 9) (so-tone! 900.0 860.0 0.05 (* g 1.1) pan 1 0.0)
+      (= id 10) (do (so-tone! 1320.0 1300.0 0.07 (* g 1.1) pan 1 0.0) (so-tone! 1760.0 1740.0 0.09 (* g 1.1) pan 1 0.05))
+      (= id 11) (do (so-tone! 660.0 700.0 0.09 g pan 2 0.0) (so-tone! 990.0 1000.0 0.14 g pan 2 0.08))
+      (= id 12) (so-tone! 160.0 110.0 0.14 (* g 1.3) pan 1 0.0)
+      (= id 13) (so-tone! (* 230.0 pitch) 55.0 0.45 (* g 1.2) pan 1 0.0)
+      (= id 14) (so-tone! 400.0 800.0 0.2 (* g 0.7) pan 1 0.0)
+      (= id 15) (so-tone! 700.0 760.0 0.04 (* g 0.8) pan 1 0.0)
+      (= id 16) (do (so-tone! 520.0 524.0 0.12 g pan 2 0.0) (so-tone! 660.0 664.0 0.12 g pan 2 0.11) (so-tone! 880.0 884.0 0.2 g pan 2 0.22))
+      (= id 17) (so-tone! 520.0 520.0 0.06 (* g 0.8) pan 1 0.0)
+      (= id 18) (so-tone! 880.0 884.0 0.18 g pan 1 0.0)
+      (= id 19) (do (so-tone! 523.0 526.0 0.14 g pan 2 0.0) (so-tone! 659.0 662.0 0.14 g pan 2 0.14) (so-tone! 784.0 788.0 0.3 g pan 2 0.28))
+      (= id 20) (do (so-tone! 440.0 436.0 0.18 g pan 2 0.0) (so-tone! 330.0 326.0 0.34 g pan 2 0.18))
+      :else unit)))
+
+(defn cab-sound-start! [] : Unit unit)
+(defn cab-loud [] : F32 2.0)
+(defn cab-sounds! [] : Unit
+  (let [head (gi (g-snd-head))]
+    (do
+      (when (> (- head (so 2)) 12) (so! 2 (- head 12)))      ; a picture that took long does not play it all at once
+      (when (> (so 2) head) (so! 2 head))
+      (loop [i (so 2)]
+        (when (< i head)
+          (do (let [a (snd-slot i)] (cab-sound! (load32 a) (loadf32 (+ a 4)) (loadf32 (+ a 8)) (loadf32 (+ a 12))))
+              (recur (+ i 1)))))
+      (so! 2 head))))

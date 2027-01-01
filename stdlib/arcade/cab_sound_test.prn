@@ -1,0 +1,22 @@
+;; stdlib/arcade/cab_sound_test.prn -- a module that only makes sounds, one at a time, for scripts/test_cab_sound.sh to measure.
+(defn store-word! [(k : I32) (v : I32)] : Unit (so! k v))
+(defn cab-loud [] : F32 1.0)
+(defn cab-sounds! [] : Unit
+  (let [w (so 8)]
+    (do (so! 8 0)
+        (case w
+          1 (so-tone! 440.0 440.0 1.0 0.5 0.0 (so-sine) 0.0)
+          2 (so-tone! 440.0 440.0 1.0 0.5 -1.0 (so-saw) 0.0)
+          3 (so-tone! 200.0 800.0 1.0 0.5 1.0 (so-tri) 0.0)
+          4 (so-hiss! 1.0 0.5 0.0 500.0 (so-low))
+          5 (so-hiss! 1.0 0.5 0.0 5000.0 (so-high))
+          6 (so-hiss! 1.0 0.5 0.0 2000.0 (so-band))
+          7 (so-tone! 440.0 440.0 0.25 0.5 0.0 (so-square) 0.5)
+          8 (dotimes [k 90] (so-tone! (+ 200.0 (* 20.0 (f32 k))) 300.0 1.0 0.5 0.0 (so-saw) 0.0))      ; more than there are voices, far too loud
+          9 (so-wash! 1.0 0.5 0.0 1000.0 1000.0 0.5 0.0)
+          10 (do (so-bed-new! 0 (so-sine) 300.0 1.0) (so-bed! 0 0.3 300.0 0.0 0.05))
+          11 (so-bed! 0 0.0 0.0 0.0 0.05)
+          12 (so-hush!)
+          unit))))
+(defn test-start [] : Unit (so-reset! 7))
+(defn test-play [(w : I32)] : Unit (so! 8 w))
