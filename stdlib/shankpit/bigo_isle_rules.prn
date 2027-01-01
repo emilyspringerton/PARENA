@@ -35,21 +35,21 @@
 (defn isle-home-kind [(city : I32) (roll : I32)] : I32
   (if (= city 0) 1 (cond ((< roll 40) 1) ((< roll 65) 0) ((< roll 85) 3) (true 2))))
 ;; the park: its middle from the last street's, out to sea; and along from the first island's jetty
-(defn isle-park-out-u [] : I32 470)
-(defn isle-park-aside-u [] : I32 200)
+(defn isle-park-out-u [] : I32 474)
+(defn isle-park-aside-u [] : I32 340)
 ;; its ground. What is level; the concrete's middle (x, z from the island's), turned so that its length lies along z; and the bowl: where it is, how wide its
 ;; floor, how far out the lip, how high floor and lip are, how steep it falls away behind it, and its mouth: open to the sea so many degrees either side of +x,
 ;; and the walls come up over so many more; the rollers, how high and how long;
 ;; and how much higher the wall is that you come to, straight across from the concrete: over it there is only the sea
 (defn isle-park-at [(k : I32)] : I32
-  (case k 0 550 1 0 2 -6000 3 2600 4 8000 5 1400 6 3900 7 240 8 900 9 17 10 24 11 32 12 90 13 2200 14 360 0))
+  (case k 0 550 1 0 2 -6800 3 2000 4 17000 5 1900 6 5000 7 240 8 1050 9 17 10 24 11 30 12 95 13 2200 14 360 0))
 (defn isle-jitter-u [] : I32 120)
 
 ;; ---- the land ------------------------------------------------------------------------------------------------------------------------------------
 ;; how far the waterline is from the middle, on the whole
 (defn isle-radius-u [(kind : I32) (roll : I32)] : I32
   (case kind 0 (+ 92 (/ (* roll 58) 100)) 1 (+ 176 (/ (* roll 34) 100)) 2 (+ 178 (/ (* roll 54) 100)) 3 (+ 128 (/ (* roll 40) 100))
-             4 (+ 104 (/ (* roll 30) 100)) 5 (+ 168 (/ (* roll 34) 100)) 7 130 (+ 196 (/ (* roll 34) 100))))
+             4 (+ 104 (/ (* roll 30) 100)) 5 (+ 168 (/ (* roll 34) 100)) 7 210 (+ 196 (/ (* roll 34) 100))))
 ;; how high the middle of it is (the crater: its rim)
 (defn isle-high-u [(kind : I32) (roll : I32)] : I32
   (case kind 0 (+ 6 (/ (* roll 4) 100)) 1 (+ 9 (/ (* roll 4) 100)) 2 (+ 26 (/ (* roll 20) 100)) 3 (+ 8 (/ (* roll 5) 100))
@@ -71,7 +71,7 @@
         ((>= d (isle-shelf-len-u)) -2800)
         (true (- -374 (/ (* 2426 (isle-ease-pm (/ (* (- d 34) 1000) 78))) 1000)))))
 ;; trees, how many are tried for, and what they are: 2 a pine, 3 a palm, 5 bare (bigo-kind-tree's numbers). roll: 0..99
-(defn isle-trees [(kind : I32)] : I32 (case kind 0 16 1 30 2 150 3 18 4 9 5 16 7 60 12))
+(defn isle-trees [(kind : I32)] : I32 (case kind 0 16 1 30 2 150 3 18 4 9 5 16 7 90 12))
 (defn isle-tree-kind [(kind : I32) (roll : I32)] : I32
   (case kind 0 3 1 (if (< roll 84) 3 2) 2 (if (< roll 86) 2 5) 3 (if (< roll 80) 3 5) 4 5 5 (if (< roll 70) 2 5) 7 3 5))
 (defn isle-rocks [(kind : I32)] : I32 (case kind 0 5 1 8 2 16 3 9 4 30 5 8 7 10 30))

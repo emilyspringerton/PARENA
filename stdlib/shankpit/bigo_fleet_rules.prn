@@ -144,11 +144,11 @@
   (if (= first 1) 8 (cond ((< roll 40) 8) ((< roll 68) 9) ((< roll 80) 6) ((< roll 90) 4) (true 0))))
 (defn fleet-lane-u [] : I32 362)
 ;; where the skate park lies in the strait (bigo_isle_rules.prn) they go round it on the city's side: this much nearer, all along it and so far past either
-;; end, over this long a bend. And whoever lies at anchor there lies further along, and a little nearer
-(defn fleet-lane-bow-u [] : I32 96)
-(defn fleet-lane-bow-past-u [] : I32 20)
-(defn fleet-lane-bend-u [] : I32 330)
-(defn fleet-road-park-u [] : I32 613)
+;; end, over this long a bend. And whoever lies at anchor there lies further along, and a little nearer (and the next one is not there)
+(defn fleet-lane-bow-u [] : I32 133)
+(defn fleet-lane-bow-past-u [] : I32 40)
+(defn fleet-lane-bend-u [] : I32 440)
+(defn fleet-road-park-u [] : I32 1029)
 (defn fleet-road-park-in-u [] : I32 28)
 ;; one ship to every so much of the lane. They all make the same speed, so that none runs up on the next: in an hour each comes to where the one so
 ;; many places on began it, which makes the hour's turn invisible (gap x ships / 3600 units a second: 26)

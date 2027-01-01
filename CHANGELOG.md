@@ -1,5 +1,7 @@
 ## 2027-01-01
 
+- feat(shankpit): **the skate park's second size, with vert** (founder: "like 4x as large", "a real vert ramp is a perfect pipe", "the windup needs to happen faster"). `bigo_skate_rules.prn`: `park-piece` (52, on 310 by 130 units), new
+  `park-verts` and `park-vert` (seven quarter circles), `skate-vert-*`, `skate-pump-*`, `skate-coping-slide-mu`; `skate-wind-ticks` 42 to 21. `bigo_isle_rules.prn`, `bigo_fleet_rules.prn`: a larger island, ships clear of it. Tested in SHANKPIT.
 - feat(shankpit): SNUGPIT's board has a push button: `skate-foot-pct`, `skate-along-pct` (W alone stops there), `skate-push-soon-ms` in `bigo_skate_rules.prn`.
 - feat(shankpit): **SNUGPIT's board winds up, hangs, slides and is pushed; and there is a skate park island** (founder: "it does a wind up", "jumping off of a ramp ... lower the gravity a bit", "a power
   slide", "an entire skatepark island in the middle", "a terrain based bowl"). `bigo_skate_rules.prn`: `skate-wind-mu`, `skate-ramp-drop-mu`, `skate-slide-*`, `skate-shove-pm`, `park-piece` (51 of them);
