@@ -9,6 +9,7 @@
 - fix(brawlpit): the computer climbs back to the stage sooner (falls off on its own a third as often), knows the way round the TIPJAR's floors (a third of its matches there never ended) and uses all four specials.
 - test(brawlpit): `brawlpit_fighters_test.mjs` rewritten for all sixteen; `brawlpit_duck_test.mjs` is the duck's alone.
 
+- feat(collection): and **MagRotMissiles** (founder: "a third one, Frostbolt, Fireball, Frostbolt, Nova, Arcane Missiles"); pressing the key does not cut the missiles short. Not yet seen in the game.
 - feat(collection): and **MagRotNova** (founder: "a second one, I need Frostbolt, Fireball, Frostbolt, Nova, Frostbolt, Frostbolt"). Not yet seen in the game.
 - feat(collection): MacroSync's mage set gains **MagRotFrost**, a one-key rotation (founder: "Frostbolt, Fireball, Frostbolt, Frostbolt, Frostbolt"). Not yet seen in the game.
 - feat(collection): MacroSync's paladin set gains **PalRotFast**: Judgement and Holy Strike, whichever is ready, and Seal of the Crusader on shift, so no step waits on a cooldown. Nineteen macros now:

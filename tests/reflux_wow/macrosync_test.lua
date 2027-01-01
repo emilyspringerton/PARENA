@@ -289,7 +289,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, ({ PALADIN = 19, MAGE = 18, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
+    eq(#set, ({ PALADIN = 19, MAGE = 19, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")

@@ -99,11 +99,14 @@
 ;; several, the best is listed first, so a character casts the strongest one it knows.
 ;;   MagRotFrost  one key, in order: Frostbolt, Fireball, Frostbolt, Frostbolt, Frostbolt; a new target or the end of combat starts it over
 ;;   MagRotNova   the same with a Frost Nova: Frostbolt, Fireball, Frostbolt, Frost Nova, Frostbolt, Frostbolt
+;;   MagRotMissiles  Frostbolt, Fireball, Frostbolt, Frost Nova, Arcane Missiles; a press while the missiles channel does nothing. It
+;;                leaves out one `nodead`, to stay under 255 characters
 (defn macro-mage [] : Any
   (lua/array
     (lua/array "MagFireball" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Fireball}")
     (lua/array "MagRotFrost" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Frostbolt}, {Fireball}, Frostbolt, Frostbolt, Frostbolt")
     (lua/array "MagRotNova" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Frostbolt}, {Fireball}, Frostbolt, {Frost Nova}, Frostbolt, Frostbolt")
+    (lua/array "MagRotMissiles" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/stopmacro [channeling]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm][] reset=target/combat {Frostbolt}, {Fireball}, Frostbolt, {Frost Nova}, {Arcane Missiles}")
     (lua/array "MagFrostbolt" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Frostbolt}")
     (lua/array "MagFireBlast" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Fire Blast}")
     (lua/array "MagPoly" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Polymorph}")
