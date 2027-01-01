@@ -14,7 +14,7 @@
   (cond ((and (>= minute 450) (< minute 570)) 45) ((and (>= minute 705) (< minute 840)) 80) ((and (>= minute 1050) (< minute 1200)) 65) (true 22)))
 ;; how many of a kind of place have somebody in them. kind: 0 a seat at a table 1 a desk 2 a stool at a counter 3 a sofa 4 a bench indoors 5 a seat in a hall 6 before a
 ;; shelf of books 7 before a picture 8 at a game 9 at a laboratory bench 10 behind a counter 11 at the blackboard 12 on guard 13 a bench out of doors 14 a table out of
-;; doors 15 looking at something out of doors. house, storey: bigo_campus_plans.prn's
+;; doors 15 looking at something out of doors 16 on a dance floor. house, storey: bigo_campus_plans.prn's
 (defn campus-busy-pct [(kind : I32) (house : I32) (storey : I32) (minute : I32)] : I32
   (cond
     ((= kind 12) 100)
@@ -32,11 +32,12 @@
             (true (if (< minute 1080) 48 16))))
     ((= kind 8) (if (>= minute 1020) 62 20))
     ((= kind 9) (if (and (>= minute 540) (< minute 1110)) 46 10))
+    ((= kind 16) (if (>= minute 1140) 30 0))
     ((>= kind 13) (cond ((>= minute 1140) 12) (true (+ 14 (/ (campus-mealtime minute) 2)))))
     (true (if (< minute 1200) 24 10))))
 ;; how long somebody stays, minutes of the city's clock. roll: 0..99
 (defn campus-stay-min [(kind : I32) (roll : I32)] : I32
-  (cond ((or (= kind 6) (or (= kind 7) (= kind 15))) (+ 6 (/ roll 9))) ((= kind 5) (+ 40 (/ roll 8))) ((>= kind 10) 9000) (true (+ 18 (/ (* roll 3) 5)))))
+  (cond ((or (= kind 6) (or (= kind 7) (= kind 15))) (+ 6 (/ roll 9))) ((= kind 5) (+ 40 (/ roll 8))) ((= kind 16) (+ 16 (/ roll 3))) ((>= kind 10) 9000) (true (+ 18 (/ (* roll 3) 5)))))
 ;; hundredths of a unit a second. (A crossing is a walk: the ones who are late are late)
 (defn campus-walk-cu [(roll : I32)] : I32 (cond ((< roll 8) 1750) (true (+ 850 (* roll 4)))))
 (defn campus-run-cu [(roll : I32)] : I32 (+ 2400 (* roll 7)))

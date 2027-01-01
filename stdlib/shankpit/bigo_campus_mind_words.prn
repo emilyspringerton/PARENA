@@ -1,0 +1,45 @@
+;; shankpit/bigo-campus-mind-words -- the students of NEWELL UNIVERSITY: what they are called, what they read, what they are up to and what they say about it.
+;;
+;; Host: SHANKPIT packages/simulation/bigo_campus_minds.c and apps/lobby/src/bigo_campus_draw.c (look at one from near by). Acts and needs: bigo-campus-mind-rules.
+(module shankpit/bigo-campus-mind-words)
+(export stu-names stu-name stu-subjects stu-subject stu-doing stu-off-to stu-need-word stu-says)
+
+(defn stu-names [] : I32 72)
+(defn stu-name [(n : I32)] : String
+  (case n
+    0 "ADA" 1 "TOMAS" 2 "PRIYA" 3 "JONAS" 4 "MEI" 5 "OMAR" 6 "RUTH" 7 "DIEGO" 8 "INGRID" 9 "KOFI" 10 "YUKI" 11 "SAMIR" 12 "NELL" 13 "ANTON" 14 "ZAINAB" 15 "HUGO" 16 "LENA" 17 "MATEO"
+    18 "BEA" 19 "TARIQ" 20 "FREYA" 21 "PAVEL" 22 "AMARA" 23 "LUCA" 24 "SOFIA" 25 "DEV" 26 "GRETA" 27 "IBRAHIM" 28 "ROSA" 29 "FINN" 30 "HANIYA" 31 "OTTO" 32 "CLEO" 33 "RAVI" 34 "MARTHA" 35 "SVEN"
+    36 "LEILA" 37 "BRUNO" 38 "WREN" 39 "KENJI" 40 "IDA" 41 "FELIX" 42 "NADIA" 43 "ANDRE" 44 "JUNO" 45 "PIOTR" 46 "ESTHER" 47 "MARCO" 48 "ASHA" 49 "THEO" 50 "VERA" 51 "ELIAS" 52 "NOOR" 53 "CASPER"
+    54 "MINA" 55 "JAMAL" 56 "EDITH" 57 "RENE" 58 "TUVA" 59 "ABEL" 60 "SAGA" 61 "LINUS" 62 "HATTIE" 63 "YUSUF" 64 "OLGA" 65 "ARLO" 66 "CHIARA" 67 "EMIL" 68 "FATIMA" 69 "GUS" 70 "HELEN" "ISAK"))
+(defn stu-subjects [] : I32 12)
+(defn stu-subject [(n : I32)] : String
+  (case n 0 "PHYSICS" 1 "BIOLOGY" 2 "MATHEMATICS" 3 "ASTRONOMY" 4 "FINE ART" 5 "HISTORY" 6 "CHEMISTRY" 7 "ROBOTICS" 8 "LITERATURE" 9 "OCEANOGRAPHY" 10 "PHILOSOPHY" "MUSIC"))
+
+;; what they are doing. how: 0 on the way to it 1 at it 2 in the queue for it 3 looking for a seat with it
+(defn stu-doing [(act : I32) (how : I32)] : String
+  (case how
+    0 (stu-off-to act)
+    2 (if (= act 4) "IN THE QUEUE FOR COFFEE" "IN THE QUEUE FOR FOOD")
+    3 (if (= act 4) "LOOKING FOR SOMEWHERE TO DRINK IT" "LOOKING FOR A SEAT")
+    (case act 0 "NOTHING IN PARTICULAR" 1 "LISTENING TO THE LECTURE" 2 "STUDYING" 3 "EATING" 4 "HAVING A COFFEE" 5 "PLAYING" 6 "DANCING" 7 "LOOKING AT IT" 8 "LOOKING FOR A BOOK" 9 "HAVING A REST" 10 "TALKING" "GOING HOME")))
+(defn stu-off-to [(act : I32)] : String
+  (case act 0 "NOTHING IN PARTICULAR" 1 "OFF TO A LECTURE" 2 "OFF TO STUDY" 3 "GOING FOR FOOD" 4 "GOING FOR COFFEE" 5 "GOING TO PLAY" 6 "GOING DANCING" 7 "GOING TO SEE SOMETHING" 8 "OFF TO THE SHELVES" 9 "WANTS TO SIT DOWN" 10 "LOOKING FOR A FRIEND" "GOING HOME"))
+(defn stu-need-word [(k : I32)] : String (case k 0 "FOOD" 1 "FRIENDS" 2 "FUN" 3 "REST" 4 "WORK" "WONDER"))
+
+;; what they say. about: 0..5 the need that is worst 6 a friend they like 7 you 8 in a lift 9 in a queue 10 just lost 11 just won 12 they are late 13 nothing much. n 0..5
+(defn stu-says [(about : I32) (n : I32)] : String
+  (case about
+    0 (case n 0 "I could eat this table." 1 "Is it lunch? I am calling it lunch." 2 "Noodles. I have decided. Noodles." 3 "I had a biscuit at six. That was it." 4 "Soup first, then the meaning of life." "My stomach just asked a question in the seminar.")
+    1 (case n 0 "I have not talked to anybody since Tuesday." 1 "Sit here! No, here!" 2 "You would tell me if I was going on, wouldn't you?" 3 "I came over to say hello and now I am stuck." 4 "Everybody is somewhere else. I checked." "Save me a seat next time.")
+    2 (case n 0 "One game. One. Then I work." 1 "I have read this line four times." 2 "I beat the machine on five once. Nobody saw." 3 "There must be more to it than this." 4 "If I look at that clock again it will stop." "Somebody put some music on.")
+    3 (case n 0 "I am awake. This is what awake looks like." 1 "Two more coffees and I can see through time." 2 "I slept. Four hours is sleep." 3 "I am only resting my eyes. Both of them." 4 "Whose idea were mornings?" "If I sit down I live here now.")
+    4 (case n 0 "It was due yesterday. So I am early for next week." 1 "I understood it while she was saying it." 2 "I have the title. That is half of it." 3 "Nobody has done the reading. Nobody." 4 "It works. I do not know why. Do not touch it." "I shall start at the top of the hour.")
+    5 (case n 0 "Have you seen the whale shark? Go and see it." 1 "There is a picture upstairs that looks back." 2 "What is under the vault, do you think?" 3 "The pendulum never hits the same pin twice. I counted." 4 "Somebody drew all of these. By hand?" "I took the wrong stairs and found a telescope.")
+    6 (case n 0 "There you are! I was telling them about you." 1 "You had my pen all along." 2 "Same time tomorrow?" 3 "I kept you half. Well, a third." 4 "You always say that and you are always right." "Come on, before it fills up.")
+    7 (case n 0 "Hello! Are you new?" 1 "Nice coat." 2 "The lifts are quicker on that side." 3 "If you are going up, go all the way up." 4 "You look like you know where you are going." "Try the noodles.")
+    8 (case n 0 "Which floor?" 1 "I could have walked. I chose not to." 2 "Going up!" 3 "It always stops at two. Nobody is ever there." 4 "Nobody talks in here, have you noticed?" "My ears popped.")
+    9 (case n 0 "I know what I want. I knew what I wanted." 1 "Is this the queue, or are we just standing here?" 2 "The one in front has ordered for a family." 3 "What is good today?" 4 "I can smell it from here." "If they run out I shall cry.")
+    10 (case n 0 "It is broken. That one is broken." 1 "I let you have that." 2 "Best of three." 3 "I was not ready." 4 "My sleeve caught it." "Again. Again!")
+    11 (case n 0 "Did anybody see that?" 1 "And that is how it is done." 2 "I did not even look!" 3 "Write that down." 4 "I have never done that before in my life." "You owe me a soup.")
+    12 (case n 0 "Late late late late." 1 "It started without me. It always does." 2 "Sorry! Coming through!" 3 "I can still get in at the back." 4 "The clock in here is fast. It has to be." "She has seen me. I can feel it.")
+    (case n 0 "Nice day for not doing much." 1 "I came in here for something." 2 "Mm." 3 "It is quieter than usual." 4 "Somebody left a glove. It has been there since October." "I like it here.")))

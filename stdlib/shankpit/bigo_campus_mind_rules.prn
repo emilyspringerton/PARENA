@@ -1,0 +1,143 @@
+;; stdlib/shankpit/bigo_campus_mind_rules.prn -- the students enrolled at NEWELL UNIVERSITY: what they want, and how much like people they go about it.
+;;
+;; Founder 2027-01-01: "can we add more students walking around the university? use MISHRI to add some humanness to them ... they should use the elevator, play
+;; games, eat etc just like the sims", "check in the GF and regular snugpit for some similar like sims like behavior".
+;;
+;; Needs and scores are after SNUGPIT's neighbours (bigo_cozy_mind.prn, first GF's gf/cozy/cz_mind.prn). How they hesitate, stop, look about, turn too far, go
+;; on about the same thing and are miles away is after MISHRI, the founder's Minecraft bot, with its numbers where there is one (src/humanness/HumannessLayer.ts,
+;; src/behavior/BehaviorOrchestrator.ts). The host that walks them about is SHANKPIT packages/simulation/bigo_campus_minds.c; who fills the other seats is
+;; bigo_campus_folk_rules.prn. Minutes are the city's clock, one a second. Integers in and out, no state.
+;;
+;; needs  0 hungry 1 lonely 2 bored 3 tired 4 behind with their work 5 curious, each 0..1000
+;; acts   0 stand about 1 a lecture 2 study 3 eat 4 coffee 5 play 6 dance 7 look at something 8 the shelves 9 put their feet up 10 see a friend 11 home
+;; kinds  0 keen 1 always at the machines 2 hungry 3 knows everybody 4 half asleep 5 looks at things 6 late 7 keeps to themselves
+(module shankpit/bigo-campus-mind-rules)
+(export stu-kinds stu-trait stu-grow stu-start stu-feeds stu-score stu-long stu-wants-place stu-serves stu-class stu-comes stu-goes stu-owl
+        stu-lift-pct stu-lift-room stu-lift-dwell-ms stu-lift-patience-ms stu-serve-ms stu-line-most
+        stu-delay-ms stu-pause-pct stu-pause-ms stu-look stu-look-ms stu-look-wait-ms stu-again-pct stu-over-pct stu-you-pct stu-away-pct stu-away-ms stu-mood stu-mood-ms stu-noise stu-repeat
+        stu-likes0 stu-warmer stu-joins stu-turns stu-pace-pct)
+
+(defn stu-kinds [] : I32 8)
+;; how fast need 0..5 grows, per cent; 6 how long they hesitate, ms; 7 how readily they take a lift, per cent more; 8 how often they think better of it, in 1000;
+;; 9 how often they are miles away, per cent of the ordinary; 10 their pace, per cent; 11 how often they look at you, per cent of the ordinary
+(defn stu-trait [(kind : I32) (k : I32)] : I32
+  (case kind
+    0 (case k 0 80 1 70 2 60 3 90 4 190 5 110 6 500 7 0 8 4 9 50 10 106 11 60 100)
+    1 (case k 0 105 1 80 2 210 3 80 4 60 5 60 6 350 7 30 8 8 9 90 10 98 11 60 100)
+    2 (case k 0 190 1 100 2 90 3 100 4 80 5 90 6 420 7 15 8 6 9 100 10 94 11 110 100)
+    3 (case k 0 95 1 200 2 120 3 80 4 70 5 90 6 300 7 5 8 14 9 60 10 102 11 200 100)
+    4 (case k 0 90 1 80 2 80 3 230 4 90 5 60 6 1100 7 45 8 5 9 260 10 80 11 70 100)
+    5 (case k 0 85 1 80 2 100 3 90 4 80 5 220 6 700 7 -10 8 10 9 170 10 88 11 120 100)
+    6 (case k 0 110 1 100 2 130 3 110 4 130 5 90 6 180 7 -25 8 22 9 110 10 122 11 90 100)
+    (case k 0 90 1 35 2 90 3 90 4 130 5 130 6 650 7 10 8 6 9 140 10 96 11 40 100)))
+
+;; ---- needs --------------------------------------------------------------------------------------------------------------------------------------------------
+;; how much one grows in a second, times a hundred
+(defn stu-base [(k : I32)] : I32 (case k 0 205 1 180 2 190 3 80 4 185 140))
+(defn stu-grow [(kind : I32) (k : I32)] : I32 (/ (* (stu-base k) (stu-trait kind k)) 100))
+;; what they have when you first come, by a roll of 0..999
+(defn stu-start [(k : I32) (roll : I32)] : I32 (case k 3 (/ roll 3) 0 (+ 120 (/ (* roll 6) 10)) (+ 60 (/ (* roll 7) 10))))
+;; and what a second of doing something does to it, times a hundred
+(defn stu-feeds [(act : I32) (k : I32)] : I32
+  (case act
+    1 (case k 4 -1500 2 260 5 -500 0)
+    2 (case k 4 -1100 2 200 3 90 0)
+    3 (case k 0 -3000 3 -150 2 -250 0)
+    4 (case k 3 -2400 0 -500 2 -250 0)
+    5 (case k 2 -2200 3 60 1 -250 0)
+    6 (case k 2 -1900 1 -700 3 220 0)
+    7 (case k 5 -5200 2 -1100 0)
+    8 (case k 5 -2400 4 -700 2 -200 0)
+    9 (case k 3 -1700 2 90 0)
+    10 (case k 1 -3200 2 -900 0)
+    0))
+
+;; ---- what they feel like ----------------------------------------------------------------------------------------------------------------------------------------
+(defn stu-meal [(minute : I32)] : I32 (cond ((and (>= minute 450) (< minute 570)) 160) ((and (>= minute 700) (< minute 840)) 330) ((and (>= minute 1050) (< minute 1200)) 260) (true 0)))
+(defn stu-evening [(minute : I32)] : I32 (if (or (>= minute 1020) (< minute 240)) 1 0))
+(defn stu-starving [(n : I32)] : I32 (if (> n 720) 300 0))
+;; x: for an errand with somebody, how fond they are of whoever is free (0..100), -1 nobody is
+(defn stu-score [(act : I32) (kind : I32) (hungry : I32) (lonely : I32) (bored : I32) (tired : I32) (behind : I32) (curious : I32) (minute : I32) (x : I32)] : I32
+  (case act
+    0 90
+    2 (+ (- behind (if (= (stu-evening minute) 1) 170 0)) (stu-starving behind))
+    3 (+ (+ (- hungry 110) (stu-starving hungry)) (if (> hungry 260) (stu-meal minute) 0))
+    4 (+ (/ (* 9 tired) 10) (if (< minute 660) 260 (if (= (stu-evening minute) 1) -60 130)))
+    5 (+ (/ (* 9 bored) 10) (if (= (stu-evening minute) 1) 170 -60))
+    6 (if (or (>= minute 1110) (< minute 120)) (+ (/ (+ (* 5 bored) (* 4 lonely)) 10) (if (= kind 7) -200 290)) -999)
+    7 (- curious (if (= (stu-evening minute) 1) 90 20))
+    8 (+ (/ (+ (* 5 curious) (* 3 behind)) 10) 40)
+    9 (+ (- (/ (* 11 tired) 10) 90) (stu-starving tired))
+    10 (if (< x 0) -999 (+ (* 1 lonely) (* 2 x)))
+    -999))
+;; how long it takes, ms; roll 0..999. (a lecture is as long as the hour; seeing a friend is as long as there is something to say: stu-turns)
+(defn stu-long [(act : I32) (roll : I32)] : I32
+  (case act
+    0 (+ 2500 (* 6 roll)) 1 50000 2 (+ 42000 (* 50 roll)) 3 (+ 21000 (* 15 roll)) 4 (+ 12000 (* 12 roll)) 5 (+ 24000 (* 30 roll))
+    6 (+ 26000 (* 34 roll)) 7 (+ 5000 (* 9 roll)) 8 (+ 9000 (* 13 roll)) 9 (+ 26000 (* 36 roll)) 4000))
+;; which places an act is done at (bigo_campus_life.h's kinds; house and storey as in the plans, -1 out of doors). 0 no, otherwise how much they like it there, 1..9
+(defn stu-wants-place [(act : I32) (place : I32) (house : I32) (storey : I32)] : I32
+  (case act
+    1 (if (and (= place 5) (and (= house 0) (= storey 3))) 9 0)
+    2 (cond ((and (= house 1) (or (= place 0) (= place 1))) 9) ((and (= house 0) (and (= place 1) (and (>= storey 2) (<= storey 4)))) 5) ((and (= house 0) (and (= place 9) (= storey 2))) 4) (true 0))
+    3 (cond ((= place 14) 7) ((or (= place 0) (= place 4)) (if (or (or (= house 2) (= house 6)) (and (= house 0) (or (= storey 7) (= storey 0)))) 9 0)) ((= place 2) (if (= storey 5) 0 6)) (true 0))
+    4 (cond ((= place 14) 8) ((= place 13) 6) ((= place 3) 7) ((or (= place 0) (= place 2)) (if (or (= house 1) (or (= house 6) (= house 0))) 7 0)) (true 0))
+    5 (if (= place 8) 9 0)
+    6 (if (= place 16) 9 0)
+    7 (cond ((= place 7) 8) ((= place 15) 7) (true 0))
+    8 (if (= place 6) 9 0)
+    9 (cond ((= place 3) 9) ((= place 13) 7) (true 0))
+    0))
+;; what is to be had at counter n (campus-shop-name) for an act: 3 something to eat, 4 something to keep you awake
+(defn stu-serves [(act : I32) (n : I32)] : I32
+  (case act 3 (case n 2 1 3 1 5 1 6 1 9 1 0) 4 (case n 1 1 7 1 0) 0))
+
+;; ---- the day ---------------------------------------------------------------------------------------------------------------------------------------------------------
+;; have they a lecture in the hour that begins at `hour`? roll: theirs, for that hour, 0..99
+(defn stu-class [(kind : I32) (hour : I32) (roll : I32)] : I32 (if (and (and (>= hour 9) (<= hour 16)) (!= hour 12)) (if (< roll (case kind 0 52 4 24 32)) 1 0) 0))
+;; when they come in the morning and go home at night, minutes; roll 0..99. An owl stays in the library
+(defn stu-comes [(kind : I32) (roll : I32)] : I32 (+ (case kind 0 420 4 560 6 520 440) (/ (* roll 9) 10)))
+(defn stu-goes [(kind : I32) (roll : I32)] : I32 (+ (case kind 0 1290 1 1340 3 1330 1270) (/ (* roll 9) 10)))
+(defn stu-owl [(kind : I32) (roll : I32)] : I32 (if (< roll (case kind 0 30 4 22 7 16 3)) 1 0))
+
+;; ---- lifts and counters ------------------------------------------------------------------------------------------------------------------------------------------------
+;; do they take the lift, per cent: so many floors, as tired as that, and some always do
+(defn stu-lift-pct [(kind : I32) (floors : I32) (tired : I32) (down : I32)] : I32
+  (+ (+ (case floors 1 34 2 80 100) (stu-trait kind 7)) (- (/ tired 25) (if (and (= down 1) (<= floors 2)) 22 0))))
+(defn stu-lift-room [] : I32 4)
+(defn stu-lift-dwell-ms [(you : I32)] : I32 (if (= you 1) 4200 1300))       ;; how long it stands open for whoever else comes; longer if you are in it and have not said where to
+(defn stu-lift-patience-ms [(roll : I32)] : I32 (+ 24000 (* 22 roll)))       ;; then it is the stairs
+(defn stu-serve-ms [(roll : I32)] : I32 (+ 2600 (* 3 roll)))
+(defn stu-line-most [] : I32 5)
+
+;; ---- and like people ----------------------------------------------------------------------------------------------------------------------------------------------------
+;; MISHRI's delay(): tired people are slower at everything, somebody who has had a fright is not. roll 0..999; fatigue and energy 0..1000; moods: 0 neutral 1 curious 2 tired 3 bored 4 social 5 focused 6 startled 7 nervous
+(defn stu-delay-ms [(base : I32) (roll : I32) (fatigue : I32) (energy : I32) (mood : I32)] : I32
+  (/ (* (/ (* (/ (* (/ (* base (+ 750 (/ roll 2))) 1000) (+ 1000 (/ fatigue 2))) 1000) (+ 1000 (/ (* 3 (- 1000 energy)) 10))) 1000) (case mood 6 50 2 175 100)) 100))
+;; its micro-stops: in the middle of a walk, more of them for somebody who is bored
+(defn stu-pause-pct [(bored : I32)] : I32 (+ 5 (/ (* 5 bored) 1000)))
+(defn stu-pause-ms [(roll : I32)] : I32 (+ 200 (/ (* 18 roll) 10)))
+;; its look-about: 0 at whoever is nearest 1 up and away 2 at something 3 nowhere in particular. roll 0..99
+(defn stu-look [(roll : I32)] : I32 (cond ((< roll 30) 0) ((< roll 50) 1) ((< roll 70) 2) (true 3)))
+(defn stu-look-ms [(roll : I32)] : I32 (+ 500 (* 2 roll)))
+(defn stu-look-wait-ms [(roll : I32)] : I32 (+ 1600 (* 5 roll)))
+(defn stu-again-pct [] : I32 12)          ;; of looks, how many are followed by another at the same thing (its double-take is 2; you are only there for a minute)
+(defn stu-over-pct [] : I32 30)           ;; of turns, how many go too far first
+(defn stu-you-pct [] : I32 15)            ;; shouldStareAtPlayer()
+(defn stu-away-pct [] : I32 6)            ;; shouldAFK(): on the phone, or nowhere at all
+(defn stu-away-ms [(roll : I32)] : I32 (+ 5000 (* 14 roll)))
+(defn stu-mood [(roll : I32)] : I32 (case (mod roll 8) 3 1 4 2 5 3 6 4 7 5 0))
+(defn stu-mood-ms [(roll : I32)] : I32 (+ 20000 (* 60 roll)))
+;; its choice among things to do: so much either way, and so much less for each of the last three that was the same
+(defn stu-noise [(roll : I32)] : I32 (- (/ (* 3 roll) 10) 150))
+(defn stu-repeat [] : I32 150)
+(defn stu-pace-pct [(kind : I32) (fatigue : I32) (mood : I32)] : I32 (- (- (stu-trait kind 10) (/ fatigue 60)) (case mood 2 9 3 5 0)))
+
+;; ---- each other ----------------------------------------------------------------------------------------------------------------------------------------------------------
+;; how fond of each other two are to begin with; same: they are the same kind, or read the same thing. roll 0..99
+(defn stu-likes0 [(same : I32) (roll : I32)] : I32 (cond ((< roll 10) (+ 62 roll)) ((= same 1) (+ 22 (/ roll 3))) (true (+ 6 (/ roll 4)))))
+(defn stu-warmer [(now : I32) (by : I32)] : I32 (let [n (+ now (/ (* by (- 108 now)) 60))] (if (> n 100) 100 n)))
+;; does a friend come along, per cent: as fond as that, and their own need for the same thing
+(defn stu-joins [(likes : I32) (need : I32)] : I32 (if (< likes 40) 0 (- (+ likes (/ need 14)) 30)))
+;; how many turns they talk for, by how fond they are; roll 0..99
+(defn stu-turns [(likes : I32) (roll : I32)] : I32 (+ (+ 3 (/ likes 14)) (/ roll 25)))

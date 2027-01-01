@@ -3,6 +3,9 @@
 - feat(shankpit): **SNUGPIT's board winds up, hangs, slides and is pushed; and there is a skate park island** (founder: "it does a wind up", "jumping off of a ramp ... lower the gravity a bit", "a power
   slide", "an entire skatepark island in the middle", "a terrain based bowl"). `bigo_skate_rules.prn`: `skate-wind-mu`, `skate-ramp-drop-mu`, `skate-slide-*`, `skate-shove-pm`, `park-piece` (51 of them);
   `bigo_isle_rules.prn`: kind 7 and `isle-park-at` (its ground); `bigo_fleet_rules.prn`: the ships' way round it; `bigo_cozy_rules.prn`: what the tide leaves there. `skate-hold-mu` is gone.
+- feat(shankpit): **the students of NEWELL UNIVERSITY** (founder: "can we add more students walking around the university? use MISHRI to add some humanness to them ... just like the sims").
+  `bigo_campus_mind_rules.prn`: eight characters, six needs, twelve things to do and what each scores, lifts or stairs, queues, friendship, and MISHRI's hesitation, glances, moods and pauses with its numbers;
+  `bigo_campus_mind_words.prn`: 72 names, twelve subjects, what they are doing and what they say. `bigo_campus_folk_rules.prn` knows a dance floor. Checked by SHANKPIT's `make test-bigo-campus-life`.
 - feat(brawlpit): **sixteen fighters, sixteen bodies, sixteen move sets** (founder: "we need to work on BRAWLPIT its pretty rough", "the characters are all the same duck doesnt make sense", "check TYLER
   repo hero bible for some characters to add"). New: GARY (35), THE FROG (106), THE PIZZA (108), MNM (114), THE GHOST (105). `bp_rig.prn` (puppets), `bp_art_data.prn` (their parts, made by
   `tools/brawlpit_art/`), `bp_kit.prn` (64 specials), `bp_stage.prn` (painted places). The camera is nearer and keeps the ground in view; blows have sparks, rings and dust in place of red boxes; the select
