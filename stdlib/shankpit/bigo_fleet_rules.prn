@@ -12,7 +12,7 @@
 (export fleet-kinds fleet-name fleet-size fleet-drive fleet-float fleet-hull fleet-shot-pct fleet-blast-pct fleet-crash-pct fleet-ram-pct fleet-voice-pm fleet-voice-pct
         fleet-outline fleet-parts fleet-gate fleet-rail-dm fleet-stack fleet-stack-dm fleet-seat fleet-door fleet-crouch fleet-cam
         fleet-berth fleet-isle-berth fleet-far-berth
-        fleet-road-u fleet-road-aside-u fleet-road-blocks fleet-road-kind fleet-lane-u fleet-lane-gap-u fleet-lane-ships fleet-lane-kind fleet-near-u fleet-far-u fleet-ship-names fleet-ship-name
+        fleet-road-u fleet-road-aside-u fleet-road-blocks fleet-road-kind fleet-lane-u fleet-lane-bow-u fleet-lane-bow-past-u fleet-lane-bend-u fleet-road-park-u fleet-road-park-in-u fleet-lane-gap-u fleet-lane-ships fleet-lane-kind fleet-near-u fleet-far-u fleet-ship-names fleet-ship-name
         fleet-wind-from fleet-wind-swing-deg fleet-sail-pm fleet-heel-cdeg fleet-point
         fleet-patrol fleet-patrol-hold-u fleet-patrol-come-u fleet-gun fleet-theft-stars
         fleet-blasts fleet-blast-gap-ms fleet-blast-u fleet-blast-damage fleet-sink-ms fleet-slick-u fleet-slick-ms fleet-slick-damage fleet-slick-gap-ms
@@ -143,6 +143,13 @@
 (defn fleet-road-kind [(roll : I32) (first : I32)] : I32
   (if (= first 1) 8 (cond ((< roll 40) 8) ((< roll 68) 9) ((< roll 80) 6) ((< roll 90) 4) (true 0))))
 (defn fleet-lane-u [] : I32 362)
+;; where the skate park lies in the strait (bigo_isle_rules.prn) they go round it on the city's side: this much nearer, all along it and so far past either
+;; end, over this long a bend. And whoever lies at anchor there lies further along, and a little nearer
+(defn fleet-lane-bow-u [] : I32 96)
+(defn fleet-lane-bow-past-u [] : I32 20)
+(defn fleet-lane-bend-u [] : I32 330)
+(defn fleet-road-park-u [] : I32 613)
+(defn fleet-road-park-in-u [] : I32 28)
 ;; one ship to every so much of the lane. They all make the same speed, so that none runs up on the next: in an hour each comes to where the one so
 ;; many places on began it, which makes the hour's turn invisible (gap x ships / 3600 units a second: 26)
 (defn fleet-lane-gap-u [] : I32 1300)

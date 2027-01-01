@@ -170,6 +170,7 @@
     3 (if (< roll 34) 16 (if (< roll 60) 14 (if (< roll 82) 13 17)))
     4 (if (< roll 34) 13 (if (< roll 64) 16 (if (< roll 84) 17 20)))
     5 (if (< roll 44) 16 (if (< roll 70) 15 (if (< roll 90) 17 18)))
+    7 (if (< roll 45) 12 (if (< roll 80) 14 20))
     (if (< roll 28) 18 (if (< roll 56) 20 (if (< roll 80) 17 19)))))
 (defn snug-rock-hard [(g : I32)] : I32 (case g 15 6 16 16 20 24 17 32 19 40 18 48 0))
 ;; GFD: 60 and two a level, 5 to 95. A pick is worth levels: 0 what you found on the beach, 1 copper, 2 iron. When it does not come, there is clay
@@ -205,6 +206,7 @@
     3 (case k 0 2 1 8 2 18 3 9 4 8 5 2 0)
     4 (case k 0 0 1 9 2 5 3 5 4 10 5 3 0)
     5 (case k 0 8 1 5 2 5 3 3 4 5 5 9 4)
+    7 (case k 0 0 1 9 2 5 3 4 4 5 5 0 0)      ;; the skate park: what the tide brings, and nothing where you ride
     (case k 0 0 1 4 2 4 3 12 4 6 5 2 6)))
 
 ;; ---- the garden: GF's ---------------------------------------------------------------------------------------------------------------------------------

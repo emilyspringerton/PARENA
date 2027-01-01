@@ -4,25 +4,33 @@
 ;; implementation is limited no ollie or grinding yet", "ollie grind kickflip is enough". GF's land shark rides a board and the game under him does not
 ;; know it: he walks, and his ollie is a picture. Here the board moves you. It rolls on, it runs down hills, it pops, it goes round under your feet, and
 ;; its trucks sit on an edge. Three tricks, and no fourth.
+;; The same day, having ridden it: a jump that winds up, less gravity off a ramp, a power slide, pushes one sees, and "an entire skatepark island in the
+;; middle", with "a terrain based bowl to scate in that reminds me of the cove". The island is bigo_isle_rules.prn's kind 7; what stands on it is below.
 ;;
 ;; Host: SHANKPIT/packages/simulation/bigo_skate.c (how it rolls), packages/world/bigo_isles.c (the slab), apps/lobby/src/skate_view.h (what it looks and
 ;; sounds like). SHANKPIT docs2/specs/BIGO_SKATE.md is the whole of it. Everything is I32 and total: no state, no clock.
 ;; Units: a tick is 16 ms. u = units (half a metre and a bit), cu = hundredths of one, mu = thousandths of one a tick, pt = hundredths of a percent a tick,
 ;; cdeg = hundredths of a degree a tick. On foot you go 950 mu, and jump with 950.
 (module shankpit/bigo-skate-rules)
-(export skate-top-mu skate-push-mu skate-push-ms skate-kick-ms skate-drag-pt skate-brake-pt skate-hill-mu skate-most-mu skate-turn-cdeg skate-air-turn-cdeg
-        skate-pop-mu skate-pop-most-mu skate-hold-mu skate-drop-mu skate-lip-mu skate-flip-ticks skate-flip-safe-pct skate-askew-deg skate-sketchy-pct skate-sketchy-ticks skate-bump-mu
+(export skate-top-mu skate-push-mu skate-push-ms skate-kick-ms skate-shove-pm skate-push-from-pct skate-drag-pt skate-brake-pt skate-hill-mu skate-most-mu skate-turn-cdeg skate-air-turn-cdeg
+        skate-pop-mu skate-pop-most-mu skate-wind-ticks skate-wind-mu skate-late-ticks skate-drop-mu skate-ramp-drop-mu skate-lip-mu skate-flip-ticks skate-flip-safe-pct skate-askew-deg skate-sketchy-pct skate-sketchy-ticks skate-bump-mu
         skate-edge-reach-cu skate-edge-deg skate-edge-long-cu skate-edge-drop-cu skate-grind-drag-pt skate-grind-least-mu skate-grind-again-ticks skate-hop-mu
+        skate-slide-from-mu skate-slide-least-mu skate-slide-deg skate-slide-swing-cdeg skate-slide-bend-cdeg skate-slide-drag-pt skate-slide-grip-pct
         skate-snug skate-snug-most skate-word skate-hint skate-hints
-        skate-slab-off-u skate-slab-long-u skate-slab-wide-u skate-slab-pad-u skate-slab-pad-off-u skate-pieces skate-piece)
+        skate-slab-off-u skate-slab-long-u skate-slab-wide-u skate-slab-pad-u skate-slab-pad-off-u skate-pieces skate-piece park-pieces park-piece)
 
 ;; ---- what you roll on: 0 sand 1 grass 2 bare rock 3 a trodden path 4 planks, stone, a street --------------------------------------------------
 ;; pushing gets you no faster than this
 (defn skate-top-mu [(on : I32)] : I32 (case on 0 420 1 880 2 980 3 1080 1180))
-;; what a foot on the ground gives you, while it is on it; a push is that and the roll after it
-(defn skate-push-mu [(on : I32)] : I32 (case on 0 14 1 20 23))
-(defn skate-push-ms [] : I32 660)
-(defn skate-kick-ms [] : I32 330)
+;; A push is a foot that goes down in front, sweeps back and comes up again: kick-ms of it, and then the roll until the next one. It is the sweep that gives you
+;; speed (shove: how much of it, over the kick, in thousandths), so you go in steps, and about four of them get you going on concrete
+(defn skate-push-mu [(on : I32)] : I32 (case on 0 28 1 23 2 20 3 18 16))
+(defn skate-push-ms [] : I32 740)
+(defn skate-kick-ms [] : I32 450)
+(defn skate-shove-pm [(pm : I32)] : I32
+  (cond ((< pm 220) 0) ((> pm 860) 0) (true (/ (* (* (- pm 220) (- 860 pm)) 15) 1000))))
+;; going this much of what the ground lets you, nobody puts a foot down
+(defn skate-push-from-pct [] : I32 94)
 ;; what the ground takes back: on a street you lose half in four seconds, in sand you stop
 (defn skate-drag-pt [(on : I32)] : I32 (case on 0 620 1 95 2 60 3 38 26))
 (defn skate-brake-pt [] : I32 480)
@@ -34,14 +42,29 @@
   (cond ((< mu 300) (- 820 (/ (* mu 9) 10))) ((< mu 1200) (- 550 (/ (* (- mu 300) 2) 10))) (true (if (> mu 1900) 260 (- 370 (/ (* (- mu 1200) 15) 100))))))
 (defn skate-air-turn-cdeg [] : I32 190)
 
-;; ---- the ollie: as high as a jump on foot, and if you keep the key down it hangs longer ------------------------------------------------------
+;; ---- the ollie: it goes when you let go of the key. Tapped, as high as a jump on foot; held, he winds up, and it is higher the longer -------------
 (defn skate-pop-mu [] : I32 720)
-(defn skate-hold-mu [] : I32 34)
+(defn skate-wind-ticks [] : I32 42)
+(defn skate-wind-mu [(ticks : I32)] : I32 (if (> ticks (skate-wind-ticks)) 260 (/ (* 260 ticks) (skate-wind-ticks))))
+;; wound up, and over the end of something before you let go: that long it still counts
+(defn skate-late-ticks [] : I32 9)
 (defn skate-drop-mu [] : I32 50)
+;; off a ramp you hang: this much less of it, until you are down
+(defn skate-ramp-drop-mu [] : I32 35)
 ;; on the way up something it is a higher one, and never higher than this
-(defn skate-pop-most-mu [] : I32 880)
+(defn skate-pop-most-mu [] : I32 1200)
 ;; off the end of a ramp you go on the way you were going, and no steeper than this
 (defn skate-lip-mu [] : I32 620)
+
+;; ---- the power slide: pull back while you are steering, and the board comes round across the way you go. A handbrake -------------------------------
+;; from how fast, and down to what; how far round it comes, how fast; how much the way you go bends; what it costs; and how soon the wheels have it again
+(defn skate-slide-from-mu [] : I32 340)
+(defn skate-slide-least-mu [] : I32 140)
+(defn skate-slide-deg [] : I32 78)
+(defn skate-slide-swing-cdeg [] : I32 760)
+(defn skate-slide-bend-cdeg [] : I32 130)
+(defn skate-slide-drag-pt [] : I32 130)
+(defn skate-slide-grip-pct [] : I32 20)
 
 ;; ---- the kickflip: once round its long axis. Come down before it is most of the way and it was nearly one -------------------------------------------
 (defn skate-flip-ticks [] : I32 20)
@@ -73,8 +96,8 @@
 (defn skate-snug-most [] : I32 30)
 (defn skate-word [(k : I32)] : String (case k 0 "OLLIE" 1 "KICKFLIP" 2 "GRIND" 3 "SKETCHY" 4 "DOUBLE KICKFLIP" 5 "YOUR SKATEBOARD" 6 "OFF THE BOARD" 7 "NOT IN THE WATER" ""))
 ;; while you have not done it yet, this is how
-(defn skate-hints [] : I32 4)
-(defn skate-hint [(k : I32)] : String (case k 0 "PUSH" 1 "OLLIE" 2 "IN THE AIR: KICKFLIP" 3 "COME DOWN ALONG AN EDGE: GRIND" ""))
+(defn skate-hints [] : I32 5)
+(defn skate-hint [(k : I32)] : String (case k 0 "PUSH" 1 "OLLIE. HOLD IT: A HIGHER ONE" 2 "IN THE AIR: KICKFLIP" 3 "COME DOWN ALONG AN EDGE: GRIND" 4 "PULL BACK IN A TURN: POWER SLIDE" ""))
 
 ;; ---- the slab: Fidget poured it, up behind the huts -------------------------------------------------------------------------------------------------
 ;; how far from the fire its middle is, how long and how wide, and the ground levelled for it: two rounds of that radius, so far either side of its middle
@@ -110,4 +133,68 @@
     17 (skate-p f 0   1500 104  2040   900  18  170 5)
     18 (skate-p f 0   1500   0  2040   640 104   60 0)
     19 (skate-p f 0      0 -60  2500   700  80  700 0)      ;; a low step along the side away from the fire
+    0))
+
+;; ---- the park on its island -----------------------------------------------------------------------------------------------------------------------------
+;; the same seven numbers, and two more kinds of 0: 3 a ramp up toward +z, 4 one up toward -z. x is along it: the big bank is at -70, and past +60 the ground
+;; goes on, up the lip of the bowl. y from the top of the concrete
+(defn park-pieces [] : I32 51)
+(defn park-piece [(k : I32) (f : I32)] : I32
+  (case k
+    0  (skate-p f 0   -500 -70     0 13000  70 7200 0)      ;; the concrete
+    1  (skate-p f 0  -6700   0     0   600 560 7200 1)      ;; the big bank: its top, and down from it
+    2  (skate-p f 2  -5500   0     0  1800 560 7200 1)
+    ;; the jump line: up, a gap, down; and a pyramid
+    3  (skate-p f 1  -2900   0  -700  1200 300 1200 2)
+    4  (skate-p f 0  -1050   0  -700   300 250 1200 3)
+    5  (skate-p f 2   -200   0  -700  1400 250 1200 2)
+    6  (skate-p f 0   2900   0  -600  1000 220 1000 3)
+    7  (skate-p f 1   1950   0  -600   900 220 1000 1)
+    8  (skate-p f 2   3850   0  -600   900 220 1000 1)
+    9  (skate-p f 3   2900   0 -1500  1000 220  800 1)
+    10 (skate-p f 4   2900   0   300  1000 220  800 1)
+    ;; the plaza: up to it, along, and down five steps, with a ledge that goes down beside them
+    11 (skate-p f 1  -2900   0 -2800  1000 240 1400 0)
+    12 (skate-p f 0   -900   0 -2800  3000 240 1400 0)
+    13 (skate-p f 0    690   0 -2800   180 192 1400 0)
+    14 (skate-p f 0    870   0 -2800   180 144 1400 0)
+    15 (skate-p f 0   1050   0 -2800   180  96 1400 0)
+    16 (skate-p f 0   1230   0 -2800   180  48 1400 0)
+    17 (skate-p f 0    150   0 -2010   900 340  180 1)
+    18 (skate-p f 0   1150   0 -2010  1100 100  180 1)
+    19 (skate-p f 2   1150 100 -2010  1100 240  180 1)
+    20 (skate-p f 0  -1100 240 -3440  2200 105  120 3)
+    ;; a round rail, and what it stands on; a long ledge with a painted lip
+    21 (skate-p f 0  -2600 120   850  3600  24   24 4)
+    22 (skate-p f 0  -4200   0   850    20 120   20 4)
+    23 (skate-p f 0  -3130   0   850    20 120   20 4)
+    24 (skate-p f 0  -2070   0   850    20 120   20 4)
+    25 (skate-p f 0  -1000   0   850    20 120   20 4)
+    26 (skate-p f 0   1800   0  1250  4200 100  300 0)
+    27 (skate-p f 0   1800 100  1250  4240  20  330 2)
+    ;; the half pipe: up in three, flat, and up in three.
+    28 (skate-p f 0  -4300   0  2900   600 680 1400 2)
+    29 (skate-p f 2  -2400   0  2900   600 140 1400 3)
+    30 (skate-p f 0  -3050   0  2900   700 140 1400 2)
+    31 (skate-p f 2  -3050 140  2900   700 260 1400 3)
+    32 (skate-p f 0  -3700   0  2900   600 400 1400 2)
+    33 (skate-p f 2  -3700 400  2900   600 280 1400 3)
+    34 (skate-p f 0   2100   0  2900   600 680 1400 2)
+    35 (skate-p f 1    200   0  2900   600 140 1400 3)
+    36 (skate-p f 0    850   0  2900   700 140 1400 2)
+    37 (skate-p f 1    850 140  2900   700 260 1400 3)
+    38 (skate-p f 0   1500   0  2900   600 400 1400 2)
+    39 (skate-p f 1   1500 400  2900   600 280 1400 3)
+    ;; a low box to slide across, a flat bar, two benches
+    40 (skate-p f 0   4100   0  2850  1800  75 1000 3)
+    41 (skate-p f 0   4300  60 -2300  2400  20   22 4)
+    42 (skate-p f 0   3300   0 -2300    20  60   20 4)
+    43 (skate-p f 0   4300   0 -2300    20  60   20 4)
+    44 (skate-p f 0   5300   0 -2300    20  60   20 4)
+    45 (skate-p f 0   2700 104 -3350   900  18  170 5)
+    46 (skate-p f 0   2700   0 -3350   640 104   60 0)
+    47 (skate-p f 0   4300 104 -3350   900  18  170 5)
+    48 (skate-p f 0   4300   0 -3350   640 104   60 0)
+    49 (skate-p f 0   5200   0  1000    90 260   90 4)      ;; two posts where the ground takes over
+    50 (skate-p f 0   5200   0 -3100    90 260   90 4)
     0))
