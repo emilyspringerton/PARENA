@@ -12,7 +12,7 @@
 ;; Units: a tick is 16 ms. u = units (half a metre and a bit), cu = hundredths of one, mu = thousandths of one a tick, pt = hundredths of a percent a tick,
 ;; cdeg = hundredths of a degree a tick. On foot you go 950 mu, and jump with 950.
 (module shankpit/bigo-skate-rules)
-(export skate-top-mu skate-push-mu skate-push-ms skate-kick-ms skate-shove-pm skate-push-from-pct skate-drag-pt skate-brake-pt skate-hill-mu skate-most-mu skate-turn-cdeg skate-air-turn-cdeg
+(export skate-top-mu skate-push-mu skate-push-ms skate-kick-ms skate-shove-pm skate-push-from-pct skate-along-pct skate-foot-pct skate-push-soon-ms skate-drag-pt skate-brake-pt skate-hill-mu skate-most-mu skate-turn-cdeg skate-air-turn-cdeg
         skate-pop-mu skate-pop-most-mu skate-wind-ticks skate-wind-mu skate-late-ticks skate-drop-mu skate-ramp-drop-mu skate-lip-mu skate-flip-ticks skate-flip-safe-pct skate-askew-deg skate-sketchy-pct skate-sketchy-ticks skate-bump-mu
         skate-edge-reach-cu skate-edge-deg skate-edge-long-cu skate-edge-drop-cu skate-grind-drag-pt skate-grind-least-mu skate-grind-again-ticks skate-hop-mu
         skate-slide-from-mu skate-slide-least-mu skate-slide-deg skate-slide-swing-cdeg skate-slide-bend-cdeg skate-slide-drag-pt skate-slide-grip-pct
@@ -30,7 +30,14 @@
 (defn skate-shove-pm [(pm : I32)] : I32
   (cond ((< pm 220) 0) ((> pm 860) 0) (true (/ (* (* (- pm 220) (- 860 pm)) 15) 1000))))
 ;; going this much of what the ground lets you, nobody puts a foot down
+;; (that is as fast as a foot gets you. Faster is what hills are for)
 (defn skate-push-from-pct [] : I32 94)
+;; The foot has a button of its own, as in the games called SKATE (founder 2027-01-01): the one that is a kickflip in the air. One press is one push, this much of
+;; one of W's, so about three of them and you are flat out. W alone pushes you along, and lets it roll at this much of what the ground lets you
+(defn skate-along-pct [] : I32 70)
+(defn skate-foot-pct [] : I32 182)
+;; pressed again in time, the next one comes this soon after the last; held down, at its own pace (skate-push-ms)
+(defn skate-push-soon-ms [] : I32 600)
 ;; what the ground takes back: on a street you lose half in four seconds, in sand you stop
 (defn skate-drag-pt [(on : I32)] : I32 (case on 0 620 1 95 2 60 3 38 26))
 (defn skate-brake-pt [] : I32 480)
@@ -96,8 +103,8 @@
 (defn skate-snug-most [] : I32 30)
 (defn skate-word [(k : I32)] : String (case k 0 "OLLIE" 1 "KICKFLIP" 2 "GRIND" 3 "SKETCHY" 4 "DOUBLE KICKFLIP" 5 "YOUR SKATEBOARD" 6 "OFF THE BOARD" 7 "NOT IN THE WATER" ""))
 ;; while you have not done it yet, this is how
-(defn skate-hints [] : I32 5)
-(defn skate-hint [(k : I32)] : String (case k 0 "PUSH" 1 "OLLIE. HOLD IT: A HIGHER ONE" 2 "IN THE AIR: KICKFLIP" 3 "COME DOWN ALONG AN EDGE: GRIND" 4 "PULL BACK IN A TURN: POWER SLIDE" ""))
+(defn skate-hints [] : I32 6)
+(defn skate-hint [(k : I32)] : String (case k 0 "PUSH" 1 "OLLIE. HOLD IT: A HIGHER ONE" 2 "IN THE AIR: KICKFLIP" 3 "COME DOWN ALONG AN EDGE: GRIND" 4 "PULL BACK IN A TURN: POWER SLIDE" 5 "PUSH HARDER" ""))
 
 ;; ---- the slab: Fidget poured it, up behind the huts -------------------------------------------------------------------------------------------------
 ;; how far from the fire its middle is, how long and how wide, and the ground levelled for it: two rounds of that radius, so far either side of its middle

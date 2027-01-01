@@ -1,5 +1,6 @@
 ## 2027-01-01
 
+- feat(shankpit): SNUGPIT's board has a push button: `skate-foot-pct`, `skate-along-pct` (W alone stops there), `skate-push-soon-ms` in `bigo_skate_rules.prn`.
 - feat(shankpit): **SNUGPIT's board winds up, hangs, slides and is pushed; and there is a skate park island** (founder: "it does a wind up", "jumping off of a ramp ... lower the gravity a bit", "a power
   slide", "an entire skatepark island in the middle", "a terrain based bowl"). `bigo_skate_rules.prn`: `skate-wind-mu`, `skate-ramp-drop-mu`, `skate-slide-*`, `skate-shove-pm`, `park-piece` (51 of them);
   `bigo_isle_rules.prn`: kind 7 and `isle-park-at` (its ground); `bigo_fleet_rules.prn`: the ships' way round it; `bigo_cozy_rules.prn`: what the tide leaves there. `skate-hold-mu` is gone.
