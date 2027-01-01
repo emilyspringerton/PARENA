@@ -41,6 +41,7 @@
         bigo-kind-start bigo-kind-highway-pct bigo-kind-bend-pm bigo-kind-plan bigo-kind-house bigo-kind-siding bigo-kind-roof bigo-kind-tree bigo-kind-street-trees bigo-prop-tree-gap bigo-kind-lawn bigo-kind-tint-pm bigo-kind-hour
         bigo-office-story bigo-office-storeys bigo-office-names bigo-office-name bigo-office-need-u bigo-pane-tint
         bigo-shops bigo-shop-name bigo-shop-style bigo-shop-pick bigo-shop-loot bigo-plaza-open bigo-plaza-diner-pct bigo-shop-wall-pm
+        bigo-arcade-game bigo-arcade-near
         bigo-kind-icon bigo-kind-label bigo-name-first bigo-name-last bigo-name-firsts bigo-name-lasts)
 
 ;; ---- the grid ------------------------------------------------------------------------------------------------
@@ -468,6 +469,14 @@
     5 (case (mod roll 12) 0 31 1 23 2 26 3 4 4 19 5 17 6 28 7 9 8 22 9 2 10 27 25)
     3 (case (mod roll 12) 0 8 1 31 2 13 3 24 4 11 5 15 6 12 7 6 8 29 9 23 10 30 1)
     (case (mod roll 14) 0 31 1 23 2 24 3 1 4 5 5 19 6 16 7 28 8 29 9 27 10 25 11 11 12 4 30)))
+;; an arcade's machines stand in two rows (0 the one by the door), on either side of the way through (side 0, 1), out from it k = 0 1 2.
+;; Which game is in one: 0 BRAWLPIT, 1 BEDROCK RACERS, 2 SHANKPIT 460, 3 SHANKPIT GF. The smallest arcade has the four k = 0 ones, and
+;; those are the four games; `turn` (the shop's own number) only says which of them is by the door. Founder 2026-12-31: "there's already
+;; cabinets in there, but we can make it so that the games actually work".
+(defn bigo-arcade-game [(row : I32) (side : I32) (k : I32) (turn : I32)] : I32 (mod (+ (+ (* row 2) side) (+ k (mod turn 4))) 4))
+;; before a machine, near enough to play it. Hundredths of a unit: across from its middle, and out from its screen
+(defn bigo-arcade-near [(across : I32) (out : I32)] : I32
+  (if (and (and (> across -215) (< across 215)) (and (> out -60) (< out 520))) 1 0))
 ;; how many of a plaza's shops are open, and how many plazas in a hundred have a diner or a burger bar of their own out by the road
 (defn bigo-plaza-open [] : I32 2)
 (defn bigo-plaza-diner-pct [] : I32 64)

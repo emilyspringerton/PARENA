@@ -1,0 +1,19 @@
+;; stdlib/bedrockracers/web/br_level.prn -- Bedrock Racers in an arcade cabinet (stdlib/arcade/cab_level.prn has the rest of the surface).
+;;
+;; The keys drive; the pointer stays a pointer, as on the page, so its own title and pause cards are clicked. Esc is the game's own pause.
+(defn cb-drawn [] : I32 8)      ; the tick the last picture was of: the camera runs on the time since then
+
+(defn cab-enter! [] : Unit (br-init))
+(defn cab-step! [] : Unit
+  (do (step-once!)
+      (gi! (g-want-queue) 0) (gi! (g-q-state) 0)))      ; nobody to be matched with on a cabinet
+(defn cab-draw! [] : Unit
+  (let [still (and (= (gi (g-phase)) 1) (= (gi (g-paused)) 1)) n (min-i 3 (- (cb (cb-ticks)) (cb (cb-drawn))))]
+    (cb! (cb-drawn) (cb (cb-ticks)))
+    (gf! (g-cam-dt) (if still 0.0 (* 0.016667 (f32 n))))
+    (ui-render! (if (and (= (gi (g-phase)) 1) (not still)) (clamp-f (/ (gf (g-clock-acc)) (tick-ms)) 0.0 1.0) 1.0))))
+(defn cab-captive? [] : Bool false)
+(defn cab-let-go! [] : Unit (br-pause))
+(defn cab-press! [(b : I32) (down : I32)] : Unit (in-button! b down))
+(defn cab-wheel! [(dir : I32)] : Unit unit)
+(defn level-key [(code : I32) (down : I32)] : Unit (in-key! code down))

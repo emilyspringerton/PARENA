@@ -4,6 +4,8 @@
 #
 #   name    the level's file stem
 #   entry   the file the view-source overlay opens first
+#   root    optional: where src and entry paths are from, relative to the manifest (default: PARENA; then @path is PARENA's)
+#   data-base  optional: where the module's own data goes, in bytes (wasm-ld --global-base)
 #   src     sources, in build order (order is irrelevant to the compiler; fixed so the IR is reproducible)
 #   export  wire name + signature (wasm3 notation); the module must export EXACTLY these, plus `memory`
 #   import  module.field + signature; the module may import ONLY these

@@ -1,0 +1,36 @@
+;; stdlib/shankpit460/sp_level.prn -- shankpit-460 in an arcade cabinet (stdlib/arcade/cab_level.prn has the rest of the surface).
+;;
+;; A bot match is one the player waits for: Esc lets go of the mouse and the match stands still under the engine's own CLICK TO PLAY
+;; card; a click, Enter or Esc again goes on, Backspace leaves for the title.
+
+(defn cab-enter! [] : Unit (do (sp-init) (sp-seed! (bit-or (bit-and (cb (cb-seed)) 65535) 1))))
+
+;; there is nobody to be matched with on a cabinet: the engine is told so before it says it is looking
+(defn cab-alone! [] : Unit (do (gi! (g-want-queue) 0) (gi! (g-q-state) 0)))
+
+(defn cab-step! [] : Unit
+  (do
+    (when (and (= (gi (g-phase)) 1) (any-pad-hit? (pb-start))) (if (= (cb (cb-asked)) 0) (cab-let-go!) (cab-grip!)))
+    (step-once!)
+    (cab-alone!)
+    (when (and (= (gi (g-phase)) 1) (and (= (cb (cb-asked)) 0) (= (gi (g-locked)) 0))) (sp-lock 1))))
+
+(defn cab-draw! [] : Unit (do (mod-atmo-tick!) (ui-render!)))
+
+(defn cab-captive? [] : Bool (and (= (gi (g-phase)) 1) (= (cb (cb-asked)) 0)))
+(defn cab-grip! [] : Unit (do (cb! (cb-asked) 0) (sp-lock 1)))
+(defn cab-let-go! [] : Unit (when (= (gi (g-phase)) 1) (do (cb! (cb-asked) 1) (sp-lock 0))))
+
+(defn cab-press! [(b : I32) (down : I32)] : Unit
+  (if (and (!= down 0) (and (= (gi (g-phase)) 1) (!= (cb (cb-asked)) 0)))
+      (cab-grip!)
+      (sp-button b down)))
+(defn cab-wheel! [(dir : I32)] : Unit (sp-wheel dir))
+
+(defn level-key [(code : I32) (down : I32)] : Unit
+  (let [playing (= (gi (g-phase)) 1) asked (!= (cb (cb-asked)) 0)]
+    (cond
+      (and playing (and (!= down 0) (= code 27))) (if asked (cab-grip!) (cab-let-go!))
+      (and (and playing asked) (and (!= down 0) (= code 13))) (cab-grip!)
+      (and (and playing asked) (and (!= down 0) (= code 8))) (do (cb! (cb-asked) 0) (go-title!))
+      :else (in-key! code down))))

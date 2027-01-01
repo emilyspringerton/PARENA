@@ -1,0 +1,74 @@
+;; stdlib/arcade/cab_level.prn -- the part of a SHANKPIT level surface that is the same for every cabinet whose game is one of the
+;; 640x360 engines (shankpit-460 and what grew out of it: GF's ARCADE, Bedrock Racers).
+;;
+;; Founder 2026-12-31: "multiple games like Brawl Pit, and Bedrock Racers, and ShankPit 360 ... put them into the ... arcade in ShankPit",
+;; "there's already cabinets in there, but we can make it so that the games actually work", "make sure ShankPit GF is in there too".
+;;
+;; Contract: SHANKPIT/docs/T0_LEVEL_WASM_CONTRACT.md. The games themselves are untouched: each has a small file beside this one that says
+;; what a tick, a picture and the pointer mean to it (sp_level.prn, br_level.prn, GF's gf/level/ar_level.prn):
+;;   cab-enter!  cab-step!  cab-draw!  cab-captive?  cab-let-go!  cab-press!  cab-wheel!
+;; The five exports past BRAWLPIT's sixteen: level_mouse, level_button, level_wheel and level_wants_lock are for games that want the mouse
+;; to themselves (the host offers its movement instead of a pointer while it says 1), and level_pad is a controller.
+;;
+;; The engines tick every 16 ms and the host calls level-tick 60 times a second, so a tick here owes 16.666 ms and pays in whole steps.
+;; Nothing is dispatched into REFLUX, no network is asked for, and there is no sound: the host plays none of a level's yet.
+
+;; spare words at the end of the input region (the pads end at +1536)
+(defn cab-word [(k : I32)] : I32 (+ (+ (ctl-base) 3072) (shl k 2)))
+(defn cb [(k : I32)] : I32 (load32 (cab-word k)))
+(defn cb! [(k : I32) (v : I32)] : Unit (store32! (cab-word k) v))
+(defn cb-seed [] : I32 0) (defn cb-ticks [] : I32 1) (defn cb-owed [] : I32 2)      ; owed: microseconds
+(defn cb-asked [] : I32 3)                                                          ; the player pressed Esc: the game stands still
+;; 8..23 are the game's own; 24..31 the controller: on it, two sticks and two triggers in thousandths, the buttons (the Gamepad API's order)
+(defn level-pad [(lx : I32) (ly : I32) (rx : I32) (ry : I32) (lt : I32) (rt : I32) (buttons : I32)] : Unit
+  (do (cb! 24 1) (cb! 25 lx) (cb! 26 ly) (cb! 27 rx) (cb! 28 ry) (cb! 29 lt) (cb! 30 rt) (cb! 31 buttons)))
+(defn cab-stick [(k : I32)] : F32 (* (f32 (cb k)) 0.001))
+(defn cab-pad! [] : Unit
+  (when (!= (cb 24) 0) (in-pad! 0 (cab-stick 25) (cab-stick 26) (cab-stick 27) (cab-stick 28) (cab-stick 29) (cab-stick 30) (cb 31))))
+
+(defn level-api [] : I32 1)
+(defn level-seed [(s : I32)] : Unit (cb! (cb-seed) s))
+(defn cab-clock-ms [] : I32 (+ (bit-and (cb (cb-seed)) 16777215) (/ (* (cb (cb-ticks)) 50) 3)))
+
+(defn level-enter [] : I32
+  (let [s (cb (cb-seed))]
+    (dotimes [k 32] (cb! k 0))
+    (cb! (cb-seed) s)
+    (cab-enter!)
+    0))
+
+(defn level-tick [] : Unit
+  (do
+    (cb! (cb-ticks) (+ (cb (cb-ticks)) 1))
+    (cb! (cb-owed) (+ (cb (cb-owed)) 16667))
+    (gi! (g-ticker) (cab-clock-ms))
+    (gi! (g-frame) (+ (gi (g-frame)) 1))
+    (loop [n 0]
+      (when (and (>= (cb (cb-owed)) 16000) (< n 3))
+        (cab-pad!)
+        (cab-step!)
+        (cb! (cb-owed) (- (cb (cb-owed)) 16000))
+        (recur (+ n 1))))
+    (gf! (g-clock-acc) (* (f32 (cb (cb-owed))) 0.001))))
+
+(defn level-render [] : Unit (cab-draw!))
+(defn level-exit [] : Unit (in-clear-keys!))
+
+;; nothing in the log is for these games; the cursor goes to the end
+(defn level-poll [(cursor : I32)] : I32 (reflux-total-dispatched))
+(defn level-lost-rows [] : I32 0)
+
+(defn level-pointer [(x : I32) (y : I32) (buttons : I32)] : Unit (in-pointer! x y))
+(defn level-button [(b : I32) (down : I32)] : Unit (cab-press! b down))
+(defn level-mouse [(dx : I32) (dy : I32)] : Unit (in-mouse! (f32 dx) (f32 dy)))
+(defn level-wheel [(dir : I32)] : Unit (cab-wheel! dir))
+(defn level-wants-lock [] : I32 (b2i (cab-captive?)))
+
+;; you step back from the machine, or the window loses you: nothing is held, and a game against machines waits
+(defn level-blur [] : Unit (do (in-clear-keys!) (end-input-tick!) (cab-let-go!)))
+
+(defn level-fb-addr [] : I32 (fb-base))
+(defn level-fb-w [] : I32 640)
+(defn level-fb-h [] : I32 360)
+(defn level-asset-addr [(slot : I32)] : I32 0)
+(defn level-asset-set [(slot : I32) (loaded : I32)] : Unit unit)

@@ -39,12 +39,18 @@ make -s tools/wasm_surface_check >/dev/null
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 
 # ---- the manifest ---------------------------------------------------------------------------------------
-SRC=(); EXPORTS=(); IMPORTS=()
+# A level whose sources live in another repo (GF's ARCADE: GF/gf/level/level.manifest) says so with `root <dir>`, from the manifest's own
+# directory: its paths are from there, and one that starts with @ is from PARENA. `data-base N`: where the module's own data goes, for a
+# model too big to fit under the engine's memory (wasm-ld --global-base).
+SRC=(); EXPORTS=(); IMPORTS=(); ROOT=""; DATA_BASE=""
+at_root() { case "$1" in @*) echo "${1#@}" ;; *) echo "${ROOT:+$ROOT/}$1" ;; esac; }
 while read -r key a b; do
   case "$key" in
     ''|'#'*) ;;
     name|entry) ;;
-    src) SRC+=("$a") ;;
+    root) ROOT="$(cd "$(dirname "$MANIFEST")/$a" && pwd)" ;;
+    data-base) DATA_BASE="$a" ;;
+    src) SRC+=("$(at_root "$a")") ;;
     export) EXPORTS+=("$a $b") ;;
     import) IMPORTS+=("$a $b") ;;
     *) echo "build_level_wasm: $MANIFEST: unknown directive '$key'" >&2; exit 1 ;;
@@ -113,7 +119,7 @@ done
 # 8 MB linear memory, fixed (no growth, ever). Stack stays below 0x20000, below every fixed region.
 if ! "$BIN/wasm-ld" --no-entry "${EXPORT_FLAGS[@]}" --export-memory \
       --allow-undefined-file="$W/imports.syms" \
-      --initial-memory=8388608 --max-memory=8388608 -z stack-size=65536 \
+      --initial-memory=8388608 --max-memory=8388608 -z stack-size=65536 ${DATA_BASE:+--global-base=$DATA_BASE} \
       -o "$W/level.wasm" "$W/level.o" 2> "$W/ld.log"; then
   echo "build_level_wasm: link failed (an undefined symbol that is not a manifest import fails here):" >&2
   head -10 "$W/ld.log" >&2

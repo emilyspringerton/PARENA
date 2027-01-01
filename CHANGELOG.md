@@ -1,3 +1,10 @@
+## 2026-12-31
+
+- feat(arcade): **shankpit-460 and Bedrock Racers as SHANKPIT levels**, for the machines in the city's arcades (founder 2026-12-31: "we can make it so that the games actually work").
+  `stdlib/arcade/cab_level.prn` is the surface the 640x360 engines share (the clock, the mouse whole, a controller); `sp_level.prn` and `br_level.prn` say what a tick and a picture are.
+  The games and the web builds are untouched. `build_level_wasm.sh`: a manifest may have its sources in another repo (`root`, `@`) and say where its data goes (`data-base`): GF's has both.
+  `bigo_city_rules.prn`: `bigo-arcade-game`, `bigo-arcade-near`. No sound and no network in a cabinet. Tested in SHANKPIT (`make test-arcade-aot`, `test-bigo-arcade`).
+
 ## 2026-12-30
 - feat(shankpit): **the lab under Newell University** (founder: "can we add a high security lab mission?", "make a whole lab facility underground", "there should be multiple underground floors"): four floor plans under the vault in
   `tools/campus_plans.py` / `bigo_campus_plans.prn`; `lab_rules.prn`: sealed doors, passes, cameras, guards' rounds, how fast one is noticed; the mission BELOW THE VAULT and the order the missions come in (`job-order`) in `story_jobs.prn`; 41 phrases in
