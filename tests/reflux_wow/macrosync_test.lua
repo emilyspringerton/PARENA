@@ -190,7 +190,7 @@ eq(#pr.char, 16, "and nothing is duplicated")
 
 -- ===== mage, shaman, druid: every set is complete on a fresh character, and choices pick the best known ======
 for _, case in ipairs({
-    { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor", 17 },
+    { "MAGE", { "Fireball", "Frost Armor" }, "MagArmor", "Frost Armor", 18 },
     { "SHAMAN", { "Lightning Bolt", "Rockbiter Weapon", "Healing Wave" }, "ShaWeapon", "Rockbiter Weapon", 12 },
     { "DRUID", { "Wrath", "Healing Touch", "Mark of the Wild" }, "DruMark", "Mark of the Wild", 18 },
     { "WARRIOR", { "Heroic Strike", "Battle Stance", "Battle Shout", "Charge" }, "WarStrike", "Heroic Strike" },
@@ -289,7 +289,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, ({ PALADIN = 19, MAGE = 17, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
+    eq(#set, ({ PALADIN = 19, MAGE = 18, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")

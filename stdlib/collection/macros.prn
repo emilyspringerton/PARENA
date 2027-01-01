@@ -98,10 +98,12 @@
 ;; mouseover enemy first, then your target; buffs and decurse take a friend the usual way. Where a choice lists
 ;; several, the best is listed first, so a character casts the strongest one it knows.
 ;;   MagRotFrost  one key, in order: Frostbolt, Fireball, Frostbolt, Frostbolt, Frostbolt; a new target or the end of combat starts it over
+;;   MagRotNova   the same with a Frost Nova: Frostbolt, Fireball, Frostbolt, Frost Nova, Frostbolt, Frostbolt
 (defn macro-mage [] : Any
   (lua/array
     (lua/array "MagFireball" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/cast [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] {Fireball}")
     (lua/array "MagRotFrost" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Frostbolt}, {Fireball}, Frostbolt, Frostbolt, Frostbolt")
+    (lua/array "MagRotNova" "#showtooltip\n/cleartarget [dead]\n/startattack [@mouseover,harm,nodead][]\n/castsequence [@mouseover,harm,nodead][harm,nodead][@targettarget,harm,nodead][] reset=target/combat {Frostbolt}, {Fireball}, Frostbolt, {Frost Nova}, Frostbolt, Frostbolt")
     (lua/array "MagFrostbolt" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Frostbolt}")
     (lua/array "MagFireBlast" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Fire Blast}")
     (lua/array "MagPoly" "#showtooltip\n/cast [@mouseover,harm,nodead][] {Polymorph}")
