@@ -12,6 +12,7 @@
 ;; are not on this machine, so the set follows the class's core kit rather than a guide's list):
 ;;   PalJudge     open with a judgement and start swinging
 ;;   PalConsec    consecration under your feet (level 20), and start swinging
+;;   PalRot       one key, in order: Seal of the Crusader, Judgement, Holy Strike, Consecration; a new target or the end of combat starts it over
 ;;   PalSeal      seal up; shift for the crusader seal
 ;;   PalHeal      quick heal: mouseover, else your friendly target, else yourself
 ;;   PalBigHeal   the big heal, same targeting
@@ -44,6 +45,7 @@
   (lua/array
     (lua/array "PalJudge" "#showtooltip\n/startattack\n/cast {Judgement|Judgment}")
     (lua/array "PalConsec" "#showtooltip\n/startattack\n/cast {Consecration}")
+    (lua/array "PalRot" "#showtooltip\n/cleartarget [dead]\n/startattack\n/castsequence reset=target/combat {Seal of the Crusader}, {Judgement|Judgment}, {Holy Strike}, {Consecration}")
     (lua/array "PalSeal" "#showtooltip\n/cast [mod:shift] {Seal of the Crusader|Seal of Command}; {Seal of Righteousness|Seal of Command}")
     (lua/array "PalHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Flash of Light|Holy Light}")
     (lua/array "PalBigHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Holy Light}")

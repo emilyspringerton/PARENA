@@ -9,6 +9,7 @@
 - fix(brawlpit): the computer climbs back to the stage sooner (falls off on its own a third as often), knows the way round the TIPJAR's floors (a third of its matches there never ended) and uses all four specials.
 - test(brawlpit): `brawlpit_fighters_test.mjs` rewritten for all sixteen; `brawlpit_duck_test.mjs` is the duck's alone.
 
+- feat(collection): MacroSync's paladin set gains **PalRot**, a one-key rotation (founder: "the rotation needs to be Seal of the Crusader, Judgment, Holy Strike, Consecrate"). Not yet seen in the game.
 - feat(collection): MacroSync's paladin set gains **PalConsec**, Consecration with auto attack (founder: "I need to add Consecration and Flash of Light"). Flash of Light needed no new macro: PalHeal already
   takes it over Holy Light once learned, at the next `/ascend`.
 - feat(shankpit): `bigo_skate_rules.prn`: **SNUGPIT's skateboard** (founder: "can we bring skateboarding to SHANKPIT?", "ollie grind kickflip is enough"): how fast it rolls on what, hills, turning, the ollie,
