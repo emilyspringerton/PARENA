@@ -9,6 +9,8 @@
 - fix(brawlpit): the computer climbs back to the stage sooner (falls off on its own a third as often), knows the way round the TIPJAR's floors (a third of its matches there never ended) and uses all four specials.
 - test(brawlpit): `brawlpit_fighters_test.mjs` rewritten for all sixteen; `brawlpit_duck_test.mjs` is the duck's alone.
 
+- feat(collection): MacroSync's paladin set gains **PalRotFast**: Judgement and Holy Strike, whichever is ready, and Seal of the Crusader on shift, so no step waits on a cooldown. Nineteen macros now:
+  on a client with 18 slots per character the last ones are reported, not written. Not yet seen in the game.
 - feat(collection): MacroSync's paladin set gains **PalRot**, a one-key rotation (founder: "the rotation needs to be Seal of the Crusader, Judgment, Holy Strike, Consecrate", and after it "Judgment, Holy Strike, Seal of the Crusader, Consecrate,
   Holy Strike, Judgment"). Not yet seen in the game.
 - feat(collection): MacroSync's paladin set gains **PalConsec**, Consecration with auto attack (founder: "I need to add Consecration and Flash of Light"). Flash of Light needed no new macro: PalHeal already

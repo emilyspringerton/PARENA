@@ -14,6 +14,7 @@
 ;;   PalConsec    consecration under your feet (level 20), and start swinging
 ;;   PalRot       one key, ten steps: Seal of the Crusader, Judgement, Holy Strike, Consecration, then Judgement, Holy Strike,
 ;;                Seal of the Crusader, Consecration, Holy Strike, Judgement; a new target or the end of combat starts it over
+;;   PalRotFast   never waits: Judgement and Holy Strike, whichever is ready; shift for Seal of the Crusader, which Judgement needs up
 ;;   PalSeal      seal up; shift for the crusader seal
 ;;   PalHeal      quick heal: mouseover, else your friendly target, else yourself
 ;;   PalBigHeal   the big heal, same targeting
@@ -47,6 +48,7 @@
     (lua/array "PalJudge" "#showtooltip\n/startattack\n/cast {Judgement|Judgment}")
     (lua/array "PalConsec" "#showtooltip\n/startattack\n/cast {Consecration}")
     (lua/array "PalRot" "#showtooltip\n/cleartarget [dead]\n/startattack\n/castsequence reset=target/combat {Seal of the Crusader}, {Judgement|Judgment}, {Holy Strike}, {Consecration}, {Judgement|Judgment}, {Holy Strike}, {Seal of the Crusader}, {Consecration}, {Holy Strike}, {Judgement|Judgment}")
+    (lua/array "PalRotFast" "#showtooltip [mod:shift] {Seal of the Crusader}; {Holy Strike}\n/cleartarget [dead]\n/startattack\n/cast [mod:shift] {Seal of the Crusader}\n/cast [nomod:shift,harm,nodead] {Judgement|Judgment}\n/cast [nomod:shift] {Holy Strike}")
     (lua/array "PalSeal" "#showtooltip\n/cast [mod:shift] {Seal of the Crusader|Seal of Command}; {Seal of Righteousness|Seal of Command}")
     (lua/array "PalHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Flash of Light|Holy Light}")
     (lua/array "PalBigHeal" "#showtooltip\n/cast [@mouseover,help,nodead][help,nodead][@player] {Holy Light}")

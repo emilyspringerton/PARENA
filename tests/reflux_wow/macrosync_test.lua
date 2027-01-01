@@ -88,15 +88,16 @@ local function find(list, name) for _, m in ipairs(list) do if m.name == name th
 
 -- ===== a level-1 paladin on a classic-named client: EVERY macro is written, learned or not =================
 local w = world("PALADIN", { "Holy Light", "Seal of Righteousness", "Devotion Aura", "Judgement" })
+w.max = 30   -- the paladin set is past 18 now; a client with 18 slots is covered below ("full slots")
 w.account = { { name = "MyMount", body = "/cast Swift Brown Steed" } }
 w.char = { { name = "PalStun", body = "/say my own stun macro" } }
 local s = session(w)
 local out = s.ascend("preview")
-has(out, "would write 17, prune 0;", "preview counts what /ascend would do (18 in the set, one name is the player's)")
+has(out, "would write 18, prune 0;", "preview counts what /ascend would do (19 in the set, one name is the player's)")
 eq(#w.char, 1, "and changes nothing")
 out = s.ascend()
-eq(#w.char, 18, "all seventeen written beside the player's own macro, with nothing learned past level 1")
-eq(names(w.char), "PalStun,PalJudge,PalConsec,PalRot,PalSeal,PalHeal,PalBigHeal,PalBubble,PalBubHearth,PalLoH,PalBless,PalBoP,PalFreedom,PalCleanse,PalAura,PalTaunt,PalExo,PalMount",
+eq(#w.char, 19, "all eighteen written beside the player's own macro, with nothing learned past level 1")
+eq(names(w.char), "PalStun,PalJudge,PalConsec,PalRot,PalRotFast,PalSeal,PalHeal,PalBigHeal,PalBubble,PalBubHearth,PalLoH,PalBless,PalBoP,PalFreedom,PalCleanse,PalAura,PalTaunt,PalExo,PalMount",
    "in the set's order")
 eq(find(w.char, "PalJudge").body, "#showtooltip\n/startattack\n/cast Judgement", "the known spelling is chosen")
 eq(find(w.char, "PalHeal").body:find("Holy Light", 1, true) ~= nil, true, "Flash of Light unknown, Holy Light known: Holy Light")
@@ -106,7 +107,9 @@ eq(find(w.char, "PalSeal").body, "#showtooltip\n/cast [mod:shift] Seal of the Cr
    "one choice unlearned, the other known: both resolve")
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "the player's own macro is untouched")
 eq(names(w.account), "MyMount", "account macros are untouched")
-has(out, "17 written, 0 pruned;", "summary line")
+has(out, "18 written, 0 pruned;", "summary line")
+eq(find(w.char, "PalRotFast").body, "#showtooltip [mod:shift] Seal of the Crusader; Holy Strike\n/cleartarget [dead]\n/startattack\n/cast [mod:shift] Seal of the Crusader\n/cast [nomod:shift,harm,nodead] Judgement\n/cast [nomod:shift] Holy Strike",
+   "the rotation that never waits")
 eq(find(w.char, "PalRot").body, "#showtooltip\n/cleartarget [dead]\n/startattack\n/castsequence reset=target/combat Seal of the Crusader, Judgement, Holy Strike, Consecration, Judgement, Holy Strike, Seal of the Crusader, Consecration, Holy Strike, Judgement",
    "the founder's rotation, in his order")
 eq(find(w.char, "PalConsec").body, "#showtooltip\n/startattack\n/cast Consecration", "Consecration waits for level 20")
@@ -286,7 +289,7 @@ for _, class in ipairs(classes) do
         end)
         if #longest > 255 then len_ok = false end
     end
-    eq(#set, ({ PALADIN = 18, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
+    eq(#set, ({ PALADIN = 19, SHAMAN = 12, DRUID = 20 })[class] or 16, class .. ": the set has every macro it should")
     eq(names_ok, true, class .. ": names unique and at most 16 characters")
     eq(tag_ok, true, class .. ": every name carries the class tag " .. tostring(tag))
     eq(len_ok, true, class .. ": every body fits 255 characters")
