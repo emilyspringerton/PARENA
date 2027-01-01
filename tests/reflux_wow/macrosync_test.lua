@@ -107,7 +107,7 @@ eq(find(w.char, "PalSeal").body, "#showtooltip\n/cast [mod:shift] Seal of the Cr
 eq(find(w.char, "PalStun").body, "/say my own stun macro", "the player's own macro is untouched")
 eq(names(w.account), "MyMount", "account macros are untouched")
 has(out, "17 written, 0 pruned;", "summary line")
-eq(find(w.char, "PalRot").body, "#showtooltip\n/cleartarget [dead]\n/startattack\n/castsequence reset=target/combat Seal of the Crusader, Judgement, Holy Strike, Consecration",
+eq(find(w.char, "PalRot").body, "#showtooltip\n/cleartarget [dead]\n/startattack\n/castsequence reset=target/combat Seal of the Crusader, Judgement, Holy Strike, Consecration, Judgement, Holy Strike, Seal of the Crusader, Consecration, Holy Strike, Judgement",
    "the founder's rotation, in his order")
 eq(find(w.char, "PalConsec").body, "#showtooltip\n/startattack\n/cast Consecration", "Consecration waits for level 20")
 has(out, "not learned yet (already on your list, they work once learned): ", "unlearned spells are listed")
