@@ -23,12 +23,21 @@
 (defn bs-gone! [(pan : F32)] : Unit                      ; out of the picture, and the crowd sees it
   (do (so-tone! 1500.0 120.0 0.5 0.10 pan 3 0.0) (so-tone! 110.0 28.0 0.9 0.34 pan 1 0.05) (so-wash! 1.1 0.34 pan 2600.0 300.0 0.02 0.05)
       (so! (bs-crowd) 26000)))
+;; a special: the shape of it says which of the four, the note whose
+(defn bs-note [(id : I32)] : F32 (* 196.0 (case (mod (* id 5) 8) 0 1.0 1 1.125 2 1.25 3 1.333 4 1.5 5 1.667 6 1.875 2.0)))
+(defn bs-special! [(p : I32) (slot : I32) (pan : F32)] : Unit
+  (let [(f : F32) (bs-note (p-character-id p)) shape (+ 1 (mod (p-character-id p) 4))]
+    (case slot
+      0 (do (so-tone! (* 2.0 f) (* 3.0 f) 0.10 0.07 pan shape 0.0) (so-tone! (* 3.0 f) (* 2.0 f) 0.14 0.05 pan shape 0.08))
+      1 (do (so-tone! f (* 2.5 f) 0.22 0.07 pan shape 0.0) (so-wash! 0.26 0.12 pan 700.0 2600.0 0.05 0.0))
+      2 (do (so-tone! f (* 4.0 f) 0.34 0.07 pan shape 0.0) (so-wash! 0.34 0.10 pan 900.0 3400.0 0.1 0.0))
+      (do (so-tone! (* 2.0 f) (* 0.5 f) 0.32 0.10 pan shape 0.0) (so-tone! 90.0 40.0 0.3 0.16 pan 1 0.06)))))
 (defn bs-moved! [(p : I32) (pan : F32)] : Unit
   (let [ground (p-on-ground p) state (p-state p) was-state (bs-was p 4)]
     (do
       (when (< (p-jumps-remaining p) (bs-was p 1)) (if (= ground 0) (so-tone! 300.0 620.0 0.11 0.07 pan 1 0.0) (so-tone! 220.0 480.0 0.12 0.07 pan 1 0.0)))
       (when (and (!= ground 0) (= (bs-was p 0) 0)) (so-hiss! 0.07 0.10 pan 520.0 5))
-      (when (> (bs-swing p) (+ (bs-was p 5) 1)) (so-start! 7 900.0 2400.0 0.13 0.11 pan 0.03 0.0))
+      (when (> (bs-swing p) (+ (bs-was p 5) 1)) (if (and (> (p-move-timer p) 0) (>= (p-move-kind p) 20)) (bs-special! p (- (p-move-kind p) 20) pan) (so-start! 7 900.0 2400.0 0.13 0.11 pan 0.03 0.0)))
       (when (!= state was-state)
         (cond
           (= state (st-shield)) (so-tone! 520.0 540.0 0.16 0.05 pan 2 0.0)

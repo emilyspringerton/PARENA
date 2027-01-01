@@ -1,0 +1,133 @@
+;; stdlib/brawlpit/bp_stage.prn -- where BRAWLPIT's fighters fight, and what flies about: the three places painted once when a match begins and
+;; kept (0x510000, a picture's worth), the platforms and the blows drawn over that every time.
+;;
+;; Founder 2027-01-01: "we need to work on BRAWLPIT its pretty rough". There was a purple gradient, and outlines.
+
+(defn sg-kept [] : I32 5308416)
+(defn sg-hash [(x : I32) (y : I32)] : I32 (let [h (* (bit-xor (+ (* x 374761393) (* y 668265263)) 1274126177) 1103515245)] (bit-and (bit-xor h (ushr h 15)) 65535)))
+(defn sg-val [(x : I32) (y : I32)] : F32 (* 0.0000152590 (f32 (sg-hash x y))))
+(defn sg-ease [(t : F32)] : F32 (* (* t t) (- 3.0 (* 2.0 t))))
+(defn sg-noise [(x : F32) (y : F32)] : F32
+  (let [(fx0 : F32) (floor x) (fy0 : F32) (floor y) ix (i32 fx0) iy (i32 fy0) (u : F32) (sg-ease (- x fx0)) (v : F32) (sg-ease (- y fy0))
+        (a : F32) (+ (sg-val ix iy) (* u (- (sg-val (+ ix 1) iy) (sg-val ix iy)))) (b : F32) (+ (sg-val ix (+ iy 1)) (* u (- (sg-val (+ ix 1) (+ iy 1)) (sg-val ix (+ iy 1)))))] (+ a (* v (- b a)))))
+(defn sg-cloud [(x : F32) (y : F32)] : F32 (+ (* 0.53 (sg-noise x y)) (+ (* 0.30 (sg-noise (* 2.1 x) (+ 7.0 (* 2.1 y)))) (* 0.17 (sg-noise (+ 3.0 (* 4.3 x)) (* 4.3 y))))))
+(defn sg-255 [(t : F32)] : I32 (clamp-i (i32 (* 255.0 t)) 0 255))
+
+;; out between the stars, over a world with a ring
+(defn sg-space! [] : Unit
+  (dotimes [y 540]
+    (dotimes [x 960]
+      (let [(fx1 : F32) (f32 x) (fy1 : F32) (f32 y) (n : F32) (sg-cloud (* 0.0052 fx1) (* 0.0075 fy1)) (m : F32) (sg-cloud (+ 40.0 (* 0.004 fx1)) (* 0.006 fy1))
+            base (mix (rgb 10 8 30) (rgb 46 20 74) (sg-255 (/ fy1 540.0))) c1 (mix base (rgb 176 52 150) (sg-255 (* 1.5 (fmax2 0.0 (- n 0.50))))) c2 (mix c1 (rgb 40 120 210) (sg-255 (* 1.5 (fmax2 0.0 (- m 0.54)))))
+            h (sg-hash x y) star (and (< h 120) (> (sg-hash y x) 20000))
+            ;; the world: lit from the left, with bands
+            (dx : F32) (/ (- fx1 742.0) 128.0) (dy : F32) (/ (- fy1 176.0) 128.0) (d : F32) (+ (* dx dx) (* dy dy)) (band : F32) (sg-noise (* 1.3 dx) (+ (* 9.0 (+ dy (* 0.22 dx))) (* 0.9 (sg-noise (* 4.0 dx) (* 7.0 dy)))))
+            (lit : F32) (clamp-f (+ 0.62 (- (* -0.75 dx) (* 0.55 dy))) 0.06 1.15)
+            ;; its ring, tipped
+            (ry : F32) (+ (* 3.4 (+ dy (* 0.30 dx))) 0.0) (r : F32) (sqrt (+ (* dx dx) (* ry ry))) ring (and (> r 1.35) (and (< r 2.05) (and (or (> r 1.74) (< r 1.66)) (or (> d 1.0) (> ry 0.0)))))]
+        (store32! (px-addr x y)
+          (cond ring (mix c2 (rgb 250 214 170) (sg-255 (* 0.62 (+ 0.45 (* 0.55 (sg-noise (* 16.0 r) 0.0))))))
+                (< d 1.0) (let [w (mix (rgb 232 122 92) (rgb 250 206 140) (sg-255 band)) (edge : F32) (* 0.9 lit)] (mix (rgb 18 10 34) w (sg-255 edge)))
+                star (mix c2 (rgb 255 255 255) (+ 90 (mod h 165)))
+                :else c2))))))
+;; the far side of the evening, with the works of a clock in it
+(defn sg-gear? [(x : F32) (y : F32) (cx : F32) (cy : F32) (r : F32) (teeth : F32)] : Bool
+  (let [(dx : F32) (- x cx) (dy : F32) (- y cy) (d : F32) (sqrt (+ (* dx dx) (* dy dy)))]
+    (if (> d (* 1.14 r)) false
+        (let [(a : F32) (atan-f dy dx) (k : F32) (sin-f (* teeth a)) spoke (> (fabs (sin-f (* 2.5 a))) 0.28)] (or (and (> d (* 0.78 r)) (< d (if (> k 0.0) (* 1.13 r) r))) (or (< d (* 0.26 r)) (and (not spoke) (< d (* 0.8 r)))))))))
+(defn atan-f [(y : F32) (x : F32)] : F32
+  (let [(ax : F32) (fabs x) (ay : F32) (fabs y) (z : F32) (/ (fmin2 ax ay) (fmax2 0.0001 (fmax2 ax ay))) (s : F32) (* z z) (a : F32) (* z (+ 0.9998 (* s (+ -0.3302 (* s (+ 0.1801 (* s -0.0649))))))) (b : F32) (if (> ay ax) (- 1.5707964 a) a) (c : F32) (if (< x 0.0) (- 3.1415927 b) b)] (if (< y 0.0) (- 0.0 c) c)))
+(defn sg-clock! [] : Unit
+  (dotimes [y 540]
+    (dotimes [x 960]
+      (let [(fx1 : F32) (f32 x) (fy1 : F32) (f32 y) (t : F32) (/ fy1 540.0) base (if (< t 0.55) (mix (rgb 34 32 78) (rgb 190 84 104) (sg-255 (/ t 0.55))) (mix (rgb 190 84 104) (rgb 252 186 110) (sg-255 (/ (- t 0.55) 0.45))))
+            (n : F32) (sg-cloud (* 0.0045 fx1) (* 0.019 fy1)) sky (mix base (rgb 255 214 170) (sg-255 (* 1.15 (fmax2 0.0 (- n 0.52)))))
+            (dx : F32) (- fx1 480.0) (dy : F32) (- fy1 210.0) (d : F32) (sqrt (+ (* dx dx) (* dy dy))) (a : F32) (atan-f dx (- 0.0 dy))
+            far (or (sg-gear? fx1 fy1 150.0 420.0 120.0 14.0) (or (sg-gear? fx1 fy1 318.0 500.0 78.0 10.0) (or (sg-gear? fx1 fy1 826.0 396.0 140.0 16.0) (sg-gear? fx1 fy1 650.0 512.0 72.0 9.0))))
+            hour (and (and (> d 142.0) (< d 164.0)) (> (cos-f (* 12.0 a)) 0.90)) hand (or (and (< (fabs (- dx (* -0.45 dy))) 5.0) (and (< dy 8.0) (> dy -104.0))) (and (< (fabs (- dy (* 0.35 dx))) 5.0) (and (> dx -8.0) (< dx 82.0))))]
+        (store32! (px-addr x y)
+          (cond (and (< d 190.0) (> d 174.0)) (mix sky (rgb 94 52 62) 210) (and (< d 174.0) (or hour hand)) (mix sky (rgb 84 44 60) 200) (< d 174.0) (mix sky (rgb 255 236 200) 120)
+                far (mix sky (rgb 70 36 66) (if (> fy1 470.0) 190 150)) :else sky))))))
+;; a bar: boards, bottles, a sign
+(defn sg-box? [(x : I32) (y : I32) (x0 : I32) (y0 : I32) (w : I32) (h : I32)] : Bool (and (and (>= x x0) (< x (+ x0 w))) (and (>= y y0) (< y (+ y0 h)))))
+(defn sg-bar! [] : Unit
+  (do
+    (dotimes [y 540]
+      (dotimes [x 960]
+        (let [board (/ x 48) (n : F32) (sg-noise (+ (* 7.0 (f32 board)) (* 0.11 (f32 x))) (* 0.012 (f32 y))) (glow : F32) (fmax2 0.0 (- 1.0 (/ (sqrt (+ (* (f32 (- x 480)) (* 0.5 (f32 (- x 480)))) (* (f32 (- y 120)) (f32 (- y 120))))) 380.0)))
+              seam (< (mod x 48) 2) wood (mix (rgb 44 24 26) (rgb 92 52 40) (sg-255 (+ (* 0.65 n) (* 0.25 (sg-val board 3)))))]
+          (store32! (px-addr x y) (mix (if seam (rgb 22 12 16) (if (> y 400) (mix wood (rgb 20 12 20) 90) wood)) (rgb 255 150 70) (sg-255 (* 0.42 glow)))))))
+    (dotimes [r 3]
+      (let [sy (+ 196 (* r 92))]
+        (do (fill-rect 60 (+ sy 46) 840 9 (rgb 124 74 46)) (fill-rect 60 (+ sy 55) 840 5 (rgb 46 24 24))
+            (dotimes [k 34] (let [h (sg-hash k (+ r 11)) bx (+ 72 (* k 24)) tall (+ 26 (mod h 16)) c (case (mod (shr h 5) 6) 0 (rgb 70 150 92) 1 (rgb 190 86 50) 2 (rgb 226 178 74) 3 (rgb 86 120 186) 4 (rgb 170 70 110) (rgb 200 206 214))]
+              (when (> (mod (shr h 9) 9) 0) (do (fill-rect-a bx (- (+ sy 46) tall) 13 tall c 190) (fill-rect-a (+ bx 4) (- (+ sy 38) tall) 5 9 c 190) (fill-rect-a (+ bx 2) (- (+ sy 50) tall) 3 (- tall 8) (rgb 255 255 255) 70))))))))
+    ;; it is all behind them, and dim
+    (fill-rect-a 0 0 960 540 (rgb 22 10 30) 132)
+    (fill-rect-a 312 62 336 86 (rgb 20 8 24) 200) (rect-outline 312 62 336 86 3 (rgb 255 90 160)) (draw-text-c "TIPJAR" 480 72 6 (rgb 255 120 190))))
+(defn sg-copy! [(to : I32) (from : I32)] : Unit (dotimes [i 259200] (store64! (+ to (shl i 3)) (load64 (+ from (shl i 3))))))
+(defn sg-paint! [(stage : I32)] : Unit (do (case stage 1 (sg-clock!) 4 (sg-bar!) (sg-space!)) (sg-copy! (sg-kept) (fb-base))))
+
+(defn draw-background [] : Unit
+  (do (sg-copy! (fb-base) (sg-kept))
+      (when (= (gi (g-stage-id)) 0)      ; a few of the stars are near enough to pass
+        (dotimes [i 46]
+          (let [far (+ 2 (mod i 4)) x (umod960 (- (+ (* i 211) (/ (gi (g-frame)) (* 3 far))) (i32 (* (/ 5.0 (f32 far)) (cam-x))))) y (mod (+ 37 (* i 173)) 430)] (fill-rect-a x y (if (= far 2) 3 2) (if (= far 2) 3 2) (rgb 255 255 255) (+ 60 (/ 240 far))))))))
+(defn umod960 [(x : I32)] : I32 (let [m (mod x 960)] (if (< m 0) (+ m 960) m)))
+
+;; ---- what they stand on -----------------------------------------------------------------------------------------------------------------
+(defn sg-deck [(stage : I32) (k : I32)] : I32      ; 0 the lit edge, 1 the top, 2 under it, 3 the rock or the beam
+  (case stage 1 (case k 0 (rgb 255 226 150) 1 (rgb 190 132 66) 2 (rgb 126 76 48) (rgb 74 42 48)) 4 (case k 0 (rgb 246 196 130) 1 (rgb 168 104 58) 2 (rgb 112 62 42) (rgb 62 34 32)) (case k 0 (rgb 170 250 255) 1 (rgb 92 104 176) 2 (rgb 58 54 116) (rgb 42 34 82))))
+(defn sg-solid! [(stage : I32) (i : I32)] : Unit
+  (let [(x : F32) (plat-x i) (w : F32) (plat-w i) (top : F32) (+ (plat-y i) (/ (plat-h i) 2.0)) x0 (w2sx (- x (/ w 2.0))) pw (w2sl w) y0 (w2sy top) deck (w2sl 1.5) deep (w2sl (fmax2 1.2 (- (plat-h i) 1.5)))]
+    (do
+      ;; the bulk of it, narrower the further down when it hangs in the air
+      (dotimes [r deep]
+        (let [(t : F32) (/ (f32 r) (f32 deep)) in (if (= stage 4) 0 (i32 (* (f32 pw) (+ (* 0.13 (* t t)) (* 0.035 (sg-noise (* 9.0 t) (f32 i))))))) out (if (= stage 4) 0 (i32 (* (f32 pw) (+ (* 0.13 (* t t)) (* 0.035 (sg-noise (+ 30.0 (* 8.0 t)) (f32 i)))))))]
+          (fill-rect (+ x0 in) (+ (+ y0 deck) r) (- pw (+ in out)) 1 (mix (sg-deck stage 3) (rgb 12 8 22) (sg-255 (* 0.75 t))))))
+      (dotimes [k 14] (let [(u : F32) (* (f32 pw) (+ 0.05 (* 0.064 (f32 k)))) h (sg-hash k (+ i 40))] (fill-rect-a (+ x0 (i32 u)) (+ (+ y0 deck) (mod h (max-i 1 (/ deep 2)))) (max-i 2 (/ pw 46)) (max-i 2 (/ deep 9)) (sg-deck stage 2) 90)))
+      (fill-rect x0 y0 pw deck (sg-deck stage 1)) (fill-rect x0 (- (+ y0 deck) (max-i 1 (/ deck 3))) pw (max-i 1 (/ deck 3)) (sg-deck stage 2)) (fill-rect x0 y0 pw (max-i 2 (/ deck 6)) (sg-deck stage 0))
+      (let [n (i32 (/ w 4.0))] (dotimes [k n] (fill-rect-a (+ x0 (/ (* k pw) n)) (+ y0 (/ deck 5)) (max-i 1 (/ deck 12)) (- deck (/ deck 5)) (sg-deck stage 3) 110)))
+      (when (= stage 0) (let [(pulse : F32) (+ 0.5 (* 0.5 (sin-f (* 0.05 (f32 (gi (g-frame)))))))] (fill-rect-a (+ x0 (/ pw 3)) (+ y0 (/ deck 2)) (/ pw 3) (max-i 2 (/ deck 7)) (rgb 120 240 255) (+ 110 (i32 (* 120.0 pulse)))))))))
+(defn sg-soft! [(stage : I32) (i : I32)] : Unit
+  (let [x0 (w2sx (- (plat-x i) (/ (plat-w i) 2.0))) w (w2sl (plat-w i)) y0 (w2sy (+ (plat-y i) (/ (plat-h i) 2.0))) h (w2sl (plat-h i))]
+    (do (fill-rect-a (+ x0 2) (+ y0 h) (- w 4) (max-i 2 (/ h 2)) (rgb 0 0 0) 70) (fill-rect x0 y0 w h (sg-deck stage 1)) (fill-rect x0 (+ y0 (/ h 2)) w (- h (/ h 2)) (sg-deck stage 2)) (fill-rect x0 y0 w (max-i 2 (/ h 5)) (sg-deck stage 0))
+        (dotimes [k 2] (let [bx (+ x0 (if (= k 0) (/ w 7) (- w (+ (/ w 7) (/ w 16)))))] (fill-rect bx (+ y0 h) (/ w 16) (max-i 2 (/ h 2)) (sg-deck stage 3)))))))
+(defn draw-stage [] : Unit
+  (let [stage (gi (g-stage-id))]
+    (do (dotimes [i (stage-count)] (if (= (plat-type i) 0) (sg-solid! stage i) (sg-soft! stage i)))
+        ;; the edge of everything shows only when somebody is near it
+        (let [l (w2sx (blast-left)) r (w2sx (blast-right)) t (w2sy (blast-top)) b (w2sy (blast-bottom))]
+          (do (when (> l -4) (fill-rect-a 0 0 (max-i 0 (+ l 4)) 540 (rgb 255 40 60) 34)) (when (< r 964) (fill-rect-a (- r 4) 0 (- 964 r) 540 (rgb 255 40 60) 34)) (when (> t -4) (fill-rect-a 0 0 960 (max-i 0 (+ t 4)) (rgb 255 40 60) 34)) (when (< b 544) (fill-rect-a 0 (- b 4) 960 (- 544 b) (rgb 255 40 60) 34)))))))
+
+;; ---- what flies, and what is seen of a blow -----------------------------------------------------------------------------------------------
+(defn dot! [(x : I32) (y : I32) (r : I32) (c : I32)] : Unit (do (fill-circle x y (+ r 2) (rgb 16 12 22)) (fill-circle x y r c)))
+(defn draw-shot! [(i : I32) (s : I32) (x : I32) (y : I32) (u : F32)] : Unit
+  (let [r (max-i 3 (i32 (* 0.62 u))) d (if (> (t-vx i) 0.0) 1 -1) t (gi (g-frame)) h (/ r 2)]
+    (case s
+      20 (do (dot! x y r (rgb 250 244 250)) (fill-circle x (+ y h) h (rgb 214 130 200)) (line x (- y r) (- x h) (- y (* 2 r)) 3 (rgb 70 170 70)) (line x (- y r) (+ x h) (- y (* 2 r)) 3 (rgb 90 200 90)))
+      22 (do (fill-circle-a x y (* 2 r) (rgb 200 220 255) 46) (fill-circle x y (+ r 2) (rgb 226 238 255)) (fill-circle (- x (* d h)) (- y h) r (rgb 60 50 110)))
+      23 (let [w (max-i 1 (i32 (* (f32 r) (fabs (sin-f (* 0.3 (f32 (+ t (* 7 i)))))))))] (do (fill-rect (- x (+ w 2)) (- y (+ r 1)) (+ 4 (* 2 w)) (+ 2 (* 2 r)) (rgb 90 56 12)) (fill-rect (- x w) (- y r) (* 2 w) (* 2 r) (rgb 255 214 70)) (fill-rect (- x (/ w 2)) (- y h) w r (rgb 255 244 170))))
+      24 (do (fill-circle-a x y (* 2 r) (rgb 255 220 90) 80) (fill-circle x y r (rgb 255 246 190)))
+      25 (do (fill-rect (- x r) (- y r) (* 2 r) (+ 2 (* 2 r)) (rgb 24 22 28)) (fill-rect (- x (- r 2)) (- y (- r 2)) (- (* 2 r) 4) (- (* 2 r) 2) (rgb 150 160 168)) (fill-rect (- x (- r 2)) (- y h) (- (* 2 r) 4) r (rgb 210 70 60)))
+      26 (do (dot! x y r (rgb 130 84 44)) (line x (- y r) (+ x h) (- y (* 2 r)) 3 (rgb 110 200 80)))
+      27 (let [q (i32 (* 1.5 (f32 r)))] (do (dot! x y q (rgb 66 140 226)) (fill-circle (- x h) (- y h) h (rgb 90 190 96)) (fill-circle (+ x h) (+ y (/ h 2)) h (rgb 90 190 96)) (fill-circle-a (- x h) (- y r) (max-i 1 (/ h 2)) (rgb 255 255 255) 190)))
+      28 (let [f (if (= (mod (/ t 4) 2) 0) 2 -2)] (do (fill-rect (- x (+ r 2)) (- (+ y f) (+ h 2)) (+ 4 (* 2 r)) (+ 4 r) (rgb 30 26 30)) (fill-rect (- x r) (- (+ y f) h) (* 2 r) r (rgb 255 250 214)) (fill-rect (- x h) (+ y f) r 2 (rgb 220 60 60))))
+      29 (do (fill-rect (- x (* 2 r)) (+ y h) (* 4 r) (max-i 3 (/ r 3)) (rgb 24 22 32)) (fill-rect (- x r) (- y r) (* 2 r) (+ r h) (rgb 40 38 52)) (fill-rect (- x r) (+ y (/ h 2)) (* 2 r) (max-i 2 (/ r 4)) (rgb 200 50 64)))
+      30 (do (dot! x y r (rgb 206 56 44)) (fill-circle (- x (/ r 3)) (- y (/ r 3)) (max-i 1 (/ r 4)) (rgb 240 120 96)) (fill-circle-a (- x (* d (* 2 r))) y r (rgb 255 150 40) 90))
+      31 (let [q (+ r (i32 (* (* 0.055 u) (f32 (- 40 (t-ttl-frames i))))))] (do (circle-outline x y q 16 3 (rgb 252 214 90)) (circle-outline (- x (* d h)) y (max-i 2 (- q (/ r 2))) 16 2 (rgb 255 246 200))))
+      32 (do (fill-circle x y r (rgb 20 26 34)) (fill-circle x y (- r 1) (case (mod i 3) 0 (rgb 130 255 180) 1 (rgb 170 210 255) (rgb 220 190 255))) (fill-rect (+ x (- r 2)) (- y (* 3 r)) 3 (* 3 r) (rgb 20 26 34)) (fill-rect (+ x r) (- y (* 3 r)) r 3 (rgb 20 26 34)))
+      33 (dotimes [k 5] (let [q (- x (* d (* k h))) w (i32 (* 3.0 (sin-f (+ (* 0.5 (f32 t)) (f32 k)))))] (dot! q (+ y w) (max-i 2 (- (- r 1) k)) (if (= k 0) (rgb 130 200 90) (rgb 84 150 70)))))
+      (let [c (if (and (= s 34) (= (mod (/ t 8) 2) 0)) (rgb 255 255 255) (rgb 90 240 250))] (do (fill-circle-a x y (* 2 r) (rgb 90 240 250) 60) (line (- x r) y x (- y r) 4 (rgb 20 30 50)) (line x (- y r) (+ x r) y 4 (rgb 20 30 50)) (line (+ x r) y x (+ y r) 4 (rgb 20 30 50)) (line x (+ y r) (- x r) y 4 (rgb 20 30 50)) (fill-circle x y h c))))))
+(defn draw-fx [] : Unit
+  (dotimes [i 64]
+    (let [left (load32 (fx-at i 0))]
+      (when (> left 0)
+        (let [(t : F32) (- 1.0 (/ (f32 left) (f32 (max-i 1 (load32 (fx-at i 1)))))) c (load32 (fx-at i 3)) x (w2sx (loadf32 (fx-at i 4))) y (w2sy (loadf32 (fx-at i 5))) (size : F32) (* (unit-px) (loadf32 (fx-at i 6))) d (load32 (fx-at i 7)) a (i32 (* 220.0 (- 1.0 t)))]
+          (case (load32 (fx-at i 2))
+            0 (do (fill-circle-a x y (max-i 2 (i32 (* size t))) c (/ a 5)) (circle-outline x y (max-i 2 (i32 (* size (+ 0.25 (* 0.75 (sg-ease t)))))) 26 (+ 1 (i32 (* 5.0 (- 1.0 t)))) (mix c (rgb 255 255 255) (/ a 2))))
+            1 (do (when (< t 0.3) (fill-circle x y (max-i 2 (i32 (* 0.32 size))) (rgb 255 255 255)))
+                  (dotimes [k 9] (let [(an : F32) (+ (* 0.698 (f32 k)) (* 0.5 (sg-val i k))) (r0 : F32) (* size (* 0.9 t)) (r1 : F32) (* size (+ 0.25 (* 0.85 t)))] (line (+ x (i32 (* r0 (cos-f an)))) (+ y (i32 (* r0 (sin-f an)))) (+ x (i32 (* r1 (cos-f an)))) (+ y (i32 (* r1 (sin-f an)))) (if (< t 0.5) 4 2) (if (= (mod k 2) 0) c (rgb 255 255 255))))))
+            2 (dotimes [k 7] (let [(s : F32) (* size (* (- (f32 k) 3.0) (* 0.33 (+ 0.3 t))))] (fill-circle-a (+ x (i32 s)) (- y (i32 (* (* size 0.2) (* t (sg-val i k))))) (max-i 2 (i32 (* (* 0.2 size) (- 1.1 t)))) c (/ a 2))))
+            3 (dotimes [k 12] (let [(an : F32) (+ -1.1 (* 0.2 (f32 k))) (r : F32) (* size (+ 0.75 (* 0.25 t)))] (when (< (fabs (- (/ (f32 k) 12.0) (* 1.2 t))) 0.45) (fill-circle-a (+ x (* d (i32 (* r (cos-f an))))) (+ y (i32 (* (* 0.75 r) (sin-f an)))) (max-i 3 (i32 (* (* 0.12 size) (- 1.2 t)))) (mix c (rgb 255 255 255) 120) a))))
+            (let [w (i32 size) h (max-i 2 (i32 (* (* 0.9 (unit-px)) (- 1.0 t))))] (do (fill-rect-a (- x (/ w 2)) (- y h) w (* 2 h) c (/ a 2)) (fill-rect-a (- x (/ w 2)) (- y (/ h 2)) w h (rgb 255 255 255) a)))))))))

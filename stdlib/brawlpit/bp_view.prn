@@ -1,7 +1,5 @@
-;; stdlib/brawlpit/bp_view.prn -- BRAWLPIT web engine: the match renderer (stage, fighters,
-;; projectiles, KO effects, HUD). A port of draw_stage / draw_player / draw_turnips /
-;; draw_edge_ko_effects / draw_hud from BRAWLPIT/apps/lobby/src/main.c onto the software
-;; framebuffer in bp_draw.prn. World units are the engine's own (a fighter is 2.3 wide, 4.2 tall).
+;; stdlib/brawlpit/bp_view.prn -- BRAWLPIT web engine: the match renderer: the camera, the fighters (bp_rig.prn), the HUD. The places and
+;; what flies are bp_stage.prn's. World units are the engine's own (a fighter is 2.3 wide, 4.2 tall).
 
 ;; ---- camera ---------------------------------------------------------------------------------
 (defn cam-x [] : F32 (gf (g-cam-x)))
@@ -34,9 +32,11 @@
         (inc! n)))
     (when (= n 0)
       (set! minx -10.0) (set! maxx 10.0) (set! miny -5.0) (set! maxy 10.0))
-    (let [(tx : F32) (/ (+ minx maxx) 2.0)
-          (ty : F32) (/ (+ miny maxy) 2.0)
-          (tz : F32) (clamp-f (fmax2 (* (- maxx minx) 0.8) (* (- maxy miny) 0.7)) 30.0 100.0)]
+    ;; the ground is always somebody
+    (set! miny (fmin2 miny (+ (main-top) 4.0))) (set! maxy (fmax2 maxy (+ (main-top) 1.0))) (set! minx (fmin2 minx 7.0)) (set! maxx (fmax2 maxx -7.0))
+    (let [(tz : F32) (clamp-f (fmax2 (+ 8.5 (* (- maxx minx) 0.36)) (+ 9.0 (* (- maxy miny) 0.56))) 13.5 100.0)
+          (tx : F32) (* 0.92 (/ (+ minx maxx) 2.0))
+          (ty : F32) (- (+ 5.4 (/ (+ miny maxy) 2.0)) (* 0.17 tz))]
       (if snap
           (do (gf! (g-cam-x) tx) (gf! (g-cam-y) ty) (gf! (g-cam-zoom) tz))
           (do (gf! (g-cam-x) (+ (cam-x) (* (- tx (cam-x)) 0.14)))
@@ -51,43 +51,6 @@
   (case i
     0 (rgb 0 230 255) 1 (rgb 255 70 220) 2 (rgb 255 170 40) 3 (rgb 120 255 120)
     4 (rgb 255 100 100) 5 (rgb 170 140 255) 6 (rgb 255 255 100) (rgb 200 200 200)))
-
-;; ---- background and stage --------------------------------------------------------------------
-(defn draw-background [] : Unit
-  (do
-    (fill-gradient (rgb 14 8 32) (rgb 6 4 16))
-    ;; neon grid that drifts with the camera, so motion reads at any zoom
-    (let [(step : F32) 10.0
-          (u : F32) (unit-px)
-          (x0 : F32) (* (floor (/ (- (cam-x) (* 480.0 (/ 1.0 u))) step)) step)]
-      (dotimes [i 40]
-        (let [(wx : F32) (+ x0 (* (f32 i) step))
-              sx (w2sx wx)]
-          (when (and (>= sx 0) (< sx 960))
-            (fill-rect-a sx 0 1 540 (rgb 120 60 200) 16)))))
-    (let [(step : F32) 10.0
-          (y0 : F32) (* (floor (/ (- (cam-y) (cam-zoom)) step)) step)]
-      (dotimes [i 24]
-        (let [(wy : F32) (+ y0 (* (f32 i) step))
-              sy (w2sy wy)]
-          (when (and (>= sy 0) (< sy 540))
-            (fill-rect-a 0 sy 960 1 (rgb 120 60 200) 16)))))))
-
-(defn draw-stage [] : Unit
-  (do
-    ;; blast zone (the KO boundary), dim red
-    (let [l (w2sx (blast-left)) r (w2sx (blast-right)) t (w2sy (blast-top)) b (w2sy (blast-bottom))]
-      (rect-outline l t (- r l) (- b t) 1 (rgb 90 10 20)))
-    (dotimes [i (stage-count)]
-      (let [x0 (w2sx (- (plat-x i) (/ (plat-w i) 2.0)))
-            y0 (w2sy (+ (plat-y i) (/ (plat-h i) 2.0)))
-            w (w2sl (plat-w i))
-            h (w2sl (plat-h i))
-            solid (= (plat-type i) 0)
-            rim (if solid (rgb 0 255 255) (rgb 255 0 255))]
-        (fill-rect x0 y0 w h (rgb 22 18 40))
-        (fill-rect-a x0 y0 w (max-i 2 (/ h 3)) rim 40)
-        (rect-outline x0 y0 w h 2 rim)))))
 
 ;; ---- fighter drawing in local space (origin = feet, x mirrored by facing) -------------------
 (defn lx [(px : I32) (fl : I32) (u : F32) (x : F32)] : I32
@@ -115,269 +78,20 @@
 (defn lline [(px : I32) (py : I32) (fl : I32) (u : F32) (x0 : F32) (y0 : F32) (x1 : F32) (y1 : F32) (th : I32) (c : I32)] : Unit
   (line (lx px fl u x0) (ly py u y0) (lx px fl u x1) (ly py u y1) th c))
 
-;; has this character's portrait been uploaded by the page?
-(defn sprite-loaded? [(cid : I32)] : Bool
-  (and (and (>= cid 0) (< cid 10))   ; ten portrait slots: fighters 0-9 (LAMPWING draws itself)
-       (not (= (bit-and (gi (g-sprite-mask)) (shl 1 cid)) 0))))
-
-;; the native client draws a 4.4-unit square portrait centred at local (0, 2.4); fighters without
-;; one (Petalia, Vexar) keep the flat-colour body. mode: 0 as-is, 1 white flash, 2 grey flicker.
-(defn draw-portrait [(cid : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (mode : I32)] : Unit
-  (let [sz (max-i 2 (i32 (+ (* 4.4 u) 0.5)))]
-    (blit (+ (sprites-base) (* cid 65536)) 128 128
-          (- px (/ sz 2)) (ly py u 4.6) sz sz (< fl 0) mode)))
-
-;; ---- the duck: one animation set for every fighter -------------------------------------------
-;; duck.png (WOTAN/scripts/build-brawlpit-duck.py) is a 640x340 atlas of 29 frames of 80x68, uploaded
-;; by the page to duck-base. All fighters share the frames; the tuxedo and the beak are recoloured
-;; from the FighterDef body / accent colours so two ducks in a match are never the same duck.
-(defn duck-loaded? [] : Bool (not (= (gi (g-duck-ready)) 0)))
-
-;; frame numbers (keep in step with FRAMES in build-brawlpit-duck.py)
-(defn df-walk [] : I32 0)      ; 0-3
-(defn df-idle [] : I32 4)      ; 4-7
-(defn df-jab [] : I32 8)       ; 8-9
-(defn df-dash [] : I32 10)     ; 10-13 dash-punch
-(defn df-kick [] : I32 14)     ; 14-17
-(defn df-squat [] : I32 18)    ; jump-squat: landing, shield, dodge
-(defn df-rise [] : I32 19)     ; wings up
-(defn df-fall [] : I32 20)
-(defn df-flap [] : I32 21)     ; flap recovery
-(defn df-hurt [] : I32 22)
-(defn df-down [] : I32 23)     ; knocked down
-(defn df-gun [] : I32 24)      ; 24-28 quack shotgun
-
-;; which frame this fighter is in, from its simulation state
-(defn duck-frame-of [(p : I32) (frame : I32)] : I32
-  (let [st (p-state p)
-        grounded (not (= (p-on-ground p) 0))
-        (speed : F32) (fabs (p-vx p))]
-    (cond
-      (> (p-shotgun-timer p) 0)
-        (let [e (- (c-shotgun-total) (p-shotgun-timer p))]
-          (cond (< e 5) 24 (< e 9) 25 (< e 13) 26 (< e 19) 27 :else 28))
-      (= st (st-stunned)) (if grounded (df-down) (df-hurt))
-      (= st (st-rosie-dash))
-        (let [d (p-rosie-dash-frame p)]
-          (cond (< d 4) 10 (< d 10) 11 (< d 15) 12 :else 13))
-      (and (= st (st-attack)) (> (p-attack-timer p) 0))
-        (let [e (- (c-attack-active) (p-attack-timer p))]
-          (if grounded
-              (if (< e 5) (df-jab) (+ (df-jab) 1))
-              (cond (< e 3) 14 (< e 7) 15 (< e 10) 16 :else 17)))
-      (= st (st-upb)) (df-flap)
-      (or (= st (st-wavedash)) (or (= st (st-shield)) (> (p-upb-landing-lag p) 0))) (df-squat)
-      (not grounded) (if (> (p-vy p) 0.3) (df-rise) (df-fall))
-      (> speed 0.15) (+ (df-walk) (mod (/ frame 6) 4))
-      :else (+ (df-idle) (mod (/ frame 12) 4)))))
-
-;; ---- LAMPWING: its own animation set, drawn from code (no atlas) -----------------------------
-;; A moth courier carrying a lantern. Each pose is a set of joint parameters (wing angle and
-;; length, body bob and lean, the lantern hand, leg stride) chosen from the simulation state, and
-;; animated by the frame counter. Nothing here is shared with the duck frames above.
-(defn lw-pose-idle [] : I32 0)
-(defn lw-pose-walk [] : I32 1)
-(defn lw-pose-jab [] : I32 2)
-(defn lw-pose-lift [] : I32 3)
-(defn lw-pose-tether [] : I32 4)
-(defn lw-pose-lantern [] : I32 5)
-(defn lw-pose-glide [] : I32 6)
-(defn lw-pose-blink [] : I32 7)
-(defn lw-pose-hurt [] : I32 8)
-(defn lw-pose-down [] : I32 9)
-(defn lw-pose-rise [] : I32 10)
-(defn lw-pose-fall [] : I32 11)
-(defn lw-pose-squat [] : I32 12)
-(defn lw-pose-count [] : I32 13)
-
-(defn lw-pose-of [(p : I32)] : I32
-  (let [st (p-state p)
-        grounded (not (= (p-on-ground p) 0))
-        mk (p-move-kind p)
-        mt (p-move-timer p)]
-    (cond
-      (= st (st-stunned)) (if grounded (lw-pose-down) (lw-pose-hurt))
-      (= st (st-glide)) (lw-pose-glide)
-      (and (> mt 0) (= mk (lw-mk-blink))) (lw-pose-blink)
-      (and (> mt 0) (= mk (lw-mk-tether))) (lw-pose-tether)
-      (and (> mt 0) (= mk (lw-mk-lantern))) (lw-pose-lantern)
-      (and (= st (st-attack)) (> (p-attack-timer p) 0))
-        (if (and grounded (>= (p-combo-step p) 2)) (lw-pose-lift) (lw-pose-jab))
-      (or (= st (st-shield)) (> (p-upb-landing-lag p) 0)) (lw-pose-squat)
-      (not grounded) (if (> (p-vy p) 0.3) (lw-pose-rise) (lw-pose-fall))
-      (> (fabs (p-vx p)) 0.15) (lw-pose-walk)
-      :else (lw-pose-idle))))
-
-;; joint parameters: wing angle above the back (radians), wing length, body bob, lantern hand x/y
-(defn lw-wing-angle [(pose : I32) (t : F32)] : F32
-  (case pose
-    0 (+ 1.1 (* 0.25 (sin-f (* t 0.15))))
-    1 (+ 1.0 (* 0.35 (sin-f (* t 0.3))))
-    2 2.5
-    3 (+ 1.6 (* 0.5 (sin-f (* t 0.9))))
-    4 0.7
-    5 1.3
-    6 (+ 0.15 (* 0.08 (sin-f (* t 0.2))))
-    7 (+ 1.5 (* 0.6 (sin-f (* t 1.3))))
-    8 2.3
-    9 0.05
-    10 (+ 1.4 (* 0.7 (sin-f (* t 0.8))))
-    11 0.6
-    12 2.0
-    1.0))
-(defn lw-wing-len [(pose : I32)] : F32
-  (case pose 6 3.8 3 3.2 9 2.2 12 2.0 2.8))
-(defn lw-bob [(pose : I32) (t : F32)] : F32
-  (case pose
-    0 (* 0.12 (sin-f (* t 0.15)))
-    1 (* 0.18 (fabs (sin-f (* t 0.3))))
-    5 -0.7
-    9 -1.3
-    12 -0.4
-    3 0.3
-    0.0))
-(defn lw-hand-x [(pose : I32) (t : F32)] : F32
-  (case pose 0 (+ 1.0 (* 0.15 (sin-f (* t 0.15)))) 2 2.1 3 0.5 4 2.0 5 1.3 6 0.9 9 1.6 12 0.8 1.1))
-(defn lw-hand-y [(pose : I32)] : F32
-  (case pose 2 2.3 3 3.6 4 2.5 5 0.4 6 1.4 9 0.4 2.0))
-
-(defn lw-wing [(px : I32) (py : I32) (fl : I32) (u : F32) (sx : F32) (sy : F32) (a : F32) (len : F32)
-               (c : I32) (edge : I32)] : Unit
-  ;; a fan of five strokes from the shoulder: a solid wing that keeps its shape at any angle.
-  ;; The wing points backward (-x) at a = 0 and swings up and over to the front as a grows past pi/2.
-  (dotimes [k 5]
-    (let [(ak : F32) (- a (* 0.14 (f32 k)))
-          (lk : F32) (* len (- 1.0 (* 0.13 (f32 k))))
-          (tx : F32) (- sx (* lk (cos-f ak)))
-          (ty : F32) (+ sy (* lk (sin-f ak)))]
-      (lline px py fl u sx sy tx ty (max-i 2 (i32 (* 0.32 u))) (if (= k 0) edge c)))))
-
-(defn draw-lampwing [(pose : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (frame : I32) (col : I32) (mode : I32)] : Unit
-  (let [(t : F32) (f32 frame)
-        (a : F32) (lw-wing-angle pose t)
-        (wl : F32) (lw-wing-len pose)
-        (b : F32) (lw-bob pose t)
-        acc (if (= mode 1) (rgb 255 255 255) (accent-col (char-lampwing)))
-        edge (mix col (rgb 0 0 0) 120)
-        wing (mix col (rgb 255 255 255) 60)
-        (hx : F32) (lw-hand-x pose t)
-        (hy : F32) (+ (lw-hand-y pose) b)
-        (stride : F32) (if (= pose (lw-pose-walk)) (* 0.5 (sin-f (* t 0.3))) 0.0)
-        (lean : F32) (case pose 2 0.35 4 0.3 6 0.5 8 -0.4 0.0)]
-    ;; the far wings first, smaller and darker, then the body, then the near wings
-    (lw-wing px py fl u -0.1 (+ 2.7 b) (- a 0.5) (* wl 0.75) (mix wing (rgb 0 0 0) 90) edge)
-    (if (= pose (lw-pose-down))
-        (do (lcircle px py fl u -0.4 (+ 1.6 b) 0.9 col true)
-            (lcircle px py fl u 0.6 (+ 1.6 b) 0.6 (mix col (rgb 255 255 255) 40) true))
-        (do
-          ;; legs
-          (lline px py fl u 0.0 (+ 1.4 b) (+ 0.4 stride) 0.0 2 edge)
-          (lline px py fl u -0.3 (+ 1.4 b) (- -0.4 stride) 0.0 2 edge)
-          ;; abdomen, thorax, head
-          (lcircle px py fl u -1.0 (+ 1.4 b) 0.55 col true)
-          (lcircle px py fl u -0.5 (+ 1.8 b) 0.75 col true)
-          (lcircle px py fl u lean (+ 2.5 b) 0.85 col true)
-          (lcircle px py fl u (+ 0.75 lean) (+ 3.35 b) 0.55 (mix col (rgb 255 255 255) 40) true)
-          (lcircle px py fl u (+ 0.98 lean) (+ 3.45 b) 0.17 (rgb 10 8 16) true)
-          ;; feathered antennae
-          (lline px py fl u (+ 0.85 lean) (+ 3.8 b) (+ 1.5 lean) (+ 4.7 b) 1 acc)
-          (lline px py fl u (+ 0.65 lean) (+ 3.85 b) (+ 0.95 lean) (+ 4.9 b) 1 acc)
-          (lline px py fl u (+ 1.2 lean) (+ 4.3 b) (+ 1.45 lean) (+ 4.2 b) 1 acc)
-          (lline px py fl u (+ 0.82 lean) (+ 4.4 b) (+ 1.05 lean) (+ 4.35 b) 1 acc)))
-    (lw-wing px py fl u 0.0 (+ 2.8 b) a wl wing edge)
-    ;; the lantern: an arm, a string and the light (set down on the ground for LANTERN DROP)
-    (when (not (= pose (lw-pose-lantern)))
-      (lline px py fl u (+ 0.3 lean) (+ 2.2 b) hx hy 2 edge)
-      (lline px py fl u hx hy hx (- hy 0.5) 1 (rgb 60 50 40))
-      (let [lsx (lx px fl u hx)
-            lsy (ly py u (- hy 0.95))
-            r (max-i 2 (i32 (* 0.42 u)))]
-        (fill-circle-a lsx lsy (* r 3) acc 50)
-        (fill-circle lsx lsy r acc)
-        (fill-circle lsx lsy (max-i 1 (/ r 2)) (rgb 255 250 220))))
-    (when (= pose (lw-pose-lantern))
-      (lline px py fl u (+ 0.3 lean) (+ 2.2 b) hx (+ hy 0.4) 2 edge))))
-
-;; SILK TETHER's line and CANDLE BLINK's afterimage, in world space (they outlive the pose)
-(defn draw-lampwing-fx [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
+;; LAMPWING's line of silk and the FROG's tongue, and the light a blink leaves behind
+(defn draw-pulls [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
   (when (> (p-move-timer p) 0)
     (cond
       (= (p-move-kind p) (lw-mk-tether))
-        (line (lx px fl u 2.0) (ly py u 2.5) (w2sx (p-move-x p)) (w2sy (p-move-y p)) 1 (rgb 235 235 250))
+        (let [frog (= (p-character-id p) (char-frog)) c (if frog (rgb 240 90 120) (rgb 235 235 250)) x1 (w2sx (p-move-x p)) y1 (w2sy (p-move-y p))]
+          (do (line (lx px fl u 1.4) (ly py u 2.7) x1 y1 (if frog 9 3) (if frog (rgb 120 30 50) c)) (line (lx px fl u 1.4) (ly py u 2.7) x1 y1 (if frog 5 1) c) (when frog (fill-circle x1 y1 (w2sl 0.5) c))))
       (= (p-move-kind p) (lw-mk-blink))
-        (let [ax (w2sx (p-move-x p))
-              ay (w2sy (+ (p-move-y p) 2.2))
-              fade (* 12 (p-move-timer p))]
-          (fill-circle-a ax ay (w2sl 1.6) (accent-col (char-lampwing)) fade)
-          (fill-circle-a ax ay (w2sl 0.7) (rgb 255 250 220) fade))
+        (let [ax (w2sx (p-move-x p)) ay (w2sy (+ (p-move-y p) 2.2)) fade (* 12 (p-move-timer p))]
+          (do (fill-circle-a ax ay (w2sl 1.6) (accent-col (char-lampwing)) fade) (fill-circle-a ax ay (w2sl 0.7) (rgb 255 250 220) fade)))
       :else unit)))
 
-;; tuxedo (dark, low saturation) takes the body colour, beak and feet (orange) the accent; the
-;; black outline and the cream feathers are left alone
-(defn duck-tint [(c : I32) (body : I32) (acc : I32)] : I32
-  (let [r (col-r c) g (col-g c) b (col-b c)
-        mx (max-i r (max-i g b))
-        mn (min-i r (min-i g b))]
-    (cond
-      (and (> (- r b) 90) (and (> (- r g) 40) (> g 50)))
-        (rgb (min-i 255 (/ (* (col-r acc) r) 235))
-             (min-i 255 (/ (* (col-g acc) r) 235))
-             (min-i 255 (/ (* (col-b acc) r) 235)))
-      (and (< mx 112) (and (> mx 23) (< (- mx mn) 48)))
-        (rgb (min-i 255 (/ (* (col-r body) mx) 64))
-             (min-i 255 (/ (* (col-g body) mx) 64))
-             (min-i 255 (/ (* (col-b body) mx) 64)))
-      :else (bit-or (opaque) (bit-and c 16777215)))))
-
-;; nearest-neighbour blit of atlas frame fr (80x68), mirrored when flip; mode as in blit
-(defn blit-duck [(fr : I32) (dx : I32) (dy : I32) (dw : I32) (dh : I32) (flip : Bool) (mode : I32)
-                 (body : I32) (acc : I32)] : Unit
-  (let [src (+ (duck-base) (shl (+ (* (* (/ fr 8) 68) 640) (* (mod fr 8) 80)) 2))]
-    (when (and (> dw 0) (> dh 0))
-      (dotimes [y dh]
-        (let [py (+ dy y)]
-          (when (and (>= py 0) (< py 540))
-            (let [sy (/ (* y 68) dh)]
-              (dotimes [x dw]
-                (let [px (+ dx x)]
-                  (when (and (>= px 0) (< px 960))
-                    (let [sx (/ (* (if flip (- (- dw 1) x) x) 80) dw)
-                          c (load32 (+ src (shl (+ (* sy 640) sx) 2)))]
-                      (when (>= (bit-and (ushr c 24) 255) 128)
-                        (store32! (px-addr px py)
-                                  (cond (= mode 1) -1
-                                        (= mode 2) (rgb 128 128 128)
-                                        :else (duck-tint c body acc)))))))))))))))
-
-;; the 80x68 cell is 6.72 x 5.71 world units: the duck is ~4.2 tall and its feet sit on the cell floor
-(defn draw-duck [(cid : I32) (fr : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (mode : I32)] : Unit
-  (let [dw (max-i 8 (i32 (* 6.72 u)))
-        dh (max-i 8 (i32 (* 5.71 u)))]
-    (blit-duck fr (- px (/ dw 2)) (- (+ py (i32 (* 0.15 u))) dh) dw dh (< fl 0) mode
-               (body-col cid) (accent-col cid))))
-
-;; the flat-colour fighter (what the native client draws for a fighter with no sprite)
-(defn draw-body [(cid : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (col : I32) (mode : I32)] : Unit
-  (cond
-    (= cid (char-lampwing))
-      (draw-lampwing (lw-pose-idle) px py fl u (gi (g-frame)) col mode)
-    (duck-loaded?)
-      (draw-duck cid (+ (df-idle) (mod (/ (gi (g-frame)) 12) 4)) px py fl u mode)
-    (sprite-loaded? cid)
-      (draw-portrait cid px py fl u mode)
-    :else
-      (let [acc (accent-col cid)
-            edge (mix col (rgb 0 0 0) 150)]
-        (if (= cid (char-petalia))
-            (do (lrect px py fl u 0.0 2.0 1.8 3.6 col)
-                (lrect-outline px py fl u 0.0 2.0 1.8 3.6 edge)
-                (lcircle px py fl u 0.0 4.4 1.0 acc false))
-            (do (lrect px py fl u 0.0 2.0 2.3 4.2 col)
-                (lrect-outline px py fl u 0.0 2.0 2.3 4.2 edge)
-                (lrect px py fl u 0.2 3.1 1.0 0.35 (rgb 255 133 26))
-                (lrect-outline px py fl u 1.5 2.2 1.1 0.9 (rgb 217 242 255))))
-        ;; the eye marks which way it faces
-        (lrect px py fl u 0.5 3.0 0.5 0.5 (rgb 0 0 0)))))
+;; a fighter standing in a menu: who is the puppet's own place (8 and up), so that several can be there at once
+(defn draw-body [(who : I32) (cid : I32) (proud : Bool) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit (rig-poser! (+ 8 who) cid proud px py fl u))
 
 (defn draw-shield [(p : I32) (px : I32) (py : I32) (u : F32) (col : I32)] : Unit
   (let [(ratio : F32) (/ (p-shield-health p) (c-shield-max))
@@ -396,118 +110,61 @@
       :else
         (circle-outline cx cy (max-i 2 (i32 (* r u))) 16 1 tint))))
 
+;; the sweep of a swing, where it can land
 (defn draw-attack-fx [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
-  (do
-    (when (and (= (p-state p) (st-attack)) (> (p-attack-timer p) 0))
-      (let [(progress : F32) (- 1.0 (/ (f32 (p-attack-timer p)) (f32 (c-attack-active))))
-            (punch : F32) (sin-f (* progress 3.1415927))
-            (reach : F32) (+ 2.0 (* punch 2.2))
-            (hx : F32) (+ 1.4 (* punch 1.2))
-            (hh : F32) (+ 1.8 (* punch 0.7))]
-        (lrect-a px py fl u hx 1.0 reach hh (rgb 255 40 40) 70)
-        (lrect-outline px py fl u hx 1.0 reach hh (rgb 255 60 60))))
-    (when (or (> (p-smash-charge-timer p) 0) (> (p-smash-active-timer p) 0))
-      (let [(charge : F32) (p-smash-charge-level p)
-            (pulse : F32) (if (> (p-smash-active-timer p) 0)
-                              (- 1.0 (/ (f32 (p-smash-active-timer p)) (f32 (c-smash-active))))
-                              charge)
-            (radius : F32) (+ 0.8 (* pulse 1.6))
-            (len : F32) (+ 2.5 (* pulse 2.5))]
-        (lcircle px py fl u 2.0 2.5 radius (rgb 51 230 255) false)
-        (lline px py fl u 0.8 2.0 (+ 0.8 len) 2.0 2 (rgb 51 230 255))))
-    (when (> (p-smash-flash-timer p) 0)
-      (lrect px py fl u 0.0 0.5 0.6 0.6 (rgb 255 230 51)))))
-
-(defn draw-recovery-fx [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
-  (when (classic-moves?)
-    (when (and (not (= (p-umbrella-open p) 0)) (= (p-character-id p) (char-petalia)))
-      (lline px py fl u 0.0 4.0 0.0 6.5 2 (rgb 255 102 204))
-      (lcircle px py fl u 0.0 7.0 1.8 (rgb 255 102 204) false))
-    (when (and (= (p-state p) (st-upb)) (= (p-character-id p) (char-vexar)))
-      (lline px py fl u -0.5 -0.5 -0.1 -2.0 2 (rgb 26 255 255))
-      (lline px py fl u 0.5 -0.5 0.1 -2.0 2 (rgb 26 255 255)))))
+  (when (and (= (p-state p) (st-attack)) (> (p-attack-timer p) 0))
+    (let [e (- (c-attack-active) (p-attack-timer p)) air (= (p-on-ground p) 0)]
+      (dotimes [k 7]
+        (let [(t : F32) (/ (f32 k) 6.0) (a : F32) (+ (if air -1.3 -0.9) (* (if air 1.5 1.6) t)) (r : F32) (if air 2.9 3.1) fade (- 150 (+ (* 24 (abs-i (- k (/ e 2)))) (* 7 e)))]
+          (when (and (> e 1) (> fade 0))
+            (fill-circle-a (lx px fl u (+ 0.4 (* r (cos-f a)))) (ly py u (- 2.1 (* (* 0.8 r) (sin-f a)))) (max-i 2 (i32 (* (- 0.50 (* 0.3 (fabs (- t 0.5)))) u))) (rgb 255 255 255) fade)))))))
 
 ;; the equipped hat, 32x32 RGBA in the hat atlas slot, sitting on the head
-(defn draw-hat [(p : I32) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
-  (let [h (p-hat p)]
+(defn hat-on! [(h : I32) (x : I32) (y : I32) (fl : I32) (u : F32)] : Unit
+  (let [sz (i32 (* 1.9 u))]
     (cond
       (< h 0) unit
-      (< h 8)
-        (when (not (= (bit-and (gi (g-hat-mask)) (shl 1 h)) 0))
-          (let [sz (w2sl 2.0)]
-            (blit (+ (hats-base) (* h 4096)) 32 32
-                  (- (lx px fl u 0.0) (/ sz 2)) (- (ly py u 5.0) (/ sz 2)) sz sz (< fl 0) 0)))
+      (< h 8) (when (not (= (bit-and (gi (g-hat-mask)) (shl 1 h)) 0)) (blit (+ (hats-base) (* h 4096)) 32 32 (- x (/ sz 2)) (- y (/ (* sz 7) 10)) sz sz (< fl 0) 0))
       ;; the three free colour hats (the native client's HAT_BLUE / HAT_RED / HAT_GREEN)
       :else
-        (let [c (case h 8 (rgb 51 102 255) 9 (rgb 230 38 38) (rgb 51 217 77))]
-          (lrect px py fl u 0.0 4.35 1.3 0.3 c)
-          (lrect px py fl u 0.0 4.9 0.8 0.5 c)))))
+        (let [c (case h 8 (rgb 51 102 255) 9 (rgb 230 38 38) (rgb 51 217 77)) w (i32 (* 1.5 u)) t (i32 (* 0.9 u)) b (max-i 2 (i32 (* 0.24 u)))]
+          (do (fill-rect (- x (+ 1 (/ t 2))) (- y (+ 1 (i32 (* 0.72 u)))) (+ t 2) (i32 (* 0.75 u)) (rgb 16 12 22)) (fill-rect (- x (+ 1 (/ w 2))) (- y 1) (+ w 2) (+ b 2) (rgb 16 12 22))
+              (fill-rect (- x (/ t 2)) (- y (i32 (* 0.72 u))) t (i32 (* 0.75 u)) c) (fill-rect (- x (/ t 2)) (- y (max-i 2 (/ b 1))) t (max-i 1 (/ b 2)) (mix c (rgb 0 0 0) 120)) (fill-rect (- x (/ w 2)) y w b c))))))
+(defn draw-hat [(p : I32) (fl : I32) (u : F32)] : Unit (hat-on! (p-hat p) (rig-crown-x p) (+ (rig-crown-y p) (i32 (* 0.18 u))) fl u))
 
 (defn draw-player [(p : I32) (frame : I32)] : Unit
-  (when (not (= (p-state p) (st-dead)))
-    (let [u (unit-px)
-          px (w2sx (p-x p))
-          py (w2sy (p-y p))
-          fl (if (< (p-facing p) 0) -1 1)
-          cid (p-character-id p)
-          scol (slot-color p)
-          (col0 : I32) (body-col cid)
-          col (cond
-                (= (p-state p) (st-stunned)) (rgb 255 255 0)
-                (> (p-hit-flash-timer p) 0) (rgb 255 255 255)
-                (and (> (p-invuln-frames p) 0) (= (mod (/ frame 3) 2) 0)) (rgb 128 128 128)
-                :else col0)]
-      (let [mode (cond (> (p-hit-flash-timer p) 0) 1
-                       (and (> (p-invuln-frames p) 0) (= (mod (/ frame 3) 2) 0)) 2
-                       :else 0)]
-        (cond
-          (= cid (char-lampwing)) (draw-lampwing (lw-pose-of p) px py fl u frame col mode)
-          (duck-loaded?) (draw-duck cid (duck-frame-of p frame) px py fl u mode)
-          :else (draw-body cid px py fl u col mode)))
-      (when (= cid (char-lampwing)) (draw-lampwing-fx p px py fl u))
-      (when (and (= (p-state p) (st-stunned)) (and (sprite-loaded? cid) (not (duck-loaded?))))
-        (let [sz (w2sl 4.4)]
-          (rect-outline (- px (/ sz 2)) (ly py u 4.6) sz sz 2 (rgb 255 255 0))))
-      (when (= (p-state p) (st-shield)) (draw-shield p px py u col0))
+  (when (and (not (= (p-state p) (st-dead))) (<= (p-respawn-timer p) 0))
+    (let [u (unit-px) px (w2sx (p-x p)) py (w2sy (p-y p)) fl (if (< (p-facing p) 0) -1 1) cid (p-character-id p) scol (slot-color p)
+          freeze (if (and (> (p-hitlag-frames p) 0) (= (p-state p) (st-stunned))) (- (* 4 (mod frame 2)) 2) 0)
+          look (cond (> (p-hit-flash-timer p) 5) 1 (> (p-invuln-frames p) 0) (if (= (mod (/ frame 4) 2) 0) 2 0) (> (kit-word p 1) 0) 2 :else 0)
+          tint (cond (= look 1) (rgb 255 255 255) (> (p-invuln-frames p) 0) (rgb 255 255 255) :else (rgb 252 210 80))]
+      (when (not (= (p-on-ground p) 0)) (dotimes [k 3] (fill-rect-a (- px (i32 (* (- 1.5 (* 0.3 (f32 k))) u))) (+ py (- k 1)) (i32 (* (- 3.0 (* 0.6 (f32 k))) u)) 2 (rgb 0 0 0) 70)))
+      (draw-pulls p px py fl u)
+      (rig-player! p frame (+ px freeze) (+ py 1) fl u look tint)
+      (when (> (kit-word p 0) 0) (circle-outline px (- py (i32 (* 4.9 u))) (max-i 3 (i32 (* 0.5 u))) 12 2 (rgb 255 240 120)))
+      (when (= (p-state p) (st-shield)) (draw-shield p px py u (body-col cid)))
       (draw-attack-fx p px py fl u)
-      (draw-recovery-fx p px py fl u)
-      (draw-hat p px py fl u)
-      ;; name tag
-      (let [lab (p-label p)
-            ty (- py (i32 (* 7.4 u)))]
-        (case lab
-          0 unit
-          (draw-text-c (hud-name p) px ty 1 scol))))))
+      (draw-hat p fl u)
+      ;; whose he is: an arrow over his head
+      (when (!= (p-label p) 0)
+        (let [ty (- py (i32 (* 6.3 u)))]
+          (draw-text-c (hud-name p) px (- ty 16) 1 scol)
+          (dotimes [r 6] (fill-rect (- px (- 6 r)) (+ ty (+ 2 r)) (* 2 (- 6 r)) 1 scol)))))))
 
 (defn draw-turnips [] : Unit
   (dotimes [i 16]
     (when (not (= (t-active i) 0))
-      (let [u (unit-px)
-            sx (w2sx (t-x i))
-            sy (w2sy (t-y i))
-            r (max-i 2 (i32 (* 0.6 u)))
-            style (t-style i)]
+      (let [u (unit-px) sx (w2sx (t-x i)) sy (w2sy (t-y i)) r (max-i 2 (i32 (* 0.6 u))) style (t-style i)]
         (cond
-          (= style (c-style-bow))
-            (do (fill-rect (- sx r) (- sy (/ r 2)) (* 2 r) r (rgb 255 60 200))
-                (fill-rect (- sx 2) (- sy r) 4 (* 2 r) (rgb 255 120 230)))
+          (>= style 20) (draw-shot! i style sx sy u)
           (= style (c-style-pellet))
             (let [pr (max-i 2 (i32 (* 0.3 u)))]
               (fill-rect-a (- sx (* (if (> (t-vx i) 0.0) 1 -1) (* 2 pr))) (- sy 1) (* 2 pr) 2 (rgb 255 200 80) 120)
               (fill-circle sx sy pr (rgb 255 235 120)))
-          (= style (c-style-hat))
-            (do (fill-rect (- sx r) (+ sy (/ r 2)) (* 2 r) 3 (rgb 20 20 24))
-                (fill-rect (- sx (/ r 2)) (- sy r) r (+ r (/ r 2)) (rgb 30 30 36)))
-          (= style (c-style-lantern))      ; LAMPWING's LANTERN DROP, set down and glowing
-            (let [acc (accent-col (char-lampwing))
-                  pulse (+ 40 (* 20 (mod (/ (gi (g-frame)) 6) 3)))]
-              (fill-circle-a sx sy (* r 3) acc pulse)
-              (fill-rect (- sx (/ r 2)) (- sy r) r (* 2 r) (rgb 60 50 40))
-              (fill-circle sx sy (max-i 2 (/ (* r 3) 4)) acc)
-              (fill-circle sx sy (max-i 1 (/ r 3)) (rgb 255 250 220)))
-          :else
-            (do (fill-circle sx sy r (if (= style (char-vexar)) (rgb 204 242 255) (rgb 230 204 153)))
-                (line sx (- sy (i32 (* 0.4 u))) sx (- sy (i32 (* 0.8 u))) 2 (rgb 51 179 51))))))))
+          (= style (c-style-hat)) (draw-shot! i 29 sx sy u)
+          :else      ; LAMPWING's LANTERN DROP, set down and glowing
+            (let [acc (accent-col (char-lampwing)) pulse (+ 40 (* 20 (mod (/ (gi (g-frame)) 6) 3)))]
+              (fill-circle-a sx sy (* r 3) acc pulse) (fill-rect (- sx (/ r 2)) (- sy r) r (* 2 r) (rgb 60 50 40)) (fill-circle sx sy (max-i 2 (/ (* r 3) 4)) acc) (fill-circle sx sy (max-i 1 (/ r 3)) (rgb 255 250 220))))))))
 
 (defn draw-edge-ko [] : Unit
   (dotimes [i 16]
@@ -533,37 +190,26 @@
 (defn draw-hud [] : Unit
   (let [n (gi (g-num-players))]
     (when (> n 0)
-      (let [pw (min-i 232 (- (/ 960 n) 12))
-            total (* n (+ pw 12))
-            x0 (/ (- 960 total) 2)]
+      (let [pw 214 x0 (/ (- 960 (* n (+ pw 14))) 2)]
         (dotimes [i n]
-          (let [px (+ x0 (+ 6 (* i (+ pw 12))))
-                py 470
-                scol (slot-color i)
-                dead (= (p-state i) (st-dead))]
-            (fill-rect-a px py pw 62 (rgb 8 4 20) 170)
-            (rect-outline px py pw 62 1 (mix scol (rgb 0 0 0) 100))
-            (fill-rect px py 4 62 scol)
-            (draw-text-s (hud-name i) (+ px 12) (+ py 4) 1 scol)
-            (draw-text-s (fighter-name (p-character-id i)) (+ px 40) (+ py 4) 1 (rgb 200 190 230))
+          (let [px (+ x0 (+ 7 (* i (+ pw 14)))) py 466 scol (slot-color i) dead (= (p-state i) (st-dead)) d (i32 (p-damage-percent i)) shakes (if (> (p-hit-flash-timer i) 0) (- (mod (* 5 (gi (g-frame))) 7) 3) 0)]
+            (fill-rect-a px (+ py 8) pw 58 (rgb 10 8 22) 190) (fill-rect px (+ py 8) pw 3 scol) (fill-rect-a px (+ py 11) 62 55 scol 70)
+            (rig-poser! (+ 12 i) (p-character-id i) false (+ px 31) (+ py 64) 1 11.5)
+            (draw-text-s (fighter-name (p-character-id i)) (+ px 70) (+ py 14) 1 (rgb 236 230 250))
             (if dead
-                (draw-text-s "KO" (+ px 12) (+ py 20) 2 (rgb 255 60 60))
-                (do
-                  (draw-int-s (i32 (p-damage-percent i)) (+ px 12) (+ py 20) 2 (damage-col (p-damage-percent i)))
-                  (draw-text-s "%" (+ px (+ 16 (num-width (i32 (p-damage-percent i)) 2))) (+ py 34) 1 (rgb 220 220 220))))
-            (dotimes [s (p-stocks i)]
-              (fill-circle (+ px (+ 14 (* s 16))) (+ py 53) 4 (rgb 40 235 235)))
-            ;; shield meter
-            (fill-rect (+ px (- pw 62)) (+ py 52) 54 5 (rgb 30 20 50))
-            (fill-rect (+ px (- pw 62)) (+ py 52) (i32 (* 54.0 (clamp-f (/ (p-shield-health i) (c-shield-max)) 0.0 1.0))) 5
-                       (rgb 120 200 255))))))))
+                (draw-text-s "OUT" (+ px 70) (+ py 30) 2 (rgb 255 80 80))
+                (do (draw-int-s d (+ px (+ 70 shakes)) (+ py 27) 2 (damage-col (p-damage-percent i))) (draw-text-s "%" (+ px (+ 76 (num-width d 2))) (+ py 41) 1 (rgb 230 230 230))))
+            (dotimes [s (p-stocks i)] (fill-circle (+ px (+ 146 (* s 17))) (+ py 40) 6 (rgb 14 10 24)) (fill-circle (+ px (+ 146 (* s 17))) (+ py 40) 5 scol))
+            (fill-rect (+ px 140) (+ py 53) 66 5 (rgb 40 32 58))
+            (fill-rect (+ px 140) (+ py 53) (i32 (* 66.0 (clamp-f (/ (p-shield-health i) (c-shield-max)) 0.0 1.0))) 5 (rgb 120 200 255))))))))
 
 (defn draw-world [(frame : I32)] : Unit
   (do
     (draw-background)
     (draw-stage)
     (draw-turnips)
-    (draw-edge-ko)
     (dotimes [i 8]
       (when (not (= (p-active i) 0)) (draw-player i frame)))
+    (draw-fx)
+    (draw-edge-ko)
     (draw-hud)))

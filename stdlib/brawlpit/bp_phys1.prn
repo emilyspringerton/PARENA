@@ -221,8 +221,12 @@
        (and (< y1 (+ y2 h2)) (> (+ y1 h1) y2))))
 
 ;; The single choke point for every hit's damage / knockback / hitstun (physics.h apply_knockback).
-(defn apply-knockback [(target : I32) (dmg : F32) (kbx : F32) (kby : F32)] : Unit
-  (when (not (= (gi (g-game-mode)) (mode-sandbox)))
+(defn apply-knockback [(target : I32) (dmg0 : F32) (kbx0 : F32) (kby0 : F32)] : Unit
+  ;; one who hangs there about to be launched has had his blow: the same swing landed every tick on him, and a fast one kept him there for good
+  ;; (the original still does both: parity)
+  (when (and (not (= (gi (g-game-mode)) (mode-sandbox))) (or (classic-moves?) (<= (p-launch-delay-frames target) 0)))
+   (let [(dmg : F32) (* dmg0 (kit-tough target)) (kbx : F32) (* kbx0 (kit-tough target)) (kby : F32) (* kby0 (kit-tough target))]
+    (hit-seen! target dmg kbx)
     (set-p-damage-percent! target (+ (p-damage-percent target) dmg))
     (when (< (p-damage-percent target) 0.0) (set-p-damage-percent! target 0.0))
     (when (> (p-damage-percent target) 999.0) (set-p-damage-percent! target 999.0))
@@ -239,7 +243,10 @@
               (set-p-vy! target fky)))
       (set-p-hitstun-frames! target (i32 (* (* (sqrt (+ (* kbx kbx) (* kby kby))) 5.0) scaling)))
       (set-p-shotgun-timer! target 0)
-      (set-p-state! target (st-stunned)))))
+      (set-p-state! target (st-stunned))))))
+;; a blow is seen: sparks, and a bigger one for a harder one (nothing of it while the original rules run)
+(defn hit-seen! [(t : I32) (dmg : F32) (kx : F32)] : Unit
+  (when (not (classic-moves?)) (fx! 1 (p-x t) (+ (p-y t) 2.3) (+ 1.6 (* 0.16 dmg)) (if (< kx 0.0) -1 1) 14 (if (> dmg 9.5) (rgb 255 214 90) (rgb 255 255 255)))))
 
 ;; ---- resolve_platform_collisions ---------------------------------------------------------
 (defn platform-overlaps-x? [(p : I32) (i : I32)] : Bool

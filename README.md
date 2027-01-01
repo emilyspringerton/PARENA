@@ -425,7 +425,7 @@ road ahead: `docs/V16_NORTHSTAR.md`; API and build details: `STDLIB.md` "v16/eng
 ## BRAWLPIT in the browser — a whole game as WebAssembly, and the page's JS generated from PARENA (2026-10-16)
 
 `stdlib/brawlpit/bp_*.prn` is BRAWLPIT, the platform fighter, ported to PARENA and compiled to one
-wasm32 module: eleven fighters, shields, smashes, blast zones, projectiles, the
+wasm32 module: sixteen fighters, shields, smashes, blast zones, projectiles, the
 CPU fighters, the menus, and a software renderer into a 960x540 RGBA framebuffer. **No malloc**: every
 record is a fixed-address array in linear memory, the module imports nothing and its 8 MB memory cannot
 grow (the build fails if an allocator symbol, an undefined symbol, a `memory.grow`, or any import appears).
@@ -444,15 +444,20 @@ make test-brawlpit                          # build + every test below (needs no
   spam, restarts) and requires every player word and projectile equal after every one of 174,600 ticks, comparing
   floats as raw bits; a coverage check fails the run unless KOs, high-percent launches, shield breaks, parries,
   every character's special and both Duck projectiles were reached.
-* **fighters** -- ten fighters share the duck move set and differ only in stats (the original per-character specials
-  stay behind a flag for the parity tests). **LAMPWING** (fighter 10) is the first with a move set and an animation
-  set of its own: LANTERN DROP (a mine), SILK TETHER (reels the opponent in), MOTH GLIDE, CANDLE BLINK (a backward
-  teleport), a jab-jab-launcher WING STRING, and a moth drawn from code in 13 poses instead of the duck atlas.
-  `bp_data.prn`'s move table says which slots differ; `tests/brawlpit_fighters_test.mjs` (33 checks) drives LAMPWING
-  and a duck fighter side by side and fails unless every one of those slots really behaves differently. Fighters 0-9
-  are untouched: the parity run is still bit-identical. Original design; nothing copied from any fighting game.
+* **fighters** -- sixteen, each with a body and four specials of its own (since 2027-01-01; before that ten of eleven were the
+  same duck in other colours). The bodies are puppets: each fighter's own picture in up to eight parts, posed by `bp_rig.prn`
+  from what he is doing. Eight are the original BRAWLPIT's character art cut into parts, the other eight are drawn by code
+  (`tools/brawlpit_art/`, which packs both into `bp_art_data.prn`, 64 KB in the module; nothing is uploaded or fetched).
+  Five are new, from TYLER's hero bible: GARY, THE FROG, THE PIZZA, MNM and THE GHOST. The moves are `bp_kit.prn`'s; SEQUEL
+  DUCK keeps the shotgun and the dash-punch, LAMPWING his own set. `tests/brawlpit_fighters_test.mjs` (38 checks) presses
+  every special of all sixteen and fails if one does nothing or two do the same, and compares their pictures. The
+  original per-character rules stay behind a flag for the parity tests and are still bit-identical.
+* **stages** -- `bp_stage.prn` paints each place once when a match begins (a ringed world, the works of a clock, the
+  TIPJAR's bottles) and keeps the picture; platforms, projectiles and blows are drawn over it each frame. About 2 ms a frame here.
+* **balance** -- CPU against CPU on HARD, 960 matches, everybody against everybody: between 34% (UNDERSTUDY) and 58%
+  (ROSIE, LAMPWING) won. That is the CPU's play, not people's.
 * **engine / host** -- 88 + 61 assertions: module hygiene (0 imports, no allocator export, fixed memory), menus and
-  match flow by key events only, 2P / free-for-all / practice rules, hats and portraits drawn by the wasm,
+  match flow by key events only, 2P / free-for-all / practice rules, hats and fighters drawn by the wasm,
   determinism, the CPU brain; and the generated `bp-host.js` driving the real wasm under a DOM stub.
   `WOTAN/scripts/brawlpit-browser-test.mjs` does the same in headless Chromium (26 checks).
 * **hats** -- the player's equipped Hat Store hat is **worn by default**: when the page calls `bp_hat_set(0, 1)` the
@@ -469,7 +474,8 @@ make test-brawlpit                          # build + every test below (needs no
 
 **Honest status:** verified in Node and headless Chromium only -- not on Firefox/Safari, not on a phone (there are no
 touch controls), and the keyboard / gamepad paths were driven synthetically, no physical controller was attached.
-No audio. Online play is not built (the page is local: vs CPU, two players on one keyboard / pads, free-for-all,
+The web page has no audio (SHANKPIT's cabinet does: `bp_level_sound.prn`). `WOTAN/BRAWLPIT` serves the build
+it was last given: it has the sixteen only once it is rebuilt there. Online play is not built (the page is local: vs CPU, two players on one keyboard / pads, free-for-all,
 practice). The CPU brain levels EASY/NORMAL/HARD are new web code, not part of the parity-tested simulation
 (CLASSIC is the C engine's own bot). Consumer: `WOTAN/BRAWLPIT/`. Details: `STDLIB.md` "brawlpit".
 

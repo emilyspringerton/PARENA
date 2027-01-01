@@ -15,6 +15,7 @@
   (do
     (load-font)
     (init-fighters)
+    (rig-init!)
     (ui-init!)
     (storef64! (clock-slot) 0.0)
     (gf! (g-clock-acc) 0.0)
@@ -22,6 +23,7 @@
 
 (defn step-once! [] : Unit
   (do (gi! (g-frame) (+ (gi (g-frame)) 1))
+      (when (= (gi (g-paused)) 0) (fx-tick!))
       (ui-tick!)))
 
 ;; one animation frame: advance the sim by however many 60 Hz ticks real time owes, then draw

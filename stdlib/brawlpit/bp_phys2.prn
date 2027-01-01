@@ -228,7 +228,7 @@
 ;; the reel: while the tether shows, the held opponent is drawn in until it stands just in front
 ;; of the moth, then stops dead (a stunned fighter has no friction of its own to stop it).
 (defn ue-tether-reel [(p : I32)] : Unit
-  (when (and (lampwing? p) (and (= (p-move-kind p) (lw-mk-tether)) (> (p-move-timer p) 0)))
+  (when (and (not (classic-moves?)) (and (= (p-move-kind p) (lw-mk-tether)) (> (p-move-timer p) 0)))
     (let [t (p-tether-target p)]
       (when (and (>= t 0) (and (target? p t) (= (p-state t) (st-stunned))))
         (let [(gap : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p)))]
@@ -375,4 +375,4 @@
   (cond
     (classic-moves?) (dispatch-classic-special p)
     (lampwing? p) (dispatch-lampwing-special p)
-    :else (dispatch-duck-special p)))
+    :else (kit-special! p)))

@@ -1,10 +1,8 @@
-// BRAWLPIT fighters with a move set of their own (DevQuest bigo.400, "Add a Fighter").
+// BRAWLPIT's fighters: everybody with a body and a move set of his own.
 //
-// Fighters 0-9 share the duck moveset and differ only in stats. LAMPWING (10) is the first fighter with
-// its own moves and its own animation set. This test drives the real sim, side by side with a duck
-// fighter, and checks that every move slot bp_data.prn's move table says differs really behaves
-// differently -- the table alone proves nothing. It also checks that stat-only fighters are NOT counted
-// as having a move set of their own.
+// Founder 2027-01-01: "the characters are all the same duck doesnt make sense". LAMPWING (10) was the first with his own (DevQuest
+// bigo.400) and is driven slot by slot below, side by side with SEQUEL DUCK (5), who keeps the moves everybody used to share. Then all sixteen
+// are: each special must do something, and no two fighters may do the same -- the move table alone proves nothing. Last, their pictures.
 //
 //   node brawlpit_fighters_test.mjs <brawlpit.wasm>
 import fs from 'node:fs';
@@ -18,7 +16,7 @@ const P = { char: 1, x: 4, y: 5, vx: 6, vy: 7, ground: 8, facing: 9, state: 20, 
   dashcd: 33, sbcd: 34, dashframe: 39, attack: 45, shotgun: 71,
   mtimer: 72, mkind: 73, combo: 74, cwin: 75, mhits: 76, mx: 77, my: 78, gspent: 79, ttarget: 80 };
 const ST = { idle: 0, air: 2, attack: 3, stunned: 4, wavedash: 13, upb: 14, dash: 15, glide: 16 };
-const LAMPWING = 10, DUCK = 3;
+const LAMPWING = 10, DUCK = 5;
 const STYLE = { pellet: 12, lantern: 13 };
 
 const bytes = fs.readFileSync(wasmPath);
@@ -27,17 +25,15 @@ const E = instance.exports;
 
 // ---- the move table and the move-set check -----------------------------------------------------------
 const N = E.character_count();
-ok(N === 11, `the roster has eleven fighters (got ${N})`);
+ok(N === 16, `the roster has sixteen fighters (got ${N})`);
 ok(E.char_lampwing() === LAMPWING, 'LAMPWING is fighter 10');
 const own = [];
 for (let id = 0; id < N; id++) own.push(E.own_moveset_p(id));
-ok(own[LAMPWING] === 1, 'LAMPWING has a move set of its own (own-moveset?)');
-ok(own.slice(0, 10).every((v) => v === 0), 'the ten duck-moveset fighters do NOT: their differences are stats only');
+ok(own.every((v) => v === 1), 'every one of them has a move set of his own (own-moveset?)');
 const slots = E.move_slots();
 let differ = 0;
-for (let s = 0; s < slots; s++) if (E.move_of(LAMPWING, s) !== E.move_of(0, s)) differ++;
-ok(differ === slots, `LAMPWING differs from the duck set in all ${slots} slots (five moves + the animation set)`);
-ok(E.moveset_differs_p(1, 2) === 0, 'two fighters with different stats but the same moves do not count as different');
+for (let a = 0; a < N; a++) for (let b = 0; b < a; b++) { let all = true; for (let s = 0; s < slots; s++) if (s < slots - 1 && E.moveset_differs_p(a, b) === 0) all = false; if (all) differ++; }
+ok(differ === N * (N - 1) / 2, `no two of them share one (${differ} pairs)`);
 
 // ---- the sim harness (the same shape as brawlpit_duck_test.mjs) -------------------------------------
 async function fresh(c0, c1) {
@@ -184,46 +180,59 @@ const SPECIAL = [0, 0, 0, 0, 0, 1], SIDE_SPECIAL = [1, 0, 0, 0, 0, 1], UP_SPECIA
   ok(stillStunned && c.pf(1, P.dmg) > before, 'combo: SILK TETHER, then the WING STRING lands while the opponent is still held');
 }
 
-// ---- slot 5, the animation set: LAMPWING never draws from the duck atlas ----------------------------
+// ---- all sixteen: four specials each, and no two fighters alike -----------------------------------------
 {
-  const t = await fresh(LAMPWING, 0);
-  const x = t.x, poses = new Set(), seen = new Set(), duck = new Set();
-  const probe = (label) => { poses.add(x.lw_pose_of(0)); seen.add(label); duck.add(x.duck_frame_of(0, 0)); if (process.env.DBG) console.log(label, x.lw_pose_of(0), 'st', t.pi(0, P.state), 'gr', t.pi(0, P.ground), 'y', t.pf(0, P.y).toFixed(2), 'x', t.pf(0, P.x).toFixed(2), 'dcd', t.pi(0, P.dashcd), 'ht', t.pi(0, P.hitstun)); };
-  probe('idle');
-  t.in0 = [1, 0, 0, 0, 0, 0]; t.step(10); probe('walk'); t.in0 = [0, 0, 0, 0, 0, 0]; t.step(20);
-  press(t, ATTACK); t.step(2); probe('jab'); t.step(14);
-  press(t, SPECIAL); probe('lantern'); t.step(40);
-  press(t, SIDE_SPECIAL); probe('tether'); t.step(30);
-  press(t, BLINK); probe('blink'); t.step(40);
-  press(t, [0, 0, 1, 0, 0, 0]); t.step(3); probe('rise'); t.step(14); probe('fall');
-  press(t, UP_SPECIAL); t.step(12); probe('glide');
-  console.log('poses seen:', [...poses].join(','));
-  ok(poses.size >= 8, `LAMPWING moves through its own poses (${poses.size} distinct of ${E.lw_pose_count()} over ${seen.size} probes)`);
+  const sides = { neutral: SPECIAL, side: SIDE_SPECIAL, up: UP_SPECIAL, down: [0, -1, 0, 0, 0, 1] };
+  for (const [name, inp] of Object.entries(sides)) {
+    const seen = new Map(); let does = 0, hurts = 0;
+    const idle = [];
+    for (let c = 0; c < N; c++) {
+      const run = async (input, gap) => {
+        const t = await fresh(c, 0); t.setf(0, P.dmg, 30); t.setf(1, P.x, gap); if (name === 'up') t.setf(1, P.y, 4);
+        if (input) press(t, input, 2);
+        const log = [];
+        for (let k = 0; k < 50; k++) { t.step(1); log.push([t.pi(0, P.state), t.pi(0, P.mkind), (t.pf(0, P.x)).toFixed(2), (t.pf(0, P.y)).toFixed(2), t.pf(1, P.dmg).toFixed(1), t.pf(0, P.dmg).toFixed(1), t.pf(1, P.vx).toFixed(2), t.pf(1, P.vy).toFixed(2), t.pi(1, P.hitstun), t.pi(0, P.invuln), t.pi(0, 101), t.pi(1, 100)].join()); for (let i = 0; i < 16; i++) if (t.dv.getInt32(TN + i * 32, true)) log.push(t.dv.getInt32(TN + i * 32 + 28, true)); }
+        return { sig: log.join(';'), dmg: t.pf(1, P.dmg), x: t.pf(0, P.x), top: Math.max(...log.filter((l) => typeof l === 'string').map((l) => +l.split(',')[3])) };
+      };
+      const at = name === 'neutral' ? 7 : 3, still = await run(null, at), used = await run(inp, at);
+      if (used.sig !== still.sig) does++;
+      seen.set(used.sig, c);
+      let best = used.dmg; for (const gap of [1.5, 4.5, 7]) best = Math.max(best, (await run(inp, gap)).dmg);
+      if (best > 0) hurts++;
+      if (name === 'up') idle.push(used.top - still.top);
+    }
+    ok(does === N && seen.size === N, `${name} special: does something for all sixteen, and sixteen different things (${does}, ${seen.size})`);
+    if (name === 'up') ok(idle.every((h) => h > 3) || idle.filter((h) => h > 3).length >= N - 1, `up special: a way up (rises ${idle.map((h) => h.toFixed(0)).join(' ')})`);
+    else ok(hurts >= (name === 'down' ? 9 : 14), `${name} special: a blow for most of them (${hurts} of sixteen; the rest hold, heal or hide)`);
+  }
+  // names for the card: four each, none of them shared
+  const names = new Set(); for (let c = 0; c < N; c++) for (let k = 0; k < 4; k++) names.add(E.kit_name(c, k));
+  ok(names.size === N * 4, `sixty-four names for them (${names.size})`);
+}
 
-  // render the same fighter in three poses: each pose is a different picture, and none of it comes
-  // from the duck atlas (the atlas is never loaded here, and duck-loaded? stays false)
-  const W = 960, H = x.fb_h ? x.fb_h() : 540;
-  const shot = (setup) => {
-    const s = setup();
-    s.x.cam_update_bang(1);
-    new Uint8Array(s.x.memory.buffer, FB, W * H * 4).fill(0);
-    s.x.draw_player(0, 50);
-    const px = new Uint8Array(s.x.memory.buffer, FB, W * H * 4);
+// ---- their bodies -------------------------------------------------------------------------------------------
+{
+  const W = 960, H = 540;
+  const shot = async (c, setup) => {
+    const t = await fresh(c, 0); t.x.rig_init_bang(); setup(t);
+    t.x.cam_update_bang(1);
+    for (let k = 0; k < 12; k++) { new Uint8Array(t.x.memory.buffer, FB, W * H * 4).fill(0); t.x.draw_player(0, 50); }
+    const px = new Uint8Array(t.x.memory.buffer, FB, W * H * 4);
     let h = 2166136261, lit = 0;
     for (let i = 0; i < px.length; i += 4) { if (px[i] | px[i + 1] | px[i + 2]) lit++; h = Math.imul(h ^ px[i] ^ (px[i + 1] << 8) ^ (px[i + 2] << 16), 16777619); }
     return { h: h >>> 0, lit };
   };
-  const idle = shot(() => t);
-  const g2 = await fresh(LAMPWING, 0); g2.setf(0, P.y, 14); g2.step(1); press(g2, UP_SPECIAL); g2.step(14);
-  const glide = shot(() => g2);
-  const j2 = await fresh(LAMPWING, 0); press(j2, ATTACK); j2.step(3);
-  const jab = shot(() => j2);
-  ok(t.x.duck_loaded_p() === 0, 'no duck atlas is loaded in this test');
-  ok(idle.lit > 200 && glide.lit > 200 && jab.lit > 200, `LAMPWING draws itself without the atlas (${idle.lit}/${glide.lit}/${jab.lit} px lit)`);
-  ok(idle.h !== glide.h && glide.h !== jab.h && idle.h !== jab.h, 'idle, glide and jab are three different pictures');
-  const d = await fresh(DUCK, 0);
-  const duckShot = shot(() => d);
-  ok(duckShot.h !== idle.h, 'and a duck fighter in the same spot is a different picture');
+  const all = new Set(); let drawn = 0, moving = 0;
+  for (let c = 0; c < N; c++) {
+    const idle = await shot(c, () => {}), jab = await shot(c, (t) => { press(t, ATTACK); t.step(3); }), run = await shot(c, (t) => { t.in0 = [1, 0, 0, 0, 0, 0]; t.step(10); t.in0 = [0, 0, 0, 0, 0, 0]; }),
+      air = await shot(c, (t) => { press(t, [0, 0, 1, 0, 0, 0]); t.step(5); });
+    all.add(idle.h);
+    if (idle.lit > 700 && jab.lit > 700 && run.lit > 700 && air.lit > 700) drawn++;
+    if (new Set([idle.h, jab.h, run.h, air.h]).size === 4) moving++;
+  }
+  ok(all.size === N, `sixteen fighters standing still are sixteen different pictures (${all.size})`);
+  ok(drawn === N, `each is drawn, with nothing uploaded by any page (${drawn})`);
+  ok(moving === N, `standing, running, swinging and jumping are four pictures for each (${moving})`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

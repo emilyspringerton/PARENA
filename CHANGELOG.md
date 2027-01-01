@@ -1,5 +1,14 @@
 ## 2027-01-01
 
+- feat(brawlpit): **sixteen fighters, sixteen bodies, sixteen move sets** (founder: "we need to work on BRAWLPIT its pretty rough", "the characters are all the same duck doesnt make sense", "check TYLER
+  repo hero bible for some characters to add"). New: GARY (35), THE FROG (106), THE PIZZA (108), MNM (114), THE GHOST (105). `bp_rig.prn` (puppets), `bp_art_data.prn` (their parts, made by
+  `tools/brawlpit_art/`), `bp_kit.prn` (64 specials), `bp_stage.prn` (painted places). The camera is nearer and keeps the ground in view; blows have sparks, rings and dust in place of red boxes; the select
+  screen shows everybody and what each one's special does; each special has its sound.
+- fix(brawlpit): a swing no longer lands every tick on somebody about to be launched, which could hold him for good; a shot hits somebody standing right in front of the gun. Both only in the game's own rules: the
+  original's are still bit for bit (174,600 ticks).
+- fix(brawlpit): the computer climbs back to the stage sooner (falls off on its own a third as often), knows the way round the TIPJAR's floors (a third of its matches there never ended) and uses all four specials.
+- test(brawlpit): `brawlpit_fighters_test.mjs` rewritten for all sixteen; `brawlpit_duck_test.mjs` is the duck's alone.
+
 - feat(collection): MacroSync's paladin set gains **PalConsec**, Consecration with auto attack (founder: "I need to add Consecration and Flash of Light"). Flash of Light needed no new macro: PalHeal already
   takes it over Holy Light once learned, at the next `/ascend`.
 - feat(shankpit): `bigo_skate_rules.prn`: **SNUGPIT's skateboard** (founder: "can we bring skateboarding to SHANKPIT?", "ollie grind kickflip is enough"): how fast it rolls on what, hills, turning, the ollie,

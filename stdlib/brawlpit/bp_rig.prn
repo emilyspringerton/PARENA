@@ -1,0 +1,204 @@
+;; stdlib/brawlpit/bp_rig.prn -- BRAWLPIT's fighters as puppets: a body of their own each, cut into parts that turn about their joints.
+;;
+;; Founder 2027-01-01: "we need to work on BRAWLPIT its pretty rough", "the characters are all the same duck doesnt make sense". Until then
+;; every fighter was the tuxedo duck's atlas in other colours. The art is bp_art_data.prn (tools/brawlpit_art): it is in the module, so there is
+;; nothing for a host to load. A pose is fourteen numbers; what a fighter is doing says which (rig-aim!), and the body goes there by a part of
+;; the way every picture, which is all the animation there is between them.
+;;
+;; None of this is asked of the simulation, and it asks nothing but to read it.
+
+(defn rig-base [] : I32 4718592)            ; 0x480000, 1 KB a fighter: what art-at says, unpacked
+(defn rig-pixels [] : I32 4734976)          ; 0x484000, a byte a pixel
+(defn rig-state [] : I32 5242880)           ; 0x500000, 64 bytes each: 0..7 the fighters, 8.. the ones in the menus
+(defn rig-aimed [] : I32 5246976)           ; the pose being aimed at
+;; a fighter: 0 parts, 1 how high the hips are, 2 world units to a pixel, 8..37 the colours; then from 48 ten words a part:
+;; 0 what it is, 1 width, 2 height, 3 4 its joint in it, 5 6 where that is from the hips, 7 its angle as drawn, 8 its pixels
+(defn rw-at [(id : I32) (k : I32)] : I32 (+ (+ (rig-base) (shl id 10)) (shl k 2)))
+(defn rwi [(id : I32) (k : I32)] : I32 (load32 (rw-at id k)))
+(defn rwf [(id : I32) (k : I32)] : F32 (loadf32 (rw-at id k)))
+(defn rig-letter [(c : I32)] : I32 (- c (if (> c 92) 41 40)))
+(defn rig-num [(a : I32)] : I32 (- (+ (* 86 (rig-letter (load8 a))) (rig-letter (load8 (+ a 1)))) 3000))
+
+(defn rig-head! [(id : I32) (a : I32)] : Unit
+  (do
+    (store32! (rw-at id 0) (rig-letter (load8 a)))
+    (storef32! (rw-at id 1) (f32 (rig-num (+ a 1))))
+    (storef32! (rw-at id 2) (* 0.001 (f32 (rig-num (+ a 3)))))
+    (dotimes [k 30]
+      (let [c (+ a (+ 5 (* k 3)))]
+        (store32! (rw-at id (+ 8 k)) (rgb (* 4 (rig-letter (load8 c))) (* 4 (rig-letter (load8 (+ c 1)))) (* 4 (rig-letter (load8 (+ c 2))))))))))
+(defn rig-part! [(id : I32) (n : I32) (a : I32) (px : I32)] : I32      ; where the next one's pixels go
+  (let [w (+ 48 (* n 10))]
+    (do
+      (store32! (rw-at id w) (rig-letter (load8 a)))
+      (dotimes [k 2] (store32! (rw-at id (+ w (+ 1 k))) (rig-num (+ a (+ 1 (* 2 k))))))
+      (dotimes [k 4] (storef32! (rw-at id (+ w (+ 3 k))) (* 0.125 (f32 (rig-num (+ a (+ 5 (* 2 k))))))))
+      (storef32! (rw-at id (+ w 7)) (f32 (rig-num (+ a 13))))
+      (store32! (rw-at id (+ w 8)) px)
+      (+ px (* (rwi id (+ w 1)) (rwi id (+ w 2)))))))
+;; the runs: a colour, or the last one so many times more
+(defn rig-run! [(a0 : I32) (px0 : I32) (end : I32)] : Unit
+  (loop [a a0 px px0 was 0]
+    (when (< px end)
+      (let [v (rig-letter (load8 a))]
+        (if (< v 31) (do (store8! px v) (recur (+ a 1) (+ px 1) v))
+            (do (dotimes [k (- v 29)] (store8! (+ px k) was)) (recur (+ a 1) (+ px (- v 29)) was)))))))
+(defn rig-init! [] : Unit
+  (loop [id 0 px (rig-pixels)]
+    (when (< id (art-fighters))
+      (let [a (art-at id) n (rig-letter (load8 a))]
+        (do
+          (rig-head! id a)
+          (let [end (loop [k 0 q px] (if (>= k n) q (recur (+ k 1) (rig-part! id k (+ a (+ 95 (* k 15))) q))))]
+            (do (rig-run! (+ a (+ 95 (* n 15))) px end)
+                (recur (+ id 1) end))))))))
+
+;; ---- a pose ------------------------------------------------------------------------------------------------------------------------------
+;; 0 the whole of him, tipped forward, degrees; 1 2 moved, forward and up, in pixels of the art; 3 4 stretched, across and up; 5 the torso and
+;; 6 the head, tipped forward; 7 8 the arms and 9 10 the legs, near and far, and 11 what hangs behind; 12 13 how much the arms' and the legs'
+;; numbers are where the limb points (0 down, 90 forward, 180 up) and how much a little more or less than as they were drawn
+(defn aim-at [(k : I32)] : I32 (+ (rig-aimed) (shl k 2)))
+(defn aim! [(k : I32) (v : F32)] : Unit (storef32! (aim-at k) v))
+(defn aim-body! [(tip : F32) (dx : F32) (dy : F32) (sx : F32) (sy : F32)] : Unit (do (aim! 0 tip) (aim! 1 dx) (aim! 2 dy) (aim! 3 sx) (aim! 4 sy)))
+(defn aim-top! [(torso : F32) (head : F32) (tail : F32)] : Unit (do (aim! 5 torso) (aim! 6 head) (aim! 11 tail)))
+(defn aim-arms! [(much : F32) (near : F32) (far : F32)] : Unit (do (aim! 12 much) (aim! 7 near) (aim! 8 far)))
+(defn aim-legs! [(much : F32) (near : F32) (far : F32)] : Unit (do (aim! 13 much) (aim! 9 near) (aim! 10 far)))
+
+;; how they carry themselves: 0 as people do, 1 a dancer, 2 heavy, 3 he floats, 4 a crab, 5 a frog
+(defn rig-gait [(id : I32)] : I32 (case id 2 1 6 0 8 2 10 3 12 5 13 5 14 4 15 3 0))
+(defn rig-wave [(t : F32) (turns : F32)] : F32 (sin-f (* (* t turns) 0.10471976)))      ; so many turns a second
+
+(defn aim-idle! [(g : I32) (t : F32)] : Unit
+  (let [(b : F32) (rig-wave t 0.7) (c : F32) (rig-wave (+ t 9.0) 0.7)]
+    (do (aim-body! 0.0 0.0 (if (= g 3) (+ 5.0 (* 4.0 b)) 0.0) (- 1.0 (* 0.012 b)) (+ 1.0 (* 0.022 b)))
+        (aim-top! (* 1.2 b) (* 2.2 c) (* 5.0 c)) (aim-arms! 0.0 (* 5.0 b) (* -5.0 b)) (aim-legs! 0.0 (if (= g 3) (* 5.0 c) 0.0) (if (= g 3) (* -5.0 c) 0.0)))))
+(defn aim-run! [(g : I32) (t : F32) (fast : F32)] : Unit
+  (let [(w : F32) (if (= g 2) 1.9 (if (= g 4) 4.0 2.7)) (a : F32) (rig-wave t w) (b : F32) (fabs (rig-wave (+ t 2.0) w)) (big : F32) (* fast (if (= g 4) 16.0 (if (= g 2) 30.0 42.0)))]
+    (cond
+      (= g 3) (do (aim-body! (* 16.0 fast) 0.0 (+ 6.0 (* 3.0 a)) 1.0 1.0) (aim-top! 4.0 -6.0 (+ -18.0 (* 8.0 a))) (aim-arms! 0.5 -30.0 -46.0) (aim-legs! 1.0 -34.0 -46.0))
+      (= g 5) (do (aim-body! (* 7.0 a) 0.0 (* 15.0 b) (- 1.06 (* 0.12 b)) (+ 0.92 (* 0.15 b))) (aim-top! 4.0 -4.0 (* 12.0 a)) (aim-arms! 0.6 (* 36.0 a) (* -36.0 a)) (aim-legs! 1.0 (+ -8.0 (* 38.0 a)) (+ 8.0 (* 34.0 a))))
+      :else (do (aim-body! (* (if (= g 2) 5.0 9.0) fast) 0.0 (* (if (= g 2) 7.0 6.0) b) 1.0 (+ 0.98 (* 0.04 b))) (aim-top! 3.0 (- -4.0 (* 3.0 b)) (+ -14.0 (* 10.0 a)))
+                (aim-arms! (if (= g 4) 0.0 0.85) (* (- 0.0 big) (if (= g 4) a (* 0.95 a))) (* big (* 0.95 a))) (aim-legs! (if (= g 4) 0.0 1.0) (* big a) (- 0.0 (* big a)))))))
+(defn aim-air! [(g : I32) (vy : F32) (t : F32)] : Unit
+  (let [(up : F32) (clamp-f (* 1.4 vy) -1.0 1.0) (f : F32) (rig-wave t 2.4)]
+    (do (aim-body! (* -3.0 up) 0.0 0.0 (- 1.0 (* 0.05 (fabs up))) (+ 1.0 (* 0.07 up))) (aim-top! 0.0 (* -7.0 up) (* (if (= g 3) 26.0 14.0) (+ up (* 0.4 f))))
+        (if (> up 0.0) (aim-arms! (if (= g 4) 0.3 0.9) (+ 30.0 (* 95.0 up)) (+ 24.0 (* 80.0 up))) (aim-arms! (if (= g 4) 0.3 0.9) (+ 118.0 (* 12.0 f)) (- -112.0 (* 12.0 f))))
+        (if (> up 0.0) (aim-legs! 1.0 (* 34.0 up) (* -24.0 up)) (aim-legs! 1.0 (+ 16.0 (* 5.0 f)) (- -22.0 (* 5.0 f)))))))
+;; a swing, e pictures old: back, through, and home. down: with a leg
+(defn aim-swing! [(g : I32) (e : I32) (air : Bool) (lift : F32)] : Unit
+  (let [(k : F32) (cond (< e 2) -1.0 (< e 8) 1.0 :else 0.3)]
+    (if air
+        (do (aim-body! (* 24.0 k) (* 5.0 k) 0.0 1.0 1.0) (aim-top! (* -10.0 k) (* -12.0 k) -20.0) (aim-arms! 0.9 (* -60.0 k) -80.0) (aim-legs! 1.0 (+ 20.0 (* 72.0 k)) -38.0))
+        (if (> lift 0.5)
+            (do (aim-body! (* -6.0 k) (* 4.0 k) (* 5.0 k) 0.95 (+ 1.0 (* 0.09 k))) (aim-top! (* -6.0 k) (* -12.0 k) 10.0) (aim-arms! 1.0 (if (> k 0.0) 172.0 20.0) -30.0) (aim-legs! 1.0 12.0 -14.0))
+            (do (aim-body! (* 9.0 k) (* 11.0 k) 0.0 (+ 1.0 (* 0.06 k)) (- 1.0 (* 0.04 k))) (aim-top! (* 12.0 k) (* -6.0 k) -16.0)
+                (aim-arms! 1.0 (if (> k 0.0) (if (= g 4) 78.0 92.0) -50.0) (if (> k 0.0) -64.0 40.0)) (aim-legs! 1.0 (* 26.0 k) (* -24.0 k)))))))
+;; the four specials: 0 from where he stands, 1 across, 2 up, 3 on the spot. e: pictures old, n: of how many
+(defn aim-special! [(g : I32) (slot : I32) (e : I32) (t : F32)] : Unit
+  (case slot
+    0 (if (< e 8) (do (aim-body! -7.0 -5.0 0.0 0.98 1.02) (aim-top! -9.0 4.0 12.0) (aim-arms! 1.0 -96.0 38.0) (aim-legs! 1.0 14.0 -12.0))
+                  (do (aim-body! 8.0 7.0 0.0 1.03 0.98) (aim-top! 11.0 -4.0 -14.0) (aim-arms! 1.0 98.0 -50.0) (aim-legs! 1.0 24.0 -20.0)))
+    1 (do (aim-body! 34.0 4.0 6.0 1.08 0.95) (aim-top! 8.0 -24.0 -34.0) (aim-arms! 1.0 112.0 -72.0) (aim-legs! 1.0 -38.0 -66.0))
+    2 (do (aim-body! (* 10.0 (rig-wave t 3.0)) 0.0 4.0 1.0 1.1) (aim-top! 0.0 -10.0 (* 30.0 (rig-wave t 5.0))) (aim-arms! 1.0 174.0 186.0) (aim-legs! 1.0 9.0 -9.0))
+    (if (< e 8) (do (aim-body! 0.0 0.0 -2.0 1.1 0.84) (aim-top! 10.0 10.0 8.0) (aim-arms! 1.0 30.0 -30.0) (aim-legs! 1.0 20.0 -20.0))
+                (do (aim-body! 0.0 0.0 5.0 0.95 1.1) (aim-top! -6.0 -12.0 -10.0) (aim-arms! 1.0 124.0 -124.0) (aim-legs! 1.0 20.0 -20.0)))))
+(defn aim-hurt! [(ground : Bool) (t : F32) (fast : F32)] : Unit
+  (if ground (do (aim-body! -84.0 -8.0 -30.0 1.0 1.0) (aim-top! -4.0 -8.0 0.0) (aim-arms! 1.0 100.0 -60.0) (aim-legs! 1.0 20.0 -8.0))
+      (do (aim-body! (if (> fast 0.9) (* -9.0 t) -28.0) -4.0 0.0 1.0 1.0) (aim-top! -14.0 -20.0 24.0) (aim-arms! 1.0 120.0 74.0) (aim-legs! 1.0 52.0 20.0))))
+(defn aim-guard! [] : Unit (do (aim-body! 4.0 0.0 -3.0 1.06 0.9) (aim-top! 7.0 8.0 6.0) (aim-arms! 1.0 74.0 60.0) (aim-legs! 1.0 20.0 -18.0)))
+(defn aim-roll! [(t : F32)] : Unit (do (aim-body! (* 24.0 t) 0.0 -6.0 0.96 0.86) (aim-top! 24.0 18.0 20.0) (aim-arms! 1.0 60.0 50.0) (aim-legs! 1.0 76.0 62.0)))
+(defn aim-proud! [(t : F32)] : Unit      ; he has won
+  (let [(b : F32) (fabs (rig-wave t 1.3))] (do (aim-body! 0.0 0.0 (* 15.0 b) (- 1.03 (* 0.06 b)) (+ 0.95 (* 0.1 b))) (aim-top! 0.0 (* 8.0 (rig-wave t 1.3)) (* 16.0 b)) (aim-arms! 1.0 (+ 158.0 (* 14.0 b)) (- 202.0 (* 14.0 b))) (aim-legs! 0.0 0.0 0.0))))
+
+;; what this fighter is doing now
+(defn rig-aim! [(p : I32) (frame : I32)] : Unit
+  (let [id (p-character-id p) g (rig-gait id) st (p-state p) ground (!= (p-on-ground p) 0) (t : F32) (+ (f32 frame) (* 17.0 (f32 p))) (fast : F32) (fabs (p-vx p)) kind (p-move-kind p) left (p-move-timer p)]
+    (cond
+      (= st (st-stunned)) (aim-hurt! (and ground (< fast 0.25)) (f32 (mod frame 40)) (+ fast (fabs (p-vy p))))
+      (and (> left 0) (>= kind 20)) (aim-special! g (- kind 20) (- (kit-long id (- kind 20)) left) t)
+      (and (> left 0) (and (> kind 0) (= id (char-lampwing)))) (aim-special! g (case kind 1 0 2 2 3 3 3) 9 t)
+      (> (p-shotgun-timer p) 0) (aim-special! g 0 (- 21 (p-shotgun-timer p)) t)
+      (= st (st-rosie-dash)) (aim-special! g 1 9 t)
+      (and (= st (st-attack)) (> (p-attack-timer p) 0)) (aim-swing! g (- (c-attack-active) (p-attack-timer p)) (not ground) (p-in-y p))
+      (or (= st (st-upb)) (= st (st-glide))) (aim-special! g 2 9 t)
+      (= st (st-shield)) (aim-guard!)
+      (= st (st-wavedash)) (aim-roll! (f32 (- (c-wavedash-frames) (p-wavedash-frames p))))
+      (> (p-upb-landing-lag p) 0) (do (aim-guard!) (aim! 4 0.82))
+      (not ground) (aim-air! g (p-vy p) t)
+      (> fast 0.12) (aim-run! g t (clamp-f (* 1.1 fast) 0.45 1.0))
+      :else (aim-idle! g t))))
+
+(defn rig-cur [(slot : I32) (k : I32)] : I32 (+ (+ (rig-state) (shl slot 6)) (shl k 2)))
+;; go there: most of the way for a blow, less for a breath. What is tumbling is where it is
+(defn rig-go! [(slot : I32) (much0 : F32)] : Unit
+ (let [(much : F32) (if (= (loadf32 (rig-cur slot 4)) 0.0) 1.0 much0)]      ; he has not been anywhere yet
+  (dotimes [k 14]
+    (let [(now : F32) (loadf32 (rig-cur slot k)) (to : F32) (loadf32 (aim-at k))]
+      (storef32! (rig-cur slot k) (if (and (= k 0) (> (fabs (- to now)) 60.0)) to (+ now (* much (- to now)))))))))
+(defn rig-much [(p : I32)] : F32 (cond (and (= (p-state p) (st-attack)) (> (p-attack-timer p) 0)) 0.72 (> (p-move-timer p) 0) 0.5 (= (p-state p) (st-stunned)) 0.6 :else 0.34))
+
+;; ---- drawing it --------------------------------------------------------------------------------------------------------------------------
+;; one part. (a b c d): from pixels of the art about its joint to the screen; x y: the joint there. Each pixel of the screen asks four times.
+;; look: 0 as he is, 1 white, 2 faint (he cannot be hurt), 3 a shadow of himself in one colour
+(defn rig-ask [(pix : I32) (w : I32) (h : I32) (u : F32) (v : F32)] : I32
+  (let [x (i32 (floor u)) y (i32 (floor v))] (if (or (or (< x 0) (>= x w)) (or (< y 0) (>= y h))) 0 (load8 (+ pix (+ (* y w) x))))))
+(defn rig-dot! [(id : I32) (at : I32) (k0 : I32) (k1 : I32) (k2 : I32) (k3 : I32) (look : I32) (tint : I32)] : Unit
+  (let [n (+ (+ (if (= k0 0) 0 1) (if (= k1 0) 0 1)) (+ (if (= k2 0) 0 1) (if (= k3 0) 0 1)))]
+    (when (> n 0)
+      (if (= look 1) (store32! at (mix (load32 at) tint (* n 63)))
+          (let [c0 (if (= k0 0) 0 (rwi id (+ 7 k0))) c1 (if (= k1 0) 0 (rwi id (+ 7 k1))) c2 (if (= k2 0) 0 (rwi id (+ 7 k2))) c3 (if (= k3 0) 0 (rwi id (+ 7 k3)))
+                r (/ (+ (+ (bit-and c0 255) (bit-and c1 255)) (+ (bit-and c2 255) (bit-and c3 255))) n)
+                g (/ (+ (+ (bit-and (shr c0 8) 255) (bit-and (shr c1 8) 255)) (+ (bit-and (shr c2 8) 255) (bit-and (shr c3 8) 255))) n)
+                b (/ (+ (+ (bit-and (shr c0 16) 255) (bit-and (shr c1 16) 255)) (+ (bit-and (shr c2 16) 255) (bit-and (shr c3 16) 255))) n)
+                c (if (= look 2) (mix (rgb r g b) tint 110) (rgb r g b))]
+            (store32! at (if (= n 4) c (mix (load32 at) c (* n 64)))))))))
+(defn rig-draw-part! [(id : I32) (w0 : I32) (x : F32) (y : F32) (a : F32) (b : F32) (c : F32) (d : F32) (look : I32) (tint : I32)] : Unit
+  (let [w (rwi id (+ w0 1)) h (rwi id (+ w0 2)) (jx : F32) (rwf id (+ w0 3)) (jy : F32) (rwf id (+ w0 4)) pix (rwi id (+ w0 8)) (det : F32) (- (* a d) (* b c))
+        (l : F32) (- 0.0 jx) (r : F32) (- (f32 w) jx) (t : F32) (- 0.0 jy) (m : F32) (- (f32 h) jy)
+        (xa : F32) (fmin2 (* a l) (* a r)) (xb : F32) (fmax2 (* a l) (* a r)) (xc : F32) (fmin2 (* b t) (* b m)) (xd : F32) (fmax2 (* b t) (* b m))
+        (ya : F32) (fmin2 (* c l) (* c r)) (yb : F32) (fmax2 (* c l) (* c r)) (yc : F32) (fmin2 (* d t) (* d m)) (yd : F32) (fmax2 (* d t) (* d m))
+        x0 (max-i 0 (i32 (floor (+ x (+ xa xc))))) x1 (min-i 959 (i32 (floor (+ x (+ xb xd))))) y0 (max-i 0 (i32 (floor (+ y (+ ya yc))))) y1 (min-i 539 (i32 (floor (+ y (+ yb yd)))))]
+    (when (> (fabs det) 0.00001)
+      (let [(ia : F32) (/ d det) (ib : F32) (- 0.0 (/ b det)) (ic : F32) (- 0.0 (/ c det)) (ie : F32) (/ a det) (hu : F32) (* 0.5 ia) (hv : F32) (* 0.5 ic) (gu : F32) (* 0.5 ib) (gv : F32) (* 0.5 ie)]
+        (loop [sy y0]
+          (when (<= sy y1)
+            (let [(dx0 : F32) (- (+ (f32 x0) 0.25) x) (dy : F32) (- (+ (f32 sy) 0.25) y)]
+              (loop [sx x0 (u : F32) (+ jx (+ (* ia dx0) (* ib dy))) (v : F32) (+ jy (+ (* ic dx0) (* ie dy)))]
+                (when (<= sx x1)
+                  (rig-dot! id (px-addr sx sy) (rig-ask pix w h u v) (rig-ask pix w h (+ u hu) (+ v hv)) (rig-ask pix w h (+ u gu) (+ v gv)) (rig-ask pix w h (+ (+ u hu) gu) (+ (+ v hv) gv)) look tint)
+                  (recur (+ sx 1) (+ u ia) (+ v ic)))))
+            (recur (+ sy 1))))))))
+
+(defn rig-head? [(id : I32)] : Bool (loop [n 0] (cond (>= n (rwi id 0)) false (= (rwi id (+ 48 (* n 10))) 1) true :else (recur (+ n 1)))))
+(defn rig-crown-x [(slot : I32)] : I32 (i32 (loadf32 (rig-cur slot 14))))
+(defn rig-crown-y [(slot : I32)] : I32 (i32 (loadf32 (rig-cur slot 15))))
+(defn rig-deg [(x : F32)] : F32 (* 0.017453292 x))
+;; the whole of him: feet at (px, py), size in pixels of the screen to a world unit, facing 1 or -1
+(defn rig-draw! [(slot : I32) (id : I32) (px : I32) (py : I32) (fl : I32) (size : F32) (look : I32) (tint : I32)] : Unit
+  (let [(k : F32) (* size (rwf id 2)) (f : F32) (f32 fl) (hip : F32) (rwf id 1) (tip : F32) (rig-deg (loadf32 (rig-cur slot 0)))
+        (sx : F32) (loadf32 (rig-cur slot 3)) (sy : F32) (loadf32 (rig-cur slot 4)) (ct : F32) (cos-f tip) (st : F32) (sin-f tip) (lean : F32) (- 0.0 (loadf32 (rig-cur slot 5)))
+        (cl : F32) (cos-f (rig-deg lean)) (sl : F32) (sin-f (rig-deg lean)) (wa : F32) (loadf32 (rig-cur slot 12)) (wl : F32) (loadf32 (rig-cur slot 13))
+        (ox : F32) (+ (+ (f32 px) 0.5) (* (* f k) (loadf32 (rig-cur slot 1)))) (oy : F32) (- (f32 py) (* k (+ (* hip sy) (loadf32 (rig-cur slot 2)))))]
+    (dotimes [n (rwi id 0)]
+      (let [w (+ 48 (* n 10)) kind (rwi id w) leg (or (= kind 4) (= kind 5)) arm (or (= kind 2) (= kind 3)) (rest : F32) (rwf id (+ w 7)) (ax : F32) (rwf id (+ w 5)) (ay : F32) (rwf id (+ w 6))
+            (v : F32) (case kind 0 0.0 1 (loadf32 (rig-cur slot 6)) 2 (loadf32 (rig-cur slot 7)) 3 (loadf32 (rig-cur slot 8)) 4 (loadf32 (rig-cur slot 9)) 5 (loadf32 (rig-cur slot 10)) (loadf32 (rig-cur slot 11)))
+            (turn : F32) (rig-deg (cond arm (+ (* wa (- v rest)) (* (- 1.0 wa) (+ lean v))) leg (+ (* wl (- v rest)) (* (- 1.0 wl) v)) (= kind 0) lean :else (- lean v)))
+            (c : F32) (cos-f turn) (s : F32) (sin-f turn)
+            ;; where the joint is, from the hips: on the torso, or on the hips themselves
+            (jx : F32) (* sx (if leg ax (+ (* ax cl) (* ay sl)))) (jy : F32) (* sy (if leg ay (- (* ay cl) (* ax sl))))
+            (x : F32) (- (* jx ct) (* jy st)) (y : F32) (+ (* jx st) (* jy ct))
+            ;; turned, stretched, tipped, and the way he faces
+            (ma : F32) (* sx c) (mb : F32) (* sx s) (mc : F32) (- 0.0 (* sy s)) (md : F32) (* sy c)]
+        ;; the top of him, for a hat to sit on: the head's, or the whole of one who has none
+        (when (or (= kind 1) (= kind 0))
+          (let [(hx : F32) (- (* 0.5 (f32 (rwi id (+ w 1)))) (rwf id (+ w 3))) (hy : F32) (- 0.0 (rwf id (+ w 4))) (ua : F32) (+ (* ma hx) (* mb hy)) (ub : F32) (+ (* mc hx) (* md hy))
+                (tx : F32) (+ ox (* (* f k) (+ x (- (* ua ct) (* ub st))))) (ty : F32) (+ oy (* k (+ y (+ (* ua st) (* ub ct)))))]
+            (when (or (= kind 1) (not (rig-head? id))) (do (storef32! (rig-cur slot 14) tx) (storef32! (rig-cur slot 15) ty)))))
+        (rig-draw-part! id w (+ ox (* (* f k) x)) (+ oy (* k y)) (* (* f k) (- (* ma ct) (* mc st))) (* (* f k) (- (* mb ct) (* md st))) (* k (+ (* ma st) (* mc ct))) (* k (+ (* mb st) (* md ct))) look tint)))))
+
+;; a fighter in the match, and one who stands in a menu (slot 8 and up)
+(defn rig-player! [(p : I32) (frame : I32) (px : I32) (py : I32) (fl : I32) (u : F32) (look : I32) (tint : I32)] : Unit
+  (do (rig-aim! p frame) (rig-go! p (rig-much p)) (rig-draw! p (p-character-id p) px py fl u look tint)))
+(defn rig-poser! [(slot : I32) (id : I32) (proud : Bool) (px : I32) (py : I32) (fl : I32) (u : F32)] : Unit
+  (let [(t : F32) (+ (f32 (gi (g-frame))) (* 23.0 (f32 slot)))]
+    (do (if proud (aim-proud! t) (aim-idle! (rig-gait id) t)) (rig-go! slot 0.3) (rig-draw! slot id px py fl u 0 0))))

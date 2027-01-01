@@ -12,17 +12,24 @@
 
 name brawlpit_level
 entry stdlib/brawlpit/bp_level.prn
+# the fighters' pictures are 64 KB of it, which with the stack would reach the game's own memory at 0x20000: 0x710000, past the kept picture of the
+# place (bp_stage.prn) and before the sound (0x780000)
+data-base 7405568
 
 src stdlib/brawlpit/bp_mem.prn
 src stdlib/brawlpit/bp_fields.prn
 src stdlib/brawlpit/bp_data.prn
 src stdlib/brawlpit/bp_phys1.prn
 src stdlib/brawlpit/bp_phys2.prn
+src stdlib/brawlpit/bp_kit.prn
 src stdlib/brawlpit/bp_phys3.prn
 src stdlib/brawlpit/bp_sim.prn
 src stdlib/brawlpit/bp_ai.prn
 src stdlib/brawlpit/bp_input.prn
 src stdlib/brawlpit/bp_draw.prn
+src stdlib/brawlpit/bp_art_data.prn
+src stdlib/brawlpit/bp_rig.prn
+src stdlib/brawlpit/bp_stage.prn
 src stdlib/brawlpit/bp_view.prn
 src stdlib/brawlpit/bp_ui.prn
 src stdlib/brawlpit/bp_main.prn

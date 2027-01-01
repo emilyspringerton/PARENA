@@ -51,7 +51,7 @@
 ;; The timed dash. Classic: Rosie's side-B (High Score Rush), hit at the start and end, i-frames in
 ;; the middle. Duck moveset: every fighter's TUXEDO DASH-PUNCH, one hit on the lunge frame.
 (defn ue-rosie-dash [(p : I32)] : Unit
-  (when (> (p-rosie-dash-frame p) 0)
+  (when (and (> (p-rosie-dash-frame p) 0) (not (kit-on? p)))      ; bp_kit.prn kit-dash! has everybody's own
     (set-p-vx! p (* (f32 (p-facing p)) (c-rosie-dash-speed)))
     (if (classic-moves?)
         (when (= (p-rosie-dash-frame p) 1) (special-high-score-rush-hit p))
@@ -124,7 +124,7 @@
           smash-lock (b2i (or (> (p-smash-charge-timer p) 0)
                               (or (> (p-smash-release-timer p) 0) (> (p-shotgun-timer p) 0))))
           ;; duck moveset: special + a direction on the ground is everyone's dash-punch
-          dash-punch (and (not (classic-moves?))
+          dash-punch (and (and (not (classic-moves?)) (lampwing? p))
                           (and smash-possible
                                (and special-press
                                     (and (= (p-btn-shield p) 0)
@@ -185,6 +185,7 @@
             (max-s : F32) (* (if grounded (c-ground-max) (c-air-max))
                              (if grounded (fd cid (fd-ground-speed-mul)) (fd cid (fd-air-speed-mul))))
             (fric : F32) (if grounded (c-ground-friction) (c-air-friction))]
+        (set! max-s (* max-s (kit-pace p)))
         (when (and (> (p-wavedash-frames p) 0) grounded)
           (set! fric 0.0)
           (when (< max-s (c-wavedash-max)) (set! max-s (c-wavedash-max))))
@@ -285,6 +286,7 @@
               (when (= (p-respawn-timer p) 0) (phys-respawn p)))
           (do
             (ue-timers p)
+            (when (kit-on? p) (kit-tick! p))
             (ue-shotgun p)
             (ue-rosie-dash p)
             (ue-tether-reel p)
@@ -301,22 +303,29 @@
                       attack-press (and (not (= (p-btn-attack p) 0)) (= (p-btn-attack-prev p) 0))
                       shield-press (and (not (= (p-btn-shield p) 0)) (= (p-btn-shield-prev p) 0))
                       special-press (and (not (= (p-btn-special p) 0)) (= (p-btn-special-prev p) 0))
-                      locked (or (> (p-hitstun-frames p) 0)
-                                 (or (> (p-hitlag-frames p) 0)
-                                     (or (> (p-shield-stun-frames p) 0)
-                                         (or (> (p-shield-drop-timer p) 0)
-                                             (or (> (p-launch-delay-frames p) 0)
-                                                 (or (> (p-dash-cooldown p) 0) (> (p-upb-landing-lag p) 0)))))))]
+                      locked (or (or (or (> (p-hitstun-frames p) 0) (> (p-hitlag-frames p) 0)) (or (> (p-shield-stun-frames p) 0) (> (p-shield-drop-timer p) 0)))
+                                 (or (or (> (p-launch-delay-frames p) 0) (or (> (p-dash-cooldown p) 0) (> (p-upb-landing-lag p) 0)))
+                                     (or (kit-busy? p) (and (kit-on? p) (> (p-rosie-dash-frame p) 0)))))]
                   (when (and (not locked) (not (= (p-state p) (st-stunned))))
                     (ue-controls p jump-press attack-press shield-press special-press))
                   (ue-motion p prev-y dt))))))))
 
+;; a snake drops to whatever is under it and goes along it
+(defn snake-ground! [(i : I32)] : Unit
+  (dotimes [k (stage-count)]
+    (let [(top : F32) (+ (plat-y k) (/ (plat-h k) 2.0))]
+      (when (and (< (t-vy i) 0.0) (and (< (fabs (- (t-x i) (plat-x k))) (/ (plat-w k) 2.0)) (and (< (t-y i) (+ top 0.5)) (> (t-y i) (- top 1.4)))))
+        (set-t-vy! i 0.0) (set-t-y! i (+ top 0.5))))))
 ;; ---- update_turnips / update_edge_ko_effects -----------------------------------------------
+;; how far behind it a shot of the game's own still hits: all the way it came this tick, and out of his hands, so nobody stands too near to be shot
+(defn shot-back [(i : I32)] : F32
+  (if (or (>= (t-style i) 20) (= (t-style i) (c-style-pellet))) (fabs (t-vx i)) 0.0))
 (defn update-turnips [] : Unit
   (dotimes [i 16]
     (when (not (= (t-active i) 0))
       (when (and (not (= (t-style i) (c-style-pellet))) (not (= (t-style i) (c-style-lantern))))
-        (set-t-vy! i (- (t-vy i) (c-turnip-gravity))))
+        (set-t-vy! i (- (t-vy i) (if (>= (t-style i) 20) (shot-falls (t-style i)) (c-turnip-gravity)))))
+      (when (= (t-style i) 33) (snake-ground! i))
       (set-t-x! i (+ (t-x i) (t-vx i)))
       (set-t-y! i (+ (t-y i) (t-vy i)))
       (set-t-ttl-frames! i (- (t-ttl-frames i) 1))
@@ -327,22 +336,25 @@
               (if (or (= (p-active pl) 0)
                       (or (= (p-state pl) (st-dead)) (= pl (t-owner-id i))))
                   (recur (+ pl 1))
-                  (if (check-aabb (- (t-x i) 0.5) (- (t-y i) 0.5) 1.0 1.0
+                  (if (check-aabb (- (- (t-x i) 0.5) (if (> (t-vx i) 0.0) (shot-back i) 0.0)) (- (t-y i) 0.5) (+ 1.0 (shot-back i)) 1.0
                                   (- (p-x pl) 1.0) (p-y pl) 2.0 4.0)
                       (let [style (t-style i)
-                            (dmg : F32) (cond (= style (c-style-pellet)) (c-pellet-damage)
+                            (dmg : F32) (cond (>= style 20) (shot-hurts style) (= style (c-style-pellet)) (c-pellet-damage)
                                               (= style (c-style-lantern)) (c-lantern-damage)
                                               (= style (c-style-bow)) (c-bow-damage)
                                               (= style (c-style-hat)) (c-hat-damage)
                                               (= style (char-vexar)) 10.0
                                               (= style (char-rosie)) (c-coin-damage)
                                               :else 8.0)
-                            (ky : F32) (cond (= style (c-style-pellet)) 0.3 (= style (char-vexar)) 0.45
+                            (ky : F32) (cond (>= style 20) (shot-lift style) (= style (c-style-pellet)) 0.3 (= style (char-vexar)) 0.45
                                              (= style (c-style-lantern)) 1.2 :else 0.6)
-                            (kx : F32) (cond (= style (c-style-pellet)) 0.45 (= style (c-style-lantern)) 0.3 :else 0.8)
+                            (kx : F32) (cond (>= style 20) (shot-push style) (= style (c-style-pellet)) 0.45 (= style (c-style-lantern)) 0.3 :else 0.8)
                             ;; a lantern has no velocity: it throws the victim away from where it sat
-                            (going-right : Bool) (if (= style (c-style-lantern)) (>= (p-x pl) (t-x i)) (> (t-vx i) 0.0))]
-                        (apply-knockback pl dmg (if going-right kx (- 0.0 kx)) ky)
+                            (going-right : Bool) (if (or (= style 34) (= style (c-style-lantern))) (>= (p-x pl) (t-x i)) (> (t-vx i) 0.0))]
+                        (if (and (>= style 20) (or (> (p-invuln-frames pl) 0) (and (= (p-state pl) (st-shield)) (= (p-shield-windup-frames pl) 0))))
+                            (when (<= (p-invuln-frames pl) 0) (set-p-shield-health! pl (fmax2 1.0 (- (p-shield-health pl) dmg))))      ; a shield stops what is thrown
+                            (apply-knockback pl dmg (if going-right kx (- 0.0 kx)) ky))
+                        (when (= style 28) (kit-word! pl 0 70))
                         (set-t-active! i 0))
                       (recur (+ pl 1))))))))))
 

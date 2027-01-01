@@ -63,8 +63,8 @@
       (set-p-btn-jump! id 1))
     ;; out of jumps and well below the stage: the up-special (parasol / warp / ...)
     (when (and (= (p-jumps-remaining id) 0)
-               (and (< (p-y id) (- (main-top) 4.0))
-                    (and (not (= (p-state id) (st-upb))) (chance 22))))
+               (and (< (p-y id) (- (main-top) (if (kit-on? id) 0.5 4.0)))
+                    (and (not (= (p-state id) (st-upb))) (and (or (not (kit-on? id)) (= (p-glide-spent id) 0)) (chance 22)))))
       (set-p-in-y! id 1.0)
       (set-p-btn-special! id 1))))
 
@@ -82,6 +82,32 @@
 (defn ai-idle-center! [(id : I32)] : Unit
   (let [(mid : F32) (/ (+ (main-left) (main-right)) 2.0)]
     (set-p-in-x! id (cond (< (p-x id) (- mid 3.0)) 1.0 (> (p-x id) (+ mid 3.0)) -1.0 :else 0.0))))
+
+;; a fighter with four specials of his own picks the one that reaches: at his feet, across, over his head, or from where he stands
+(defn ai-special! [(id : I32) (dir : F32) (adx : F32) (dy : F32)] : Unit
+  (do (set-p-btn-special! id 1)
+      (cond (and (> dy 2.6) (and (< adx 3.0) (= (p-glide-spent id) 0))) (do (set-p-in-x! id (* dir 0.2)) (set-p-in-y! id 1.0))
+            (or (> adx 7.5) (and (> adx 4.5) (chance 45))) (do (set-p-facing! id (if (> dir 0.0) 1 -1)) (set-p-in-x! id (* dir 0.05)) (set-p-in-y! id 0.0))
+            (> adx 3.0) (do (set-p-in-x! id dir) (set-p-in-y! id 0.0))
+            :else (do (set-p-in-x! id 0.0) (set-p-in-y! id -1.0)))))
+(defn ai-edge? [(id : I32) (dir : F32)] : Bool (or (and (< dir 0.0) (< (p-x id) (+ (main-left) 4.5))) (and (> dir 0.0) (> (p-x id) (- (main-right) 4.5)))))
+
+;; a floor nobody can pass, between him and the other one (the bar has storeys): which, or -1. The way round is its nearer end that has
+;; something under it
+(defn ai-floor [(id : I32) (t : I32)] : I32
+  (let [(lo : F32) (+ 1.0 (fmin2 (p-y id) (p-y t))) (hi : F32) (+ 0.6 (fmax2 (p-y id) (p-y t)))]
+    (loop [k 0]
+      (if (>= k (stage-count)) -1
+          (let [(top : F32) (+ (plat-y k) (/ (plat-h k) 2.0))]
+            (if (and (= (plat-type k) 0) (and (and (> top lo) (<= top hi)) (= (sign-f (plat-x k)) (sign-f (p-x id))))) k (recur (+ k 1))))))))
+(defn ai-way-round [(k : I32)] : F32
+  (let [(l : F32) (- (plat-x k) (/ (plat-w k) 2.0)) (r : F32) (+ (plat-x k) (/ (plat-w k) 2.0))]
+    (if (< (fabs l) (fabs r)) (- l 5.0) (+ r 5.0))))
+(defn ai-go-round! [(id : I32) (k : I32) (dy : F32)] : Unit
+  (let [(way : F32) (- (ai-way-round k) (p-x id))]
+    (do
+      (set-p-in-x! id (if (> (fabs way) 2.0) (sign-f way) (* 0.05 (sign-f way))))
+      (when (and (> dy 0.0) (and (< (fabs way) 4.0) (and (or (!= (p-on-ground id) 0) (and (< (p-vy id) 0.0) (> (p-jumps-remaining id) 0))) (chance (* 2 (lv-jump)))))) (set-p-btn-jump! id 1)))))
 
 (defn ai-fight! [(id : I32) (t : I32)] : Unit
   (let [(dx : F32) (- (p-x t) (p-x id))
@@ -101,16 +127,23 @@
     (when (and grounded (and (> dy 3.5) (chance (lv-jump)))) (set-p-btn-jump! id 1))
     ;; drop through a soft platform to reach someone below
     (when (and grounded (and (= (p-ground-platform-type id) 1) (< dy -3.5))) (set-p-in-y! id -1.0))
+    ;; in the air past the edge of it all there is nobody worth following
+    (when (and (not grounded) (or (< (p-x id) (+ (main-left) 1.0)) (> (p-x id) (- (main-right) 1.0))))
+      (set-p-in-x! id (if (< (p-x id) (/ (+ (main-left) (main-right)) 2.0)) 1.0 -1.0)))
+    (when (> (fabs dy) 5.0) (let [k (ai-floor id t)] (when (>= k 0) (ai-go-round! id k dy))))
     (cond
       ;; a swing is coming: raise the shield for a few frames
       (and (< adx 5.5)
            (and (or (> (p-attack-timer t) 0) (> (p-smash-active-timer t) 0)) (chance (lv-shield))))
         (do (set-p-bot-shield! id (+ 8 (rnd 14))) (set-p-btn-shield! id 1) (set-p-in-x! id 0.0))
+      ;; what he alone can do; a rush is not for the edge of things
+      (and (kit-on? id) (and grounded (and (= (p-special-b-cooldown id) 0) (and (< adx 15.0) (and (< (fabs dy) 5.0) (chance (* 2 (lv-special))))))))
+        (if (and (ai-edge? id dir) (and (> adx 3.0) (< adx 7.6))) unit (ai-special! id dir adx dy))
       ;; mid range: charge a smash (classic) / lunge with the dash-punch
-      (and grounded (and (> adx 2.4) (and (< adx 6.0) (chance (lv-smash)))))
+      (and (not (kit-on? id)) (and grounded (and (> adx 2.4) (and (< adx 6.0) (chance (lv-smash))))))
         (do (set-p-bot-think! id (+ 6 (rnd 30))) (set-p-btn-special! id 1) (set-p-in-x! id (* dir 0.8)))
       ;; the quack shotgun (classic: a character special): a nearly still stick, turned toward the target
-      (and grounded (and (< adx 9.0) (chance (lv-special))))
+      (and (not (kit-on? id)) (and grounded (and (< adx 9.0) (chance (lv-special)))))
         (do (set-p-in-x! id (* dir 0.05))
             (set-p-in-y! id (if (chance 50) 1.0 -1.0))
             (set-p-btn-special! id 1))

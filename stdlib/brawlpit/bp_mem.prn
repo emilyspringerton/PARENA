@@ -19,12 +19,16 @@
 ;;   0x023000 TURNIPS  16 x 32 bytes                                  (projectiles)
 ;;   0x023400 EDGEKO   16 x 32 bytes                                  (KO flash effects)
 ;;   0x024000 STAGE    64 platforms x 20 bytes + blast zone           (bp_stage.prn)
-;;   0x025000 FIGHTERS 10 x 64 bytes of F32 multipliers/colors        (bp_fighters.prn)
+;;   0x025000 FIGHTERS 16 x 64 bytes of F32 multipliers/colors        (bp_fighters.prn)
 ;;   0x030000 FONT     255 glyphs x 16 rows
 ;;   0x040000 HATS     8 slots x 32x32 RGBA
 ;;   0x100000 FB       960 x 540 RGBA framebuffer
-;;   0x300000 SPRITES  8 slots x 128x128 RGBA (character portraits, optional)
-;;   0x3A0000 DUCK     640x340 RGBA atlas, 29 animation frames of 80x68 (shared by every fighter)
+;;   0x300000 SPRITES  8 slots x 128x128 RGBA, and 0x3A0000 DUCK, 640x340 RGBA: where a page may still put the old portraits and the old duck;
+;;                     nothing draws them since 2027-01-01
+;;   0x480000 RIG      16 KB: the fighters' parts; 0x484000 their pixels; 0x500000 poses; 0x501040 effects    (bp_rig.prn, bp_kit.prn)
+;;   0x502000 REWIND   where each fighter was, 16 times 8 ticks back  (bp_kit.prn)
+;;   0x510000 PLACE    the painted background of the match, a frame   (bp_stage.prn)
+;;   0x710000          the module's own data and its 64 KB stack; 0x780000 the cabinet's sound
 
 (module brawlpit/engine)
 

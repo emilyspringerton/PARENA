@@ -83,6 +83,8 @@
     (set-slot-char! 1 (if two (gi (g-sel-p2)) (rand-char-not (gi (g-sel-p1)))))
     (set-slot-char! 2 (rand-char-not (slot-char 0)))
     (set-slot-char! 3 (rand-char-not (slot-char 1)))
+    (kit-clear!)
+    (sg-paint! (stage-of (gi (g-stage-sel))))
     (sim-init-match n (if (= mode 3) (mode-sandbox) (mode-stock)) (stage-of (gi (g-stage-sel))))
     (when (> n 2)                       ; four fighters would stack on the two spawn points
       (set-p-x! 2 -3.0) (set-p-x! 3 3.0))
@@ -232,14 +234,14 @@
     (help-line "GAMEPAD" "STICK OR D-PAD MOVE   A JUMP   X OR RT ATTACK" 208)
     (help-line "" "LB OR LT SHIELD   B OR RB SPECIAL   START PAUSE" 228)
     (help-line "ONE PAD, 2P" "THE PAD PLAYS PLAYER 2; TWO PADS PLAY ONE EACH" 248)
-    (help-line "EVERY FIGHTER" "HAS THE SAME MOVES: A DUCK'S. ONLY SPEED AND POWER DIFFER" 280)
+    (help-line "EVERY FIGHTER" "HAS FOUR SPECIALS OF THEIR OWN: SEE THE CARD WHEN YOU CHOOSE" 280)
     (help-line "ATTACK" "JAB ON THE GROUND (UP / DOWN AIMS IT), KICK IN THE AIR" 300)
-    (help-line "SPECIAL" "QUACK SHOTGUN: THREE PELLETS, THEN THE GUN KICKS BACK" 320)
-    (help-line "SPECIAL + SIDE" "TUXEDO DASH-PUNCH: A LUNGE WITH A HARD PUNCH (GROUND)" 340)
-    (help-line "SPECIAL + UP" "IN THE AIR: FLAP UP, THEN GLIDE DOWN" 360)
+    (help-line "SPECIAL" "THE FIRST OF THEM, FROM WHERE YOU STAND" 320)
+    (help-line "SPECIAL + SIDE" "ACROSS: MOSTLY A RUSH" 340)
+    (help-line "SPECIAL + UP" "UP, ONCE UNTIL YOU LAND; WITH DOWN, THE FOURTH" 360)
     (help-line "SHIELD + SPECIAL" "DODGE ROLL (SHIELD ALONE: 16 FRAMES OF WINDUP, THEN" 380)
     (help-line "" "16 OVERPOWERED, WHERE ATTACKERS ARE PUNISHED)" 400)
-    (help-line "BLAST ZONES" "FLY OUT OF THE RED BOX AND YOU LOSE A STOCK" 428)
+    (help-line "BLAST ZONES" "GO TOO FAR OUT, INTO THE RED, AND YOU LOSE A STOCK" 428)
     (draw-text-c "ENTER / ESC / CLICK TO GO BACK" 480 496 1 (rgb 170 160 200))))
 
 ;; ---- SELECT ----------------------------------------------------------------------------------
@@ -282,8 +284,9 @@
           (when (not (= (bit-and e (nav-bit-right)) 0)) (gi! (g-stage-sel) (mod (+ (gi (g-stage-sel)) 1) 3)))
           (when (not (= (bit-and e (nav-bit-up)) 0)) (gi! (g-ai-sel) (mod (+ (gi (g-ai-sel)) 1) 4)))
           (when (not (= (bit-and e (nav-bit-down)) 0)) (gi! (g-ai-sel) (mod (+ (gi (g-ai-sel)) 3) 4)))))
-    ;; pointer: arrows beside the fighter, hat arrows, stage arrows, the button
+    ;; pointer: everybody along the top, arrows beside the fighter, hat arrows, stage arrows, the button
     (when (< step 2)
+      (dotimes [k (character-count)] (when (clicked-in? (roster-x k) 30 52 54) (gi! (if (= who 0) (g-sel-p1) (g-sel-p2)) k)))
       (let [cx (if (= who 0) 60 520)]
         (when (clicked-in? cx 190 70 110) (sel-move! who -1))
         (when (clicked-in? (+ cx 310) 190 70 110) (sel-move! who 1))
@@ -300,8 +303,8 @@
 (defn bar [(x : I32) (y : I32) (label : String) (v : F32) (lo : F32) (hi : F32) (col : I32)] : Unit
   (do
     (draw-text-s label x y 1 (rgb 190 180 220))
-    (fill-rect (+ x 96) (+ y 4) 120 8 (rgb 30 20 50))
-    (fill-rect (+ x 96) (+ y 4) (i32 (* 120.0 (clamp-f (/ (- v lo) (- hi lo)) 0.05 1.0))) 8 col)))
+    (fill-rect (+ x 52) (+ y 4) 110 7 (rgb 30 20 50))
+    (fill-rect (+ x 52) (+ y 4) (i32 (* 110.0 (clamp-f (/ (- v lo) (- hi lo)) 0.05 1.0))) 7 col)))
 
 ;; a solid triangle arrow: dir > 0 points right, dir < 0 left; h px tall
 (defn draw-arrow [(x : I32) (y : I32) (h : I32) (dir : I32) (c : I32)] : Unit
@@ -318,40 +321,49 @@
     (fill-rect-a cx 88 380 336 (rgb 10 6 26) 205)
     (rect-outline cx 88 380 336 (if active 3 1) edge)
     (draw-text-s label (+ cx 14) 96 2 col)
-    (draw-text-c (fighter-name cid) (+ cx 190) 118 3 (rgb 255 255 255))
+    (draw-text-c (fighter-name cid) (+ cx 250) 96 2 (rgb 255 255 255))
     ;; the fighter, big, standing on a little floor
     (fill-rect (+ cx 100) 312 180 3 (mix col (rgb 0 0 0) 120))
-    (draw-body cid (+ cx 190) 314 1 27.0 (body-col cid) 0)
-    (when (>= hat 0)
-      (if (< hat 8)
-          (when (wotan-hat-loaded?)
-            (blit (hats-base) 32 32 (+ cx 160) 150 60 60 false 0))
-          (let [c (case hat 8 (rgb 51 102 255) 9 (rgb 230 38 38) (rgb 51 217 77))]
-            (fill-rect (+ cx 166) 196 48 9 c)
-            (fill-rect (+ cx 174) 172 32 24 c))))
+    (draw-body who cid false (+ cx 190) 314 (if (= who 0) 1 -1) 30.0)
+    (hat-on! hat (rig-crown-x (+ 8 who)) (+ 5 (rig-crown-y (+ 8 who))) (if (= who 0) 1 -1) 30.0)
     (draw-text-c (fighter-blurb cid) (+ cx 190) 322 1 (rgb 190 180 220))
     (if (and (= hat 0) (wotan-hat-loaded?) (!= (load8 (hatname-base)) 0))
         (draw-text-at-c (hatname-base) (+ cx 190) 340 1 (rgb 255 220 120))
         (draw-text-c (hat-label hat) (+ cx 190) 340 1 (rgb 255 220 120)))
-    (bar (+ cx 20) 360 "POWER" (fd cid (fd-attack-damage-mul)) 0.8 1.3 (rgb 255 90 90))
-    (bar (+ cx 20) 374 "RUN" (fd cid (fd-ground-speed-mul)) 0.75 1.3 (rgb 90 255 140))
-    (bar (+ cx 20) 388 "AIR" (fd cid (fd-air-speed-mul)) 0.7 1.3 (rgb 90 200 255))
-    (bar (+ cx 20) 402 "JUMP" (fd cid (fd-jump-mul)) 0.8 1.25 (rgb 255 230 90))
+    ;; what SPECIAL does: alone, with a side, up, down
+    (dotimes [k 4]
+      (let [x (+ cx (if (< k 2) 20 200)) y (+ 360 (* 15 (mod k 2)))]
+        (draw-text-s (case k 0 "K" 1 "K SIDE" 2 "K UP" "K DOWN") x y 1 (mix col (rgb 255 255 255) 90)) (draw-text-s (kit-name cid k) (+ x 52) y 1 (rgb 240 236 250))))
+    (bar (+ cx 20) 392 "POWER" (fd cid (fd-attack-damage-mul)) 0.8 1.3 (rgb 255 90 90))
+    (bar (+ cx 20) 406 "SPEED" (fd cid (fd-ground-speed-mul)) 0.75 1.3 (rgb 90 255 140))
+    (bar (+ cx 200) 392 "WEIGHT" (fd cid (fd-gravity-mul)) 0.6 1.3 (rgb 90 200 255))
+    (bar (+ cx 200) 406 "JUMP" (fd cid (fd-jump-mul)) 0.8 1.25 (rgb 255 230 90))
     (when active
       (draw-arrow (+ cx 14) 220 40 -1 col)
       (draw-arrow (+ cx 326) 220 40 1 col)
       (draw-arrow (+ cx 96) 337 14 -1 (rgb 255 220 120))
       (draw-arrow (+ cx 272) 337 14 1 (rgb 255 220 120)))))
 
+;; everybody, along the top: a click picks one
+(defn roster-x [(k : I32)] : I32 (+ 48 (* k 54)))
+(defn draw-roster [] : Unit
+  (dotimes [k (character-count)]
+    (let [x (roster-x k) p1 (= k (gi (g-sel-p1))) p2 (and (mode-two?) (= k (gi (g-sel-p2))))]
+      (do
+        (fill-rect-a x 30 52 54 (if (or p1 p2) (rgb 70 60 110) (rgb 18 12 38)) 220)
+        (rig-poser! (+ 16 k) k false (+ x 26) 81 1 10.0)
+        (when p1 (rect-outline x 30 52 54 2 (slot-color 0)))
+        (when p2 (rect-outline (if p1 (+ x 3) x) (if p1 33 30) (if p1 46 52) (if p1 48 54) 2 (slot-color 1)))))))
 (defn draw-select [] : Unit
   (let [step (gi (g-step))
         two (mode-two?)]
     (draw-title-backdrop)
-    (draw-text-c "CHOOSE YOUR FIGHTER" 480 10 3 (rgb 255 0 255))
+    (draw-text-c "CHOOSE YOUR FIGHTER" 480 2 2 (rgb 255 0 255))
+    (draw-roster)
     (draw-text-c (case step
                    0 "LEFT / RIGHT: FIGHTER      UP / DOWN: HAT      ENTER: LOCK IN"
                    1 "PLAYER 2: LEFT / RIGHT FIGHTER      UP / DOWN HAT      ENTER"
-                   "LEFT / RIGHT: STAGE      ENTER: FIGHT") 480 64 1 (rgb 170 160 200))
+                   (if two "LEFT / RIGHT: STAGE      ENTER: FIGHT" "LEFT / RIGHT: STAGE      UP / DOWN: CPU LEVEL      ENTER: FIGHT")) 480 481 1 (rgb 200 190 230))
     (draw-fighter-card 0 60 (gi (g-sel-p1)) (gi (g-hat-p1)) (= step 0) "PLAYER 1")
     (if two
         (draw-fighter-card 1 520 (gi (g-sel-p2)) (gi (g-hat-p2)) (= step 1) "PLAYER 2")
@@ -372,8 +384,7 @@
       (when (not two)
         (draw-text-c (case (gi (g-ai-sel)) 0 "CPU LEVEL: CLASSIC (THE ORIGINAL C BOT)" 1 "CPU LEVEL: EASY"
                        2 "CPU LEVEL: NORMAL" "CPU LEVEL: HARD")
-                     480 468 1 (if on (rgb 255 200 90) (rgb 130 120 160)))
-        (when on (draw-text-c "UP / DOWN: CPU LEVEL" 480 482 1 (rgb 110 100 140)))))
+                     480 465 1 (if on (rgb 255 200 90) (rgb 130 120 160)))))
     (draw-button (if (= step 2) "FIGHT" "NEXT") "ENT" 380 498 200 36 true (rgb 38 191 64))))
 
 ;; ---- MATCH -----------------------------------------------------------------------------------
@@ -439,11 +450,12 @@
                    330 (+ 220 (* i 58)) 300 46 (= i (gi (g-cursor))) (menu-color i)))))
 
 (defn draw-controls-hint [] : Unit
+ (do (fill-rect-a 160 434 640 26 (rgb 10 8 22) 190)
   (if (= (gi (g-last-input)) 1)
       (draw-text-c "STICK MOVE   A JUMP   X OR RT ATTACK   LB OR LT SHIELD   B OR RB SPECIAL" 480 440 1 (rgb 190 185 220))
       (if (= (gi (g-mode)) 1)
           (draw-text-c "P1: A D W S  SPACE  J  SHIFT  K        P2: ARROWS  RCTRL  /  RSHIFT  '" 480 440 1 (rgb 190 185 220))
-          (draw-text-c "A D MOVE   W S UP/DOWN   SPACE JUMP   J ATTACK   SHIFT SHIELD   K SPECIAL" 480 440 1 (rgb 190 185 220)))))
+          (draw-text-c "A D MOVE   W S UP/DOWN   SPACE JUMP   J ATTACK   SHIFT SHIELD   K SPECIAL" 480 440 1 (rgb 230 226 245))))))
 
 (defn draw-countdown [] : Unit
   (let [c (gi (g-countdown))]
@@ -505,7 +517,7 @@
     (draw-text-c (winner-label w) 480 64 5 (if (>= w 0) (slot-color w) (rgb 200 200 200)))
     (when (>= w 0)
       (draw-text-c (fighter-name (p-character-id w)) 480 152 2 (rgb 230 225 250))
-      (draw-body (p-character-id w) 480 312 1 22.0 (body-col (p-character-id w)) 0)
+      (draw-body 2 (p-character-id w) true 740 350 -1 40.0)
       (when (>= (p-hat w) 0)
         (if (< (p-hat w) 8)
             (when (wotan-hat-loaded?) (blit (hats-base) 32 32 456 162 48 48 false 0))

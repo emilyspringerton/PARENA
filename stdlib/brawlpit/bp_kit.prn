@@ -1,0 +1,221 @@
+;; stdlib/brawlpit/bp_kit.prn -- what each fighter does with SPECIAL: four moves of his own, out of who he is in TYLER's hero bible
+;; (TYLER/multiverse_heroes.md; the numbers there are in the comments).
+;;
+;; Founder 2027-01-01: "check TYLER repo hero bible for some characters to add", "the characters are all the same duck doesnt make sense". For a
+;; while all of them had the duck's shotgun, its dash and its flap. Those are SEQUEL DUCK's. LAMPWING keeps the set he had (bp_phys2.prn).
+;;
+;; SPECIAL alone is slot 0, with a side held 1, with up 2, with down 3; with SHIELD it is the dodge everybody has. Slots 0 and 3 come out on
+;; the eighth tick, so they can be seen coming. Nothing here runs while the original rules do (classic-moves?): tests/brawlpit_parity_test.mjs.
+
+(defn kit-rewind [] : I32 5251072)          ; 0x502000: where everybody was, 16 places each, eight ticks apart
+(defn kit-word [(p : I32) (k : I32)] : I32 (pi p (+ 100 k))) (defn kit-word! [(p : I32) (k : I32) (v : I32)] : Unit (pi! p (+ 100 k) v))
+;; 0 ticks he is slowed, 1 ticks in a new shell, 2 whom this dash has hit, 3 ticks to the next burst of a rise
+(defn kit-on? [(p : I32)] : Bool (and (not (classic-moves?)) (!= (p-character-id p) (char-lampwing))))
+
+;; ---- what is seen of it ---------------------------------------------------------------------------------------------------------------
+;; 64 of them: 0 ticks left, 1 of how many, 2 what (0 a ring, 1 sparks, 2 dust, 3 a slash, 4 a beam), 3 colour, 4 5 where, 6 how big, 7 which way
+(defn fx-at [(i : I32) (k : I32)] : I32 (+ (+ 5246976 64) (+ (shl i 5) (shl k 2))))
+(defn fx! [(what : I32) (x : F32) (y : F32) (size : F32) (dir : I32) (ticks : I32) (c : I32)] : Unit
+  (when (not (classic-moves?))
+    (let [i (loop [k 0 best 0 (least : I32) 9999] (if (>= k 64) best (if (< (load32 (fx-at k 0)) least) (recur (+ k 1) k (load32 (fx-at k 0))) (recur (+ k 1) best least))))]
+      (do (store32! (fx-at i 0) ticks) (store32! (fx-at i 1) ticks) (store32! (fx-at i 2) what) (store32! (fx-at i 3) c)
+          (storef32! (fx-at i 4) x) (storef32! (fx-at i 5) y) (storef32! (fx-at i 6) size) (store32! (fx-at i 7) dir)))))
+(defn fx-tick! [] : Unit (dotimes [i 64] (when (> (load32 (fx-at i 0)) 0) (store32! (fx-at i 0) (- (load32 (fx-at i 0)) 1)))))
+(defn kit-clear! [] : Unit (do (dotimes [i 512] (store32! (+ (fx-at 0 0) (shl i 2)) 0)) (dotimes [i 1024] (store32! (+ (kit-rewind) (shl i 2)) 0))))
+
+;; ---- what is thrown: 20.. -------------------------------------------------------------------------------------------------------------
+;; 20 a turnip, 21 a relic, 22 a crescent moon, 23 a coin, 24 sunlight, 25 rubbish, 26 a seed, 27 a globe, 28 a citation, 29 a top hat,
+;; 30 pepperoni, 31 a verse, 32 a note, 33 a snake, 34 a relic that waits on the ground
+(defn shot-hurts [(s : I32)] : F32 (case s 20 9.0 21 7.0 22 7.0 23 5.0 24 6.0 25 8.0 26 9.0 27 10.0 28 6.0 29 8.0 30 7.0 31 7.0 32 4.0 33 7.0 34 11.0 8.0))
+(defn shot-push [(s : I32)] : F32 (case s 24 0.45 26 0.4 27 1.0 28 0.15 31 1.15 32 0.4 34 0.35 0.7))
+(defn shot-lift [(s : I32)] : F32 (case s 21 0.45 24 0.3 26 1.1 27 0.55 28 0.2 31 0.35 32 0.5 34 1.3 0.6))
+(defn shot-falls [(s : I32)] : F32 (case s 20 0.04 23 0.04 25 0.05 26 0.045 32 0.02 33 0.03 0.0))
+(defn shot-lives [(s : I32)] : I32 (case s 21 60 22 46 24 20 27 90 28 50 29 44 30 46 31 40 33 80 34 360 150))
+(defn shoot! [(p : I32) (style : I32) (speed : F32) (up : F32) (high : F32)] : Unit
+  (let [i (find-free-turnip)]
+    (do (launch-turnip p 1.6 high (* (f32 (p-facing p)) speed) up style)
+        (when (>= i 0) (set-t-ttl-frames! i (shot-lives style))))))
+
+;; ---- what reaches ---------------------------------------------------------------------------------------------------------------------
+(defn struck! [(p : I32) (t : I32) (dmg : F32) (kx : F32) (ky : F32) (freeze : I32)] : Unit
+  (if (and (= (p-state t) (st-shield)) (= (p-shield-windup-frames t) 0))
+      (shield-resolve p t dmg (= (gi (g-game-mode)) (mode-sandbox)))
+      (do (apply-knockback t dmg kx ky) (set-p-hitlag-frames! p freeze) (set-p-hitlag-frames! t freeze) (set-p-hit-flash-timer! t 8))))
+(defn open? [(p : I32) (t : I32)] : Bool (and (target? p t) (<= (p-invuln-frames t) 0)))
+;; everybody so near, thrown away from him. How many
+(defn burst! [(p : I32) (r : F32) (dmg : F32) (kx : F32) (ky : F32)] : I32
+  (loop [t 0 n 0]
+    (if (>= t 8) n
+        (let [(dx : F32) (- (p-x t) (p-x p)) (dy : F32) (- (p-y t) (p-y p))]
+          (if (and (open? p t) (<= (+ (* dx dx) (* dy dy)) (* r r)))
+              (do (struck! p t dmg (* (dir-of dx) kx) ky 6) (recur (+ t 1) (+ n 1)))
+              (recur (+ t 1) n))))))
+;; everybody before him, so far
+(defn front! [(p : I32) (far : F32) (dmg : F32) (kx : F32) (ky : F32)] : I32
+  (loop [t 0 n 0]
+    (if (>= t 8) n
+        (let [(dx : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p))) (dy : F32) (fabs (- (p-y t) (p-y p)))]
+          (if (and (open? p t) (and (> dx -0.8) (and (<= dx far) (<= dy 2.6))))
+              (do (struck! p t dmg (* (f32 (p-facing p)) kx) ky 8) (recur (+ t 1) (+ n 1)))
+              (recur (+ t 1) n))))))
+;; those before him cannot move for a while, and are not pushed
+(defn hold! [(p : I32) (far : F32) (dmg : F32) (ticks : I32)] : Unit
+  (dotimes [t 8]
+    (let [(dx : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p))) (dy : F32) (fabs (- (p-y t) (p-y p)))]
+      (when (and (open? p t) (and (> dx -0.8) (and (<= dx far) (<= dy 3.0))))
+        (struck! p t dmg 0.0 0.0 4)
+        (when (and (= (p-state t) (st-stunned)) (< (p-hitstun-frames t) ticks)) (set-p-hitstun-frames! t ticks))))))
+(defn kit-wait! [(p : I32) (ticks : I32)] : Unit (set-p-special-b-cooldown! p ticks))
+(defn safe! [(p : I32) (ticks : I32)] : Unit (when (< (p-invuln-frames p) ticks) (set-p-invuln-frames! p ticks)))
+(defn kit-col [(p : I32)] : I32 (accent-col (p-character-id p)))
+(defn at-him! [(p : I32) (what : I32) (size : F32) (ticks : I32)] : Unit (fx! what (p-x p) (+ (p-y p) 2.2) size (p-facing p) ticks (kit-col p)))
+
+;; 106, THE FROG, and the secret of time travel: he is where he was two seconds ago, and as hurt as he was then
+(defn then-at [(p : I32) (n : I32)] : I32 (+ (kit-rewind) (shl (+ (* p 16) n) 4)))
+(defn remember! [(p : I32)] : Unit
+  (when (= (mod (gi (g-server-tick)) 8) 0)
+    (let [a (then-at p (mod (/ (gi (g-server-tick)) 8) 16))] (do (storef32! a (p-x p)) (storef32! (+ a 4) (p-y p)) (storef32! (+ a 8) (p-damage-percent p)) (store32! (+ a 12) (if (or (= (p-state p) (st-dead)) (> (p-respawn-timer p) 0)) 0 1))))))
+(defn rewind! [(p : I32)] : Unit
+  (let [a (then-at p (mod (+ (/ (gi (g-server-tick)) 8) 2) 16))]
+    (when (!= (load32 (+ a 12)) 0)
+      (at-him! p 0 3.0 16)
+      (set-p-x! p (loadf32 a)) (set-p-y! p (+ 0.1 (loadf32 (+ a 4)))) (set-p-damage-percent! p (fmin2 (p-damage-percent p) (+ 4.0 (loadf32 (+ a 8)))))
+      (set-p-vx! p 0.0) (set-p-vy! p 0.0) (safe! p 14) (at-him! p 0 4.0 20))))
+
+;; ---- slot 0: from where he stands -------------------------------------------------------------------------------------------------------
+(defn kit-0! [(p : I32) (id : I32)] : Unit
+  (case id
+    0 (shoot! p 20 0.75 0.75 2.4)                                                                                        ; Petalia's TURNIP
+    1 (shoot! p 21 1.35 0.0 2.0)                                                                                         ; Vexar: RELIC, thrown to find out how far the wall is
+    2 (shoot! p 22 0.8 0.10 2.4)                                                                                         ; 116, the moon that was not in the prompt
+    3 (do (shoot! p 23 0.9 0.55 2.2) (shoot! p 23 0.75 0.95 2.6))                                                        ; 117, INSERT COIN, twice
+    4 (do (shoot! p 24 2.0 0.0 2.6) (fx! 4 (+ (p-x p) (* 9.0 (f32 (p-facing p)))) (+ (p-y p) 2.6) 18.0 (p-facing p) 12 (rgb 255 226 110)))      ; 118, SUNBEAM
+    6 (shoot! p 33 0.55 0.35 1.8)                                                                                        ; 120, one of her SNAKES
+    7 (shoot! p 25 0.95 0.55 2.6)                                                                                        ; 121, something out of the vest
+    8 (shoot! p 26 0.6 0.95 3.0)                                                                                         ; 122, SEED
+    9 (shoot! p 27 0.55 0.0 2.4)                                                                                         ; 123, maybe the WORLD is yours
+    11 (shoot! p 28 1.1 0.0 2.4)                                                                                         ; 35, a CITATION he may not write
+    12 (do (special-silk-tether p) (set-p-dash-cooldown! p 10))                                                          ; 106, TONGUE
+    13 (do (shoot! p 30 1.2 0.0 2.6) (when (chance-k p 2) (shoot! p 30 1.0 0.25 2.6)))                                   ; 108, PEPPERONI
+    14 (shoot! p 31 1.0 0.0 1.8)                                                                                         ; 114, a VERSE
+    15 (do (shoot! p 32 0.6 0.5 2.4) (shoot! p 32 0.85 0.3 2.8) (shoot! p 32 1.1 0.1 2.2))                               ; 105, three NOTES
+    unit))
+(defn chance-k [(p : I32) (n : I32)] : Bool (= (mod (gi (g-server-tick)) n) 0))
+
+;; ---- slot 1: across ---------------------------------------------------------------------------------------------------------------------
+;; most of them go: so fast, so hard. 0: he does something else
+(defn dash-speed [(id : I32)] : F32 (case id 0 0.62 2 0.78 3 0.95 7 1.25 9 0.72 13 0.9 14 0.85 0.0))
+(defn dash-hurts [(id : I32)] : F32 (case id 0 8.0 2 11.0 3 9.0 7 6.0 9 11.0 13 9.0 14 8.0 9.0))
+(defn dash-safe? [(id : I32)] : Bool (or (= id 3) (= id 7)))
+(defn kit-warp! [(p : I32) (far : F32) (safe : I32)] : Unit
+  (do (at-him! p 0 2.6 14) (set-p-x! p (+ (p-x p) (* far (f32 (p-facing p))))) (when (< (p-vy p) 0.0) (set-p-vy! p 0.0)) (set-p-vx! p 0.0) (safe! p safe) (at-him! p 0 3.2 16)))
+(defn kit-1! [(p : I32) (id : I32)] : Unit
+  (do
+    (set-p-facing! p (if (> (p-in-x p) 0.0) 1 -1))
+    (if (> (dash-speed id) 0.0)
+        (do (kit-word! p 2 0) (set-p-rosie-dash-frame! p 1) (set-p-state! p (st-rosie-dash)) (when (= id 2) (set-p-vy! p 0.75)) (fx! 2 (p-x p) (p-y p) 2.0 (p-facing p) 14 (rgb 220 220 235)))
+        (case id
+          1 (do (kit-warp! p 9.0 8) unit)                                                                                ; RELIC WARP
+          15 (do (kit-warp! p 7.0 18) unit)                                                                              ; through you
+          4 (do (front! p 4.0 13.0 0.95 0.55) (at-him! p 3 4.0 10))                                                      ; SUNBREAK
+          6 (do (front! p 4.2 9.0 0.6 0.5) (at-him! p 3 4.2 10))                                                         ; SERPENTS' GRASP
+          8 (do (front! p 5.0 12.0 0.9 0.6) (at-him! p 3 5.0 12))                                                        ; a BRANCH
+          11 (do (hold! p 7.0 5.0 26) (fx! 4 (+ (p-x p) (* 4.0 (f32 (p-facing p)))) (+ (p-y p) 2.4) 8.0 (p-facing p) 14 (rgb 255 250 190)))      ; the TORCH, in your eyes
+          12 (shoot! p 29 1.0 0.05 3.4)                                                                                  ; his HAT
+          unit))))
+
+;; ---- slot 2: up, once until he lands ----------------------------------------------------------------------------------------------------
+(defn rise-burns? [(id : I32)] : Bool (or (or (= id 0) (= id 2)) (or (= id 13) (= id 14))))      ; and it hurts to be near
+(defn kit-2! [(p : I32) (id : I32)] : Unit
+  (do
+    (set-p-glide-spent! p 1) (set-p-state! p (st-upb)) (set-p-umbrella-open! p 1) (set-p-upb-frame! p 0) (kit-word! p 3 2) (set-p-on-ground! p 0)
+    (set-p-vy! p (case id 1 2.2 3 2.2 7 2.1 8 1.7 11 1.9 12 2.5 15 1.5 1.9))
+    (set-p-vx! p (case id 1 (+ (p-vx p) (* 0.35 (f32 (p-facing p)))) 11 (* 0.9 (f32 (p-facing p))) (* 0.6 (p-vx p))))
+    (fx! 2 (p-x p) (p-y p) 3.0 (p-facing p) 18 (kit-col p))))
+
+;; ---- slot 3: on the spot ----------------------------------------------------------------------------------------------------------------
+(defn slow-all! [(p : I32) (r : F32) (ticks : I32)] : Unit
+  (dotimes [t 8] (let [(dx : F32) (- (p-x t) (p-x p)) (dy : F32) (- (p-y t) (p-y p))] (when (and (open? p t) (<= (+ (* dx dx) (* dy dy)) (* r r))) (kit-word! t 0 ticks)))))
+(defn kit-3! [(p : I32) (id : I32)] : Unit
+  (case id
+    0 (do (burst! p 4.0 9.0 0.5 0.85) (at-him! p 0 4.0 18))                                                              ; she opens
+    1 (shoot! p 34 0.0 0.0 0.6)                                                                                          ; a relic left lying
+    2 (do (burst! p 4.2 10.0 0.8 0.75) (at-him! p 0 4.2 14))                                                               ; PIROUETTE
+    3 (do (set-p-damage-percent! p (fmax2 0.0 (- (p-damage-percent p) 7.0))) (at-him! p 1 3.0 24))                       ; an EXTRA LIFE, a little of one
+    4 (do (safe! p 26) (at-him! p 0 2.6 24))                                                                             ; 118: cleared, and aware it was not guaranteed
+    5 (do (launch-turnip p 1.5 2.4 (* 0.5 (f32 (p-facing p))) 1.5 (c-style-hat)))                                        ; HAT TRICK
+    6 (do (hold! p 6.0 2.0 44) (fx! 4 (+ (p-x p) (* 3.0 (f32 (p-facing p)))) (+ (p-y p) 3.2) 6.0 (p-facing p) 18 (rgb 150 255 170)))      ; her GAZE
+    7 (do (safe! p 30) (set-p-vx! p 0.0))                                                                                ; PLAYS DEAD
+    8 (do (burst! p 4.8 10.0 0.8 0.8) (fx! 2 (p-x p) (p-y p) 5.0 1 24 (rgb 200 170 120)) (gi! (g-shake) 8))              ; the GROUND
+    9 (do (dotimes [t 8] (let [(dx : F32) (- (p-x t) (p-x p)) (dy : F32) (- (p-y t) (p-y p))] (when (and (open? p t) (<= (+ (* dx dx) (* dy dy)) 25.0)) (set-p-shield-health! t (fmax2 1.0 (- (p-shield-health t) 22.0))))))
+          (burst! p 5.0 5.0 0.5 0.4) (set-p-shield-health! p (fmin2 (c-shield-max) (+ 12.0 (p-shield-health p)))) (at-him! p 0 5.0 20))      ; DOUBT
+    11 (do (slow-all! p 11.0 100) (at-him! p 0 11.0 26))                                                                 ; "slow down, this isn't a track meet"
+    12 (rewind! p)
+    13 (do (burst! p 4.2 11.0 0.75 0.7) (set-p-damage-percent! p (+ 3.0 (p-damage-percent p))) (at-him! p 0 4.2 18) (at-him! p 1 4.0 20))      ; ON FIRE, which costs him a little
+    14 (do (kit-word! p 1 100) (at-him! p 0 3.4 20))                                                                     ; it was not that shape when the verse started
+    15 (do (hold! p 4.0 6.0 28) (hold-back! p 4.0) (at-him! p 0 4.0 20))                                                 ; BOO
+    unit))
+(defn hold-back! [(p : I32) (far : F32)] : Unit (do (set-p-facing! p (- 0 (p-facing p))) (hold! p far 6.0 28) (set-p-facing! p (- 0 (p-facing p)))))
+
+;; ---- when ---------------------------------------------------------------------------------------------------------------------------------
+(defn kit-long [(id : I32) (slot : I32)] : I32 (case slot 0 (if (= id 8) 26 22) 1 18 2 26 (case id 4 28 7 32 8 34 24)))
+(defn kit-rest [(id : I32) (slot : I32)] : I32 (case slot 0 (case id 1 30 4 34 14 34 15 44 38) 1 (case id 11 50 30) 3 (case id 3 200 12 260 14 260 6 90 11 150 7 60 70) 20))
+(defn kit-busy? [(p : I32)] : Bool (and (kit-on? p) (and (> (p-move-timer p) 0) (and (>= (p-move-kind p) 20) (!= (p-move-kind p) 22)))))
+(defn kit-begin! [(p : I32) (slot : I32)] : Unit
+  (let [id (p-character-id p)]
+    (do (set-p-move-kind! p (+ 20 slot)) (set-p-move-timer! p (kit-long id slot)) (set-p-attack-timer! p 0)
+        (when (!= slot 2) (kit-wait! p (kit-rest id slot)))
+        (cond (= slot 1) (kit-1! p id) (= slot 2) (kit-2! p id) :else unit))))
+;; SPECIAL was pressed
+(defn kit-special! [(p : I32)] : Unit
+  (let [id (p-character-id p) ready (and (= (p-special-b-cooldown p) 0) (= (p-shotgun-timer p) 0))]
+    (cond
+      (and (!= (p-btn-shield p) 0) (= (p-dash-cooldown p) 0)) (dispatch-duck-special p)                                  ; the dodge
+      (and (> (p-in-y p) 0.5) (= (p-glide-spent p) 0)) (if (= id 5) (do (set-p-glide-spent! p 1) (set-p-on-ground! p 0) (special-flap-recovery p)) (kit-begin! p 2))
+      (and ready (< (p-in-y p) -0.5)) (kit-begin! p 3)
+      (and ready (> (fabs (p-in-x p)) 0.5))
+        (if (= id 5) (do (set-p-facing! p (if (> (p-in-x p) 0.0) 1 -1)) (kit-word! p 2 0) (set-p-rosie-dash-frame! p 1) (set-p-state! p (st-rosie-dash)) (kit-wait! p 30)) (kit-begin! p 1))
+      (and ready (<= (p-in-y p) 0.5)) (if (= id 5) (do (set-p-shotgun-timer! p (c-shotgun-total)) (kit-wait! p (c-shotgun-cooldown))) (kit-begin! p 0))
+      :else unit)))
+
+(defn kit-dash! [(p : I32) (id : I32)] : Unit
+  (let [f (p-rosie-dash-frame p)]
+    (do
+      (set-p-vx! p (* (f32 (p-facing p)) (* (if (< f 13) 1.0 0.5) (if (= id 5) 0.75 (dash-speed id)))))
+      (when (and (!= id 2) (< (p-vy p) 0.0)) (set-p-vy! p 0.0))
+      (when (and (dash-safe? id) (and (>= f 4) (<= f 12))) (safe! p 2))
+      (when (and (>= f 3) (<= f 14))
+        (dotimes [t 8]
+          (let [(dx : F32) (* (f32 (p-facing p)) (- (p-x t) (p-x p))) (dy : F32) (fabs (- (p-y t) (p-y p)))]
+            (when (and (and (open? p t) (= (bit-and (kit-word p 2) (shl 1 t)) 0)) (and (> dx -1.2) (and (<= dx 2.9) (<= dy 2.6))))
+              (kit-word! p 2 (bit-or (kit-word p 2) (shl 1 t)))
+              (struck! p t (if (= id 5) 10.0 (dash-hurts id)) (* (f32 (p-facing p)) 0.85) 0.6 6)))))
+      (set-p-rosie-dash-frame! p (+ f 1))
+      (when (> f (c-rosie-dash-total)) (set-p-rosie-dash-frame! p 0) (when (= (p-state p) (st-rosie-dash)) (set-p-state! p (if (= (p-on-ground p) 0) (st-air) (st-idle))))))))
+
+;; every tick, before anything else of his
+(defn kit-tick! [(p : I32)] : Unit
+  (let [id (p-character-id p) left (p-move-timer p) kind (p-move-kind p)]
+    (do
+      (remember! p)
+      (dotimes [k 2] (when (> (kit-word p k) 0) (kit-word! p k (- (kit-word p k) 1))))
+      (when (= (p-state p) (st-stunned)) (when (>= kind 20) (set-p-move-timer! p 0)) (set-p-rosie-dash-frame! p 0))
+      (when (> (p-rosie-dash-frame p) 0) (kit-dash! p id))
+      (when (and (and (> left 0) (or (= kind 20) (= kind 23))) (!= (p-state p) (st-stunned)))
+        (set-p-vx! p (* 0.86 (p-vx p)))
+        (when (= left (- (kit-long id (- kind 20)) 8)) (if (= kind 20) (kit-0! p id) (kit-3! p id))))
+      (when (and (= (p-state p) (st-upb)) (and (rise-burns? id) (< (p-upb-frame p) 26)))
+        (kit-word! p 3 (- (kit-word p 3) 1))
+        (when (<= (kit-word p 3) 0) (kit-word! p 3 8) (burst! p 2.8 3.5 0.2 0.55) (at-him! p (if (= id 13) 1 0) 2.6 10)))
+      (when (!= (p-on-ground p) 0) (set-p-glide-spent! p 0)))))
+;; slowed, he walks; in a new shell he gives half as much
+(defn kit-pace [(p : I32)] : F32 (if (and (not (classic-moves?)) (> (kit-word p 0) 0)) 0.42 1.0))
+(defn kit-tough [(p : I32)] : F32 (if (and (not (classic-moves?)) (> (kit-word p 1) 0)) 0.5 1.0))
+
+(defn kit-name [(id : I32) (slot : I32)] : String
+  (case id
+    0 (case slot 0 "TURNIP" 1 "PARASOL RUSH" 2 "PARASOL" "FULL BLOOM") 1 (case slot 0 "RELIC" 1 "RELIC WARP" 2 "JET" "LEFT LYING") 2 (case slot 0 "THE MOON" 1 "GRAND JETE" 2 "RELEVE" "PIROUETTE")
+    3 (case slot 0 "INSERT COIN" 1 "HIGH SCORE RUSH" 2 "ROCKET" "EXTRA LIFE") 4 (case slot 0 "SUNBEAM" 1 "SUNBREAK" 2 "SUNRISE" "CLEARED") 5 (case slot 0 "QUACK SHOTGUN" 1 "DASH-PUNCH" 2 "FLAP" "HAT TRICK")
+    6 (case slot 0 "SNAKE" 1 "SERPENTS' GRASP" 2 "COIL" "THE GAZE") 7 (case slot 0 "RUBBISH" 1 "SCAVENGE" 2 "BIN JUMP" "PLAY DEAD") 8 (case slot 0 "SEED" 1 "BRANCH" 2 "GROWTH" "THE GROUND")
+    9 (case slot 0 "THE WORLD" 1 "CHARGE" 2 "LEAP OF DOUBT" "CAST DOUBT") 10 (case slot 0 "LANTERN DROP" 1 "SILK TETHER" 2 "MOTH GLIDE" "CANDLE BLINK") 11 (case slot 0 "CITATION" 1 "TORCH" 2 "BIFROST" "SLOW DOWN")
+    12 (case slot 0 "TONGUE" 1 "TOP HAT" 2 "MEGA HOP" "THE SECRET") 13 (case slot 0 "PEPPERONI" 1 "ROLL OUT" 2 "UPDRAFT" "ON FIRE") 14 (case slot 0 "VERSE" 1 "SCUTTLE" 2 "SHELL SPIN" "NEW SHELL") (case slot 0 "THREE NOTES" 1 "THROUGH YOU" 2 "FLOAT" "BOO")))

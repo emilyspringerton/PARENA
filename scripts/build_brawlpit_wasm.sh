@@ -26,6 +26,7 @@ SRC=(
   stdlib/brawlpit/bp_data.prn
   stdlib/brawlpit/bp_phys1.prn
   stdlib/brawlpit/bp_phys2.prn
+  stdlib/brawlpit/bp_kit.prn
   stdlib/brawlpit/bp_phys3.prn
   stdlib/brawlpit/bp_sim.prn
 )
@@ -33,6 +34,9 @@ SRC+=(
   stdlib/brawlpit/bp_ai.prn
   stdlib/brawlpit/bp_input.prn
   stdlib/brawlpit/bp_draw.prn
+  stdlib/brawlpit/bp_art_data.prn
+  stdlib/brawlpit/bp_rig.prn
+  stdlib/brawlpit/bp_stage.prn
   stdlib/brawlpit/bp_view.prn
   stdlib/brawlpit/bp_ui.prn
   stdlib/brawlpit/bp_main.prn
@@ -51,9 +55,9 @@ fi
 if "$BIN/llvm-objdump" -d "$W/brawlpit.o" | grep -Eq 'memory\.grow'; then
   echo "FAIL: the module contains a memory.grow instruction" >&2; exit 1
 fi
-# 8 MB linear memory, fixed (no growth, ever). Stack stays below 0x20000, below every fixed region.
+# 8 MB linear memory, fixed (no growth, ever). The data and the stack sit at 0x710000, past the game's own memory (bp_mem.prn).
 "$BIN/wasm-ld" --no-entry --export-all --allow-undefined --export-memory \
-  --initial-memory=8388608 --max-memory=8388608 -z stack-size=65536 -o "$OUT" "$W/brawlpit.o"
+  --initial-memory=8388608 --max-memory=8388608 --global-base=7405568 -z stack-size=65536 -o "$OUT" "$W/brawlpit.o"
 
 if command -v node >/dev/null 2>&1; then
   node --input-type=module -e "

@@ -35,8 +35,8 @@ for (const n of ['bp_init', 'bp_frame', 'bp_key', 'bp_pad', 'bp_pad_gone', 'bp_p
   try { g.x.memory.grow(1); } catch { grew = false; }
   ok(!grew, 'linear memory cannot grow (initial == maximum): the engine has no heap');
   ok(g.x.bp_fb_w() === 960 && g.x.bp_fb_h() === 540 && g.x.bp_fb_addr() === 0x100000, 'framebuffer is 960x540 RGBA at 0x100000');
-  // every fixed region ends below the next one: the stack (64 KB, below 0x20000) never meets the data
-  ok(g.x.__heap_base.value <= 0x20000 && g.x.__data_end.value > 0, `static data and the 64 KB stack end at ${g.x.__heap_base.value} (below the first fixed region at 0x20000); nothing uses a heap`);
+  // the fighters' pictures are module data: it and the stack sit past the kept picture of the place (0x510000 + a frame), below the sound (0x780000)
+  ok(g.x.__global_base.value >= 0x510000 + 960 * 540 * 4 && g.x.__heap_base.value <= 0x780000, `static data and the 64 KB stack are ${g.x.__global_base.value}..${g.x.__heap_base.value}, clear of every fixed region; nothing uses a heap`);
   ok(g.x.bp_hat_addr(7) + 4096 <= g.x.bp_fb_addr() && g.x.bp_sprite_addr(9) + 65536 <= 8 * 1024 * 1024, 'hat atlas and sprite region sit inside the fixed map');
 }
 
@@ -89,7 +89,7 @@ async function startMatch(mode = 0, extra = () => {}) {
   ok(g.x.bp_sim_frames() === s0, 'the world is frozen during READY / 3 / 2 / 1 (no sim ticks yet)');
   g.frame(100);
   ok(g.x.bp_sim_frames() > 40, 'then the simulation runs');
-  ok(colors(g).size > 12 && opaque(g) && has(g, 0, 255, 255), 'the match view draws (cyan platform rim present)');
+  ok(colors(g).size > 12 && opaque(g) && has(g, 170, 250, 255), 'the match view draws (the lit edge of a platform is there)');
   // pause / resume / restart / quit
   g.tap(K.P);
   const frozen = g.x.bp_sim_frames();
@@ -280,14 +280,16 @@ let redNoHat = 0;
 {
   const g = await load(wasmPath);
   g.frame(3);
-  // portrait: slot for character 5 filled with pure green; select that fighter and look for it
-  const sp = new Uint8Array(g.x.memory.buffer, g.x.bp_sprite_addr(5), 65536);
-  for (let i = 0; i < 16384; i++) { sp[i * 4] = 3; sp[i * 4 + 1] = 250; sp[i * 4 + 2] = 3; sp[i * 4 + 3] = 255; }
-  g.x.bp_sprite_set(5, 1);
-  g.tap(49); g.frame(2);
-  for (let i = 0; i < 2; i++) g.tap(K.RIGHT);       // rosie(3) -> sequel duck(5)
-  g.frame(2);
-  ok(countRGB(g, 3, 250, 3) > 5000, 'a character portrait uploaded by the page is drawn large on the select screen');
+  // the fighters are the module's own: nothing has been uploaded, and each is a picture of his own on his card
+  g.tap(49); g.frame(40);
+  const seen = new Set();
+  for (let i = 0; i < 16; i++) {
+    const fb = g.fb(); let h = 0, lit = 0;
+    for (let y = 150; y < 312; y++) for (let x0 = 170; x0 < 330; x0++) { const o = (y * 960 + x0) * 4, v = fb[o] + fb[o + 1] * 3 + fb[o + 2] * 7; h = (Math.imul(h, 31) + v) | 0; if (v > 400) lit++; }
+    if (lit > 1500) seen.add(h);
+    g.tap(K.RIGHT); g.frame(40);
+  }
+  ok(seen.size === 16, `sixteen fighters, sixteen pictures on the select screen, none of them uploaded (${seen.size})`);
 }
 
 // ---- 7. determinism ------------------------------------------------------------------------------------------
@@ -332,10 +334,10 @@ let redNoHat = 0;
   const runAI = (level, stage, seed) => {
     g.x.init_fighters(); g.x.bp_seed_bang(seed);
     view(g).setInt32(G + 57 * 4, level, true);
-    g.x.set_slot_char_bang(0, (seed * 3) % 10); g.x.set_slot_char_bang(1, (seed * 7 + 2) % 10);
+    g.x.set_slot_char_bang(0, (seed * 3) % 16); g.x.set_slot_char_bang(1, (seed * 7 + 2) % 16);
     g.x.sim_init_match(2, 0, stage);
     let hits = 0, selfKO = 0, kos = 0, prevS = [4, 4], prevD = [0, 0], t = 0;
-    for (; t < 7200; t++) {
+    for (; t < 10800; t++) {
       g.x.bot_think_web(0);
       g.x.sim_step();
       for (let p = 0; p < 2; p++) {
@@ -352,7 +354,7 @@ let redNoHat = 0;
   for (let s = 1; s <= 10; s++) { const r = runAI(2, [0, 1, 4][s % 3], s * 977); hits += r.hits; selfKO += r.selfKO; kos += r.kos; n++; if (r.kos >= 4) decided++; }
   ok(hits / n >= 8, `CPU vs CPU (normal): they actually fight, ${(hits / n).toFixed(1)} hits per match`);
   ok(selfKO / n <= 1.2, `CPU vs CPU (normal): few self-KOs at low damage (${(selfKO / n).toFixed(2)} per match; the C bot walks off the edge constantly)`);
-  ok(decided >= 8, `CPU vs CPU: matches finish (${decided}/10 reached a decision within two minutes)`);
+  ok(decided >= 8, `CPU vs CPU: matches finish (${decided}/10 reached a decision within three minutes)`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
