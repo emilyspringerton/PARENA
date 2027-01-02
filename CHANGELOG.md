@@ -1,3 +1,8 @@
+## 2027-01-02
+
+- feat(shankpit): **SNUGPIT's board: spins by hand, and momentum** (founder: "a and d rotate the board smooth rotation", "double the size again keeping the number of ramps the same"). `bigo_skate_rules.prn`: `skate-spin-*`,
+  `skate-scrub-pt`, `skate-skid-grip-pct`, `skate-vert-grip-pct`, `skate-vert-turn-cdeg`, `skate-pump-pt`; one gravity on a hill and in the air; `park-piece` and `park-vert` on 438 by 184 units. `bigo_isle_rules.prn`: the park's outline.
+
 ## 2027-01-01
 
 - feat(shankpit): **the skate park's second size, with vert** (founder: "like 4x as large", "a real vert ramp is a perfect pipe", "the windup needs to happen faster"). `bigo_skate_rules.prn`: `park-piece` (52, on 310 by 130 units), new

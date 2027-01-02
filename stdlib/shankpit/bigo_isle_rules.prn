@@ -36,13 +36,14 @@
   (if (= city 0) 1 (cond ((< roll 40) 1) ((< roll 65) 0) ((< roll 85) 3) (true 2))))
 ;; the park: its middle from the last street's, out to sea; and along from the first island's jetty
 (defn isle-park-out-u [] : I32 474)
-(defn isle-park-aside-u [] : I32 340)
+(defn isle-park-aside-u [] : I32 404)
 ;; its ground. What is level; the concrete's middle (x, z from the island's), turned so that its length lies along z; and the bowl: where it is, how wide its
 ;; floor, how far out the lip, how high floor and lip are, how steep it falls away behind it, and its mouth: open to the sea so many degrees either side of +x,
 ;; and the walls come up over so many more; the rollers, how high and how long;
 ;; and how much higher the wall is that you come to, straight across from the concrete: over it there is only the sea
+;; 15 16: how far the waterline is from its middle, across and along. It is no round island: a rectangle with its corners off, or there is no room for it in the strait
 (defn isle-park-at [(k : I32)] : I32
-  (case k 0 550 1 0 2 -6800 3 2000 4 17000 5 1900 6 5000 7 240 8 1050 9 17 10 24 11 30 12 95 13 2200 14 360 0))
+  (case k 0 550 1 0 2 -6600 3 3000 4 23600 5 1900 6 5000 7 240 8 1050 9 17 10 24 11 30 12 95 13 2200 14 360 15 14500 16 34000 0))
 (defn isle-jitter-u [] : I32 120)
 
 ;; ---- the land ------------------------------------------------------------------------------------------------------------------------------------
