@@ -155,7 +155,8 @@
 (defn music! [] : Unit
   (let [new 0 had 0 bad 0]
     (dotimes [k 7]
-      (when (or (music-there? k ".mp3") (music-there? k ".wav"))
+      ;; (if, not or: this target asks both halves of an or, and the second question would leave the wrong name in music-path)
+      (when (if (music-there? k ".mp3") (= 1 1) (music-there? k ".wav"))
         (if (media-has? (at (music-path))) (inc! had) (if (>= (import-one! (at (music-path))) 0) (inc! new) (inc! bad)))))
     (cond
       (> bad 0) (nop)

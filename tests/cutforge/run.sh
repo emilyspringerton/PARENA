@@ -66,7 +66,10 @@ printf 'size 1360 840 100\nmusic\nmusic\nsave songs.cut\nshot songs.ppm\n' > son
 is "the Music button adds every song ($SONGS), once" "$(head -2 songs.out | tr '\n' '|')" "$SONGS songs added: drag one under your film|The music is already with your media|"
 is "and they are sounds with a length" "$(cf --probe "$(ls "$PROG"/music/CozyTown*1* | head -1)" | grep -cE '^(kind 3|ticks [1-9][0-9]+|sound 1)$')" 3
 is "and they are in the project" "$(grep -c '^media ' songs.cut)" "$SONGS"
-[ -z "$MINE" ] || rm -rf "$PROG/music"
+if [ -n "$MINE" ]; then      # an MP3 alone is asked for by its own name (this build cannot read it; Windows' can, and there the folder is full of them)
+  rm -f "$PROG"/music/*; echo "not music" > "$PROG/music/CozyTown 2 - Washed Ashore.mp3"; printf 'music\n' > song.txt
+  is "it looks for the MP3 first" "$(cf --script - song.txt | grep -c "Can't use CozyTown 2 - Washed Ashore.mp3")" 1; rm -rf "$PROG/music"
+fi
 echo "== editing, with the mouse and the keys"
 cat > edit.txt <<'E'
 size 1360 840 100
