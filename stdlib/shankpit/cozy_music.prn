@@ -1,0 +1,302 @@
+;; stdlib/shankpit/cozy_music.prn -- COZYTOWN's soundtrack: seven pieces and the small band that plays them.
+;;
+;; Founder 2027-01-02: "can we compose like 7 new cozy town soundtrack pieces? ... I want it to be cozy town where you start on a pirate iland and just live your
+;; life in the cozy town you can buy a house or a condo or whatever, get a job, make friends, have a garden, live your life; make that the inspiration for the
+;; soundtrack first and then we will build towards it". So they are a life, in that order:
+;;
+;;   #  piece                    what it is for                  key         time            the band
+;;   1  COZY TOWN                the town, by day                C           4/4, 98, lilt   ukulele, felt piano, clarinet, flute, concertina
+;;   2  WASHED ASHORE            the pirate island, the sea      D mixolyd.  6/8             whistle, concertina, guitar, frame drum
+;;   3  KEYS TO THE PLACE        a house of your own             F           3/4, 92         music box, piano, cello, strings
+;;   4  CLOCKING IN              a day's work                    G           4/4, 122 swung  clarinet, marimba, chopped guitar, woodblock
+;;   5  PULL UP A CHAIR          friends, in the evening         D           4/4, 116 bossa  concertina, nylon guitar, clarinet, claves
+;;   6  TOMATOES BY JUNE         the garden                      A           4/4, 84         flute, kalimba, guitar
+;;   7  LAMPS ALONG THE HARBOUR  night                           B flat      4/4, 66         piano, cello, strings, music box
+;;
+;; One tune holds them together: three notes, mi - re - sol below, long short long, "co-zy town" (E5 D5 G4 in the first). It opens every one of them in its own key
+;; and time (4 works up to it), and 7 is the whole of 1 again, slow and by lamplight.
+;;
+;; THE SCORE is strings. A bar: "E5dq D5e G4h" -- a note, its octave, d for dotted, and s e q h w for how long; r is a rest; | ends the bar. Chords one or two
+;; to a bar ("C/G,G7"). A piece is a form: a letter for what is played (chords and tune), a digit for who plays it: "I0A1E2B3" is an introduction, the tune, the
+;; tune again with its second ending and another to play it, a middle. Accompaniments are grids of sixteenths (cz-pat).
+;;
+;; packages/audio/cozy_music.c (SHANKPIT) is the plumbing: it reads this, keeps the voices' state and buffers and adds them up. Every number is here; the sound is
+;; stdlib/media/acoustic.prn and synth.prn.
+(module shankpit/cozy-music)
+(export cz-pieces) (export cz-title) (export cz-bpm) (export cz-bar) (export cz-swing) (export cz-room) (export cz-form) (export cz-chords) (export cz-tune)
+(export cz-who) (export cz-pat) (export cz-loud) (export cz-letter) (export cz-note) (export cz-steps) (export cz-next) (export cz-next-bar) (export cz-root)
+(export cz-low) (export cz-tone) (export cz-kind) (export cz-gain) (export cz-pan) (export cz-send) (export cz-touch) (export cz-mode-ratio) (export cz-mode-level)
+(export cz-mode-ring) (export cz-string) (export cz-blown) (export cz-drum) (export cz-drum-mode) (export cz-home) (export cz-wants) (export cz-stay-s) (export cz-rest-s)
+(export cz-instead) (export cz-volume) (export cz-master) (export cz-chair) (export cz-solo)
+
+(defn cz-pieces [] : I32 7)
+(defn cz-title [(t : I32)] : String
+  (case t 1 "COZY TOWN" 2 "WASHED ASHORE" 3 "KEYS TO THE PLACE" 4 "CLOCKING IN" 5 "PULL UP A CHAIR" 6 "TOMATOES BY JUNE" 7 "LAMPS ALONG THE HARBOUR" ""))
+(defn cz-bpm [(t : I32)] : I32 (case t 1 98 2 106 3 92 4 122 5 116 6 84 66))
+;; sixteenths in a bar
+(defn cz-bar [(t : I32)] : I32 (case t 2 12 3 12 16))
+;; where the second eighth of a beat falls, in hundredths of the beat: 50 is straight, 67 is a shuffle
+(defn cz-swing [(t : I32)] : I32 (case t 1 58 4 62 5 52 6 53 50))
+;; the room it is played in: how long it rings (hundredths), and how much of it you hear
+(defn cz-room [(t : I32) (k : I32)] : I32 (if (= k 0) (case t 2 80 3 82 4 66 5 72 6 80 7 87 76) (case t 2 46 3 50 4 26 5 34 6 48 7 62 38)))
+
+(defn cz-form [(t : I32)] : String
+  (case t
+    1 "I0A1E2B3A4E5B6E7O8"
+    2 "I0A1E2B3A4E5C6B7E8O9"
+    3 "I0A1B2A3B4A5O6"
+    4 "I0A1A2B3A4C5B6A7O8"
+    5 "I0A1E2B3A4E5B6E7O8"
+    6 "I0A1E2B3A4E5O6"
+    7 "I0A1E2B3A4E5O6" ""))
+
+;; s is the section's letter (I 73, A 65, E 69: A with its second ending, B 66, C 67, O 79)
+(defn cz-chords [(t : I32) (s : I32)] : String
+  (case t
+    1 (case s 73 "C | Am7 | Dm7 | G7"
+              65 "C | E7 | Am7 | C7 | F | Fm6 | C/G,A7 | Dm7,G7"
+              69 "C | E7 | Am7 | C7 | F | Fm6 | C/G,G7 | C"
+              66 "F,G | Em7,Am | F,G | C,C7 | F,G | E7,Am | D7 | G7sus,G7"
+              "C | Am7 | F,G7 | C")
+    2 (case s 73 "D | D | C | D"
+              65 "D | D | C | G | D | Bm | C | A7sus"
+              69 "D | D | C | G | D | Bm | C | D"
+              66 "G | D | C | G | Bm | G | A | A7"
+              67 "Bm | G | D | A | Bm | G | Em | A"
+              "D | C | G | D")
+    3 (case s 73 "F | Bb | Gm7 | C7"
+              65 "F | Am7 | Bb | C7 | F | Dm7 | Gm7 | C7 | F | A7 | Dm | F7 | Bb | Bbm6 | C7 | F"
+              66 "Dm | Bbmaj7 | F | C | Dm | G7 | Bb | C7"
+              "F | Bbm6 | F | F")
+    4 (case s 73 "G | E7 | A7 | D7"
+              65 "G | E7 | A7 | D7 | G | E7 | A7,D7 | G"
+              66 "C | C#dim | G/D | E7 | A7 | A7 | D7 | D7"
+              67 "E7 | E7 | A7 | A7 | D7 | D7 | G | D7"
+              "A7,D7 | G | A7,D7 | G")
+    5 (case s 73 "Em7 | A7 | Dmaj7 | B7"
+              65 "Dmaj7 | Dmaj7 | Em7 | A7 | F#m7 | B7 | Em7 | A7"
+              69 "Dmaj7 | Dmaj7 | Em7 | A7 | F#m7 | B7 | Em7,A7 | D6"
+              66 "Gmaj7 | Gm6 | F#m7 | B7 | Em7 | E7 | A7sus | A7"
+              "Em7 | A7 | D6 | D6")
+    6 (case s 73 "A | D | A | E"
+              65 "A | E/G# | F#m7 | D | A/C# | D | Bm7 | E"
+              69 "A | E/G# | F#m7 | D | A/C# | D | Bm7,E | A"
+              66 "F#m | C#m | D | A | Bm7 | C#m | D | Esus,E"
+              "D | Dm6 | A | A")
+    (case s 73 "Ebmaj7 | Ebm6 | Bb | F7sus"
+            65 "Bbmaj7 | D7 | Gm7 | Bb7 | Ebmaj7 | Ebm6 | Bb/F | Cm7,F7"
+            69 "Bbmaj7 | D7 | Gm7 | Bb7 | Ebmaj7 | Ebm6 | Bb/F,F7 | Bb"
+            66 "Ebmaj7 | Dm7 | Cm7 | Bbmaj7 | Gm7 | C7 | Cm7 | F7sus,F7"
+            "Ebmaj7 | Ebm6 | Bb | Bb")))
+
+(defn cz-tune [(t : I32) (s : I32)] : String
+  (case t
+    1 (case s 73 "E5dq D5e G4h | rw | E5dq D5e C5h | rw"
+              65 "E5dq D5e G4h | E5dq D5e B4h | C5q D5e E5e A5q G5q | G5dq E5e Bb4q C5q | A4q C5e F5e A5h | Ab5dq G5e F5q D5q | E5q G4e C5e E5q C#5q | A4e D5e F5q D5q B4q"
+              69 "E5dq D5e G4h | E5dq D5e B4h | C5q D5e E5e A5q G5q | G5dq E5e Bb4q C5q | A4q C5e F5e A5h | Ab5dq G5e F5q D5q | E5q C5e E5e D5q B4q | C5dh rq"
+              66 "C5e F5e A5q B5q A5e G5e | G5q E5e B4e C5h | A4e C5e F5q G5q F5e D5e | E5dh C5q | A5dq G5e B5dq A5e | G#5q B5q A5h | F#5dq E5e D5q A4q | C5h B4h"
+              "E5dq D5e G4h | C5dq B4e A4h | A4e C5e F5q D5q B4q | C5w")
+    2 (case s 73 "F#5q E5e A4dq | rdh | G5q E5e C5dq | rdq A4e B4e D5e"
+              65 "F#5q E5e A4dq | D5e E5e F#5e A5dq | G5q E5e C5dq | D5e E5e D5e B4dq | F#5q E5e A4q D5e | F#5e E5e D5e B4dq | C5e D5e E5e G5q E5e | E5dq A4dq"
+              69 "F#5q E5e A4dq | D5e E5e F#5e A5dq | G5q E5e C5dq | D5e E5e D5e B4dq | F#5q E5e A4q D5e | F#5e E5e D5e B4dq | C5e D5e E5e G5e E5e C5e | D5dh"
+              66 "B5q A5e G5dq | A5e F#5e D5e F#5dq | G5q E5e C5q E5e | D5dq B4dq | D5e F#5e B5e A5q F#5e | G5q F#5e E5e D5e B4e | C#5q D5e E5q F#5e | E5dq A4e B4e C#5e"
+              67 "D5dq C#5q B4e | B4dq D5dq | A4q D5e F#5dq | E5dh | F#5dq E5q D5e | D5dq G5dq | G5q F#5e E5q B4e | C#5dq E5dq"
+              "F#5q E5e A4dq | C5e D5e E5e G5dq | D5e E5e D5e B4dq | D5dh")
+    3 (case s 73 "A5dq G5e C5q | rdh | A5dq G5e D5q | rdh"
+              65 "A5dq G5e C5q | E5h G5q | F5dq D5e Bb4q | C5dh | A4q C5q F5q | A5h F5q | G5dq F5e D5q | E5dh | A5dq G5e C5q | G5q E5q C#5q | D5q F5q A5q | C6q A5q Eb5q | D5q F5q Bb5q | G5q Db5q F5q | G4q C5q E5q | F5dh"
+              66 "F5q E5q D5q | D5h F5q | C5q A4q C5q | G5h E5q | F5q A5q D6q | B5h G5q | Bb5q A5q G5q | E5h G5q"
+              "A5dq G5e C5q | Db5q F5q G5q | A5dh | F5dh")
+    4 (case s 73 "rw | rw | rw | rh D5e E5e F#5q"
+              65 "B4e D5e rq B4e D5e G5q | G#5e E5e rq B4e D5e E5q | C#5e E5e rq G5e E5e C#5q | A4e C5e D5e F#5e A5q rq | B5dq A5e D5h | D5e E5e rq G#4e B4e E5q | G5e E5e C#5q F#5e D5e C5q | B4e D5e G5q rh"
+              66 "E5q G5e E5e C5q E5q | E5q G5e E5e C#5q Bb4q | D5q G5e D5e B4q D5q | E5q B4e D5e G#4h | A4e C#5e E5e G5e A5h | G5e E5e C#5e A4e C#5h | D5e F#5e A5e C6e A5q F#5q | D5q rq D5e C5e A4e F#4e"
+              67 "B5q G#5e E5e D5e E5e rq | rh E5e G#5e B5e D6e | C#6q A5e G5e E5q rq | rh C#5e E5e G5e A5e | F#5q A5e C6e A5q F#5q | rh D5e F#5e A5e C6e | B5q G5e D5e B4q G4q | A4e C5e D5e F#5e A5h"
+              "G5e E5e C#5q F#5e D5e C5q | B4e D5e G5q rh | G5e E5e C#5q F#5e D5e C5q | G5q rq G4q rq")
+    5 (case s 73 "rw | rh E5q C#5q | F#5dq E5e A4h | rw"
+              65 "F#5dq E5e A4h | rq A4e B4e C#5e D5e F#5q | G5dq F#5e E5h | rq C#5e D5e E5e F#5e G5q | A5dq F#5e C#5h | rq B4e C#5e D#5e E5e F#5q | G5dq E5e B4q D5q | C#5h rq A4q"
+              69 "F#5dq E5e A4h | rq A4e B4e C#5e D5e F#5q | G5dq F#5e E5h | rq C#5e D5e E5e F#5e G5q | A5dq F#5e C#5h | rq B4e C#5e D#5e E5e F#5q | G5q E5e B4e C#5q E5q | D5dh rq"
+              66 "B5dq A5e F#5q D5q | Bb5dq A5e G5q E5q | A5dq E5e C#5h | D#5q F#5q A5q B5q | G5h E5e F#5e G5e B5e | G#5dq F#5e E5h | D5q E5q G5h | G5q E5q C#5h"
+              "G5q E5e B4e D5h | C#5h rh | F#5dq E5e A4h | D5w")
+    6 (case s 73 "rw | rw | rw | rh B5q G#5q"
+              65 "C#6dq B5e E5h | rq B5e C#6e B5q G#5q | A5dq G#5e F#5q E5q | F#5dh rq | E5q A5e B5e C#6h | D6dq C#6e A5h | B5q A5e F#5e D5h | E5q G#5q B5h"
+              69 "C#6dq B5e E5h | rq B5e C#6e B5q G#5q | A5dq G#5e F#5q E5q | F#5dh rq | E5q A5e B5e C#6h | D6dq C#6e A5h | B5q D6e C#6e B5q G#5q | A5dh rq"
+              66 "F#5e A5e C#6q A5h | G#5e B5e C#6q G#5h | F#5e A5e D6q A5h | E5q C#5q E5h | D5e F#5e B5q A5h | G#5q E5q C#5h | D5e F#5e A5q D6h | A5h G#5h"
+              "F#5e A5e D6q A5h | F5q B5q A5h | C#6dq B5e E5h | A5w")
+    (case s 73 "rw | rw | D5dq C5e F4h | rw"
+            65 "D5dq C5e F4h | D5dq C5e A4h | Bb4q C5e D5e G5h | F5dq D5e Ab4h | G4q Bb4e Eb5e G5h | Gb5dq F5e Eb5q C5q | D5q F4e Bb4e D5h | C5q Eb5q A4h"
+            69 "D5dq C5e F4h | D5dq C5e A4h | Bb4q C5e D5e G5h | F5dq D5e Ab4h | G4q Bb4e Eb5e G5h | Gb5dq F5e Eb5q C5q | D5q Bb4e D5e C5q A4q | Bb4w"
+            66 "Bb4e Eb5e G5q F5q D5q | F5dq D5e A4h | G4e C5e Eb5q D5q Bb4q | A4q D5q F5h | D5e G5e Bb5q A5q F5q | G5dq E5e C5h | Eb5q G5q F5q Eb5q | Bb4h A4h"
+            "G4q Bb4e Eb5e G5h | Gb5q F5e Eb5e C5h | D5dq C5e F4h | Bb4w")))
+
+;; ---- who plays ------------------------------------------------------------------------------------------------------------------------------------------
+;; the band: 1 felt piano 2 nylon guitar 3 ukulele 4 concertina 5 tin whistle 6 clarinet 7 strings 8 kalimba 9 music box 10 upright bass 11 marimba 12 flute 13 cello
+;; the chairs, for arrangement a (the digit): 0 the tune | 1 a second voice | 2 how it goes: 1 below in harmony, 2 an octave over, 3 an octave under | 3 and 4 accompany
+;; | 5 holds the chord | 6 the bass | 7 1: the drums are in
+(defn cz-chairs [(t : I32) (a : I32)] : String
+  (case t
+    ;;            tune  2nd how  acc acc hold bass drums
+    1 (case a 0 "01 00 0 03 00 00 00 0"   1 "01 00 0 03 00 00 10 0"   2 "06 00 0 03 01 00 10 1"   3 "12 06 1 03 02 07 10 1"   4 "04 09 2 03 01 00 10 1"
+              5 "05 06 1 03 02 00 10 1"   6 "13 00 0 03 01 07 10 0"   7 "04 06 1 03 01 07 10 1"   "01 09 2 03 00 07 10 0")
+    2 (case a 0 "05 00 0 00 00 04 00 0"   1 "05 00 0 02 00 00 10 1"   2 "05 04 1 02 00 00 10 1"   3 "04 00 0 02 00 07 10 1"   4 "06 00 0 02 08 00 10 1"
+              5 "05 06 1 02 00 04 10 1"   6 "13 00 0 02 00 07 10 0"   7 "05 04 1 02 03 07 10 1"   8 "04 05 2 02 03 07 10 1"   "05 00 0 02 00 04 10 0")
+    3 (case a 0 "09 00 0 00 00 00 00 0"   1 "01 00 0 01 00 00 10 0"   2 "06 00 0 01 02 07 10 1"   3 "13 09 2 01 02 00 10 1"   4 "12 06 1 01 02 07 10 1"
+              5 "01 09 2 01 02 07 10 1"   "09 00 0 01 00 07 10 0")
+    4 (case a 0 "06 00 0 02 11 00 10 0"   1 "06 00 0 02 00 00 10 1"   2 "11 00 0 02 00 00 10 1"   3 "04 00 0 02 11 00 10 1"   4 "06 09 2 02 11 00 10 1"
+              5 "12 00 0 02 11 00 10 1"   6 "06 04 1 02 11 00 10 1"   7 "04 06 1 02 11 00 10 1"   "06 11 3 02 00 00 10 1")
+    5 (case a 0 "02 00 0 02 00 00 10 0"   1 "04 00 0 02 00 00 10 1"   2 "06 00 0 02 00 00 10 1"   3 "04 06 1 02 00 07 10 1"   4 "02 00 0 02 01 00 10 1"
+              5 "12 06 1 02 01 00 10 1"   6 "13 00 0 02 01 07 10 1"   7 "04 06 1 02 01 07 10 1"   "02 00 0 02 00 07 10 0")
+    6 (case a 0 "12 00 0 08 00 00 00 0"   1 "12 00 0 08 02 00 10 0"   2 "08 00 0 03 02 00 10 1"   3 "06 12 2 08 02 07 10 1"   4 "01 00 0 08 02 00 10 1"
+              5 "12 06 1 08 02 07 10 1"   "01 00 0 08 02 07 10 0")
+    (case a 0 "01 00 0 01 00 00 00 0"   1 "01 00 0 01 00 00 00 0"   2 "13 00 0 01 00 07 10 0"   3 "01 09 2 01 00 07 10 0"   4 "06 00 0 01 02 07 10 0"
+            5 "13 09 2 01 02 07 10 0"   "01 00 0 01 00 07 10 0")))
+(defn cz-ch [(s : String) (i : I32)] : I32 #target {:c (inline-c "(int32_t)(unsigned char)s[i]")})
+(defn cz-two [(s : String) (i : I32)] : I32 (+ (* 10 (- (cz-ch s i) 48)) (- (cz-ch s (+ i 1)) 48)))
+(defn cz-who [(t : I32) (a : I32) (chair : I32)] : I32
+  (case chair 0 (cz-two (cz-chairs t a) 0) 1 (cz-two (cz-chairs t a) 3) 2 (- (cz-ch (cz-chairs t a) 6) 48) 3 (cz-two (cz-chairs t a) 8) 4 (cz-two (cz-chairs t a) 11)
+              5 (cz-two (cz-chairs t a) 14) 6 (cz-two (cz-chairs t a) 17) (- (cz-ch (cz-chairs t a) 20) 48)))
+;; how loud that arrangement is as a whole, in hundredths: a piece grows, and goes home
+(defn cz-loud [(t : I32) (a : I32)] : I32
+  (case t 1 (case a 0 78 1 84 3 96 6 86 7 106 8 84 94) 2 (case a 0 80 6 84 7 102 8 108 9 84 96) 3 (case a 0 74 1 84 5 104 6 80 94)
+          4 (case a 0 80 7 106 8 92 96) 5 (case a 0 80 1 90 7 104 8 80 96) 6 (case a 0 78 1 88 5 104 6 82 95) (case a 0 80 1 86 5 102 6 84 95)))
+
+;; ---- the accompaniments: a grid of sixteenths, the bars in turn. Chairs 3 and 4: 1-4 the chord's notes from below, 5 6 the same an octave up, b its root
+;; down low, x all of them down, u the upper ones back up, m a chop that is over at once. Chair 6, the bass: R root, 5 fifth, 3 third, o the octave, l a step
+;; short of the next one's root. 7-9 the drums (cz-drum says which), 1-9 how hard
+(defn cz-pat [(t : I32) (chair : I32) (who : I32)] : String
+  (case t
+    1 (case chair 3 "x...x.u...u.x.u." 4 (if (= who 1) "b...3.4.....3.4.|b...4.3.....4.3." "b...2.3.4.3.2.3.") 6 "R.....R.5...3...|R.....R.5.....l."
+                  7 "6.......5.....2." 8 "....5.......5..3" "3.5.3.5.3.5.3.5.")
+    2 (case chair 3 "b...x.b...x.|b...x.b.u.x." 4 "1.3.4.1.3.4." 6 "R.....5.....|R.....5...l." 7 "7.....4...3.|7.....4....." 8 "....3.....4.|....3...2.4." "4.2.2.4.2.2.")
+    3 (case chair 3 "b...x...x..." 4 "1.3.4.5.4.3." 6 "R..........." 7 "3..........." 8 "....3...3..." "......2.....")
+    4 (case chair 3 "....m.......m..u" 4 "..3...4...3...4.|..4...3...5...4." 6 "R...5...R...5...|R...5...R...3.l." 7 "5.......4......." 8 "....4.......4..." "4..3..4...3.4...|4..3..4.4.3.3.2.")
+    5 (case chair 3 "b.....x...b...x.|b...x.....b.x..." 4 "....4.....3.....|..5.....4......." 6 "R.....5.5.....R.|R.....5.5.....l." 7 "4.2.3.2.4.2.3.2." 8 "5.....5.....5...|....5...5......." "3.....2.3.....2.")
+    6 (case chair 3 (if (= who 3) "x.......u...x...|x.....u...u....." "1.3.5.4.3.2.4.3.|1.3.4.6.5.3.4.2.") 4 "b...2.3.b...3.2." 6 "R.......5.......|R.......5.....l." 7 "..2...2...2...3." 8 "........3......." "4.........3.....")
+    (case chair 3 "b...2...3...4...|b...3...4...3..." 4 "........4...5..." 6 "R..............." "")))
+;; 1 a soft kick 2 a frame drum 3 its rim 4 a shaker 5 brushes 6 woodblock 7 claves 8 a triangle
+(defn cz-drum [(t : I32) (chair : I32)] : I32
+  (case t 1 (case chair 7 1 8 5 4) 2 (case chair 7 2 8 3 4) 3 (case chair 7 1 8 5 8) 4 (case chair 7 1 8 5 6) 5 (case chair 7 4 8 7 1) 6 (case chair 7 4 8 3 1) 0))
+
+;; ---- reading it -----------------------------------------------------------------------------------------------------------------------------------------
+(defn cz-letter [(c : I32)] : I32 (case c 67 0 68 2 69 4 70 5 71 7 65 9 66 11 -1))
+(defn cz-bend [(c : I32)] : I32 (case c 35 1 98 -1 0))
+(defn cz-note-at [(l : I32) (b : I32) (o : I32)] : I32 (+ (+ l b) (* 12 (+ o 1))))
+;; the note that is written at i, as a key of the piano (C4 is 60); 0 for a rest
+(defn cz-note [(s : String) (i : I32)] : I32
+  (cond ((< (cz-letter (cz-ch s i)) 0) 0)
+        ((= (cz-bend (cz-ch s (+ i 1))) 0) (cz-note-at (cz-letter (cz-ch s i)) 0 (- (cz-ch s (+ i 1)) 48)))
+        (true (cz-note-at (cz-letter (cz-ch s i)) (cz-bend (cz-ch s (+ i 1))) (- (cz-ch s (+ i 2)) 48)))))
+(defn cz-skip [(s : String) (i : I32)] : I32 (cond ((< (cz-letter (cz-ch s i)) 0) (+ i 1)) ((= (cz-bend (cz-ch s (+ i 1))) 0) (+ i 2)) (true (+ i 3))))
+(defn cz-long [(c : I32)] : I32 (case c 115 1 101 2 113 4 104 8 119 16 0))
+;; how many sixteenths it lasts
+(defn cz-steps [(s : String) (i : I32)] : I32
+  (if (= (cz-ch s (cz-skip s i)) 100) (/ (* 3 (cz-long (cz-ch s (+ 1 (cz-skip s i))))) 2) (cz-long (cz-ch s (cz-skip s i)))))
+(defn cz-apart? [(c : I32)] : Bool (or (= c 32) (or (= c 124) (= c 44))))
+;; where the next word begins, or -1
+(defn cz-next [(s : String) (i : I32)] : I32
+  (cond ((= (cz-ch s i) 0) -1) ((not (cz-apart? (cz-ch s i))) (cz-next s (+ i 1))) (true (cz-first s i))))
+(defn cz-first [(s : String) (i : I32)] : I32 (cond ((= (cz-ch s i) 0) -1) ((cz-apart? (cz-ch s i)) (cz-first s (+ i 1))) (true i)))
+(defn cz-next-bar [(s : String) (i : I32)] : I32 (cond ((= (cz-ch s i) 0) -1) ((= (cz-ch s i) 124) (cz-first s i)) (true (cz-next-bar s (+ i 1)))))
+
+;; a chord at i: its root (0..11), what stands lowest, and its n-th note, half steps over the root (-1: it has no more)
+(defn cz-pitch [(s : String) (i : I32)] : I32 (mod (+ 12 (+ (cz-letter (cz-ch s i)) (cz-bend (cz-ch s (+ i 1))))) 12))
+(defn cz-root [(s : String) (i : I32)] : I32 (cz-pitch s i))
+(defn cz-low-from [(s : String) (i : I32) (r : I32)] : I32
+  (cond ((= (cz-ch s i) 0) r) ((cz-apart? (cz-ch s i)) r) ((= (cz-ch s i) 47) (cz-pitch s (+ i 1))) (true (cz-low-from s (+ i 1) r))))
+(defn cz-low [(s : String) (i : I32)] : I32 (cz-low-from s i (cz-pitch s i)))
+(defn cz-quality [(s : String) (p : I32)] : I32
+  (case (cz-ch s p)
+    109 (case (cz-ch s (+ p 1)) 97 3 55 4 54 5 1)
+    55 (if (= (cz-ch s (+ p 1)) 115) 6 2)
+    54 7 100 8 115 9 0))
+(defn cz-quality-at [(s : String) (i : I32)] : I32 (cz-quality s (if (= (cz-bend (cz-ch s (+ i 1))) 0) (+ i 1) (+ i 2))))
+(defn cz-tone-of [(q : I32) (n : I32)] : I32
+  (case n
+    0 0
+    1 (case q 1 3 4 3 5 3 8 3 6 5 9 5 4)
+    2 (if (= q 8) 6 7)
+    3 (case q 2 10 3 11 4 10 5 9 6 10 7 9 8 9 -1)
+    -1))
+(defn cz-tone [(s : String) (i : I32) (n : I32)] : I32 (cz-tone-of (cz-quality-at s i) n))
+
+;; ---- the instruments ------------------------------------------------------------------------------------------------------------------------------------
+;; 1 struck (modes that ring), 2 plucked (a string), 3 blown or bowed
+(defn cz-kind [(w : I32)] : I32 (case w 1 1 8 1 9 1 11 1 2 2 3 2 10 2 3))
+;; how loud among the others, hundredths; where it sits, -100..100; how much of the room it is in
+(defn cz-gain [(w : I32)] : I32 (case w 1 60 2 62 3 50 4 27 5 34 6 40 7 20 8 58 9 30 10 88 11 62 12 40 13 44 0))
+(defn cz-pan [(w : I32)] : I32 (case w 1 -14 2 34 3 -38 4 24 5 -8 6 -24 7 0 8 30 9 42 10 0 11 -34 12 12 13 -18 0))
+(defn cz-send [(w : I32)] : I32 (case w 1 80 2 62 3 60 4 80 5 125 6 95 7 130 8 95 9 140 10 22 11 75 12 120 13 115 0))
+;; and whoever has the tune is heard over the ones who go with him: 0 the tune 1 the second voice 2 3 accompany 4 holds 5 the bass 6-8 the drums
+(defn cz-chair [(t : I32) (c : I32)] : I32 (case c 0 100 1 80 2 (if (= t 4) 118 66) 3 (if (= t 4) 88 56) 4 52 5 (if (= t 4) 84 108) 130))
+;; quiet ones are brought forward when the tune is theirs
+(defn cz-solo [(w : I32)] : I32 (case w 1 115 2 215 5 150 8 190 9 165 12 128 100))
+;; how much of its written length a note is held, hundredths: work is brisk, the night is not
+(defn cz-touch [(t : I32) (w : I32)] : I32 (if (= t 4) (case w 6 62 4 58 12 62 90) (case w 6 93 5 92 12 94 4 90 13 99 96)))
+;; where a chord is laid: the key its notes stay around
+(defn cz-home [(w : I32)] : I32 (case w 1 60 2 59 3 66 4 62 7 63 8 72 11 64 60))
+
+;; struck. Mode k of a note: how many times its pitch, how loud (by how hard it is hit), and how many seconds it rings
+(defn cz-mode-ratio [(w : I32) (k : I32)] : F64
+  (case w
+    1 (case k 0 0.9997 1 1.0004 2 2.0009 3 3.003 4 4.007 5 5.013 6 6.022 7 7.035 0.0)          ; piano: two strings a hair apart, and stiff ones
+    8 (case k 0 1.0 1 2.002 2 5.42 3 8.9 0.0)                                                     ; kalimba: a tine, and the box it sits on
+    9 (case k 0 1.0 1 2.003 2 4.02 3 6.91 4 10.2 0.0)                                             ; music box: a comb of steel
+    11 (case k 0 1.0 1 3.93 2 9.4 0.0) 0.0))                                                      ; marimba: tuned two octaves over itself
+(defn cz-mode-soft [(w : I32) (k : I32)] : F64
+  (case w 1 (case k 0 0.5 1 0.5 2 0.40 3 0.21 4 0.13 5 0.07 6 0.04 0.025) 8 (case k 0 0.86 1 0.15 2 0.07 0.02) 9 (case k 0 0.6 1 0.26 2 0.2 3 0.07 0.03) (case k 0 0.9 1 0.16 0.03)))
+(defn cz-mode-level [(w : I32) (k : I32) (hit : F64) (hz : F64)] : F64
+  (* (cz-mode-soft w k) (if (< k (if (= w 1) 2 1)) (* hit (if (< hz 262.0) 1.0 (+ 0.72 (* 0.28 (/ 262.0 hz))))) (* (* hit hit) (if (> (* hz (cz-mode-ratio w k)) 9500.0) 0.0 1.0)))))
+(defn cz-mode-ring [(w : I32) (k : I32) (hz : F64)] : F64
+  (case w
+    1 (/ (* 1.5 (if (< hz 110.0) 1.5 (if (> hz 1400.0) 0.45 (/ 190.0 (+ 90.0 (* 0.33 hz)))))) (+ 1.0 (* 0.55 (i32-to-f64 (if (< k 2) 0 (- k 1))))))
+    8 (case k 0 (/ 420.0 (+ 260.0 hz)) 1 0.25 2 0.05 0.03)
+    9 (case k 0 (/ 1500.0 (+ 700.0 hz)) 1 0.55 2 0.32 3 0.12 0.05)
+    (case k 0 (/ 130.0 (+ 120.0 hz)) 1 0.06 0.018)))
+(defn i32-to-f64 [(x : I32)] : F64 #target {:c (inline-c "(double)x")})
+
+;; plucked. k: 0 where along the string it is plucked, 1 how hard the finger is (Hz), 2 how dull the string (0..1), 3 seconds until it is gone, 4 the nail
+(defn cz-string [(w : I32) (k : I32) (hz : F64) (hit : F64)] : F64
+  (case w
+    2 (case k 0 0.19 1 (+ 1300.0 (* 2700.0 hit)) 2 0.5 3 (/ 900.0 (+ 130.0 hz)) 0.05)
+    3 (case k 0 0.27 1 (+ 1900.0 (* 3200.0 hit)) 2 0.55 3 (/ 620.0 (+ 260.0 hz)) 0.06)
+    (case k 0 0.30 1 (+ 480.0 (* 900.0 hit)) 2 0.9 3 (/ 190.0 (+ 45.0 hz)) 0.02)))
+
+;; blown and bowed. k: 0 seconds to speak 1 to fall silent 2 vibrato, cents 3 its rate 4 seconds before it begins 5 cents between its reeds 6 how open (Hz, and it
+;; grows with how hard it is played) 7 breath 8 the wave: 0 reeds, 1 a hollow pipe (clarinet), 2 bowed, 3 air (whistle and flute) 9 the second harmonic of 3
+(defn cz-blown [(w : I32) (k : I32)] : F64
+  (case w
+    4 (case k 0 0.045 1 0.09 2 0.0 3 5.0 4 9.0 5 7.0 6 2900.0 7 0.004 8 0.0 0.0)
+    5 (case k 0 0.022 1 0.05 2 13.0 3 5.4 4 0.22 5 0.0 6 5200.0 7 0.045 8 3.0 0.16)
+    6 (case k 0 0.035 1 0.07 2 7.0 3 4.8 4 0.35 5 0.0 6 1900.0 7 0.012 8 1.0 0.0)
+    7 (case k 0 0.55 1 0.75 2 7.0 3 4.9 4 0.2 5 9.0 6 1600.0 7 0.0 8 2.0 0.0)
+    12 (case k 0 0.050 1 0.09 2 15.0 3 5.0 4 0.25 5 0.0 6 4200.0 7 0.060 8 3.0 0.30)
+    (case k 0 0.085 1 0.16 2 16.0 3 5.3 4 0.18 5 4.0 6 1450.0 7 0.006 8 2.0 0.0)))
+
+;; the drums. Mode k: m 0 Hz, 1 how loud, 2 how long it rings; and mode 3 is its noise: 0 around Hz, 1 how loud, 2 how long, 3 seconds to get there
+(defn cz-drum-mode [(d : I32) (k : I32) (m : I32)] : F64
+  (case d
+    1 (case k 0 (case m 0 58.0 1 0.95 0.11) 1 (case m 0 104.0 1 0.35 0.035) 2 (case m 0 180.0 1 0.0 0.02) (case m 0 400.0 1 0.02 2 0.01 0.0))
+    2 (case k 0 (case m 0 88.0 1 0.75 0.17) 1 (case m 0 141.0 1 0.35 0.10) 2 (case m 0 203.0 1 0.20 0.06) (case m 0 700.0 1 0.06 2 0.025 0.0))
+    3 (case k 0 (case m 0 340.0 1 0.20 0.035) 1 (case m 0 610.0 1 0.12 0.022) 2 (case m 0 980.0 1 0.06 0.014) (case m 0 2200.0 1 0.10 2 0.02 0.0))
+    4 (case k 3 (case m 0 6200.0 1 0.16 2 0.030 0.012) (case m 0 100.0 1 0.0 0.01))
+    5 (case k 3 (case m 0 3400.0 1 0.20 2 0.075 0.008) (case m 0 100.0 1 0.0 0.01))
+    6 (case k 0 (case m 0 790.0 1 0.42 0.028) 1 (case m 0 1240.0 1 0.20 0.018) 2 (case m 0 2150.0 1 0.07 0.010) (case m 0 2500.0 1 0.02 2 0.004 0.0))
+    7 (case k 0 (case m 0 2050.0 1 0.20 0.026) 1 (case m 0 3080.0 1 0.05 0.014) 2 (case m 0 100.0 1 0.0 0.01) (case m 0 3000.0 1 0.01 2 0.003 0.0))
+    (case k 0 (case m 0 4180.0 1 0.07 0.55) 1 (case m 0 5630.0 1 0.05 0.40) 2 (case m 0 7720.0 1 0.02 0.25) (case m 0 8000.0 1 0.02 2 0.004 0.0))))
+
+;; ---- when each is played --------------------------------------------------------------------------------------------------------------------------------
+;; hour: 0..23. near: 1 your garden, 2 your own door, 3 at work (bench, pot, counter, orders, a shop), 4 with somebody, 5 on the water or on another island,
+;; 6 in the town; 0 nowhere in particular. first: it is your first day, and you have only just been washed up
+(defn cz-wants [(hour : I32) (near : I32) (first : I32)] : I32
+  (cond ((or (>= hour 21) (< hour 5)) (if (= near 4) 5 7))
+        ((and (= first 1) (or (= near 0) (= near 5))) 2)
+        ((= near 1) 6) ((= near 2) 3) ((= near 3) 4) ((= near 4) 5) ((= near 5) 2)
+        ((>= hour 18) (if (= near 6) 1 5))
+        (true 1)))
+;; the same one is not played twice running: this one is, in between
+(defn cz-instead [(t : I32) (hour : I32)] : I32 (case t 1 6 2 1 3 5 4 1 5 (if (>= hour 18) 3 1) 6 1 3))
+;; a piece is not broken off because you walked past something: you have to have been there so long, and it has to have played so long
+(defn cz-stay-s [(k : I32)] : I32 (if (= k 0) 10 70))
+;; and when it is over, you hear the sea for a while
+(defn cz-rest-s [] : I32 14)
+(defn cz-volume [] : I32 46)
+;; every piece as loud as the others, as they are heard (hundredths; measured)
+(defn cz-master [(t : I32)] : I32 (case t 1 37 2 32 3 34 4 52 5 40 6 40 27))

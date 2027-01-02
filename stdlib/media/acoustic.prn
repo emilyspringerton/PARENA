@@ -1,0 +1,54 @@
+;; stdlib/media/acoustic.prn -- PARENA's primitives for instruments made of wood, wire and breath. synth.prn has what a synthesizer needs; this is what a
+;; guitar, a kalimba, a piano, a concertina and a whistle need.
+;;
+;; Founder 2027-01-02: "can we compose like 7 new cozy town soundtrack pieces". Cozy is played by hand, so: strings that are plucked and die away, bars that
+;; ring, reeds and air. Same contract as synth.prn: scalars in and out, no allocation, no I/O, the caller owns every buffer and every float of state. C target
+;; (cos, sin, exp and atan2 are the C library's: a resonator a tenth of a percent off is out of tune).
+;;
+;;   struck      ac-mode-b ac-mode-c ac-mode-start     a damped sine as a two-term recursion: y = b*y1 - c*y2. Six of them are a piano note
+;;   plucked     ac-loop-gain ac-loop-soft ac-soft-delay ac-tune ac-tune-next ac-soft-next ac-pluck-harmonic      a string as a delay line that hears itself
+;;   blown       ac-blep ac-saw ac-pulse               the synth's saw and pulse without the whistling above them (polyBLEP)
+;;   body        ac-cents-hz
+(module media/acoustic)
+(export ac-mode-b) (export ac-mode-c) (export ac-mode-start) (export ac-loop-gain) (export ac-loop-soft) (export ac-soft-delay) (export ac-tune)
+(export ac-tune-next) (export ac-soft-next) (export ac-pluck-harmonic) (export ac-blep) (export ac-saw) (export ac-pulse) (export ac-cents-hz) (export ac-noise-next)
+
+(defn ac-cos [(x : F64)] : F64 #target {:c (inline-c "cos(x)")})
+(defn ac-sin [(x : F64)] : F64 #target {:c (inline-c "sin(x)")})
+(defn ac-exp [(x : F64)] : F64 #target {:c (inline-c "exp(x)")})
+(defn ac-atan2 [(y : F64) (x : F64)] : F64 #target {:c (inline-c "atan2(y, x)")})
+(defn ac-tau [] : F64 6.283185307179586)
+
+;; ---- struck: a mode is hz and how long it rings (seconds to 1/e). y[n] = b y[n-1] - c y[n-2]; it begins at y[0] = 0, y[1] = ac-mode-start * level
+(defn ac-mode-b [(hz : F64) (ring : F64) (rate : F64)] : F64 (* (* 2.0 (ac-exp (/ -1.0 (* ring rate)))) (ac-cos (/ (* (ac-tau) hz) rate))))
+(defn ac-mode-c [(ring : F64) (rate : F64)] : F64 (ac-exp (/ -2.0 (* ring rate))))
+(defn ac-mode-start [(hz : F64) (rate : F64)] : F64 (ac-sin (/ (* (ac-tau) hz) rate)))
+
+;; ---- plucked: one period of the string goes round and round, a little softer and a little duller every time
+;; what it keeps a round, to be 60 dB down after t60 seconds
+(defn ac-loop-gain [(hz : F64) (t60 : F64)] : F64 (ac-exp (/ -6.907755 (* hz t60))))
+;; how dull: y = (1-s) x + s x'. `dull` 0..1 is the same to the ear at any sample rate, so s is worked out from it
+(defn ac-loop-soft [(dull : F64) (rate : F64)] : F64
+  (- 0.5 (* 0.5 (ac-sqrt (- 1.0 (* dull (* (/ rate 48000.0) (/ rate 48000.0))))))))
+(defn ac-sqrt [(x : F64)] : F64 #target {:c (inline-c "sqrt(x > 0.0 ? x : 0.0)")})
+(defn ac-soft-next [(x : F64) (was : F64) (s : F64)] : F64 (+ (* (- 1.0 s) x) (* s was)))
+;; and how many samples late that is, at the string's own pitch w = 2 pi hz / rate: the delay line is shorter by it
+(defn ac-soft-delay [(s : F64) (w : F64)] : F64 (/ (ac-atan2 (* s (ac-sin w)) (+ (- 1.0 s) (* s (ac-cos w)))) w))
+;; the rest of a sample (d, 0.3 to 1.3) is an allpass: exactly d late at w
+(defn ac-tune [(d : F64) (w : F64)] : F64 (/ (ac-sin (* 0.5 (* (- 1.0 d) w))) (ac-sin (* 0.5 (* (+ 1.0 d) w)))))
+(defn ac-tune-next [(x : F64) (xwas : F64) (ywas : F64) (c : F64)] : F64 (+ (* c (- x ywas)) xwas))
+;; harmonic n of a string plucked at `where` of its length (0..0.5), by something so hard (hz at which it has lost two thirds)
+(defn ac-pluck-harmonic [(n : F64) (where : F64) (hz : F64) (hard : F64)] : F64
+  (/ (* (ac-sin (* 3.141592653589793 (* n where))) (ac-exp (/ (- 0.0 (* n hz)) hard))) n))
+
+;; ---- blown: a step in a wave, rounded over the two samples beside it. p the phase, d how much of a turn a sample is
+(defn ac-blep [(p : F64) (d : F64)] : F64
+  (cond ((< p d) (- (- (* 2.0 (/ p d)) (* (/ p d) (/ p d))) 1.0))
+        ((> p (- 1.0 d)) (+ (+ (* (/ (- p 1.0) d) (/ (- p 1.0) d)) (* 2.0 (/ (- p 1.0) d))) 1.0))
+        (true 0.0)))
+(defn ac-saw [(p : F64) (d : F64)] : F64 (- (- (* 2.0 p) 1.0) (ac-blep p d)))
+(defn ac-pulse [(p : F64) (d : F64) (width : F64)] : F64
+  (- (ac-saw p d) (ac-saw (syn-frac (+ p (- 1.0 width))) d)))
+;; synth.prn's noise, wrapping round where C does not promise to
+(defn ac-noise-next [(seed : I32)] : I32 #target {:c (inline-c "(int32_t)((uint32_t)seed * 1664525u + 1013904223u)")})
+(defn ac-cents-hz [(hz : F64) (cents : F64)] : F64 (* hz (syn-cents cents)))

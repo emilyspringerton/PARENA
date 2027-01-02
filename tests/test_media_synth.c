@@ -53,6 +53,21 @@ int main(void) {
     int s = 1; double lo = 1, hi = -1, sum = 0;
     for (int i = 0; i < 100000; i++) { s = syn_noise_next(s); double v = syn_noise_unit((double)syn_noise_bits(s)); if (v < lo) lo = v; if (v > hi) hi = v; sum += v; }
     CHECK(lo >= -1.0 && hi < 1.0 && lo < -0.99 && hi > 0.99 && fabs(sum / 100000.0) < 0.01, "syn-noise covers -1..1, mean %.4f", sum / 100000.0);
+    /* acoustic.prn. A struck mode: the two-term recursion is a damped sine, at its pitch and dying away on time */
+    { double b = ac_mode_b(440.0, 0.5, 48000.0), c = ac_mode_c(0.5, 48000.0), y1 = ac_mode_start(440.0, 48000.0), y2 = 0.0; e = 0.0;
+      for (int n = 1; n < 48000; n++) { double want = exp(-(n - 1) / 24000.0) * sin(2.0 * M_PI * 440.0 * n / 48000.0), d = fabs(y1 - want), t = b * y1 - c * y2; if (d > e) e = d; y2 = y1; y1 = t; }
+      CHECK(e < 1e-3, "ac-mode: 440 Hz ringing for half a second is the damped sine it should be (%.6f off at worst)", e); }
+    /* a plucked string, tuned: going round gives its own pitch back to a tenth of a cent, low and high, at a game's rate and a record's */
+    { double worst = 0.0; for (int r = 0; r < 2; r++) for (int key = 28; key <= 88; key += 4) {
+          double rate = r ? 48000.0 : 22050.0, hz = syn_midi_hz(key), w = 2.0 * M_PI * hz / rate, s = ac_loop_soft(0.6, rate), late = ac_soft_delay(s, w), d = rate / hz - late; int len = (int)(d - 0.3); double k = ac_tune(d - len, w);
+          /* the phase of the whole loop at hz: the line, the softening, the allpass (c + z^-1) / (1 + c z^-1) */
+          double ap = atan2(-sin(w), k + cos(w)) - atan2(-k * sin(w), 1.0 + k * cos(w)), all = w * (len + late) - ap, cents = 1200.0 * log2(2.0 * M_PI / all); if (fabs(cents) > worst) worst = fabs(cents); }
+      CHECK(worst < 0.1, "ac-tune: a string is in tune to %.4f cents", worst);
+      CHECK(fabs(pow(ac_loop_gain(220.0, 2.0), 440.0) - 0.001) < 1e-5, "ac-loop-gain: 60 dB down after its two seconds"); }
+    /* the reeds: no whistling above them. 3 kHz at 22050: what folds back under the note, against the plain saw */
+    { double at[2] = {0, 0}; for (int k = 0; k < 2; k++) { double ph = 0.0, re = 0.0, im = 0.0, f = 22050.0 - 7 * 3000.0; for (int n = 0; n < 22050; n++) { double x = k ? ac_saw(ph, 3000.0 / 22050.0) : syn_saw(ph); re += x * cos(2.0 * M_PI * f * n / 22050.0); im += x * sin(2.0 * M_PI * f * n / 22050.0); ph = syn_phase_next(ph, 3000.0, 22050.0); } at[k] = sqrt(re * re + im * im); }
+      CHECK(at[1] < at[0] * 0.2, "ac-saw: the seventh harmonic, folded to 1050 Hz, is %.0f dB less than the plain saw's", 20.0 * log10(at[0] / at[1])); }
+    { double sum = 0.0, top = 0.0; for (int n = 0; n < 1000; n++) { double x = ac_pulse(n / 1000.0, 0.005, 0.3); sum += x; if (fabs(x) > top) top = fabs(x); } CHECK(fabs(sum / 1000.0) < 0.01 && top < 1.6 && top > 1.2, "ac-pulse: 30%% wide, and nothing left over at 0 Hz (%.4f)", sum / 1000.0); }
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

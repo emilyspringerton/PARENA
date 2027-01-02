@@ -88,6 +88,7 @@
           (= (ch cmd 0) 0) (nop)
           (= (ch cmd 0) 35) (nop)
           (str-eq? cmd "import") (when (< (import-one! (r-rest!)) 0) (say (at (msg-buf))) (set! bad 1))
+          (str-eq? cmd "music") (do (music!) (say (at (msg-buf))) (ui!))
           (str-eq? cmd "open") (open-project! (r-rest!))
           (str-eq? cmd "save") (when (= (project-save! (r-rest!)) 0) (set! bad 1))
           (str-eq? cmd "press") (do (gi! 60 (r-int!)) (gi! 61 (r-int!)) (gi! 62 1) (gi! 57 1) (gi! 59 0) (ui!))

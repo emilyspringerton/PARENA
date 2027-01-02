@@ -75,6 +75,27 @@ double syn_tremolo_gain(double, double);
 int syn_noise_next(int);
 int syn_noise_bits(int);
 double syn_noise_unit(double);
+double ac_cos(double);
+double ac_sin(double);
+double ac_exp(double);
+double ac_atan2(double, double);
+double ac_tau();
+double ac_mode_b(double, double, double);
+double ac_mode_c(double, double);
+double ac_mode_start(double, double);
+double ac_loop_gain(double, double);
+double ac_loop_soft(double, double);
+double ac_sqrt(double);
+double ac_soft_next(double, double, double);
+double ac_soft_delay(double, double);
+double ac_tune(double, double);
+double ac_tune_next(double, double, double, double);
+double ac_pluck_harmonic(double, double, double, double);
+double ac_blep(double, double);
+double ac_saw(double, double);
+double ac_pulse(double, double, double);
+int ac_noise_next(int);
+double ac_cents_hz(double, double);
 
 double clamp01(double x __attribute__((unused))) {
     if ((x < 0.0)) {
@@ -642,5 +663,89 @@ int syn_noise_bits(int seed __attribute__((unused))) {
 
 double syn_noise_unit(double bits __attribute__((unused))) {
     return ((bits / 32768.0) - 1.0);
+}
+
+double ac_cos(double x __attribute__((unused))) {
+    return (cos(x));
+}
+
+double ac_sin(double x __attribute__((unused))) {
+    return (sin(x));
+}
+
+double ac_exp(double x __attribute__((unused))) {
+    return (exp(x));
+}
+
+double ac_atan2(double y __attribute__((unused)), double x __attribute__((unused))) {
+    return (atan2(y, x));
+}
+
+double ac_tau(void) {
+    return 6.283185307179586;
+}
+
+double ac_mode_b(double hz __attribute__((unused)), double ring __attribute__((unused)), double rate __attribute__((unused))) {
+    return ((2.0 * ac_exp((-1.0 / (ring * rate)))) * ac_cos(((ac_tau() * hz) / rate)));
+}
+
+double ac_mode_c(double ring __attribute__((unused)), double rate __attribute__((unused))) {
+    return ac_exp((-2.0 / (ring * rate)));
+}
+
+double ac_mode_start(double hz __attribute__((unused)), double rate __attribute__((unused))) {
+    return ac_sin(((ac_tau() * hz) / rate));
+}
+
+double ac_loop_gain(double hz __attribute__((unused)), double t60 __attribute__((unused))) {
+    return ac_exp((-6.907755 / (hz * t60)));
+}
+
+double ac_loop_soft(double dull __attribute__((unused)), double rate __attribute__((unused))) {
+    return (0.5 - (0.5 * ac_sqrt((1.0 - (dull * ((rate / 48000.0) * (rate / 48000.0)))))));
+}
+
+double ac_sqrt(double x __attribute__((unused))) {
+    return (sqrt(x > 0.0 ? x : 0.0));
+}
+
+double ac_soft_next(double x __attribute__((unused)), double was __attribute__((unused)), double s __attribute__((unused))) {
+    return (((1.0 - s) * x) + (s * was));
+}
+
+double ac_soft_delay(double s __attribute__((unused)), double w __attribute__((unused))) {
+    return (ac_atan2((s * ac_sin(w)), ((1.0 - s) + (s * ac_cos(w)))) / w);
+}
+
+double ac_tune(double d __attribute__((unused)), double w __attribute__((unused))) {
+    return (ac_sin((0.5 * ((1.0 - d) * w))) / ac_sin((0.5 * ((1.0 + d) * w))));
+}
+
+double ac_tune_next(double x __attribute__((unused)), double xwas __attribute__((unused)), double ywas __attribute__((unused)), double c __attribute__((unused))) {
+    return ((c * (x - ywas)) + xwas);
+}
+
+double ac_pluck_harmonic(double n __attribute__((unused)), double where __attribute__((unused)), double hz __attribute__((unused)), double hard __attribute__((unused))) {
+    return ((ac_sin((3.141592653589793 * (n * where))) * ac_exp(((0.0 - (n * hz)) / hard))) / n);
+}
+
+double ac_blep(double p __attribute__((unused)), double d __attribute__((unused))) {
+    return ((p < d) ? (((2.0 * (p / d)) - ((p / d) * (p / d))) - 1.0) : ((p > (1.0 - d)) ? (((((p - 1.0) / d) * ((p - 1.0) / d)) + (2.0 * ((p - 1.0) / d))) + 1.0) : 0.0));
+}
+
+double ac_saw(double p __attribute__((unused)), double d __attribute__((unused))) {
+    return (((2.0 * p) - 1.0) - ac_blep(p, d));
+}
+
+double ac_pulse(double p __attribute__((unused)), double d __attribute__((unused)), double width __attribute__((unused))) {
+    return (ac_saw(p, d) - ac_saw(syn_frac((p + (1.0 - width))), d));
+}
+
+int ac_noise_next(int seed __attribute__((unused))) {
+    return ((int32_t)((uint32_t)seed * 1664525u + 1013904223u));
+}
+
+double ac_cents_hz(double hz __attribute__((unused)), double cents __attribute__((unused))) {
+    return (hz * syn_cents(cents));
 }
 

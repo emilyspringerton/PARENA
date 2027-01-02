@@ -1,5 +1,9 @@
 ## 2027-01-02
 
+- feat(media): **`stdlib/media/acoustic.prn`: instruments of wood, wire and breath** -- struck modes, plucked strings (in tune to a thousandth of a cent at any rate), and a saw and pulse that do not alias. C target. `make test-media-synth`.
+- feat(shankpit): **COZYTOWN's soundtrack** (`stdlib/shankpit/cozy_music.prn`, new): seven original pieces as scores, who plays them, how the thirteen instruments sound, and which is played when. Founder: "can we compose like 7 new cozy
+  town soundtrack pieces". Played by SHANKPIT's `packages/audio/cozy_music.c`.
+- feat(cutforge): **a Music button.** It puts COZYTOWN's seven songs with your media (the folder `music` beside the program; CI renders them, `scripts/cutforge_music.sh`). Founder: "make sure to add the music to CutForge". Version 0.2.
 - feat(shankpit): **SNUGPIT's board: spins by hand, and momentum** (founder: "a and d rotate the board smooth rotation", "double the size again keeping the number of ramps the same"). `bigo_skate_rules.prn`: `skate-spin-*`,
   `skate-scrub-pt`, `skate-skid-grip-pct`, `skate-vert-grip-pct`, `skate-vert-turn-cdeg`, `skate-pump-pt`; one gravity on a hill and in the air; `park-piece` and `park-vert` on 438 by 184 units. `bigo_isle_rules.prn`: the park's outline.
 

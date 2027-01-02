@@ -117,6 +117,7 @@
 (llvm-extern "declare i32 @SDL_PollEvent(ptr)")
 (llvm-extern "declare i32 @SDL_WaitEventTimeout(ptr, i32)")
 (llvm-extern "declare i32 @SDL_GetTicks()")
+(llvm-extern "declare ptr @SDL_GetBasePath()")
 (llvm-extern "declare void @SDL_Delay(i32)")
 (llvm-extern "declare i32 @SDL_GetModState()")
 (llvm-extern "declare void @SDL_StartTextInput()")
@@ -173,6 +174,7 @@
 (defn sdl-audio-queued [(d : I32)] : I32 #target {:llvm (inline-llvm "call i32 @SDL_GetQueuedAudioSize(i32 %d)")})
 (defn sdl-audio-clear [(d : I32)] : Unit #target {:llvm (inline-llvm "call void @SDL_ClearQueuedAudio(i32 %d)")})
 (defn sdl-error [] : String #target {:llvm (inline-llvm "call ptr @SDL_GetError()")})
+(defn sdl-base-path [] : String #target {:llvm (inline-llvm "call ptr @SDL_GetBasePath()")})
 (defn sdl-free [(p : String)] : Unit #target {:llvm (inline-llvm "call void @SDL_free(ptr %p)")})
 
 ;; ---- files (SDL_RWops: UTF-8 paths on every system, 64-bit offsets) -------------------------------------------

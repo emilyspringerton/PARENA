@@ -1548,7 +1548,7 @@ test-mixforge-dsp: build
 # test-media-synth -- C-target check of stdlib/media/synth.prn, PARENA's synthesis primitives (oscillators, filters, reverb
 # blocks, twang), built on mixforge/mixer.prn + sampler.prn. On wasm/native they play Hamr World's bard songs.
 test-media-synth: build
-	./parena build stdlib/mixforge/mixer.prn stdlib/mixforge/sampler.prn stdlib/media/synth.prn -o tests/test_media_synth_gen.c
+	./parena build stdlib/mixforge/mixer.prn stdlib/mixforge/sampler.prn stdlib/media/synth.prn stdlib/media/acoustic.prn -o tests/test_media_synth_gen.c
 	$(CC) -std=c99 -D_DEFAULT_SOURCE -Wall -Wextra -pedantic -Werror -I runtime -I tests tests/test_media_synth.c \
 		runtime/parena_runtime.c -o /tmp/test_media_synth_bin -lm
 	/tmp/test_media_synth_bin

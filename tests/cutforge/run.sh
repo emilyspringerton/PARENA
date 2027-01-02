@@ -55,6 +55,18 @@ one logo.png 0;        ff -i logo.png -pix_fmt rgb24 ref.ppm; atleast "PNG, RGB:
 one pal.png 0;         ff -i pal.png  -pix_fmt rgb24 ref.ppm; atleast "PNG, palette: every pixel" one.ppm ref.ppm 90
 one "beach day.avi" 1100; frame "beach day.avi" 55 ref.ppm; atleast "motion JPEG: the right frame" one.ppm ref.ppm 38
 
+echo "== the music that comes with it"
+PROG="$(dirname "${CF[$((${#CF[@]}-1))]}")"; MINE=""
+if [ ! -d "$PROG/music" ]; then
+  mkdir -p "$PROG/music"; MINE=1
+  ff -i music.wav -t 3 "$PROG/music/CozyTown 1 - Cozy Town.wav"; ff -i music.wav -t 4 "$PROG/music/CozyTown 3 - Keys to the Place.wav"
+fi
+SONGS="$(ls "$PROG/music" | grep -c '^CozyTown [1-7] - ')"
+printf 'size 1360 840 100\nmusic\nmusic\nsave songs.cut\nshot songs.ppm\n' > songs.txt; cf --script - songs.txt > songs.out
+is "the Music button adds every song ($SONGS), once" "$(head -2 songs.out | tr '\n' '|')" "$SONGS songs added: drag one under your film|The music is already with your media|"
+is "and they are sounds with a length" "$(cf --probe "$(ls "$PROG"/music/CozyTown*1* | head -1)" | grep -cE '^(kind 3|ticks [1-9][0-9]+|sound 1)$')" 3
+is "and they are in the project" "$(grep -c '^media ' songs.cut)" "$SONGS"
+[ -z "$MINE" ] || rm -rf "$PROG/music"
 echo "== editing, with the mouse and the keys"
 cat > edit.txt <<'E'
 size 1360 840 100

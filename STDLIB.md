@@ -1669,6 +1669,11 @@ codec, a real audio backend for `audio`), not reimplemented natively.
   : (Result Unit StreamError))               ; fan-out to every connected destination at once
 ```
 
+### `media/acoustic` — instruments of wood, wire and breath (2027-01-02)
+
+`stdlib/media/acoustic.prn`, for COZYTOWN's soundtrack: struck modes (a damped sine as a two-term recursion), plucked strings (a tuned delay line that hears itself, the same to
+the ear at any sample rate), and polyBLEP saw and pulse for reeds. Scalars in and out, C target. Checked by `make test-media-synth`.
+
 ### `media/synth` — synthesis primitives, real and tested (2026-11-30)
 
 Founder: "USE PARENA SOUND ENGINEERING PRIMATIVES". `stdlib/media/synth.prn` is the third sound file next to MIXFORGE's

@@ -1,9 +1,10 @@
-CUTFORGE 0.1 - a small video editor, written in PARENA
+CUTFORGE 0.2 - a small video editor, written in PARENA
 
-Unzip the folder anywhere and run cutforge.exe. Keep SDL2.dll beside it. Nothing is installed.
+Unzip the folder anywhere and run cutforge.exe. Keep SDL2.dll and the folder called music beside it. Nothing is installed.
 Windows may say it does not know the program (it is not signed): More info, then Run anyway.
 
 1. Drop videos, photos and music on the window, or press Import.
+   Music brings in the songs that come with it: COZYTOWN's soundtrack, seven pieces. They are ours, so use them anywhere.
 2. Drag them down to the timeline. The + on a picture adds it at the end.
 3. Drag a clip's edges to trim it, its middle to move it. Click the ruler to move the playhead.
 4. Press Export for an MP4.

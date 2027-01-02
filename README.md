@@ -589,6 +589,11 @@ make test-cutforge       # drives the editor with a mouse and keys, exports, and
 * **why it is not in the SHANKPIT engine** -- that engine is a 3D game loop on OpenGL, and an editor needs none of it. CUTFORGE draws into a
   plain RGBA framebuffer and is fed events, so SHANKPIT could show it on a screen the way it shows PELLEGRINO. Not done.
 
+* **music that comes with it** (2027-01-02) -- the Music button puts COZYTOWN's seven songs with your media. They are PARENA's too: `stdlib/shankpit/cozy_music.prn`, on
+  `stdlib/media/acoustic.prn`, rendered by `scripts/cutforge_music.sh` while CI packs the zip, so the download is 20 MB and the repository is not.
+
+**Where the program comes from:** every push that touches it builds it. The Windows zip is the `cutforge-windows` artifact of the newest `cutforge` run under Actions.
+
 **Status:** CI (`.github/workflows/cutforge.yml`) builds both programs and runs the suite on Linux and on a real Windows machine. **Limits:** one
 picture track (no picture in picture), the timeline is 30 fps, 720p or 1080p, 64 files a project, no progressive JPEG, no HEVC without Microsoft's
 extension, frames over 4K are refused, AVI stops at 4 GB, not code-signed. Nobody has edited a real film with it yet.

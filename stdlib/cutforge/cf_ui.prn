@@ -141,6 +141,27 @@
   (let [n (dlg-import)]
     (when (and (= n 0) (not (dlg-any?))) (tell! "Drop files on the window to import them"))
     (dotimes [i n] (import-one! (dlg-path i)) (nop))))
+;; the music that comes with CUTFORGE: COZYTOWN's soundtrack, in the folder `music` beside the program (founder 2027-01-02: "make sure to add the music to CutForge").
+;; It is the company's own, so it may go under any film. One press puts all of it with your media; what is there already stays as it is
+(defn music-name [(k : I32)] : String
+  (case k 0 "CozyTown 1 - Cozy Town" 1 "CozyTown 2 - Washed Ashore" 2 "CozyTown 3 - Keys to the Place" 3 "CozyTown 4 - Clocking In" 4 "CozyTown 5 - Pull Up a Chair"
+          5 "CozyTown 6 - Tomatoes by June" "CozyTown 7 - Lamps Along the Harbour"))
+(defn music-path [] : I32 (+ (aviidx-base) 1950000))
+(defn music-there? [(k : I32) (end : String)] : Bool
+  (let [b (sdl-base-path)]
+    (sb0) (when (not (null? b)) (sb-str b) (sdl-free b)) (sb-str "music/") (sb-str (music-name k)) (sb-str end) (str-set! (music-path) (sb) 1000)
+    (let [f (f-open (at (music-path)) "rb")] (if (null? f) (= 1 0) (do (f-close f) (= 1 1))))))
+(defn media-has? [(path : String)] : Bool (loop [m 0] (if (>= m 64) (= 1 0) (if (and (= (mw m 0) 1) (str-eq? (m-path m) path)) (= 1 1) (recur (+ m 1))))))
+(defn music! [] : Unit
+  (let [new 0 had 0 bad 0]
+    (dotimes [k 7]
+      (when (or (music-there? k ".mp3") (music-there? k ".wav"))
+        (if (media-has? (at (music-path))) (inc! had) (if (>= (import-one! (at (music-path))) 0) (inc! new) (inc! bad)))))
+    (cond
+      (> bad 0) (nop)
+      (> new 0) (do (gi! 72 1000000) (sb0) (sb-int new) (sb-str (if (= new 1) " song added: drag it under your film" " songs added: drag one under your film")) (tell! (sb)))
+      (> had 0) (tell! "The music is already with your media")
+      :else (tell! "There is no folder called music beside CUTFORGE"))))
 ;; a media at the end of its track (or at the playhead, for sound)
 (defn add-media! [(m : I32)] : Unit
   (do (if (= (mw m 5) 1) (do (clip-add! m (n-clips)) (nop)) (do (sound-add! m (if (= (n-sounds) 0) 0 (gi 50))) (nop)))
@@ -305,8 +326,9 @@
     (when (btn 284 9 34 30 20 "" 0 live) (do-save! 0) (nop))
     (when (btn 334 9 34 30 7 "" 0 (and live (can-undo?))) (stop!) (undo!) (gi! 78 0) (changed!))
     (when (btn 370 9 34 30 8 "" 0 (and live (can-redo?))) (stop!) (redo!) (gi! 78 0) (changed!))
+    (when (btn 418 9 (btn-w 11 "Music") 30 11 "Music" 1 live) (music!))
     (sb0) (sb-str (name-of-project)) (when (= (gi 24) 1) (sb-str " •"))
-    (text-fit (sb) (max-i 430 (- (/ w 2) (/ (text-w (sb) 13 0) 2))) 29 (- w 590) 13 0 (k-dim))
+    (text-fit (sb) (max-i 526 (- (/ w 2) (/ (text-w (sb) 13 0) 2))) 29 (- w 686) 13 0 (k-dim))
     (when (btn (- w 116) 9 102 30 21 "Export" 2 (and live (> (film-end) 0))) (do-export!))))
 
 ;; ---- the timeline ----------------------------------------------------------------------------------------------------------------------------------

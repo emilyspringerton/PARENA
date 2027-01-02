@@ -32,8 +32,10 @@ if [ "$WHAT" = windows ]; then
   x86_64-w64-mingw32-gcc "$W/cutforge.o" $RES -o "$OUT/cutforge.exe" -s -mwindows -static-libgcc \
     -L"$SDL2_MINGW/lib" -lSDL2.dll -lole32 -lcomdlg32 -lshell32 -luser32
   cp "$SDL2_MINGW/bin/SDL2.dll" "$OUT/"
+  # the music that comes with it (the Music button): CUTFORGE_MUSIC = a folder of COZYTOWN's seven songs, scripts/cutforge_music.sh makes one
+  if [ -n "${CUTFORGE_MUSIC:-}" ]; then rm -rf "$OUT/music"; mkdir -p "$OUT/music"; cp "$CUTFORGE_MUSIC"/CozyTown*.mp3 "$OUT/music/"; fi
   cp stdlib/cutforge/README-WINDOWS.txt "$OUT/README.txt"; cp stdlib/cutforge/FONTS.txt "$OUT/FONTS.txt"
-  (cd "$OUT" && rm -f cutforge_windows.zip && zip -q cutforge_windows.zip cutforge.exe SDL2.dll README.txt FONTS.txt)
+  (cd "$OUT" && rm -f cutforge_windows.zip && zip -q cutforge_windows.zip cutforge.exe SDL2.dll README.txt FONTS.txt && { [ ! -d music ] || zip -qr cutforge_windows.zip music; })
   echo "built $OUT/cutforge.exe ($(wc -c < "$OUT/cutforge.exe") bytes)"
 else
   gcc "$W/cutforge.o" -o "$OUT/cutforge" -lSDL2 -lm
