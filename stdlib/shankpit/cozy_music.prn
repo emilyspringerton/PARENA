@@ -246,11 +246,11 @@
   (* (cz-mode-soft w k) (if (< k (if (= w 1) 2 1)) (* hit (if (< hz 262.0) 1.0 (+ 0.72 (* 0.28 (/ 262.0 hz))))) (* (* hit hit) (if (> (* hz (cz-mode-ratio w k)) 9500.0) 0.0 1.0)))))
 (defn cz-mode-ring [(w : I32) (k : I32) (hz : F64)] : F64
   (case w
-    1 (/ (* 1.5 (if (< hz 110.0) 1.5 (if (> hz 1400.0) 0.45 (/ 190.0 (+ 90.0 (* 0.33 hz)))))) (+ 1.0 (* 0.55 (i32-to-f64 (if (< k 2) 0 (- k 1))))))
+    1 (/ (* 1.5 (if (< hz 110.0) 1.5 (if (> hz 1400.0) 0.45 (/ 190.0 (+ 90.0 (* 0.33 hz)))))) (+ 1.0 (* 0.55 (cz-f64 (if (< k 2) 0 (- k 1))))))
     8 (case k 0 (/ 420.0 (+ 260.0 hz)) 1 0.25 2 0.05 0.03)
     9 (case k 0 (/ 1500.0 (+ 700.0 hz)) 1 0.55 2 0.32 3 0.12 0.05)
     (case k 0 (/ 130.0 (+ 120.0 hz)) 1 0.06 0.018)))
-(defn i32-to-f64 [(x : I32)] : F64 #target {:c (inline-c "(double)x")})
+(defn cz-f64 [(x : I32)] : F64 #target {:c (inline-c "(double)x")})
 
 ;; plucked. k: 0 where along the string it is plucked, 1 how hard the finger is (Hz), 2 how dull the string (0..1), 3 seconds until it is gone, 4 the nail
 (defn cz-string [(w : I32) (k : I32) (hz : F64) (hit : F64)] : F64
